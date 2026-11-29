@@ -21,8 +21,9 @@ import { Cmd, Task } from 'tea-cup-fp'
 // feeds to the articles to the content (`phoneView`).
 // A locked layout (`locked`) keeps its order and widths: no panel is
 // dragged to another place or resized until it is unlocked.
-// Focus hides every normal panel but the reader, and brings back the ones
-// that showed before (`beforeFocus`)
+// Focus (`focused`) gives the page to the reader: the other normal panels
+// leave it and turn into floating panels, closed at first, that their
+// icons drop over the reader from its side (`floatingSides`), one per side
 
 export const NormalPanelCodec = t.union([
   t.literal('feeds'),
@@ -86,8 +87,10 @@ export interface LayoutModel {
   widths: Widths
   // Whether the order and the widths are locked against changes
   locked: boolean
-  // The hidden panels before focus, while it is on; not kept
-  beforeFocus: NormalPanel[] | null
+  // Whether the reader has the page to itself, and the other normal panels
+  // shown floating over it meanwhile; not kept
+  focused: boolean
+  floatingSides: NormalPanel[]
   // The panel being dragged, by its header or its icon in the top bar, to
   // move it, and the panel it is over
   dragging: NormalPanel | null
@@ -172,7 +175,8 @@ export const layoutWith = (stored: StoredLayout | null): LayoutModel => ({
   hidden: stored?.hidden ?? [],
   widths: stored?.widths ?? DEFAULT_WIDTHS,
   locked: stored?.locked ?? false,
-  beforeFocus: null,
+  focused: false,
+  floatingSides: [],
   floating: [],
   dragging: null,
   dragOver: null,
@@ -186,11 +190,12 @@ export const initLayout = (): LayoutModel =>
 export const shownPanels = (model: LayoutModel): NormalPanel[] =>
   model.order.filter((panel) => !model.hidden.includes(panel))
 
-// Whether the reader shows alone
-export const isFocused = (model: LayoutModel): boolean => {
-  const shown = shownPanels(model)
-  return shown.length === 1 && shown[0] === 'content'
-}
+// The side of the reader a panel floats from in focus: the side it is on
+export const sideOf = (
+  model: LayoutModel,
+  panel: NormalPanel,
+): 'left' | 'right' =>
+  model.order.indexOf(panel) < model.order.indexOf('content') ? 'left' : 'right'
 
 // The panel that takes the room left: the content when it is shown, else
 // the articles, else the feeds
@@ -253,20 +258,22 @@ export const layoutUpdate = (
   msg: LayoutMsg,
   model: LayoutModel,
 ): [LayoutModel, Cmd<LayoutMsg>] => {
-  if (model.locked && MOVES_OR_RESIZES.includes(msg._tag)) {
+  if ((model.locked || model.focused) && MOVES_OR_RESIZES.includes(msg._tag)) {
     return [model, Cmd.none()]
   }
   switch (msg._tag) {
-    case 'ToggleFocus': {
-      const next = isFocused(model)
-        ? { ...model, hidden: model.beforeFocus ?? [], beforeFocus: null }
-        : {
-            ...model,
-            hidden: model.order.filter((panel) => panel !== 'content'),
-            beforeFocus: model.hidden,
-          }
-      return [next, saveCmd(next)]
-    }
+    case 'ToggleFocus':
+      return [
+        {
+          ...model,
+          focused: !model.focused,
+          floatingSides: [],
+          dragging: null,
+          dragOver: null,
+          resizing: null,
+        },
+        Cmd.none(),
+      ]
     case 'ToggleLock': {
       const next = {
         ...model,
@@ -278,6 +285,28 @@ export const layoutUpdate = (
       return [next, saveCmd(next)]
     }
     case 'TogglePanel': {
+      // In focus the reader stays, and the others float over it, one per
+      // side
+      if (model.focused) {
+        if (msg.panel === 'content') {
+          return [model, Cmd.none()]
+        }
+        const side = sideOf(model, msg.panel)
+        return [
+          {
+            ...model,
+            floatingSides: model.floatingSides.includes(msg.panel)
+              ? model.floatingSides.filter((panel) => panel !== msg.panel)
+              : [
+                  ...model.floatingSides.filter(
+                    (panel) => sideOf(model, panel) !== side,
+                  ),
+                  msg.panel,
+                ],
+          },
+          Cmd.none(),
+        ]
+      }
       const hidden = model.hidden.includes(msg.panel)
         ? model.hidden.filter((panel) => panel !== msg.panel)
         : [...model.hidden, msg.panel]
@@ -314,9 +343,14 @@ export const layoutUpdate = (
       ]
     }
     case 'CloseTopFloating':
-      return [{ ...model, floating: model.floating.slice(0, -1) }, Cmd.none()]
+      return [
+        model.floating.length > 0
+          ? { ...model, floating: model.floating.slice(0, -1) }
+          : { ...model, floatingSides: model.floatingSides.slice(0, -1) },
+        Cmd.none(),
+      ]
     case 'CloseAllFloating':
-      return [{ ...model, floating: [] }, Cmd.none()]
+      return [{ ...model, floating: [], floatingSides: [] }, Cmd.none()]
     case 'DragStart':
       return [{ ...model, dragging: msg.panel, dragOver: null }, Cmd.none()]
     case 'DragEnd':

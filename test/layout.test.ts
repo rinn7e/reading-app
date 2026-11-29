@@ -12,11 +12,11 @@ import {
   MIN_WIDTH,
   decodeLayout,
   growingPanel,
-  isFocused,
   layoutUpdate,
   layoutWith,
   movedTo,
   shownPanels,
+  sideOf,
 } from '../src/layout/layout'
 
 const base = layoutWith(null)
@@ -173,15 +173,39 @@ describe('the lock', () => {
 })
 
 describe('focus', () => {
-  it('hides every panel but the reader, then brings back the ones shown', () => {
-    const noFeeds = step(base, { _tag: 'TogglePanel', panel: 'feeds' })
-    const focused = step(noFeeds, { _tag: 'ToggleFocus' })
-    expect(shownPanels(focused)).toEqual(['content'])
-    expect(isFocused(focused)).toBe(true)
-    expect(shownPanels(step(focused, { _tag: 'ToggleFocus' }))).toEqual([
-      'articles',
-      'content',
-    ])
+  it('floats the other panels from their icons, one per side, closed at first', () => {
+    const focused = step(base, { _tag: 'ToggleFocus' })
+    expect(focused.focused).toBe(true)
+    expect(focused.floatingSides).toEqual([])
+    expect(sideOf(focused, 'feeds')).toBe('left')
+    const feeds = step(focused, { _tag: 'TogglePanel', panel: 'feeds' })
+    expect(feeds.floatingSides).toEqual(['feeds'])
+    // The articles float from the same side, in place of the feeds
+    const articles = step(feeds, { _tag: 'TogglePanel', panel: 'articles' })
+    expect(articles.floatingSides).toEqual(['articles'])
+    expect(step(articles, { _tag: 'TogglePanel', panel: 'content' })).toBe(
+      articles,
+    )
+    expect(step(articles, { _tag: 'CloseAllFloating' }).floatingSides).toEqual(
+      [],
+    )
+    expect(step(articles, { _tag: 'CloseTopFloating' }).floatingSides).toEqual(
+      [],
+    )
+  })
+
+  it('leaves the layout as it was', () => {
+    const focused = step(base, { _tag: 'ToggleFocus' })
+    expect(step(focused, { _tag: 'MoveBy', panel: 'feeds', step: 1 })).toBe(
+      focused,
+    )
+    const left = step(step(focused, { _tag: 'TogglePanel', panel: 'feeds' }), {
+      _tag: 'ToggleFocus',
+    })
+    expect(left.focused).toBe(false)
+    expect(left.floatingSides).toEqual([])
+    expect(left.hidden).toEqual(base.hidden)
+    expect(left.order).toEqual(base.order)
   })
 })
 

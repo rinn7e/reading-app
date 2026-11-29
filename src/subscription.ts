@@ -14,7 +14,9 @@ const documentEvents = new DocumentEvents<Msg>()
 // pointer resizes its panel
 export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
-    model.dialog !== null || model.layout.floating.length > 0
+    model.dialog !== null ||
+    model.layout.floating.length > 0 ||
+    model.layout.floatingSides.length > 0
       ? documentEvents.on('keydown', (event): Msg =>
           event.key !== 'Escape'
             ? { _tag: 'NoOp' }
@@ -24,7 +26,9 @@ export const subscriptions = (model: Model): Sub<Msg> =>
         )
       : Sub.none(),
     // A press outside the floating panels (and their icons) closes them
-    model.layout.floating.length > 0 && model.dialog === null
+    (model.layout.floating.length > 0 ||
+      model.layout.floatingSides.length > 0) &&
+    model.dialog === null
       ? documentEvents.on('pointerdown', (event): Msg =>
           event.target instanceof Element &&
           event.target.closest('[data-floating]') !== null

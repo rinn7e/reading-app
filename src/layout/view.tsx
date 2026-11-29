@@ -18,8 +18,8 @@ import {
   type NormalPanel,
   TOP_BAR_FLOATING,
   growingPanel,
-  isFocused,
   shownPanels,
+  sideOf,
 } from './layout'
 
 // What a panel shows in the top bar: its name and icon
@@ -53,13 +53,18 @@ const normalIconView = ({
   panel,
   label,
 }: LayoutProps & { panel: NormalPanel; label: PanelLabel }) => {
-  const shown = !model.hidden.includes(panel)
+  // In focus the reader always shows, and the others while they float
+  const shown = model.focused
+    ? panel === 'content' || model.floatingSides.includes(panel)
+    : !model.hidden.includes(panel)
   return (
     <button
       key={panel}
       type='button'
-      draggable={!model.locked}
+      draggable={!model.locked && !model.focused}
       aria-pressed={shown}
+      // In focus it toggles a floating panel, so it is not a press outside
+      data-floating={model.focused ? '' : undefined}
       aria-label={label.label}
       title={`${shown ? 'Hide' : 'Show'} ${label.label}${model.locked ? '' : ' (drag to move it)'}`}
       onClick={() => dispatch({ _tag: 'TogglePanel', panel })}
@@ -122,19 +127,20 @@ const lockView = ({ model, dispatch }: LayoutProps) => (
   </button>
 )
 
-// Focus: hides every panel but the reader, and shows them again
+// Focus: the reader takes the page, and the other panels float over it
+// from their icons
 const focusView = ({ model, dispatch }: LayoutProps) => (
   <button
     type='button'
-    aria-pressed={isFocused(model)}
+    aria-pressed={model.focused}
     aria-label='Focus on the reader'
     title={
-      isFocused(model)
-        ? 'Show the other panels again'
-        : 'Focus on the reader: hide the other panels'
+      model.focused
+        ? 'Leave focus: the panels go back to their places'
+        : 'Focus on the reader: the other panels float from their icons'
     }
     onClick={() => dispatch({ _tag: 'ToggleFocus' })}
-    className={clsx(ICON, iconState(isFocused(model)))}
+    className={clsx(ICON, iconState(model.focused))}
   >
     <IconFocusCentered size='1rem' />
   </button>
@@ -363,6 +369,20 @@ const dragHandleOf = (
         onDragEnd: () => dispatch({ _tag: 'DragEnd' }),
       }
 
+// A panel in focus: the reader fills the page; another floats over it from
+// the side it is on, at its own width, while its icon shows it
+const focusedClassOf = (model: LayoutModel, panel: NormalPanel) =>
+  panel === 'content'
+    ? 'md:min-w-0 md:flex-1'
+    : model.floatingSides.includes(panel)
+      ? clsx(
+          'bg-theme-bg border-theme-line md:absolute md:inset-y-0 md:z-20 md:w-[var(--panel-width)] md:max-w-[calc(100%-1.5rem)] md:shadow-sm',
+          sideOf(model, panel) === 'left'
+            ? 'md:left-0 md:border-r'
+            : 'md:right-0 md:border-l',
+        )
+      : 'md:hidden'
+
 export const panelsView = ({
   model,
   dispatch,
@@ -371,8 +391,9 @@ export const panelsView = ({
   // A panel, given the handle its header spreads to be dragged
   render: (panel: NormalPanel, handle: DragHandle) => React.ReactNode
 }) => {
-  const shown = shownPanels(model)
-  const growing = growingPanel(model)
+  // In focus the reader alone has a place, with no divider
+  const shown: NormalPanel[] = model.focused ? ['content'] : shownPanels(model)
+  const growing = model.focused ? 'content' : growingPanel(model)
   return (
     <div
       className={clsx(
@@ -391,6 +412,11 @@ export const panelsView = ({
                   '--panel-width': `${model.widths[panel]}rem`,
                 } as React.CSSProperties
               }
+              data-floating={
+                model.focused && model.floatingSides.includes(panel)
+                  ? ''
+                  : undefined
+              }
               // Another panel dropped here takes this place
               onDragOver={(event) => {
                 if (model.dragging !== null && model.dragging !== panel) {
@@ -404,16 +430,23 @@ export const panelsView = ({
               }}
               className={clsx(
                 'relative flex min-h-0 min-w-0 flex-col',
-                model.hidden.includes(panel) && 'md:hidden',
-                // The growing panel keeps room to read; the others give
-                // way in a narrow window, down to a minimum
-                panel === growing
-                  ? 'md:min-w-[18rem] md:flex-1'
-                  : 'md:w-[var(--panel-width)] md:min-w-[10rem] md:shrink',
+                model.focused
+                  ? focusedClassOf(model, panel)
+                  : clsx(
+                      model.hidden.includes(panel) && 'md:hidden',
+                      // The growing panel keeps room to read; the others
+                      // give way in a narrow window, down to a minimum
+                      panel === growing
+                        ? 'md:min-w-[18rem] md:flex-1'
+                        : 'md:w-[var(--panel-width)] md:min-w-[10rem] md:shrink',
+                    ),
                 model.phoneView === panel ? 'max-md:flex-1' : 'max-md:hidden',
               )}
             >
-              {render(panel, dragHandleOf(dispatch, panel, model.locked))}
+              {render(
+                panel,
+                dragHandleOf(dispatch, panel, model.locked || model.focused),
+              )}
               {model.dragOver === panel && (
                 <div
                   aria-hidden='true'
