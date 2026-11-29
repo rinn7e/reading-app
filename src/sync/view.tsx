@@ -14,7 +14,12 @@ import {
 import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
 
-import { type SyncModel, type SyncMsg, type SyncStatus } from './sync'
+import {
+  type Deletion,
+  type SyncModel,
+  type SyncMsg,
+  type SyncStatus,
+} from './sync'
 
 const BUTTON =
   'border-theme-line hover:bg-theme-hover flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
@@ -43,33 +48,43 @@ const statusText = (status: SyncStatus): string => {
   }
 }
 
-// How syncing goes, and a button to sync now
+// How syncing goes, or why the delete from the server failed, and a button
+// to sync now
 const statusView = ({
   status,
+  deletion,
   onSyncNow,
 }: {
   status: SyncStatus
+  deletion: Deletion
   onSyncNow: () => void
-}) => (
-  <div
-    role='status'
-    className={clsx(
-      'bg-theme-panel flex items-center gap-2 rounded-md px-3 py-2 text-xs',
-      status._tag === 'Failed' && 'text-theme-danger',
-    )}
-  >
-    <span className='flex-1'>{statusText(status)}</span>
-    <button
-      type='button'
-      onClick={onSyncNow}
-      disabled={status._tag === 'Syncing'}
-      className={BUTTON}
+}) => {
+  const failed = status._tag === 'Failed' || deletion._tag === 'Failed'
+  return (
+    <div
+      role='status'
+      className={clsx(
+        'bg-theme-panel flex items-center gap-2 rounded-md px-3 py-2 text-xs',
+        failed && 'text-theme-danger',
+      )}
     >
-      <IconRefresh size='0.875rem' />
-      {status._tag === 'Failed' ? 'Retry' : 'Sync now'}
-    </button>
-  </div>
-)
+      <span className='flex-1'>
+        {deletion._tag === 'Failed'
+          ? `Not synced: ${deletion.error}.`
+          : statusText(status)}
+      </span>
+      <button
+        type='button'
+        onClick={onSyncNow}
+        disabled={status._tag === 'Syncing'}
+        className={BUTTON}
+      >
+        <IconRefresh size='0.875rem' />
+        {failed ? 'Retry' : 'Sync now'}
+      </button>
+    </div>
+  )
+}
 
 const cardTitleView = (icon: React.ReactNode, title: string) => (
   <h3 className='flex items-center gap-2 text-sm font-semibold'>
@@ -125,12 +140,12 @@ const keyOnView = ({
       Keep it somewhere safe, like your password manager: it is the only way to
       open your synced data, and nobody can recover it for you.
     </p>
-    {statusView({ status: model.status, onSyncNow })}
+    {statusView({ status: model.status, deletion: model.deletion, onSyncNow })}
     <div className='flex flex-wrap justify-center gap-2'>
       <button
         type='button'
         onClick={() => dispatch({ _tag: 'TurnOff' })}
-        disabled={model.deleting}
+        disabled={model.deletion._tag === 'Deleting'}
         title='This device stops syncing; the others go on'
         className={BUTTON}
       >
@@ -139,11 +154,13 @@ const keyOnView = ({
       <button
         type='button'
         onClick={() => dispatch({ _tag: 'TurnOffAndDelete' })}
-        disabled={model.deleting}
+        disabled={model.deletion._tag === 'Deleting'}
         title='Deletes the synced data from the server: every device of this key stops syncing'
         className={clsx(BUTTON, 'text-theme-danger')}
       >
-        {model.deleting ? 'Deleting…' : 'Turn off and delete from the server'}
+        {model.deletion._tag === 'Deleting'
+          ? 'Deleting…'
+          : 'Turn off and delete from the server'}
       </button>
     </div>
   </div>
