@@ -15,6 +15,6 @@ export const SCROLLBAR = clsx(
   '[--scrollbar-thumb-radius:9999px] [--scrollbar-track:transparent]',
   // A soft blend of the line and muted text colors of the theme, a little
   // stronger while the pointer is over the area
-  '[--scrollbar-thumb:color-mix(in_srgb,var(--color-text-muted)_18%,var(--color-line))]',
-  'hover:[--scrollbar-thumb:color-mix(in_srgb,var(--color-text-muted)_40%,var(--color-line))]',
+  '[--scrollbar-thumb:color-mix(in_srgb,var(--color-text-muted)_6%,var(--color-line))]',
+  'hover:[--scrollbar-thumb:color-mix(in_srgb,var(--color-text-muted)_20%,var(--color-line))]',
 )
