@@ -4,9 +4,9 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { markSentences, splitSentences } from '../src/common/html/sentences'
+import { breakSentences, splitSentences } from '../src/common/html/sentences'
 
-describe('the sentence guide', () => {
+describe('one sentence per line', () => {
   it('splits a text at the end of each sentence', () => {
     expect(splitSentences('One. Two! "Three?" Four')).toEqual([
       'One.',
@@ -21,23 +21,21 @@ describe('the sentence guide', () => {
     ])
   })
 
-  it('marks every other sentence, spaces left out of the mark', () => {
-    expect(markSentences('<p>One. Two. Three. Four.</p>')).toBe(
-      '<p>One. <span class="sentence-alt">Two.</span> Three. <span class="sentence-alt">Four.</span></p>',
+  it('breaks the line after each sentence, the space giving way', () => {
+    expect(breakSentences('<p>One. Two. Three.</p>')).toBe(
+      '<p>One.<br>Two.<br>Three.</p>',
     )
   })
 
-  it('carries a sentence across italics and links', () => {
+  it('keeps a sentence whole across its italics and links', () => {
     expect(
-      markSentences('<p>One. Two <em>has italics</em> in it. Three.</p>'),
-    ).toBe(
-      '<p>One. <span class="sentence-alt">Two </span><em><span class="sentence-alt">has italics</span></em><span class="sentence-alt"> in it.</span> Three.</p>',
-    )
+      breakSentences('<p>One. Two <em>has italics</em> in it. Three.</p>'),
+    ).toBe('<p>One.<br>Two <em>has italics</em> in it.<br>Three.</p>')
   })
 
-  it('starts each paragraph plain, and leaves code alone', () => {
-    expect(markSentences('<p>A. B.</p><p>C. D.</p><pre>x. Y.</pre>')).toBe(
-      '<p>A. <span class="sentence-alt">B.</span></p><p>C. <span class="sentence-alt">D.</span></p><pre>x. Y.</pre>',
+  it('leaves the paragraphs and code as they are', () => {
+    expect(breakSentences('<p>A. B.</p><p>C.</p><pre>x. Y.</pre>')).toBe(
+      '<p>A.<br>B.</p><p>C.</p><pre>x. Y.</pre>',
     )
   })
 })

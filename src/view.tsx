@@ -506,7 +506,7 @@ const articleView = ({ model }: { model: Model }) => {
             <ArticleContentMemo
               html={content}
               base={article.link ?? article.feedUrl}
-              sentenceGuide={model.reading.sentenceGuide}
+              sentenceLines={model.reading.sentenceLines}
             />
           ) : article.summary !== '' ? (
             <p className='article-content'>{article.summary}</p>
@@ -640,15 +640,15 @@ const readingView = ({ model, dispatch }: Props) => {
         value: reading.font,
         onChoose: (font) => send({ _tag: 'SetFont', font }),
       })}
-      {choiceView<'plain' | 'alternate'>({
+      {choiceView<'flow' | 'lines'>({
         label: 'Sentences',
         options: [
-          { value: 'plain', label: 'Plain' },
-          { value: 'alternate', label: 'Alternate' },
+          { value: 'flow', label: 'Flowing' },
+          { value: 'lines', label: 'One per line' },
         ],
-        value: reading.sentenceGuide ? 'alternate' : 'plain',
+        value: reading.sentenceLines ? 'lines' : 'flow',
         onChoose: (value) =>
-          send({ _tag: 'SetSentenceGuide', on: value === 'alternate' }),
+          send({ _tag: 'SetSentenceLines', on: value === 'lines' }),
       })}
       <button
         type='button'

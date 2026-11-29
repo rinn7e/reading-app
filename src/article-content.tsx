@@ -5,28 +5,30 @@
 import { memo, useMemo } from 'react'
 
 import { sanitizeHtml } from './common/html/sanitize'
-import { markSentences } from './common/html/sentences'
+import { breakSentences } from './common/html/sentences'
 
 // The content of an article, sanitized once for each article (`sanitizeHtml`
-// is the only way feed HTML reaches the page), with every other sentence
-// marked when the sentence guide is on
+// is the only way feed HTML reaches the page), one sentence per line when
+// that setting is on
 export const ArticleContentMemo = memo(
   ({
     html,
     base,
-    sentenceGuide,
+    sentenceLines,
   }: {
     html: string
     base: string
-    sentenceGuide: boolean
+    sentenceLines: boolean
   }) => {
     const clean = useMemo(() => {
       const safe = sanitizeHtml(html, base)
-      return sentenceGuide ? markSentences(safe) : safe
-    }, [html, base, sentenceGuide])
+      return sentenceLines ? breakSentences(safe) : safe
+    }, [html, base, sentenceLines])
     return (
       <div
-        className='article-content'
+        className={
+          sentenceLines ? 'article-content sentence-lines' : 'article-content'
+        }
         dangerouslySetInnerHTML={{ __html: clean }}
       />
     )

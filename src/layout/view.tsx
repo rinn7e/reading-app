@@ -403,7 +403,7 @@ export const dialogView = ({
     <button
       type='button'
       aria-label='Close the dialog'
-      className='bg-theme-bg/70 absolute inset-0'
+      className='absolute inset-0 bg-black/50'
       onClick={onClose}
     />
     <section

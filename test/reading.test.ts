@@ -65,11 +65,11 @@ describe('the settings of the reader', () => {
     // Settings kept before the sentence guide get it on
     expect(decodeReading(JSON.stringify(kept))).toEqual({
       ...kept,
-      sentenceGuide: true,
+      sentenceLines: true,
     })
     expect(
-      decodeReading(JSON.stringify({ ...kept, sentenceGuide: false }))
-        .sentenceGuide,
+      decodeReading(JSON.stringify({ ...kept, sentenceLines: false }))
+        .sentenceLines,
     ).toBe(false)
     expect(decodeReading(JSON.stringify({ fontSize: 'big' }))).toEqual(
       DEFAULT_READING,

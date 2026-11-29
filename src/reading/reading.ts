@@ -28,14 +28,14 @@ const ReadingFieldsCodec = t.type({
   width: ReadingWidthCodec,
   font: ReadingFontCodec,
 })
-// Every other sentence underlined (`markSentences`); settings kept before it
-// have none, and get it on
+// One sentence per line (`breakSentences`); settings kept before it have
+// none, and get it on
 const ReadingCodec = t.intersection([
   ReadingFieldsCodec,
-  t.partial({ sentenceGuide: t.boolean }),
+  t.partial({ sentenceLines: t.boolean }),
 ])
 export type Reading = t.TypeOf<typeof ReadingFieldsCodec> & {
-  sentenceGuide: boolean
+  sentenceLines: boolean
 }
 
 export const DEFAULT_READING: Reading = {
@@ -43,7 +43,7 @@ export const DEFAULT_READING: Reading = {
   lineHeight: 1.7,
   width: 'medium',
   font: 'sans',
-  sentenceGuide: true,
+  sentenceLines: true,
 }
 
 export const FONT_SIZE = { min: 0.75, max: 1.75, step: 0.0625 }
@@ -68,7 +68,7 @@ export const decodeReading = (raw: string | null): Reading => {
     return isRight(decoded)
       ? clampReading({
           ...decoded.right,
-          sentenceGuide: decoded.right.sentenceGuide ?? true,
+          sentenceLines: decoded.right.sentenceLines ?? true,
         })
       : DEFAULT_READING
   } catch {
@@ -99,7 +99,7 @@ export type ReadingMsg =
   | { _tag: 'LineHeightBy'; step: 1 | -1 }
   | { _tag: 'SetWidth'; width: ReadingWidth }
   | { _tag: 'SetFont'; font: ReadingFont }
-  | { _tag: 'SetSentenceGuide'; on: boolean }
+  | { _tag: 'SetSentenceLines'; on: boolean }
   | { _tag: 'Reset' }
   | { _tag: 'Saved' }
 
@@ -136,8 +136,8 @@ export const readingUpdate = (
       return changed({ ...model, width: msg.width })
     case 'SetFont':
       return changed({ ...model, font: msg.font })
-    case 'SetSentenceGuide':
-      return changed({ ...model, sentenceGuide: msg.on })
+    case 'SetSentenceLines':
+      return changed({ ...model, sentenceLines: msg.on })
     case 'Reset':
       return changed(DEFAULT_READING)
     case 'Saved':

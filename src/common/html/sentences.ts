@@ -3,39 +3,19 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
-// The sentence guide of the reader: every other sentence of an article is
-// marked (`<span class="sentence-alt">`), so the eye sees at a glance where
-// a sentence starts and ends. A sentence may run across italics and links:
-// its text nodes are walked in order, and each block (a paragraph, an item,
-// a quote) starts again with a plain sentence
-
-const BLOCKS = new Set([
-  'p',
-  'li',
-  'blockquote',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'figcaption',
-  'dd',
-  'dt',
-  'td',
-  'th',
-  'div',
-  'section',
-  'article',
-])
+// One sentence per line in the reader: a line break after the end of each
+// sentence of an article, so the eye sees at a glance where a sentence
+// starts and ends. A paragraph keeps a wider gap (`.sentence-lines` in
+// `index.css`), so a sentence and a paragraph stay apart. Code is left as
+// it is
 
 // The end of a sentence: its stop, any closing quote or bracket, then the
 // space before the next sentence, which starts with a capital, a digit or an
 // opening quote
 const BOUNDARY = /([.!?…]+["'”’)\]]*)(\s+)(?=["'“‘([]?[\p{Lu}\p{N}])/gu
 
-// The parts of a text between sentence ends: each but the last ends a
-// sentence
+// The sentences of a text: each but the last ends with its stop, and each
+// but the first starts with the space that came before it
 export const splitSentences = (text: string): string[] => {
   const parts: string[] = []
   let start = 0
@@ -48,25 +28,8 @@ export const splitSentences = (text: string): string[] => {
   return parts
 }
 
-const blockOf = (node: Node): Node | null => {
-  for (
-    let parent = node.parentNode;
-    parent !== null;
-    parent = parent.parentNode
-  ) {
-    if (
-      parent.nodeType === Node.ELEMENT_NODE &&
-      BLOCKS.has((parent as Element).localName)
-    ) {
-      return parent
-    }
-  }
-  return null
-}
-
-// The HTML with every other sentence of each block marked. Code is left as
-// it is
-export const markSentences = (html: string): string => {
+// The HTML with a line break after each sentence that another follows
+export const breakSentences = (html: string): string => {
   const doc = new DOMParser().parseFromString(
     `<body>${html}</body>`,
     'text/html',
@@ -78,50 +41,19 @@ export const markSentences = (html: string): string => {
       texts.push(node as Text)
     }
   }
-  let block: Node | null = null
-  let odd = false
-  // Whether the next text starts a sentence (the start of a block, or after
-  // the end of one), so the spaces before it stay out of its mark
-  let atStart = true
   for (const text of texts) {
-    const here = blockOf(text)
-    if (here !== block) {
-      block = here
-      odd = false
-      atStart = true
-    }
     const parts = splitSentences(text.data)
-    const fragment = doc.createDocumentFragment()
-    parts.forEach((part, index) => {
-      if (part !== '') {
-        if (odd) {
-          // The spaces before and after a sentence stay out of its mark;
-          // the spaces inside it, next to italics or a link, keep it whole
-          const ends = index < parts.length - 1
-          const [, before = '', words = '', after = ''] =
-            /^(\s*)([\s\S]*?)(\s*)$/.exec(part) ?? []
-          const lead = atStart ? before : ''
-          const trail = ends ? after : ''
-          const marked = `${atStart ? '' : before}${words}${ends ? '' : after}`
-          const span = doc.createElement('span')
-          span.className = 'sentence-alt'
-          span.textContent = marked
-          fragment.append(
-            ...[lead, span, trail].filter((piece) => piece !== ''),
-          )
-        } else {
-          fragment.append(doc.createTextNode(part))
+    if (parts.length > 1) {
+      const fragment = doc.createDocumentFragment()
+      parts.forEach((part, index) => {
+        // The space before a sentence gives way to the line break
+        fragment.append(index === 0 ? part : part.replace(/^\s+/, ''))
+        if (index < parts.length - 1) {
+          fragment.append(doc.createElement('br'))
         }
-      }
-      // A part that ends a sentence hands the next one the other look
-      if (index < parts.length - 1) {
-        odd = !odd
-        atStart = true
-      } else if (part.trim() !== '') {
-        atStart = false
-      }
-    })
-    text.replaceWith(fragment)
+      })
+      text.replaceWith(fragment)
+    }
   }
   return doc.body.innerHTML
 }

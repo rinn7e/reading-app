@@ -95,17 +95,10 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-/* The sentence guide: every other sentence underlined, softly and below
-   the letters, so it reads as a rhythm and not as a link */
-.sentence-alt {
-  text-decoration-line: underline;
-  text-decoration-color: color-mix(
-    in srgb,
-    var(--color-text-muted) 80%,
-    transparent
-  );
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.3em;
+/* One sentence per line: a paragraph gets a wider gap than the line
+   break between its sentences, so a new paragraph stays plain to see */
+.article-content.sentence-lines > * + * {
+  margin-top: 1.75em;
 }
 
 /* The title of the article follows the size of its text */
