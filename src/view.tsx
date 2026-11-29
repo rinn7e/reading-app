@@ -34,7 +34,6 @@ import {
   type FloatingPanel,
   type LayoutMsg,
   type NormalPanel,
-  axisPadding,
 } from './layout/layout'
 import {
   type DragHandle,
@@ -383,18 +382,11 @@ const articlesPanelView = ({
 
 // --- The content panel
 
-// On a desktop what the reader holds is centred on the middle of the
-// window, under its icon in the top bar (`axisPadding`), not on the middle
-// of the panel
-const AXIS_PADDING =
-  'md:pr-[calc(1.5rem+var(--axis-right))] md:pl-[calc(1.5rem+var(--axis-left))]'
-
 const contentPanelView = ({
   model,
   dispatch,
   handle,
 }: Props & { handle: DragHandle }) => {
-  const axis = axisPadding(model.layout, 'content')
   const readingOpen = model.layout.floating.includes('reading')
   return (
     <>
@@ -434,17 +426,7 @@ const contentPanelView = ({
           {readingView({ model, dispatch })}
         </section>
       )}
-      <div
-        className='flex min-h-0 flex-1 flex-col'
-        style={
-          {
-            '--axis-left': `${axis.left}rem`,
-            '--axis-right': `${axis.right}rem`,
-          } as React.CSSProperties
-        }
-      >
-        {articleView({ model })}
-      </div>
+      {articleView({ model })}
     </>
   )
 }
@@ -454,12 +436,7 @@ const articleView = ({ model }: { model: Model }) => {
   const article = model.articles.find((a) => a.id === model.selectedArticle)
   if (article === undefined) {
     return (
-      <p
-        className={clsx(
-          'text-theme-text-muted px-6 py-8 text-center text-sm',
-          AXIS_PADDING,
-        )}
-      >
+      <p className='text-theme-text-muted px-6 py-8 text-center text-sm'>
         Choose an article to read it here.
       </p>
     )
@@ -471,7 +448,6 @@ const articleView = ({ model }: { model: Model }) => {
       <article
         className={clsx(
           'flex justify-center px-6 py-8',
-          AXIS_PADDING,
           model.reading.font === 'serif' && 'reading-serif',
         )}
         style={

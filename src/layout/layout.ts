@@ -175,25 +175,6 @@ export const growingPanel = (model: LayoutModel): NormalPanel | undefined => {
   )
 }
 
-// What it takes to centre what a panel holds on the middle of the window,
-// under the middle of the top bar: the panels shown left and right of it
-// make its own middle fall off the axis, so the narrower side gets the
-// difference as padding (rem). From the widths of the panels, so only a
-// window wide enough to give them their widths is exact
-export const axisPadding = (
-  model: LayoutModel,
-  panel: NormalPanel,
-): { left: number; right: number } => {
-  const shown = shownPanels(model)
-  const at = shown.indexOf(panel)
-  const sum = (panels: NormalPanel[]) =>
-    panels.reduce((total, each) => total + model.widths[each], 0)
-  const difference = sum(shown.slice(at + 1)) - sum(shown.slice(0, at))
-  return at < 0
-    ? { left: 0, right: 0 }
-    : { left: Math.max(0, difference), right: Math.max(0, -difference) }
-}
-
 // The order with a panel moved to the place of another: the others shift
 export const movedTo = (
   order: NormalPanel[],
