@@ -17,7 +17,9 @@ import {
   type LayoutMsg,
   type NormalPanel,
   TOP_BAR_FLOATING,
+  floatingSidesOf,
   growingPanel,
+  isFocused,
   shownPanels,
   sideOf,
 } from './layout'
@@ -54,17 +56,17 @@ const normalIconView = ({
   label,
 }: LayoutProps & { panel: NormalPanel; label: PanelLabel }) => {
   // In focus the reader always shows, and the others while they float
-  const shown = model.focused
-    ? panel === 'content' || model.floatingSides.includes(panel)
+  const shown = isFocused(model)
+    ? panel === 'content' || floatingSidesOf(model).includes(panel)
     : !model.hidden.includes(panel)
   return (
     <button
       key={panel}
       type='button'
-      draggable={!model.locked && !model.focused}
+      draggable={!model.locked && !isFocused(model)}
       aria-pressed={shown}
       // In focus it toggles a floating panel, so it is not a press outside
-      data-floating={model.focused ? '' : undefined}
+      data-floating={isFocused(model) ? '' : undefined}
       aria-label={label.label}
       title={`${shown ? 'Hide' : 'Show'} ${label.label}${model.locked ? '' : ' (drag to move it)'}`}
       onClick={() => dispatch({ _tag: 'TogglePanel', panel })}
@@ -88,7 +90,7 @@ const normalIconView = ({
         dispatch({ _tag: 'DragStart', panel })
       }}
       onDragOver={(event) => {
-        if (model.dragging !== null && model.dragging !== panel) {
+        if (model.dragging !== null && model.dragging.panel !== panel) {
           event.preventDefault()
         }
       }}
@@ -100,7 +102,7 @@ const normalIconView = ({
       className={clsx(
         ICON,
         iconState(shown),
-        model.dragging === panel && 'opacity-60',
+        model.dragging?.panel === panel && 'opacity-60',
       )}
     >
       {label.icon}
@@ -132,15 +134,15 @@ const lockView = ({ model, dispatch }: LayoutProps) => (
 const focusView = ({ model, dispatch }: LayoutProps) => (
   <button
     type='button'
-    aria-pressed={model.focused}
+    aria-pressed={isFocused(model)}
     aria-label='Focus on the reader'
     title={
-      model.focused
+      isFocused(model)
         ? 'Leave focus: the panels go back to their places'
         : 'Focus on the reader: the other panels float from their icons'
     }
     onClick={() => dispatch({ _tag: 'ToggleFocus' })}
-    className={clsx(ICON, iconState(model.focused))}
+    className={clsx(ICON, iconState(isFocused(model)))}
   >
     <IconFocusCentered size='1rem' />
   </button>
@@ -374,7 +376,7 @@ const dragHandleOf = (
 const focusedClassOf = (model: LayoutModel, panel: NormalPanel) =>
   panel === 'content'
     ? 'md:min-w-0 md:flex-1'
-    : model.floatingSides.includes(panel)
+    : floatingSidesOf(model).includes(panel)
       ? clsx(
           // The card of the other floating panels: it drops from its
           // icon, its edge under the edge of the icon
@@ -392,8 +394,10 @@ export const panelsView = ({
   render: (panel: NormalPanel, handle: DragHandle) => React.ReactNode
 }) => {
   // In focus the reader alone has a place, with no divider
-  const shown: NormalPanel[] = model.focused ? ['content'] : shownPanels(model)
-  const growing = model.focused ? 'content' : growingPanel(model)
+  const shown: NormalPanel[] = isFocused(model)
+    ? ['content']
+    : shownPanels(model)
+  const growing = isFocused(model) ? 'content' : growingPanel(model)
   return (
     <div
       className={clsx(
@@ -407,19 +411,15 @@ export const panelsView = ({
           <div key={panel} className='contents'>
             <section
               aria-label={panel}
-              style={
-                {
-                  '--panel-width': `${model.widths[panel]}rem`,
-                } as React.CSSProperties
-              }
+              style={{ '--panel-width': `${model.widths[panel]}rem` }}
               data-floating={
-                model.focused && model.floatingSides.includes(panel)
+                isFocused(model) && floatingSidesOf(model).includes(panel)
                   ? ''
                   : undefined
               }
               // Another panel dropped here takes this place
               onDragOver={(event) => {
-                if (model.dragging !== null && model.dragging !== panel) {
+                if (model.dragging !== null && model.dragging.panel !== panel) {
                   event.preventDefault()
                   dispatch({ _tag: 'DragOver', panel })
                 }
@@ -430,7 +430,7 @@ export const panelsView = ({
               }}
               className={clsx(
                 'relative flex min-h-0 min-w-0 flex-col',
-                model.focused
+                isFocused(model)
                   ? focusedClassOf(model, panel)
                   : clsx(
                       model.hidden.includes(panel) && 'md:hidden',
@@ -445,9 +445,9 @@ export const panelsView = ({
             >
               {render(
                 panel,
-                dragHandleOf(dispatch, panel, model.locked || model.focused),
+                dragHandleOf(dispatch, panel, model.locked || isFocused(model)),
               )}
-              {model.dragOver === panel && (
+              {model.dragging?.over === panel && (
                 <div
                   aria-hidden='true'
                   className='border-theme-text-muted bg-theme-hover/60 pointer-events-none absolute inset-1 z-10 rounded-lg border-2 border-dashed'
