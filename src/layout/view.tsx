@@ -119,11 +119,11 @@ const floatingIconView = ({
   </button>
 )
 
-// The top bar. On a desktop its icons follow the panels, with the buttons
-// that open a dialog before the floating panels: the icons of the
-// panels left of the content on the left, the content in the middle, those
-// right of it on the right, after the floating panels. On a phone it has a
-// back button, the name of the panel shown, and the floating panels
+// The top bar. On a desktop its icons follow the order of the panels: the
+// icons of the first panels on its left, the icon of the last panel at its
+// right end, after the buttons that open a dialog and the floating panels.
+// On a phone it has a back button, the name of the panel shown, and those
+// buttons
 export const topBarView = ({
   model,
   dispatch,
@@ -136,7 +136,8 @@ export const topBarView = ({
   // Buttons of the top bar that open a dialog (syncing), at its right end
   actions?: React.ReactNode
 }) => {
-  const middle = model.order.indexOf('content')
+  // The icons of every panel but the last on the left, the last on the right
+  const last = model.order.length - 1
   const icon = (panel: NormalPanel) =>
     normalIconView({ model, dispatch, panel, label: labels[panel] })
   const floating = TOP_BAR_FLOATING.map((panel) =>
@@ -146,16 +147,15 @@ export const topBarView = ({
     <header className='bg-theme-panel border-theme-line border-b px-2 py-1'>
       <nav
         aria-label='Panels'
-        className='grid grid-cols-[1fr_auto_1fr] items-center max-md:hidden'
+        className='flex items-center justify-between max-md:hidden'
       >
         <div className='flex items-center gap-1'>
-          {model.order.slice(0, middle).map(icon)}
+          {model.order.slice(0, last).map(icon)}
         </div>
-        <div className='flex items-center'>{icon('content')}</div>
         <div className='flex items-center justify-end gap-1'>
           {actions}
           {floating}
-          {model.order.slice(middle + 1).map(icon)}
+          {model.order.slice(last).map(icon)}
         </div>
       </nav>
       <div className='grid grid-cols-[1fr_auto_1fr] items-center md:hidden'>
