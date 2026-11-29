@@ -19,6 +19,7 @@ import {
   IconListDetails,
   IconLoader2,
   IconMinus,
+  IconPalette,
   IconPlus,
   IconRefresh,
   IconRss,
@@ -57,6 +58,12 @@ import {
   canShrink,
 } from './reading/reading'
 import { syncDialogContentView } from './sync/view'
+import {
+  type ColorScheme,
+  THEMES,
+  type ThemeMsg,
+  paletteOf,
+} from './theme/theme'
 import { type Model, type Msg, type Selection } from './type'
 import { feedOf, selectionTitle, unreadCount, visibleArticles } from './update'
 
@@ -73,6 +80,7 @@ const PANEL_LABELS: Record<NormalPanel, PanelLabel> = {
 
 const FLOATING_LABELS: Record<FloatingPanel, PanelLabel> = {
   reading: { label: 'Reading', icon: <IconTypography size='1rem' /> },
+  theme: { label: 'Theme', icon: <IconPalette size='1rem' /> },
   transfer: {
     label: 'Import and export',
     icon: <IconArrowsExchange size='1rem' />,
@@ -661,6 +669,66 @@ const readingView = ({ model, dispatch }: Props) => {
   )
 }
 
+// The color theme of the page: a tile for each theme, in its own colors
+// for the scheme on screen, and the scheme (auto follows the system)
+const themeView = ({ model, dispatch }: Props) => {
+  const send = (msg: ThemeMsg) => dispatch({ _tag: 'Theme', msg })
+  const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+  return (
+    <div className='flex flex-col gap-3'>
+      <div
+        role='radiogroup'
+        aria-label='Theme'
+        className='grid grid-cols-3 gap-2'
+      >
+        {THEMES.map((theme) => {
+          const palette = paletteOf(
+            { theme: theme.id, scheme: model.theme.scheme },
+            systemDark,
+          )
+          const picked = theme.id === model.theme.theme
+          return (
+            <button
+              key={theme.id}
+              type='button'
+              role='radio'
+              aria-checked={picked}
+              onClick={() => send({ _tag: 'SetTheme', theme: theme.id })}
+              style={{
+                backgroundColor: palette.bg,
+                color: palette['text-main'],
+                borderColor: picked ? palette.accent : palette.line,
+              }}
+              className={clsx(
+                'flex flex-col items-center gap-1 rounded-xl py-3',
+                picked ? 'border-2' : 'border',
+              )}
+            >
+              <span className='text-xl font-semibold'>Aa</span>
+              <span
+                className='text-xs'
+                style={{ color: palette['text-muted'] }}
+              >
+                {theme.name}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      {choiceView<ColorScheme>({
+        label: 'Appearance',
+        options: [
+          { value: 'auto', label: 'Auto' },
+          { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' },
+        ],
+        value: model.theme.scheme,
+        onChoose: (scheme) => send({ _tag: 'SetScheme', scheme }),
+      })}
+    </div>
+  )
+}
+
 const transferView = ({ model, dispatch }: Props) => (
   <div className='flex flex-col gap-2'>
     <p className='text-theme-text-muted text-xs'>
@@ -877,7 +945,10 @@ export const appView = ({ model, dispatch }: Props) => {
         {floatingView({
           model: model.layout,
           labels: FLOATING_LABELS,
-          render: () => transferView({ model, dispatch }),
+          render: (panel) =>
+            panel === 'theme'
+              ? themeView({ model, dispatch })
+              : transferView({ model, dispatch }),
         })}
       </div>
       {dialogOf({ model, dispatch })}

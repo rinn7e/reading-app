@@ -12,9 +12,11 @@
   preferredstrategy: pseudoelements;
 }
 
-/* Light theme. The dark theme below follows the system setting */
+/* The colors of the page. The theme writes its palette over these
+   (`injectTheme` in `src/theme/theme.ts`) before the page shows; these
+   are the light palette of the Plain theme, for the moment before */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --color-bg: #ffffff;
   --color-panel: #fafafa;
   --color-line: #ececec;
@@ -23,22 +25,7 @@
   --color-text-muted: #59636e;
   --color-accent: #1f2328;
   --color-danger: #b42318;
-  /* Links: blue, so they stand apart from text and the sentence guide */
   --color-link: #0969da;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #111317;
-    --color-panel: #16191e;
-    --color-line: #262a31;
-    --color-hover: #1f232a;
-    --color-text-main: #e6e8eb;
-    --color-text-muted: #9aa3ad;
-    --color-accent: #e6e8eb;
-    --color-danger: #f97066;
-    --color-link: #58a6ff;
-  }
 }
 
 /* The colors as Tailwind utilities (`bg-theme-bg`, `text-theme-text-muted`) */

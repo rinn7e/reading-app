@@ -35,6 +35,12 @@ import {
 } from './reading/reading'
 import { loadAll, removeFeed, saveChanges } from './storage/db'
 import { type SyncModel, initSync, syncUpdate } from './sync/sync'
+import {
+  DEFAULT_THEME,
+  type ThemeModel,
+  loadTheme,
+  themeUpdate,
+} from './theme/theme'
 import { type Model, type Msg, type Selection } from './type'
 
 // A feed is read again from the web when the page opens, once it is older
@@ -47,10 +53,12 @@ export const modelWith = (
   layout: LayoutModel,
   reading: Reading = DEFAULT_READING,
   sync: SyncModel = { _tag: 'Off', joinKey: '', joinError: null },
+  theme: ThemeModel = DEFAULT_THEME,
 ): Model => ({
   layout,
   reading,
   sync,
+  theme,
   load: { _tag: 'Loading' },
   feeds: [],
   articles: [],
@@ -65,7 +73,7 @@ export const modelWith = (
 })
 
 export const init = (): [Model, Cmd<Msg>] => [
-  modelWith(initLayout(), initReading(), initSync()),
+  modelWith(initLayout(), initReading(), initSync(), loadTheme()),
   loadCmd(),
 ]
 
@@ -383,6 +391,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [
         { ...model, reading },
         cmd.map((readingMsg): Msg => ({ _tag: 'Reading', msg: readingMsg })),
+      ]
+    }
+    case 'Theme': {
+      const [theme, cmd] = themeUpdate(msg.msg, model.theme)
+      return [
+        { ...model, theme },
+        cmd.map((themeMsg): Msg => ({ _tag: 'Theme', msg: themeMsg })),
       ]
     }
     case 'Sync': {

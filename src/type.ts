@@ -9,6 +9,7 @@ import { type LayoutModel, type LayoutMsg } from './layout/layout'
 import { type Reading, type ReadingMsg } from './reading/reading'
 import { type Stored } from './storage/db'
 import { type SyncModel, type SyncMsg } from './sync/sync'
+import { type ThemeModel, type ThemeMsg } from './theme/theme'
 
 // Which articles are on screen
 export type Selection =
@@ -32,6 +33,8 @@ export interface Model {
   reading: Reading
   // Syncing between devices
   sync: SyncModel
+  // The colors of the page
+  theme: ThemeModel
   // Reading the feeds kept on this device
   load: Load
   feeds: Feed[]
@@ -65,6 +68,7 @@ export type Msg =
   | { _tag: 'Layout'; msg: LayoutMsg }
   | { _tag: 'Reading'; msg: ReadingMsg }
   | { _tag: 'Sync'; msg: SyncMsg }
+  | { _tag: 'Theme'; msg: ThemeMsg }
   // An article shown in the content panel: it is read
   | { _tag: 'SelectArticle'; id: string }
   // The whole article to the clipboard

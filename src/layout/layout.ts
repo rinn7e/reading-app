@@ -12,7 +12,8 @@ import { Cmd, Task } from 'tea-cup-fp'
 //   On a desktop the user shows, hides and reorders them from the top bar,
 //   and the layout is kept on this device.
 // - Floating panels float over the page, anchored left, in the middle or
-//   right, shown and hidden from the top bar (import and export), or from
+//   right, shown and hidden from the top bar (the theme, import and
+//   export), or from
 //   the header of the panel they belong to (the settings of the reader).
 // A short task of a panel (adding a feed) is a dialog instead, opened from
 // the panel.
@@ -26,21 +27,22 @@ export const NormalPanelCodec = t.union([
 ])
 export type NormalPanel = t.TypeOf<typeof NormalPanelCodec>
 
-export type FloatingPanel = 'reading' | 'transfer'
+export type FloatingPanel = 'reading' | 'theme' | 'transfer'
 
 export type Anchor = 'left' | 'middle' | 'right'
 
 // Where each floating panel floats
 export const FLOATING_ANCHOR: Record<FloatingPanel, Anchor> = {
   reading: 'middle',
+  theme: 'middle',
   transfer: 'right',
 }
 
-export const FLOATING_PANELS: FloatingPanel[] = ['reading', 'transfer']
+export const FLOATING_PANELS: FloatingPanel[] = ['reading', 'theme', 'transfer']
 
 // The floating panels the top bar shows and hides; the others belong to a
 // panel, which opens them from its header (the settings of the reader)
-export const TOP_BAR_FLOATING: FloatingPanel[] = ['transfer']
+export const TOP_BAR_FLOATING: FloatingPanel[] = ['theme', 'transfer']
 
 // The order of the panels on a phone, and their default order on a desktop
 export const NORMAL_PANELS: NormalPanel[] = ['feeds', 'articles', 'content']
