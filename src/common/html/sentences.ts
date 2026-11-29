@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
-// One sentence per line in the reader: a line break after the end of each
-// sentence of an article, so the eye sees at a glance where a sentence
-// starts and ends. A paragraph keeps a wider gap (`.sentence-lines` in
-// `index.css`), so a sentence and a paragraph stay apart. Code is left as
-// it is
+// One sentence per line in the reader: in a paragraph each sentence starts
+// a line of its own behind a dash (`.sentence-mark`, hanging in the margin),
+// so the eye sees at a glance where a sentence starts and ends, and
+// paragraphs keep a wider gap (`.sentence-lines` in `index.css`). Outside a
+// paragraph a sentence only starts a new line. Code is left as it is
 
 // The end of a sentence: its stop, any closing quote or bracket, then the
 // space before the next sentence, which starts with a capital, a digit or an
@@ -28,7 +28,19 @@ export const splitSentences = (text: string): string[] => {
   return parts
 }
 
-// The HTML with a line break after each sentence that another follows
+const markOf = (doc: Document) => {
+  const mark = doc.createElement('span')
+  mark.className = 'sentence-mark'
+  mark.setAttribute('aria-hidden', 'true')
+  mark.textContent = '–'
+  return mark
+}
+
+const inParagraph = (node: Node) =>
+  (node.parentElement?.closest('p') ?? null) !== null
+
+// The HTML with each sentence that another follows on a line of its own,
+// and in a paragraph each sentence behind a dash
 export const breakSentences = (html: string): string => {
   const doc = new DOMParser().parseFromString(
     `<body>${html}</body>`,
@@ -50,9 +62,18 @@ export const breakSentences = (html: string): string => {
         fragment.append(index === 0 ? part : part.replace(/^\s+/, ''))
         if (index < parts.length - 1) {
           fragment.append(doc.createElement('br'))
+          if (inParagraph(text)) {
+            fragment.append(markOf(doc))
+          }
         }
       })
       text.replaceWith(fragment)
+    }
+  }
+  // The first sentence of each paragraph gets its dash too
+  for (const paragraph of Array.from(doc.body.querySelectorAll('p'))) {
+    if ((paragraph.textContent ?? '').trim() !== '') {
+      paragraph.prepend(markOf(doc))
     }
   }
   return doc.body.innerHTML

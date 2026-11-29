@@ -21,21 +21,25 @@ describe('one sentence per line', () => {
     ])
   })
 
-  it('breaks the line after each sentence, the space giving way', () => {
+  it('puts each sentence of a paragraph on its own line, behind a dash', () => {
     expect(breakSentences('<p>One. Two. Three.</p>')).toBe(
-      '<p>One.<br>Two.<br>Three.</p>',
+      '<p><span class="sentence-mark" aria-hidden="true">–</span>One.<br><span class="sentence-mark" aria-hidden="true">–</span>Two.<br><span class="sentence-mark" aria-hidden="true">–</span>Three.</p>',
     )
   })
 
   it('keeps a sentence whole across its italics and links', () => {
     expect(
       breakSentences('<p>One. Two <em>has italics</em> in it. Three.</p>'),
-    ).toBe('<p>One.<br>Two <em>has italics</em> in it.<br>Three.</p>')
+    ).toBe(
+      '<p><span class="sentence-mark" aria-hidden="true">–</span>One.<br><span class="sentence-mark" aria-hidden="true">–</span>Two <em>has italics</em> in it.<br><span class="sentence-mark" aria-hidden="true">–</span>Three.</p>',
+    )
   })
 
-  it('leaves the paragraphs and code as they are', () => {
-    expect(breakSentences('<p>A. B.</p><p>C.</p><pre>x. Y.</pre>')).toBe(
-      '<p>A.<br>B.</p><p>C.</p><pre>x. Y.</pre>',
+  it('gives each paragraph its dashes, lines alone outside one, code as it is', () => {
+    expect(
+      breakSentences('<p>A. B.</p><p>C.</p><li>D. E.</li><pre>x. Y.</pre>'),
+    ).toBe(
+      '<p><span class="sentence-mark" aria-hidden="true">–</span>A.<br><span class="sentence-mark" aria-hidden="true">–</span>B.</p><p><span class="sentence-mark" aria-hidden="true">–</span>C.</p><li>D.<br>E.</li><pre>x. Y.</pre>',
     )
   })
 })

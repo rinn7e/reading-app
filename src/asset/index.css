@@ -95,10 +95,23 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-/* One sentence per line: a paragraph gets a wider gap than the line
-   break between its sentences, so a new paragraph stays plain to see */
+/* One sentence per line: each sentence of a paragraph behind a dash that
+   hangs in the margin, so a long sentence wraps under its own words; a
+   paragraph gets a wide gap, so a new paragraph stays plain to see */
 .article-content.sentence-lines > * + * {
-  margin-top: 1.75em;
+  margin-top: 2.25em;
+}
+
+.article-content.sentence-lines p {
+  padding-left: 1.25em;
+}
+
+.sentence-mark {
+  display: inline-block;
+  width: 1.25em;
+  margin-left: -1.25em;
+  color: var(--color-text-muted);
+  user-select: none;
 }
 
 /* The title of the article follows the size of its text */
