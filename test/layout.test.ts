@@ -172,11 +172,10 @@ describe('the lock', () => {
 })
 
 describe('focus', () => {
-  it('keeps the width of the reader and the layout, and leaves as it came', () => {
+  it('keeps every panel in place, and leaves as it came', () => {
     const themed = step(base, { _tag: 'ToggleFloating', panel: 'theme' })
-    const focused = step(themed, { _tag: 'ToggleFocus', width: 52.5 })
+    const focused = step(themed, { _tag: 'ToggleFocus' })
     expect(focused.focused).toBe(true)
-    expect(focused.focusWidth).toBe(52.5)
     expect(focused.floating).toEqual([])
     expect(focused.order).toEqual(base.order)
     expect(focused.widths).toEqual(base.widths)

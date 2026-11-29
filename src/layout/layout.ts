@@ -21,8 +21,8 @@ import { Cmd, Task } from 'tea-cup-fp'
 // feeds to the articles to the content (`phoneView`).
 // A locked layout (`locked`) keeps its order and widths: no panel is
 // dragged to another place or resized until it is unlocked.
-// Focus (`focused`) shows the reader alone, at the width it had (`focusWidth`),
-// in the middle of the page: the other panels leave the page
+// Focus (`focused`) hides everything but the reader, in place: the other
+// panels keep their room, so the reader neither moves nor changes size
 
 export const NormalPanelCodec = t.union([
   t.literal('feeds'),
@@ -88,8 +88,6 @@ export interface LayoutModel {
   locked: boolean
   // Whether only the reader shows; not kept, a visit starts unfocused
   focused: boolean
-  // The width of the reader when focus started, in rem: it keeps it
-  focusWidth: number
   // The panel being dragged, by its header or its icon in the top bar, to
   // move it, and the panel it is over
   dragging: NormalPanel | null
@@ -113,8 +111,7 @@ export interface Resizing {
 export type LayoutMsg =
   | { _tag: 'TogglePanel'; panel: NormalPanel }
   | { _tag: 'ToggleLock' }
-  // With the width of the reader, in rem, to focus on it
-  | { _tag: 'ToggleFocus'; width?: number }
+  | { _tag: 'ToggleFocus' }
   | { _tag: 'ToggleFloating'; panel: FloatingPanel }
   // Escape: the floating panel on top closes
   | { _tag: 'CloseTopFloating' }
@@ -176,7 +173,6 @@ export const layoutWith = (stored: StoredLayout | null): LayoutModel => ({
   widths: stored?.widths ?? DEFAULT_WIDTHS,
   locked: stored?.locked ?? false,
   focused: false,
-  focusWidth: DEFAULT_WIDTHS.content,
   floating: [],
   dragging: null,
   dragOver: null,
@@ -267,7 +263,6 @@ export const layoutUpdate = (
             {
               ...model,
               focused: !model.focused,
-              focusWidth: msg.width ?? model.focusWidth,
               // The floating panels of the top bar go with its icons
               floating: model.floating.filter(
                 (panel) => !TOP_BAR_FLOATING.includes(panel),
