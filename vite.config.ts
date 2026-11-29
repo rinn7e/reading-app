@@ -4,6 +4,8 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { type Plugin, defineConfig } from 'vite'
 
+import { handleSync, memoryStore } from './worker/sync'
+
 // While developing, the dev server answers `/proxy?url=...` itself, the way
 // the Cloudflare Worker of `worker/` does once deployed: most feeds send no
 // CORS header, so a page cannot read them directly. Local only
@@ -39,16 +41,60 @@ const devProxy = (): Plugin => ({
   },
 })
 
+// While developing, the dev server is the sync server too, under `/sync/`,
+// with the handler of the Worker and its boxes kept in memory (gone on a
+// restart). Local only
+const devSync = (): Plugin => ({
+  name: 'dev-sync',
+  configureServer(server) {
+    const store = memoryStore()
+    server.middlewares.use('/sync', async (req, res) => {
+      const chunks: Buffer[] = []
+      for await (const chunk of req) {
+        chunks.push(chunk as Buffer)
+      }
+      const headers = new Headers()
+      for (const [name, value] of Object.entries(req.headers)) {
+        if (typeof value === 'string') {
+          headers.set(name, value)
+        }
+      }
+      const request = new Request(`http://localhost/sync${req.url ?? ''}`, {
+        method: req.method ?? 'GET',
+        headers,
+        ...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
+      })
+      const response = await handleSync(
+        request,
+        new URL(request.url).pathname.replace(/^\/sync\//, ''),
+        store,
+        Date.now(),
+      )
+      res.statusCode = response.status
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(await response.text())
+    })
+  },
+})
+
 export default defineConfig({
   // Relative paths, so the build works under the subpath of a GitHub Pages
   // site (`<owner>.github.io/<repo>/`)
   base: './',
-  plugins: [react(), tailwindcss(), devProxy()],
+  plugins: [react(), tailwindcss(), devProxy(), devSync()],
   define: {
     // The proxy for the feeds a page cannot read directly: the deployed
     // Worker in a build (`VITE_PROXY_URL`), the dev server while developing
     'import.meta.env.VITE_PROXY_URL': JSON.stringify(
       process.env.VITE_PROXY_URL ?? '/proxy',
+    ),
+    // The sync server: `/sync` of the deployed Worker in a build, or
+    // `VITE_SYNC_URL`; the dev server while developing
+    'import.meta.env.VITE_SYNC_URL': JSON.stringify(
+      process.env.VITE_SYNC_URL ??
+        (process.env.VITE_PROXY_URL === undefined
+          ? '/sync'
+          : `${process.env.VITE_PROXY_URL.replace(/\/$/, '')}/sync`),
     ),
   },
   test: {

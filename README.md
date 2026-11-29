@@ -14,7 +14,11 @@ A free RSS reader that runs in your browser. Your feeds and what you have read s
 - **Move your feeds**: import an OPML file from another reader (NetNewsWire: File, Export Subscriptions) and export yours.
 - **Safe with feeds written by strangers**: titles and summaries are shown as plain text, the content of an article only through DOMPurify, and only http and https links are kept.
 
-Syncing between devices has its interface (the Sync button of the top bar: a sync key of 6 words, turned on, shown, copied or joined, and Google Drive), but nothing is synced yet: the sync server and Google Drive come next, with the encryption of what is synced.
+- **Sync, with no account**: the Sync button of the top bar makes a sync key of 6 words (from the word list of the EFF). Type it on another device to share your feeds and what you have read. Everything is encrypted on the device with the key before it leaves, so the sync server only keeps a sealed box it cannot open, and nobody can recover a lost key. Syncing runs a moment after each change, every few minutes, and when the page comes back. Google Drive, the other way to sync, is not set up yet.
+
+## How sync works
+
+The words of the key go through PBKDF2 (on the device) to give three things: the key that encrypts what is synced (AES-GCM, after gzip), a write token, and the address of the box on the server, which is the SHA-256 of the token. So the server can check that a writer has the key without keeping anything secret, and never sees the key itself. What is synced is a snapshot: the feeds followed and removed, and when each article was marked read or unread (not the articles: each device reads the feeds from the web). Two snapshots merge with nothing to settle, the later change winning; a write that lost a race to another device is refused by version, merged with the other one, and sent again. The server is the same Cloudflare Worker as the proxy, with its boxes in D1; while developing, the dev server plays it, its boxes in memory.
 
 ## Why a proxy
 
@@ -40,11 +44,12 @@ pnpm test
 
 ## Deploying
 
-1. The proxy: `pnpm dlx wrangler deploy --config worker/wrangler.toml`, with the sites of the reader in `ALLOWED_ORIGINS`. Add a rate limiting rule for the Worker in the Cloudflare dashboard.
-2. The site: build with `VITE_PROXY_URL=https://<worker>.<account>.workers.dev pnpm run build`, and publish `dist/` on GitHub Pages.
+1. The sync database: `pnpm dlx wrangler d1 create rss-reader-sync`, put its id in the `[[d1_databases]]` part of `worker/wrangler.toml` (and uncomment it), then create its table with `pnpm dlx wrangler d1 execute rss-reader-sync --remote --file worker/schema.sql`. Without it the proxy still works, and sync answers that it is not set up.
+2. The proxy and sync server: `pnpm dlx wrangler deploy --config worker/wrangler.toml`, with the sites of the reader in `ALLOWED_ORIGINS`. Add a rate limiting rule for the Worker in the Cloudflare dashboard.
+3. The site: build with `VITE_PROXY_URL=https://<worker>.<account>.workers.dev pnpm run build` (sync goes to `<that>/sync`, or set `VITE_SYNC_URL`), and publish `dist/` on GitHub Pages.
 
 GitHub Pages serves a private repository only on a paid plan, and every project site of one account shares the origin `<account>.github.io` (and so its storage): a GitHub organization of its own gives the reader its own origin for free.
 
 ## License
 
-[GPL-3.0](LICENSE)
+[GPL-3.0](LICENSE). The words of the sync key are the large word list of the [Electronic Frontier Foundation](https://www.eff.org/dice), under CC BY 3.0 US.

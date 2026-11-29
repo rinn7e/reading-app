@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: GPL-3.0-only
  */
-import { Cmd, Task } from 'tea-cup-fp'
+import { Cmd, Task, Time } from 'tea-cup-fp'
 
 import {
   type LoadedFeed,
@@ -34,7 +34,18 @@ import {
   readingUpdate,
 } from './reading/reading'
 import { loadAll, removeFeed, saveChanges } from './storage/db'
-import { type SyncModel, initSync, syncUpdate } from './sync/sync'
+import { pullSnapshot, pushSnapshot } from './sync/remote'
+import {
+  EMPTY_SNAPSHOT,
+  type FeedRemoval,
+  type ReadMark,
+  type Snapshot,
+  changesOf,
+  mergeSnapshots,
+  sameSnapshot,
+  snapshotOf,
+} from './sync/snapshot'
+import { type SyncModel, type SyncMsg, initSync, syncUpdate } from './sync/sync'
 import {
   DEFAULT_THEME,
   type ThemeModel,
@@ -48,6 +59,13 @@ import { type Model, type Msg, type Selection } from './type'
 export const STALE_MS = 15 * 60 * 1000
 // The articles kept per feed, the newest; older ones are dropped
 export const MAX_ARTICLES_PER_FEED = 200
+// A sync starts this long after the last change, so a burst of changes
+// (reading one article after another) makes one sync
+export const SYNC_DELAY_MS = 15 * 1000
+// Now and then, and when the page comes back, a sync brings the changes of
+// the other devices, unless one ran this recently
+export const SYNC_EVERY_MS = 5 * 60 * 1000
+export const SYNC_FRESH_MS = 60 * 1000
 
 export const modelWith = (
   layout: LayoutModel,
@@ -70,6 +88,9 @@ export const modelWith = (
   adding: { _tag: 'Idle' },
   fetching: [],
   notice: null,
+  readMarks: {},
+  feedRemovals: {},
+  syncSeq: 0,
 })
 
 export const init = (): [Model, Cmd<Msg>] => [
@@ -125,6 +146,8 @@ export const mergeFetched = (
   feedUrl: string,
   items: ParsedItem[],
   now: number,
+  // Marks synced from another device: a new article read there is read
+  readMarks: Record<string, ReadMark> = {},
 ): { articles: Article[]; changed: Article[]; removedIds: string[] } => {
   const known = new Map(
     articles
@@ -144,7 +167,7 @@ export const mergeFetched = (
       content: item.content,
       published: item.published,
       fetchedAt: before?.fetchedAt ?? now,
-      read: before?.read ?? false,
+      read: before?.read ?? readMarks[id]?.read ?? false,
     })
   }
   const merged = [...new Map([...known, ...fetched]).values()].sort(newestFirst)
@@ -206,7 +229,13 @@ const applyFetched = (
     lastFetchedAt: at,
     error: null,
   }
-  const merged = mergeFetched(model.articles, feed.url, loaded.feed.items, at)
+  const merged = mergeFetched(
+    model.articles,
+    feed.url,
+    loaded.feed.items,
+    at,
+    model.readMarks,
+  )
   const exists = model.feeds.some((known) => known.url === feed.url)
   return [
     {
@@ -235,6 +264,138 @@ const startFetching = (model: Model, urls: string[]): [Model, Cmd<Msg>] => {
   ]
 }
 
+// --- Sync
+
+const syncStep = (model: Model, msg: SyncMsg): Model => ({
+  ...model,
+  sync: syncUpdate(msg, model.sync)[0],
+})
+
+// A change to sync: the sync starts once no other change came for a while
+const syncSoon = ([model, cmd]: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] => {
+  if (model.sync._tag !== 'KeyOn') {
+    return [model, cmd]
+  }
+  const seq = model.syncSeq + 1
+  return [
+    { ...model, syncSeq: seq },
+    Cmd.batch([
+      cmd,
+      Task.perform(Time.in(SYNC_DELAY_MS), (): Msg => ({
+        _tag: 'SyncDue',
+        seq,
+      })),
+    ]),
+  ]
+}
+
+// Starts a sync, or asks for one more after the one running
+const startSync = (model: Model): [Model, Cmd<Msg>] => {
+  if (model.sync._tag !== 'KeyOn' || model.load._tag !== 'Ready') {
+    return [model, Cmd.none()]
+  }
+  if (model.sync.status._tag === 'Syncing') {
+    return [syncStep(model, { _tag: 'SyncQueued' }), Cmd.none()]
+  }
+  return [syncStep(model, { _tag: 'SyncStarted' }), pullCmd(model.sync.key)]
+}
+
+// The snapshot of this device
+export const localSnapshot = (model: Model): Snapshot =>
+  snapshotOf(
+    model.feeds,
+    Object.entries(model.feedRemovals).map(([url, at]) => ({ url, at })),
+    Object.values(model.readMarks),
+  )
+
+// A merged snapshot made true on this device: the feeds followed elsewhere
+// are added and read from the web, the ones removed elsewhere removed, and
+// the marks applied to the articles here
+export const applySnapshot = (
+  model: Model,
+  snapshot: Snapshot,
+): [Model, Cmd<Msg>] => {
+  const changes = changesOf(snapshot, model.feeds)
+  const removedUrls = new Set(changes.removed.map((removal) => removal.url))
+  const readMarks = Object.fromEntries(
+    changes.marks.map((mark) => [mark.id, mark]),
+  )
+  const feedRemovals = Object.fromEntries(
+    changes.removals.map((removal) => [removal.url, removal.at]),
+  )
+  const changedArticles: Article[] = []
+  const articles = model.articles
+    .filter((article) => !removedUrls.has(article.feedUrl))
+    .map((article) => {
+      const mark = readMarks[article.id]
+      if (mark === undefined || mark.read === article.read) {
+        return article
+      }
+      const next = { ...article, read: mark.read }
+      changedArticles.push(next)
+      return next
+    })
+  const newMarks = changes.marks.filter((mark) => {
+    const before = model.readMarks[mark.id]
+    return before === undefined || before.at !== mark.at
+  })
+  const newRemovals = changes.removals.filter(
+    (removal) => model.feedRemovals[removal.url] !== removal.at,
+  )
+  const selectedGone =
+    model.selection._tag === 'Feed' && removedUrls.has(model.selection.url)
+  const [fetched, fetchCmd] = startFetching(
+    {
+      ...model,
+      feeds: [
+        ...model.feeds.filter((feed) => !removedUrls.has(feed.url)),
+        ...changes.added,
+      ].sort((a, b) => a.title.localeCompare(b.title)),
+      articles,
+      readMarks,
+      feedRemovals,
+      selection: selectedGone ? { _tag: 'All' } : model.selection,
+      selectedArticle:
+        model.articles.find((a) => a.id === model.selectedArticle) !==
+          undefined &&
+        removedUrls.has(
+          model.articles.find((a) => a.id === model.selectedArticle)?.feedUrl ??
+            '',
+        )
+          ? null
+          : model.selectedArticle,
+    },
+    changes.added.map((feed) => feed.url),
+  )
+  const anythingToSave =
+    changes.added.length > 0 ||
+    changedArticles.length > 0 ||
+    newMarks.length > 0 ||
+    newRemovals.length > 0
+  return [
+    fetched,
+    Cmd.batch([
+      anythingToSave
+        ? saveCmd({
+            feeds: changes.added,
+            articles: changedArticles,
+            readMarks: newMarks,
+            feedRemovals: newRemovals,
+          })
+        : Cmd.none(),
+      ...changes.removed.map((removal) => removeFeedCmd(removal.url)),
+      fetchCmd,
+    ]),
+  ]
+}
+
+// A sync over: another one follows if something changed meanwhile
+const syncFinished = (model: Model, at: number): [Model, Cmd<Msg>] => {
+  const queued = model.sync._tag === 'KeyOn' && model.sync.again
+  const done = syncStep(model, { _tag: 'SyncSucceeded', at })
+  return queued ? startSync(done) : [done, Cmd.none()]
+}
+
 export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
   switch (msg._tag) {
     case 'Loaded': {
@@ -244,11 +405,20 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         load: { _tag: 'Ready' as const },
         feeds: msg.stored.feeds.sort((a, b) => a.title.localeCompare(b.title)),
         articles: msg.stored.articles,
+        readMarks: Object.fromEntries(
+          msg.stored.readMarks.map((mark) => [mark.id, mark]),
+        ),
+        feedRemovals: Object.fromEntries(
+          msg.stored.feedRemovals.map((removal) => [removal.url, removal.at]),
+        ),
       }
-      return startFetching(
+      const [fetching, fetchCmd] = startFetching(
         loaded,
         loaded.feeds.filter((feed) => isStale(feed, msg.at)).map((f) => f.url),
       )
+      // With sync on, the changes of the other devices come in
+      const [synced, syncCmd] = startSync(fetching)
+      return [synced, Cmd.batch([fetchCmd, syncCmd])]
     }
     case 'LoadFailed':
       return [
@@ -302,7 +472,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         error: null,
       }
       const [next, cmd] = applyFetched(model, feed, msg.loaded, msg.at)
-      return [
+      return syncSoon([
         {
           ...next,
           feeds: [...next.feeds].sort((a, b) => a.title.localeCompare(b.title)),
@@ -317,7 +487,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           )[0],
         },
         cmd,
-      ]
+      ])
     }
     case 'AddFailed':
       return [
@@ -385,7 +555,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         shown.layout.focused
           ? layoutStep(shown, { _tag: 'CloseAllFloating' })
           : shown,
-        saveCmd({ articles: changed }),
+        saveReadCmd(changed),
       ]
     }
     case 'Layout': {
@@ -411,10 +581,17 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'Sync': {
       const [sync, cmd] = syncUpdate(msg.msg, model.sync)
-      return [
-        { ...model, sync },
-        cmd.map((syncMsg): Msg => ({ _tag: 'Sync', msg: syncMsg })),
-      ]
+      const childCmd = cmd.map((syncMsg): Msg => ({
+        _tag: 'Sync',
+        msg: syncMsg,
+      }))
+      // A key just turned on or joined: the first sync merges this device
+      // with what the key holds already
+      if (model.sync._tag === 'Off' && sync._tag === 'KeyOn') {
+        const [started, syncCmd] = startSync({ ...model, sync })
+        return [started, Cmd.batch([childCmd, syncCmd])]
+      }
+      return [{ ...model, sync }, childCmd]
     }
     case 'CopyArticle': {
       const article = model.articles.find((a) => a.id === msg.id)
@@ -451,7 +628,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         (article) => article.id === msg.id,
         (article) => !article.read,
       )
-      return [next, saveCmd({ articles: changed })]
+      return [next, saveReadCmd(changed)]
     }
     case 'MarkAllRead': {
       const ids = new Set(visibleArticles(model).map((article) => article.id))
@@ -460,7 +637,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         (article) => ids.has(article.id),
         () => true,
       )
-      return [next, saveCmd({ articles: changed })]
+      return [next, saveReadCmd(changed)]
     }
     case 'RemoveFeed':
       return [
@@ -481,7 +658,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
               : model.selectedArticle,
           dialog: null,
         },
-        removeCmd(msg.url),
+        removeAndStampCmd(msg.url),
       ]
     case 'ImportOpml':
       return [model, readOpmlCmd(msg.file)]
@@ -510,7 +687,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         },
         added.map((feed) => feed.url),
       )
-      return [next, Cmd.batch([saveCmd({ feeds: added }), fetchCmd])]
+      return syncSoon([next, Cmd.batch([saveCmd({ feeds: added }), fetchCmd])])
     }
     case 'ExportOpml':
       return [model, exportCmd(model.feeds)]
@@ -518,6 +695,77 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [{ ...model, notice: msg.error }, Cmd.none()]
     case 'CloseNotice':
       return [{ ...model, notice: null }, Cmd.none()]
+    case 'ReadStamped':
+      return syncSoon([
+        {
+          ...model,
+          readMarks: {
+            ...model.readMarks,
+            ...Object.fromEntries(msg.marks.map((mark) => [mark.id, mark])),
+          },
+        },
+        Cmd.none(),
+      ])
+    case 'FeedRemovalStamped':
+      return syncSoon([
+        {
+          ...model,
+          feedRemovals: {
+            ...model.feedRemovals,
+            [msg.removal.url]: msg.removal.at,
+          },
+        },
+        Cmd.none(),
+      ])
+    case 'SyncDue':
+      return msg.seq === model.syncSeq ? startSync(model) : [model, Cmd.none()]
+    case 'SyncNow':
+      return startSync(model)
+    case 'SyncTick': {
+      const status = model.sync._tag === 'KeyOn' ? model.sync.status : null
+      const fresh =
+        status?._tag === 'Synced' && msg.at - status.at < SYNC_FRESH_MS
+      return fresh || status?._tag === 'Syncing'
+        ? [model, Cmd.none()]
+        : startSync(model)
+    }
+    case 'SyncPulled': {
+      if (model.sync._tag !== 'KeyOn') {
+        return [model, Cmd.none()]
+      }
+      const remote = msg.pulled.snapshot
+      const merged = mergeSnapshots(
+        localSnapshot(model),
+        remote ?? EMPTY_SNAPSHOT,
+        msg.at,
+      )
+      const [applied, applyCmd] = applySnapshot(model, merged)
+      // Nothing new for the server: the sync is over
+      if (remote !== null && sameSnapshot(merged, remote)) {
+        const [finished, finishCmd] = syncFinished(applied, msg.at)
+        return [finished, Cmd.batch([applyCmd, finishCmd])]
+      }
+      return [
+        applied,
+        Cmd.batch([
+          applyCmd,
+          pushCmd(model.sync.key, merged, msg.pulled.version),
+        ]),
+      ]
+    }
+    case 'SyncPushed':
+      if (model.sync._tag !== 'KeyOn') {
+        return [model, Cmd.none()]
+      }
+      // Another device wrote first: merge with what it wrote, and try again
+      return msg.pushed._tag === 'Conflict'
+        ? [model, pullCmd(model.sync.key)]
+        : syncFinished(model, msg.at)
+    case 'SyncRunFailed':
+      return [
+        syncStep(model, { _tag: 'SyncFailed', error: msg.error }),
+        Cmd.none(),
+      ]
     case 'NoOp':
       return [model, Cmd.none()]
   }
@@ -575,11 +823,92 @@ const saveCmd = (changes: Parameters<typeof saveChanges>[0]): Cmd<Msg> =>
     doneOrFailed('Could not save on this device'),
   )
 
-const removeCmd = (url: string): Cmd<Msg> =>
+// Saves articles marked read or unread, with when, for sync
+const saveReadCmd = (changed: Article[]): Cmd<Msg> =>
+  changed.length === 0
+    ? Cmd.none()
+    : Task.attempt(
+        Task.fromPromise(async () => {
+          const at = Date.now()
+          const marks = changed.map((article): ReadMark => ({
+            id: article.id,
+            read: article.read,
+            at,
+          }))
+          await saveChanges({ articles: changed, readMarks: marks })
+          return marks
+        }),
+        (result) =>
+          result.match<Msg>(
+            (marks) => ({ _tag: 'ReadStamped', marks }),
+            (error: unknown) => ({
+              _tag: 'Failed',
+              error: `Could not save on this device (${errorText(error)})`,
+            }),
+          ),
+      )
+
+// Removes a feed removed elsewhere (sync keeps the removal itself)
+const removeFeedCmd = (url: string): Cmd<Msg> =>
   Task.attempt(
     Task.fromPromise(() => removeFeed(url)),
     doneOrFailed('Could not remove the feed'),
   )
+
+// Removes a feed removed here, and keeps when, for sync
+const removeAndStampCmd = (url: string): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(async () => {
+      await removeFeed(url)
+      const removal: FeedRemoval = { url, at: Date.now() }
+      await saveChanges({ feedRemovals: [removal] })
+      return removal
+    }),
+    (result) =>
+      result.match<Msg>(
+        (removal) => ({ _tag: 'FeedRemovalStamped', removal }),
+        (error: unknown) => ({
+          _tag: 'Failed',
+          error: `Could not remove the feed (${errorText(error)})`,
+        }),
+      ),
+  )
+
+const SYNC_URL = import.meta.env.VITE_SYNC_URL
+
+const pullCmd = (key: string): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(() => pullSnapshot(SYNC_URL, key)),
+    (result) =>
+      result.match<Msg>(
+        (pulled) => ({ _tag: 'SyncPulled', pulled, at: Date.now() }),
+        (error: unknown) => ({
+          _tag: 'SyncRunFailed',
+          error: syncError(error),
+        }),
+      ),
+  )
+
+const pushCmd = (
+  key: string,
+  snapshot: Snapshot,
+  version: number | null,
+): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(() => pushSnapshot(SYNC_URL, key, snapshot, version)),
+    (result) =>
+      result.match<Msg>(
+        (pushed) => ({ _tag: 'SyncPushed', pushed, at: Date.now() }),
+        (error: unknown) => ({
+          _tag: 'SyncRunFailed',
+          error: syncError(error),
+        }),
+      ),
+  )
+
+// A failed sync in words: a fetch that could not reach the server says so
+const syncError = (error: unknown): string =>
+  error instanceof TypeError ? 'Cannot reach the sync server' : errorText(error)
 
 const readOpmlCmd = (file: Blob): Cmd<Msg> =>
   Task.attempt(

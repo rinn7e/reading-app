@@ -2,18 +2,33 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: GPL-3.0-only
  */
-import { DocumentEvents } from 'react-tea-cup'
-import { Sub } from 'tea-cup-fp'
+import { DocumentEvents, WindowEvents } from 'react-tea-cup'
+import { Sub, Time } from 'tea-cup-fp'
 
 import { type Model, type Msg } from './type'
+import { SYNC_EVERY_MS } from './update'
 
 const documentEvents = new DocumentEvents<Msg>()
+const windowEvents = new WindowEvents<Msg>()
 
 // Escape closes the dialog, else the floating panel on top, and a press
 // outside the floating panels closes them; while a divider is dragged, the
-// pointer resizes its panel
+// pointer resizes its panel. With sync on, the changes of the other devices
+// come in now and then, and when the page comes back
 export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
+    model.sync._tag === 'KeyOn' && model.load._tag === 'Ready'
+      ? Sub.batch([
+          Time.every(SYNC_EVERY_MS, (): Msg => ({
+            _tag: 'SyncTick',
+            at: Date.now(),
+          })),
+          windowEvents.on('focus', (): Msg => ({
+            _tag: 'SyncTick',
+            at: Date.now(),
+          })),
+        ])
+      : Sub.none(),
     model.dialog !== null ||
     model.layout.floating.length > 0 ||
     model.layout.floatingSides.length > 0

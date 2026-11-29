@@ -248,3 +248,88 @@ describe('copying an article', () => {
     ).toBe('T\n\nShort')
   })
 })
+
+describe('syncing with the other devices', () => {
+  const KEY = 'acid-acorn-abacus-agent-alarm-album'
+  const syncing: Model = {
+    ...ready,
+    sync: {
+      _tag: 'KeyOn',
+      key: KEY,
+      showKey: false,
+      copied: false,
+      status: { _tag: 'Syncing' },
+      again: false,
+      deleting: false,
+    },
+  }
+
+  it('takes in the feeds, removals and marks of the others', () => {
+    const later = Date.now() + 1000
+    const pulled = step(syncing, {
+      _tag: 'SyncPulled',
+      at: later,
+      pulled: {
+        version: 3,
+        snapshot: {
+          v: 1,
+          feeds: {
+            'https://new.example/feed': {
+              title: 'New',
+              siteUrl: null,
+              addedAt: later - 10,
+              removedAt: null,
+            },
+            [OTHER]: {
+              title: 'B',
+              siteUrl: null,
+              addedAt: 0,
+              removedAt: later - 5,
+            },
+          },
+          read: { [articleIdOf(FEED, 'g1')]: [1, later - 1] },
+        },
+      },
+    })
+    expect(pulled.feeds.map((f) => f.url).sort()).toEqual(
+      [FEED, 'https://new.example/feed'].sort(),
+    )
+    expect(pulled.fetching).toContain('https://new.example/feed')
+    expect(pulled.articles.some((a) => a.feedUrl === OTHER)).toBe(false)
+    expect(
+      pulled.articles.find((a) => a.id === articleIdOf(FEED, 'g1'))?.read,
+    ).toBe(true)
+    expect(pulled.feedRemovals[OTHER]).toBe(later - 5)
+  })
+
+  it('ends the sync when the server has nothing new, and runs a queued one', () => {
+    const now = Date.now()
+    const asked = step(syncing, { _tag: 'SyncNow' })
+    expect(asked.sync).toMatchObject({ again: true })
+    const pushed = step(asked, {
+      _tag: 'SyncPushed',
+      pushed: { _tag: 'Stored', version: 4 },
+      at: now,
+    })
+    // The queued sync starts at once
+    expect(pushed.sync).toMatchObject({
+      status: { _tag: 'Syncing' },
+      again: false,
+    })
+    expect(
+      step(syncing, { _tag: 'SyncRunFailed', error: 'Cannot reach' }).sync,
+    ).toMatchObject({ status: { _tag: 'Failed', error: 'Cannot reach' } })
+  })
+
+  it('starts a sync only after the last change of a burst', () => {
+    const idle: Model = {
+      ...syncing,
+      sync: { ...syncing.sync, status: { _tag: 'Idle' } } as Model['sync'],
+      syncSeq: 2,
+    }
+    expect(step(idle, { _tag: 'SyncDue', seq: 1 })).toBe(idle)
+    expect(step(idle, { _tag: 'SyncDue', seq: 2 }).sync).toMatchObject({
+      status: { _tag: 'Syncing' },
+    })
+  })
+})

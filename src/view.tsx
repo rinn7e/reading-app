@@ -930,6 +930,7 @@ const syncDialogView = ({ model, dispatch }: Props) =>
     children: syncDialogContentView({
       model: model.sync,
       dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
+      onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
     }),
     actions: (
       <button

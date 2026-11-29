@@ -36,6 +36,11 @@ describe('the storage on this device', () => {
     expect(stored.feeds).toEqual([feed])
     expect(stored.articles.map((a) => a.id)).toEqual(['x'])
     await removeFeed(feed.url)
-    expect(await loadAll()).toEqual({ feeds: [], articles: [] })
+    expect(await loadAll()).toEqual({
+      feeds: [],
+      articles: [],
+      readMarks: [],
+      feedRemovals: [],
+    })
   })
 })

@@ -8,6 +8,8 @@ import { type Article, type Feed } from './common/type/feed'
 import { type LayoutModel, type LayoutMsg } from './layout/layout'
 import { type Reading, type ReadingMsg } from './reading/reading'
 import { type Stored } from './storage/db'
+import { type Pulled, type Pushed } from './sync/remote'
+import { type FeedRemoval, type ReadMark } from './sync/snapshot'
 import { type SyncModel, type SyncMsg } from './sync/sync'
 import { type ThemeModel, type ThemeMsg } from './theme/theme'
 
@@ -52,6 +54,13 @@ export interface Model {
   // The last problem to tell (a save or an import that failed), until the
   // next one or until closed
   notice: string | null
+  // For sync: when each article was marked read or unread, and when each
+  // feed was removed, by id and by address (`src/sync/snapshot.ts`)
+  readMarks: Record<string, ReadMark>
+  feedRemovals: Record<string, number>
+  // Counts the changes to sync, so only the last of a burst starts a sync
+  // (`SyncDue`)
+  syncSeq: number
 }
 
 export type Msg =
@@ -85,4 +94,16 @@ export type Msg =
   | { _tag: 'ExportOpml' }
   | { _tag: 'Failed'; error: string }
   | { _tag: 'CloseNotice' }
+  // Articles marked read or unread here, with when (stamped as they are
+  // saved), and a feed removed here
+  | { _tag: 'ReadStamped'; marks: ReadMark[] }
+  | { _tag: 'FeedRemovalStamped'; removal: FeedRemoval }
+  // Syncing: a while after the last change (`syncSeq`), from the Sync
+  // dialog, now and then and when the page comes back (`SyncTick`)
+  | { _tag: 'SyncDue'; seq: number }
+  | { _tag: 'SyncNow' }
+  | { _tag: 'SyncTick'; at: number }
+  | { _tag: 'SyncPulled'; pulled: Pulled; at: number }
+  | { _tag: 'SyncPushed'; pushed: Pushed; at: number }
+  | { _tag: 'SyncRunFailed'; error: string }
   | { _tag: 'NoOp' }

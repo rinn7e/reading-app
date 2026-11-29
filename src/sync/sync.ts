@@ -6,21 +6,25 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
-// Syncing between devices, a child TEA component. For now it is the
-// interface alone: a sync key turned on, shown, copied and turned off, and
-// another device joining with its key. Nothing leaves the device yet: the
-// sync server (the Worker) and Google Drive come next, and with them the
-// encryption of what is synced with the key
+import { deleteSnapshot } from './remote'
+import { WORDS } from './words'
 
-// The words of a sync key. A placeholder list of 256 words, so a key of 6
-// words holds 48 bits: enough to show the interface, too little to encrypt
-// with. Real sync takes the large list of the EFF (7,776 words)
-const WORDS =
-  'acid acorn actor agent alarm album alert alley amber angle ankle apple apron arena armor arrow atlas attic audio avid award axis bacon badge bagel baker bamboo banjo barn basil basin beach beam bench berry bison blade blaze bloom board boat bonus booth bound brain brave bread brick brook brush bucket bugle cabin cable cactus camel candy canoe canyon cargo carol cedar chalk charm chess chief cider cinema civic clamp cliff clock cloud clover coast cobra comet coral couch crane crate creek crown crumb cubic curve daisy dance delta denim depot diary dingo disco dodge dolphin dome donut draft dragon drift drum dune eagle easel ebony echo eclipse elbow elder ember emerald engine epoch fable fairy falcon fern ferry fiber field flame flute focus forest fossil frost fudge gadget galaxy garden gecko geyser giant ginger glacier globe glove goose grape gravel guitar habit hammer harbor hazel helmet heron hiking honey hotel husky icicle igloo index inkwell iris island ivory jacket jaguar jasmine jelly jester jungle kayak kernel kettle kiwi koala ladder lagoon lantern laser lemon lilac linen lizard llama lobster locket lotus lunar magnet mango maple marble meadow melon meteor mint mirror mitten mocha monsoon mosaic muffin nectar needle noodle nutmeg oasis ocean olive onion opal orbit orchid otter oyster paddle panda parade parrot pastel peach pebble pepper piano pickle pilot planet plum polar poppy prism pumpkin puzzle quartz quill rabbit radar raven reef ribbon river robin rocket saddle salmon sapphire satin scarf shadow shell signal silver sketch sonic spark spider sprout stamp summit sunset swan tango teapot tiger timber tulip tundra turtle velvet violin walnut'.split(
-    ' ',
-  )
+// Syncing between devices, a child TEA component: the sync key (turned on,
+// shown, copied, joined with, turned off) and how the last sync went. The
+// sync itself (pull, merge, push) is run by the page, which holds what is
+// synced (`SyncNow` in `src/update.ts`); it tells this component when a
+// sync starts and how it ends
+
+const WORD_SET = new Set(WORDS)
 
 export const KEY_WORDS = 6
+
+// How syncing goes
+export type SyncStatus =
+  | { _tag: 'Idle' }
+  | { _tag: 'Syncing' }
+  | { _tag: 'Synced'; at: number }
+  | { _tag: 'Failed'; error: string }
 
 export type SyncModel =
   | {
@@ -35,6 +39,11 @@ export type SyncModel =
       // Whether the key shows in full, and whether it was just copied
       showKey: boolean
       copied: boolean
+      status: SyncStatus
+      // Something changed during a sync: another one follows it
+      again: boolean
+      // Deleting what the server keeps, before turning off
+      deleting: boolean
     }
 
 export type SyncMsg =
@@ -46,6 +55,14 @@ export type SyncMsg =
   | { _tag: 'CopyKey' }
   | { _tag: 'Copied' }
   | { _tag: 'TurnOff' }
+  // Forgets what the sync server keeps for the key, then turns off
+  | { _tag: 'TurnOffAndDelete' }
+  | { _tag: 'DeleteFailed'; error: string }
+  // From the page, which runs the sync
+  | { _tag: 'SyncStarted' }
+  | { _tag: 'SyncQueued' }
+  | { _tag: 'SyncSucceeded'; at: number }
+  | { _tag: 'SyncFailed'; error: string }
   | { _tag: 'Saved' }
 
 const StoredSyncCodec = t.type({ key: t.string })
@@ -59,6 +76,9 @@ const keyOn = (key: string, showKey = true): SyncModel => ({
   key,
   showKey,
   copied: false,
+  status: { _tag: 'Idle' },
+  again: false,
+  deleting: false,
 })
 
 // A key as typed, words on one line and lower case, or why it is not one
@@ -70,18 +90,31 @@ export const readKey = (typed: string): string | { error: string } => {
   if (words.length !== KEY_WORDS) {
     return { error: `A sync key has ${KEY_WORDS} words` }
   }
-  const unknown = words.find((word) => !WORDS.includes(word))
+  const unknown = words.find((word) => !WORD_SET.has(word))
   return unknown === undefined
     ? words.join('-')
     : { error: `"${unknown}" is not a word of a sync key` }
 }
 
-// A new key of `KEY_WORDS` words, picked with the random numbers of the
-// browser
-export const createKey = (random: Uint8Array): string =>
-  Array.from(random.slice(0, KEY_WORDS), (byte) => WORDS[byte] ?? 'acid').join(
-    '-',
-  )
+// A new key of `KEY_WORDS` words, each picked by `randomIndex` (a whole
+// number from 0 up to the number of words, not included)
+export const createKey = (randomIndex: (count: number) => number): string =>
+  Array.from(
+    { length: KEY_WORDS },
+    () => WORDS[randomIndex(WORDS.length)] ?? 'abacus',
+  ).join('-')
+
+// A random whole number below `count`, from the random numbers of the
+// browser, with no bias: a number past the last whole round of `count` is
+// drawn again
+const secureIndex = (count: number): number => {
+  const limit = Math.floor(0x1_0000_0000 / count) * count
+  const value = new Uint32Array(1)
+  do {
+    crypto.getRandomValues(value)
+  } while ((value[0] ?? 0) >= limit)
+  return (value[0] ?? 0) % count
+}
 
 export const decodeSync = (raw: string | null): SyncModel => {
   if (raw === null) {
@@ -116,7 +149,7 @@ const createKeyCmd = (): Cmd<SyncMsg> =>
   Task.perform(
     Task.succeed(null).map((): SyncMsg => ({
       _tag: 'KeyCreated',
-      key: createKey(crypto.getRandomValues(new Uint8Array(KEY_WORDS))),
+      key: createKey(secureIndex),
     })),
     (msg) => msg,
   )
@@ -131,6 +164,26 @@ const copyCmd = (key: string): Cmd<SyncMsg> =>
         () => ({ _tag: 'Saved' }),
       ),
   )
+
+const deleteCmd = (key: string): Cmd<SyncMsg> =>
+  Task.attempt(
+    Task.fromPromise(() => deleteSnapshot(import.meta.env.VITE_SYNC_URL, key)),
+    (result) =>
+      result.match<SyncMsg>(
+        () => ({ _tag: 'TurnOff' }),
+        (error: unknown) => ({
+          _tag: 'DeleteFailed',
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      ),
+  )
+
+// A change of the status of a key turned on
+const withStatus = (
+  model: SyncModel,
+  change: (on: Extract<SyncModel, { _tag: 'KeyOn' }>) => SyncModel,
+): [SyncModel, Cmd<SyncMsg>] =>
+  model._tag === 'KeyOn' ? [change(model), Cmd.none()] : [model, Cmd.none()]
 
 export const syncUpdate = (
   msg: SyncMsg,
@@ -168,6 +221,35 @@ export const syncUpdate = (
         : [model, Cmd.none()]
     case 'TurnOff':
       return [off, saveCmd(null)]
+    case 'TurnOffAndDelete':
+      return model._tag === 'KeyOn'
+        ? [{ ...model, deleting: true }, deleteCmd(model.key)]
+        : [model, Cmd.none()]
+    case 'DeleteFailed':
+      return withStatus(model, (on) => ({
+        ...on,
+        deleting: false,
+        status: { _tag: 'Failed', error: msg.error },
+      }))
+    case 'SyncStarted':
+      return withStatus(model, (on) => ({
+        ...on,
+        status: { _tag: 'Syncing' },
+        again: false,
+      }))
+    case 'SyncQueued':
+      return withStatus(model, (on) => ({ ...on, again: true }))
+    case 'SyncSucceeded':
+      return withStatus(model, (on) => ({
+        ...on,
+        status: { _tag: 'Synced', at: msg.at },
+      }))
+    case 'SyncFailed':
+      return withStatus(model, (on) => ({
+        ...on,
+        status: { _tag: 'Failed', error: msg.error },
+        again: false,
+      }))
     case 'Saved':
       return [model, Cmd.none()]
   }

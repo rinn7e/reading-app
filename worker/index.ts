@@ -3,24 +3,36 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 import { allowedOrigins, isFeedLike, targetOf } from './guard'
+import { type D1Like, d1Store, handleSync } from './sync'
 
 // The feed proxy, a Cloudflare Worker: `GET /?url=<feed>` fetches a feed for
 // the reader, which most feeds do not let a page read itself (CORS). It
 // answers only the origins of `ALLOWED_ORIGINS`, fetches only public
 // addresses, passes back only feeds, and keeps each one 10 minutes in the
-// cache, so a popular feed costs one fetch for everyone. Deploy: see the
-// README
+// cache, so a popular feed costs one fetch for everyone. It is also the
+// sync server, under `/sync/<id>` (`worker/sync.ts`), its sealed boxes kept
+// in D1 (the `SYNC_DB` binding). Deploy: see the README
 
 interface Env {
   // The sites of the reader, comma separated, e.g.
   // `https://rinn7e.github.io,http://localhost:5310`
   ALLOWED_ORIGINS?: string
+  // The D1 database of the sync server; without it, sync answers 503
+  SYNC_DB?: D1Like
 }
 
 const CACHE_SECONDS = 600
 const TIMEOUT_MS = 10_000
 const MAX_BYTES = 5 * 1024 * 1024
 const MAX_REDIRECTS = 5
+
+// The CORS headers of an answer to an allowed origin
+const withOrigin = (response: Response, origin: string): Response => {
+  const headers = new Headers(response.headers)
+  headers.set('Access-Control-Allow-Origin', origin)
+  headers.set('Vary', 'Origin')
+  return new Response(response.body, { status: response.status, headers })
+}
 
 const answer = (status: number, body: string, origin: string | null) =>
   new Response(body, {
@@ -104,10 +116,26 @@ export default {
         status: 204,
         headers: {
           'Access-Control-Allow-Origin': origin,
-          'Access-Control-Allow-Methods': 'GET',
+          'Access-Control-Allow-Methods': 'GET, PUT, DELETE',
+          'Access-Control-Allow-Headers': 'Content-Type, X-Sync-Token',
+          'Access-Control-Max-Age': '86400',
           Vary: 'Origin',
         },
       })
+    }
+    const path = new URL(request.url).pathname
+    if (path.startsWith('/sync/')) {
+      return env.SYNC_DB === undefined
+        ? answer(503, 'Sync is not set up on this server', origin)
+        : withOrigin(
+            await handleSync(
+              request,
+              path.slice('/sync/'.length),
+              d1Store(env.SYNC_DB),
+              Date.now(),
+            ),
+            origin,
+          )
     }
     if (request.method !== 'GET') {
       return answer(405, 'Only GET', origin)

@@ -9,11 +9,12 @@ import {
   IconEye,
   IconEyeOff,
   IconKey,
+  IconRefresh,
 } from '@tabler/icons-react'
 import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
 
-import { type SyncModel, type SyncMsg } from './sync'
+import { type SyncModel, type SyncMsg, type SyncStatus } from './sync'
 
 const BUTTON =
   'border-theme-line hover:bg-theme-hover flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
@@ -24,7 +25,51 @@ const CARD = 'border-theme-line flex flex-col gap-2 rounded-lg border p-3'
 interface SyncProps {
   model: SyncModel
   dispatch: Dispatcher<SyncMsg>
+  // Runs a sync now (the page runs it, `SyncNow`)
+  onSyncNow: () => void
 }
+
+// How the last sync went, in a line
+const statusText = (status: SyncStatus): string => {
+  switch (status._tag) {
+    case 'Idle':
+      return 'Not synced yet on this page.'
+    case 'Syncing':
+      return 'Syncing…'
+    case 'Synced':
+      return `Synced at ${new Date(status.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
+    case 'Failed':
+      return `Not synced: ${status.error}.`
+  }
+}
+
+// How syncing goes, and a button to sync now
+const statusView = ({
+  status,
+  onSyncNow,
+}: {
+  status: SyncStatus
+  onSyncNow: () => void
+}) => (
+  <div
+    role='status'
+    className={clsx(
+      'bg-theme-panel flex items-center gap-2 rounded-md px-3 py-2 text-xs',
+      status._tag === 'Failed' && 'text-theme-danger',
+    )}
+  >
+    <span className='flex-1'>{statusText(status)}</span>
+    <button
+      type='button'
+      onClick={onSyncNow}
+      disabled={status._tag === 'Syncing'}
+      className={BUTTON}
+    >
+      <IconRefresh size='0.875rem' />
+      {status._tag === 'Failed' ? 'Retry' : 'Sync now'}
+    </button>
+  </div>
+)
 
 const cardTitleView = (icon: React.ReactNode, title: string) => (
   <h3 className='flex items-center gap-2 text-sm font-semibold'>
@@ -37,6 +82,7 @@ const cardTitleView = (icon: React.ReactNode, title: string) => (
 const keyOnView = ({
   model,
   dispatch,
+  onSyncNow,
 }: SyncProps & { model: Extract<SyncModel, { _tag: 'KeyOn' }> }) => (
   <div className={CARD}>
     {cardTitleView(<IconKey size='1rem' />, 'Sync key')}
@@ -79,17 +125,27 @@ const keyOnView = ({
       Keep it somewhere safe, like your password manager: it is the only way to
       open your synced data, and nobody can recover it for you.
     </p>
-    <p className='bg-theme-panel rounded-md px-3 py-2 text-xs'>
-      Not synced yet: the sync server is not connected. Your feeds stay on this
-      device until it is.
-    </p>
-    <button
-      type='button'
-      onClick={() => dispatch({ _tag: 'TurnOff' })}
-      className={clsx(BUTTON, 'text-theme-danger self-center')}
-    >
-      Turn off sync
-    </button>
+    {statusView({ status: model.status, onSyncNow })}
+    <div className='flex flex-wrap justify-center gap-2'>
+      <button
+        type='button'
+        onClick={() => dispatch({ _tag: 'TurnOff' })}
+        disabled={model.deleting}
+        title='This device stops syncing; the others go on'
+        className={BUTTON}
+      >
+        Turn off on this device
+      </button>
+      <button
+        type='button'
+        onClick={() => dispatch({ _tag: 'TurnOffAndDelete' })}
+        disabled={model.deleting}
+        title='Deletes the synced data from the server: every device of this key stops syncing'
+        className={clsx(BUTTON, 'text-theme-danger')}
+      >
+        {model.deleting ? 'Deleting…' : 'Turn off and delete from the server'}
+      </button>
+    </div>
   </div>
 )
 
@@ -168,11 +224,15 @@ const driveView = () => (
 )
 
 // What the Sync dialog holds
-export const syncDialogContentView = ({ model, dispatch }: SyncProps) => (
+export const syncDialogContentView = ({
+  model,
+  dispatch,
+  onSyncNow,
+}: SyncProps) => (
   <div className='flex flex-col gap-3'>
     {model._tag === 'KeyOn'
-      ? keyOnView({ model, dispatch })
-      : keyOffView({ model, dispatch })}
+      ? keyOnView({ model, dispatch, onSyncNow })
+      : keyOffView({ model, dispatch, onSyncNow })}
     {driveView()}
   </div>
 )
