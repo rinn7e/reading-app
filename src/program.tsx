@@ -3,14 +3,18 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 import { Program } from 'react-tea-cup'
-import { Cmd, Sub } from 'tea-cup-fp'
+import { Sub } from 'tea-cup-fp'
+
+import { type Model, type Msg } from './type'
+import { init, update } from './update'
+import { appView } from './view'
 
 // The reader: one TEA program for the whole page
 export const AppProgram = () => (
-  <Program<null, never>
-    init={() => [null, Cmd.none()]}
-    update={(_msg, model) => [model, Cmd.none()]}
-    view={() => <main className='p-6'>RSS Reader</main>}
+  <Program<Model, Msg>
+    init={init}
+    update={update}
+    view={(dispatch, model) => appView({ dispatch, model })}
     subscriptions={() => Sub.none()}
   />
 )

@@ -1,0 +1,205 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+import { describe, expect, it } from 'vitest'
+
+import { type ParsedItem } from '../src/common/feed/parse'
+import { type Article, type Feed, articleIdOf } from '../src/common/type/feed'
+import { type Model, type Msg } from '../src/type'
+import {
+  MAX_ARTICLES_PER_FEED,
+  STALE_MS,
+  initialModel,
+  isStale,
+  mergeFetched,
+  unreadCount,
+  update,
+  visibleArticles,
+} from '../src/update'
+
+const FEED = 'https://a.example/feed.xml'
+const OTHER = 'https://b.example/feed.xml'
+
+const item = (n: number, published: number | null = n * 1000): ParsedItem => ({
+  guid: `g${n}`,
+  title: `Item ${n}`,
+  link: `https://a.example/${n}`,
+  summary: '',
+  published,
+})
+
+const feed = (url: string, title: string): Feed => ({
+  url,
+  title,
+  siteUrl: null,
+  addedAt: 0,
+  lastFetchedAt: 0,
+  error: null,
+})
+
+const article = (feedUrl: string, n: number, read = false): Article => ({
+  id: articleIdOf(feedUrl, `g${n}`),
+  feedUrl,
+  title: `Item ${n}`,
+  link: null,
+  summary: '',
+  published: n * 1000,
+  fetchedAt: 0,
+  read,
+})
+
+const ready: Model = {
+  ...initialModel,
+  load: { _tag: 'Ready' },
+  feeds: [feed(FEED, 'A'), feed(OTHER, 'B')],
+  articles: [article(FEED, 1), article(FEED, 2, true), article(OTHER, 3)],
+}
+
+const step = (model: Model, msg: Msg) => update(msg, model)[0]
+
+describe('merging a feed read from the web', () => {
+  it('adds new items unread and keeps what was read', () => {
+    const before = [article(FEED, 1, true), article(OTHER, 9)]
+    const merged = mergeFetched(before, FEED, [item(1), item(2)], 5000)
+    const byId = new Map(merged.articles.map((a) => [a.id, a]))
+    expect(byId.get(articleIdOf(FEED, 'g1'))?.read).toBe(true)
+    expect(byId.get(articleIdOf(FEED, 'g2'))).toMatchObject({
+      read: false,
+      fetchedAt: 5000,
+    })
+    // The other feed is left alone
+    expect(byId.has(articleIdOf(OTHER, 'g9'))).toBe(true)
+    // Only what is new or changed is saved
+    expect(merged.changed.map((a) => a.id)).toContain(articleIdOf(FEED, 'g2'))
+  })
+
+  it('keeps the newest of a feed and drops the rest', () => {
+    const items = Array.from({ length: MAX_ARTICLES_PER_FEED + 5 }, (_, n) =>
+      item(n + 1),
+    )
+    const merged = mergeFetched([], FEED, items, 0)
+    expect(merged.articles).toHaveLength(MAX_ARTICLES_PER_FEED)
+    expect(merged.removedIds).toHaveLength(5)
+    expect(merged.removedIds).toContain(articleIdOf(FEED, 'g1'))
+  })
+
+  it('reads a feed again once it is stale', () => {
+    expect(isStale({ ...feed(FEED, 'A'), lastFetchedAt: null }, 0)).toBe(true)
+    expect(isStale(feed(FEED, 'A'), STALE_MS + 1)).toBe(true)
+    expect(isStale(feed(FEED, 'A'), STALE_MS - 1)).toBe(false)
+  })
+})
+
+describe('reading articles', () => {
+  it('shows all, unread or one feed, newest first', () => {
+    expect(visibleArticles(ready).map((a) => a.title)).toEqual([
+      'Item 3',
+      'Item 2',
+      'Item 1',
+    ])
+    const unread = step(ready, {
+      _tag: 'Select',
+      selection: { _tag: 'Unread' },
+    })
+    expect(visibleArticles(unread).map((a) => a.title)).toEqual([
+      'Item 3',
+      'Item 1',
+    ])
+    const oneFeed = step(ready, {
+      _tag: 'Select',
+      selection: { _tag: 'Feed', url: FEED },
+    })
+    expect(visibleArticles(oneFeed)).toHaveLength(2)
+  })
+
+  it('marks an opened article read, and toggles it back', () => {
+    const id = articleIdOf(FEED, 'g1')
+    const opened = step(ready, { _tag: 'OpenArticle', id })
+    expect(unreadCount(opened, FEED)).toBe(0)
+    expect(unreadCount(step(opened, { _tag: 'ToggleRead', id }), FEED)).toBe(1)
+  })
+
+  it('marks every article on screen read, and only those', () => {
+    const oneFeed = step(ready, {
+      _tag: 'Select',
+      selection: { _tag: 'Feed', url: FEED },
+    })
+    const done = step(oneFeed, { _tag: 'MarkAllRead' })
+    expect(unreadCount(done, FEED)).toBe(0)
+    expect(unreadCount(done, OTHER)).toBe(1)
+  })
+})
+
+describe('following feeds', () => {
+  it('refuses an address it cannot read, and a feed followed already', () => {
+    expect(
+      step({ ...ready, addUrl: '   ' }, { _tag: 'AddSubmitted' }).adding,
+    ).toEqual({ _tag: 'Failed', error: 'Type the address of a feed or a site' })
+    expect(
+      step({ ...ready, addUrl: 'a.example/feed.xml' }, { _tag: 'AddSubmitted' })
+        .adding,
+    ).toEqual({ _tag: 'Failed', error: 'You follow this feed already' })
+    expect(
+      step({ ...ready, addUrl: 'c.example' }, { _tag: 'AddSubmitted' }).adding,
+    ).toEqual({ _tag: 'Adding' })
+  })
+
+  it('adds a feed with its articles and opens it', () => {
+    const url = 'https://c.example/rss'
+    const added = step(
+      { ...ready, adding: { _tag: 'Adding' }, addUrl: 'c.example' },
+      {
+        _tag: 'FeedAdded',
+        loaded: {
+          url,
+          feed: { title: 'C', siteUrl: 'https://c.example/', items: [item(7)] },
+        },
+        at: 42,
+      },
+    )
+    expect(added.feeds.map((f) => f.title)).toEqual(['A', 'B', 'C'])
+    expect(added.selection).toEqual({ _tag: 'Feed', url })
+    expect(added.addUrl).toBe('')
+    expect(unreadCount(added, url)).toBe(1)
+  })
+
+  it('keeps a feed that failed, with its reason', () => {
+    const failed = step(
+      { ...ready, fetching: [FEED] },
+      { _tag: 'FeedFailed', url: FEED, error: 'answered 500', at: 9 },
+    )
+    expect(failed.feeds[0]).toMatchObject({ error: 'answered 500' })
+    expect(failed.fetching).toEqual([])
+  })
+
+  it('removes a feed with its articles', () => {
+    const removed = step(
+      { ...ready, selection: { _tag: 'Feed', url: FEED } },
+      { _tag: 'RemoveFeed', url: FEED },
+    )
+    expect(removed.feeds.map((f) => f.url)).toEqual([OTHER])
+    expect(removed.articles.every((a) => a.feedUrl === OTHER)).toBe(true)
+    expect(removed.selection).toEqual({ _tag: 'All' })
+  })
+
+  it('imports the feeds of an OPML file not followed yet, and reads them', () => {
+    const imported = step(ready, {
+      _tag: 'OpmlRead',
+      subscriptions: [
+        { url: FEED, title: 'A again' },
+        { url: 'https://d.example/rss', title: 'D' },
+      ],
+      at: 1,
+    })
+    expect(imported.feeds.map((f) => f.title)).toEqual(['A', 'B', 'D'])
+    expect(imported.fetching).toEqual(['https://d.example/rss'])
+    expect(
+      step(ready, {
+        _tag: 'OpmlRead',
+        subscriptions: [{ url: FEED, title: 'A' }],
+        at: 1,
+      }).notice,
+    ).toBe('Every feed of this file is followed already')
+  })
+})
