@@ -18,6 +18,7 @@ import {
   type NormalPanel,
   TOP_BAR_FLOATING,
   growingPanel,
+  isFocused,
   shownPanels,
 } from './layout'
 
@@ -121,21 +122,19 @@ const lockView = ({ model, dispatch }: LayoutProps) => (
   </button>
 )
 
-// Focus: everything but the reader hides, in place, and this button alone
-// stays, to leave it (Escape leaves it too)
+// Focus: hides every panel but the reader, and shows them again
 const focusView = ({ model, dispatch }: LayoutProps) => (
   <button
     type='button'
-    aria-pressed={model.focused}
+    aria-pressed={isFocused(model)}
     aria-label='Focus on the reader'
-    disabled={!model.focused && model.hidden.includes('content')}
     title={
-      model.focused
-        ? 'Leave focus (Escape)'
-        : 'Focus on the reader: hide everything else'
+      isFocused(model)
+        ? 'Show the other panels again'
+        : 'Focus on the reader: hide the other panels'
     }
     onClick={() => dispatch({ _tag: 'ToggleFocus' })}
-    className={clsx(ICON, iconState(model.focused), 'disabled:opacity-40')}
+    className={clsx(ICON, iconState(isFocused(model)))}
   >
     <IconFocusCentered size='1rem' />
   </button>
@@ -216,41 +215,20 @@ export const topBarView = ({
     }),
   )
   return (
-    <header
-      className={clsx(
-        'border-b px-2 py-1',
-        // In focus the bar keeps its height, so the reader does not move
-        model.focused
-          ? 'md:border-transparent md:bg-transparent'
-          : 'bg-theme-panel border-theme-line',
-        model.focused && 'max-md:bg-theme-panel max-md:border-theme-line',
-      )}
-    >
+    <header className='bg-theme-panel border-theme-line border-b px-2 py-1'>
       <nav
         aria-label='Panels'
         className='flex items-center justify-between max-md:hidden'
       >
-        <div
-          className={clsx(
-            'flex items-center gap-1',
-            model.focused && 'invisible',
-          )}
-        >
+        <div className='flex items-center gap-1'>
           {model.order.slice(0, last).map(icon)}
         </div>
         <div className='flex items-center justify-end gap-1'>
           {focusView({ model, dispatch })}
-          <div
-            className={clsx(
-              'flex items-center gap-1',
-              model.focused && 'invisible',
-            )}
-          >
-            {lockView({ model, dispatch })}
-            {actions}
-            {floating}
-            {model.order.slice(last).map(icon)}
-          </div>
+          {lockView({ model, dispatch })}
+          {actions}
+          {floating}
+          {model.order.slice(last).map(icon)}
         </div>
       </nav>
       <div className='grid grid-cols-[1fr_auto_1fr] items-center md:hidden'>
@@ -293,7 +271,6 @@ const dividerView = ({
   growing,
   active,
   locked,
-  focused,
 }: {
   dispatch: Dispatcher<LayoutMsg>
   left: NormalPanel
@@ -303,8 +280,6 @@ const dividerView = ({
   active: boolean
   // A locked layout has a plain line, with nothing to grab
   locked: boolean
-  // Hidden in focus, keeping its place
-  focused: boolean
 }) => (
   <div
     role='separator'
@@ -335,7 +310,6 @@ const dividerView = ({
     }}
     className={clsx(
       'group relative w-px shrink-0 max-md:hidden',
-      focused && 'invisible',
       locked
         ? 'bg-theme-line'
         : active
@@ -431,8 +405,6 @@ export const panelsView = ({
               className={clsx(
                 'relative flex min-h-0 min-w-0 flex-col',
                 model.hidden.includes(panel) && 'md:hidden',
-                // Focus hides the other panels, keeping their room
-                model.focused && panel !== 'content' && 'md:invisible',
                 // The growing panel keeps room to read; the others give
                 // way in a narrow window, down to a minimum
                 panel === growing
@@ -441,10 +413,7 @@ export const panelsView = ({
                 model.phoneView === panel ? 'max-md:flex-1' : 'max-md:hidden',
               )}
             >
-              {render(
-                panel,
-                dragHandleOf(dispatch, panel, model.locked || model.focused),
-              )}
+              {render(panel, dragHandleOf(dispatch, panel, model.locked))}
               {model.dragOver === panel && (
                 <div
                   aria-hidden='true'
@@ -459,8 +428,7 @@ export const panelsView = ({
                 left: panel,
                 right: next,
                 growing,
-                locked: model.locked || model.focused,
-                focused: model.focused,
+                locked: model.locked,
                 active:
                   model.resizing !== null &&
                   (model.resizing.panel === panel ||

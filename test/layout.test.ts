@@ -12,6 +12,7 @@ import {
   MIN_WIDTH,
   decodeLayout,
   growingPanel,
+  isFocused,
   layoutUpdate,
   layoutWith,
   movedTo,
@@ -172,23 +173,15 @@ describe('the lock', () => {
 })
 
 describe('focus', () => {
-  it('keeps every panel in place, and leaves as it came', () => {
-    const themed = step(base, { _tag: 'ToggleFloating', panel: 'theme' })
-    const focused = step(themed, { _tag: 'ToggleFocus' })
-    expect(focused.focused).toBe(true)
-    expect(focused.floating).toEqual([])
-    expect(focused.order).toEqual(base.order)
-    expect(focused.widths).toEqual(base.widths)
-    expect(step(focused, { _tag: 'TogglePanel', panel: 'feeds' })).toBe(focused)
-    expect(step(focused, { _tag: 'MoveBy', panel: 'feeds', step: 1 })).toBe(
-      focused,
-    )
-    expect(step(focused, { _tag: 'ToggleFocus' }).focused).toBe(false)
-  })
-
-  it('needs the reader shown', () => {
-    const noReader = step(base, { _tag: 'TogglePanel', panel: 'content' })
-    expect(step(noReader, { _tag: 'ToggleFocus' })).toBe(noReader)
+  it('hides every panel but the reader, then brings back the ones shown', () => {
+    const noFeeds = step(base, { _tag: 'TogglePanel', panel: 'feeds' })
+    const focused = step(noFeeds, { _tag: 'ToggleFocus' })
+    expect(shownPanels(focused)).toEqual(['content'])
+    expect(isFocused(focused)).toBe(true)
+    expect(shownPanels(step(focused, { _tag: 'ToggleFocus' }))).toEqual([
+      'articles',
+      'content',
+    ])
   })
 })
 
