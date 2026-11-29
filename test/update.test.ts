@@ -124,6 +124,23 @@ describe('reading articles', () => {
     expect(unreadCount(step(opened, { _tag: 'ToggleRead', id }), FEED)).toBe(1)
   })
 
+  it('in focus, floats the articles of a picked feed, and closes on an article', () => {
+    const focused = step(
+      step(ready, { _tag: 'Layout', msg: { _tag: 'ToggleFocus' } }),
+      { _tag: 'Layout', msg: { _tag: 'TogglePanel', panel: 'feeds' } },
+    )
+    const picked = step(focused, {
+      _tag: 'Select',
+      selection: { _tag: 'Feed', url: FEED },
+    })
+    expect(picked.layout.floatingSides).toContain('articles')
+    const read = step(picked, {
+      _tag: 'SelectArticle',
+      id: articleIdOf(FEED, 'g1'),
+    })
+    expect(read.layout.floatingSides).toEqual([])
+  })
+
   it('marks every article on screen read, and only those', () => {
     const oneFeed = step(ready, {
       _tag: 'Select',

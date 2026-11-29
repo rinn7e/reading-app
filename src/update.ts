@@ -357,25 +357,34 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         saveCmd({ feeds: [failed] }),
       ]
     }
-    case 'Select':
+    case 'Select': {
+      const shown = layoutStep(
+        { ...model, selection: msg.selection },
+        { _tag: 'ShowOnPhone', panel: 'articles' },
+      )
       return [
-        layoutStep(
-          { ...model, selection: msg.selection },
-          { _tag: 'ShowOnPhone', panel: 'articles' },
-        ),
+        // In focus the articles of the feed float out, if they do not yet
+        shown.layout.focused && !shown.layout.floatingSides.includes('articles')
+          ? layoutStep(shown, { _tag: 'TogglePanel', panel: 'articles' })
+          : shown,
         Cmd.none(),
       ]
+    }
     case 'SelectArticle': {
       const [next, changed] = withRead(
         model,
         (article) => article.id === msg.id,
         () => true,
       )
+      const shown = layoutStep(
+        { ...next, selectedArticle: msg.id, copiedArticle: null },
+        { _tag: 'ShowOnPhone', panel: 'content' },
+      )
       return [
-        layoutStep(
-          { ...next, selectedArticle: msg.id, copiedArticle: null },
-          { _tag: 'ShowOnPhone', panel: 'content' },
-        ),
+        // In focus the floating panels give the reader back to the article
+        shown.layout.focused
+          ? layoutStep(shown, { _tag: 'CloseAllFloating' })
+          : shown,
         saveCmd({ articles: changed }),
       ]
     }
