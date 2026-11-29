@@ -21,6 +21,21 @@ describe('one sentence per line', () => {
     ])
   })
 
+  it('does not end a sentence at an abbreviation or an initial', () => {
+    expect(splitSentences('When Dr. Phil sells it. We laugh.')).toEqual([
+      'When Dr. Phil sells it.',
+      ' We laugh.',
+    ])
+    expect(splitSentences('By J. K. Rowling, in the U.S. Army. Then.')).toEqual(
+      ['By J. K. Rowling, in the U.S. Army.', ' Then.'],
+    )
+    // A sentence that ends with a long word still ends
+    expect(splitSentences('It was Rome. Then')).toEqual([
+      'It was Rome.',
+      ' Then',
+    ])
+  })
+
   it('puts each sentence of a paragraph on its own line, behind a dot', () => {
     expect(breakSentences('<p>One. Two. Three.</p>')).toBe(
       '<p><span class="sentence-mark" aria-hidden="true">•</span>One.<br><span class="sentence-mark" aria-hidden="true">•</span>Two.<br><span class="sentence-mark" aria-hidden="true">•</span>Three.</p>',
@@ -37,9 +52,11 @@ describe('one sentence per line', () => {
 
   it('gives each paragraph its dots, lines alone outside one, code as it is', () => {
     expect(
-      breakSentences('<p>A. B.</p><p>C.</p><li>D. E.</li><pre>x. Y.</pre>'),
+      breakSentences(
+        '<p>Ann. Bob.</p><p>Cat.</p><li>Dan. Eve.</li><pre>x. Y.</pre>',
+      ),
     ).toBe(
-      '<p><span class="sentence-mark" aria-hidden="true">•</span>A.<br><span class="sentence-mark" aria-hidden="true">•</span>B.</p><p><span class="sentence-mark" aria-hidden="true">•</span>C.</p><li>D.<br>E.</li><pre>x. Y.</pre>',
+      '<p><span class="sentence-mark" aria-hidden="true">•</span>Ann.<br><span class="sentence-mark" aria-hidden="true">•</span>Bob.</p><p><span class="sentence-mark" aria-hidden="true">•</span>Cat.</p><li>Dan.<br>Eve.</li><pre>x. Y.</pre>',
     )
   })
 })

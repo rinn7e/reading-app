@@ -14,13 +14,85 @@
 // opening quote
 const BOUNDARY = /([.!?…]+["'”’)\]]*)(\s+)(?=["'“‘([]?[\p{Lu}\p{N}])/gu
 
+// Words whose stop does not end a sentence (`Dr. Phil`), in lower case
+// and without the stop
+const ABBREVIATIONS = new Set([
+  'mr',
+  'mrs',
+  'ms',
+  'dr',
+  'prof',
+  'sr',
+  'jr',
+  'st',
+  'mt',
+  'ft',
+  'gen',
+  'gov',
+  'sen',
+  'rep',
+  'rev',
+  'hon',
+  'capt',
+  'col',
+  'lt',
+  'sgt',
+  'vs',
+  'etc',
+  'eg',
+  'ie',
+  'cf',
+  'al',
+  'inc',
+  'ltd',
+  'co',
+  'corp',
+  'no',
+  'vol',
+  'fig',
+  'approx',
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'sept',
+  'oct',
+  'nov',
+  'dec',
+  'us',
+  'uk',
+  'eu',
+])
+
+// Whether the stop at the end of this text is part of a word that does
+// not end a sentence: an abbreviation, or an initial (`J. K. Rowling`)
+const endsWithAbbreviation = (before: string): boolean => {
+  const word = /([\p{L}.]+)\.$/u.exec(before)?.[1]
+  if (word === undefined) {
+    return false
+  }
+  return (
+    /^\p{Lu}$/u.test(word) ||
+    ABBREVIATIONS.has(word.replace(/\./g, '').toLowerCase())
+  )
+}
+
 // The sentences of a text: each but the last ends with its stop, and each
 // but the first starts with the space that came before it
 export const splitSentences = (text: string): string[] => {
   const parts: string[] = []
   let start = 0
   for (const match of text.matchAll(BOUNDARY)) {
-    const end = (match.index ?? 0) + (match[1]?.length ?? 0)
+    const stop = match[1] ?? ''
+    const at = match.index ?? 0
+    if (stop === '.' && endsWithAbbreviation(text.slice(start, at + 1))) {
+      continue
+    }
+    const end = at + stop.length
     parts.push(text.slice(start, end))
     start = end
   }
