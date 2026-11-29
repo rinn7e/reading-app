@@ -1,0 +1,186 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+import { allowedOrigins, isFeedLike, targetOf } from './guard'
+
+// The feed proxy, a Cloudflare Worker: `GET /?url=<feed>` fetches a feed for
+// the reader, which most feeds do not let a page read itself (CORS). It
+// answers only the origins of `ALLOWED_ORIGINS`, fetches only public
+// addresses, passes back only feeds, and keeps each one 10 minutes in the
+// cache, so a popular feed costs one fetch for everyone. Deploy: see the
+// README
+
+interface Env {
+  // The sites of the reader, comma separated, e.g.
+  // `https://rinn7e.github.io,http://localhost:5310`
+  ALLOWED_ORIGINS?: string
+}
+
+const CACHE_SECONDS = 600
+const TIMEOUT_MS = 10_000
+const MAX_BYTES = 5 * 1024 * 1024
+const MAX_REDIRECTS = 5
+
+const answer = (status: number, body: string, origin: string | null) =>
+  new Response(body, {
+    status,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      ...(origin === null ? {} : { 'Access-Control-Allow-Origin': origin }),
+      Vary: 'Origin',
+    },
+  })
+
+// The body of an answer, refused past `MAX_BYTES`
+const readCapped = async (response: Response): Promise<string> => {
+  const reader = response.body?.getReader()
+  if (reader === undefined) {
+    return ''
+  }
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) {
+      break
+    }
+    size += value.byteLength
+    if (size > MAX_BYTES) {
+      await reader.cancel()
+      throw new Error('The feed is too big')
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder().decode(bytes)
+}
+
+// Follows redirects itself, checking each address on the way
+const fetchPublic = async (
+  start: URL,
+  signal: AbortSignal,
+): Promise<Response> => {
+  let url = start
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const response = await fetch(url.href, {
+      redirect: 'manual',
+      signal,
+      headers: {
+        'User-Agent':
+          'rss-reader-proxy (+https://github.com/rinn7e/rss-reader)',
+        Accept:
+          'application/rss+xml, application/atom+xml, application/feed+json, application/xml;q=0.9, text/html;q=0.5, */*;q=0.1',
+      },
+    })
+    const location = response.headers.get('location')
+    if (response.status < 300 || response.status >= 400 || location === null) {
+      return response
+    }
+    const next = targetOf(new URL(location, url).href)
+    if (typeof next === 'string') {
+      throw new Error(`Redirected to a refused address: ${next}`)
+    }
+    url = next
+  }
+  throw new Error('Too many redirects')
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const origin = request.headers.get('Origin')
+    const allowed =
+      origin !== null && allowedOrigins(env.ALLOWED_ORIGINS).includes(origin)
+    if (!allowed) {
+      return answer(403, 'This proxy only serves the reader', null)
+    }
+    if (request.method === 'OPTIONS') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': origin,
+          'Access-Control-Allow-Methods': 'GET',
+          Vary: 'Origin',
+        },
+      })
+    }
+    if (request.method !== 'GET') {
+      return answer(405, 'Only GET', origin)
+    }
+    const target = targetOf(new URL(request.url).searchParams.get('url'))
+    if (typeof target === 'string') {
+      return answer(400, target, origin)
+    }
+
+    const cache = await caches.open('feeds')
+    const cacheKey = new Request(
+      `https://feed-cache.invalid/?url=${encodeURIComponent(target.href)}`,
+    )
+    const cached = await cache.match(cacheKey)
+    if (cached !== undefined) {
+      const body = await cached.text()
+      return new Response(body, {
+        headers: {
+          'Content-Type': cached.headers.get('Content-Type') ?? 'text/xml',
+          'Access-Control-Allow-Origin': origin,
+          Vary: 'Origin',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      })
+    }
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+    try {
+      const upstream = await fetchPublic(target, controller.signal)
+      if (!upstream.ok) {
+        return answer(
+          upstream.status,
+          `The feed answered ${upstream.status}`,
+          origin,
+        )
+      }
+      const text = await readCapped(upstream)
+      if (!isFeedLike(text)) {
+        return answer(422, 'This address is not a feed', origin)
+      }
+      const contentType = /json/i.test(
+        upstream.headers.get('Content-Type') ?? '',
+      )
+        ? 'application/json; charset=utf-8'
+        : /html/i.test(upstream.headers.get('Content-Type') ?? '')
+          ? 'text/html; charset=utf-8'
+          : 'text/xml; charset=utf-8'
+      await cache.put(
+        cacheKey,
+        new Response(text, {
+          headers: {
+            'Content-Type': contentType,
+            'Cache-Control': `public, max-age=${CACHE_SECONDS}`,
+          },
+        }),
+      )
+      return new Response(text, {
+        headers: {
+          'Content-Type': contentType,
+          'Access-Control-Allow-Origin': origin,
+          Vary: 'Origin',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      })
+    } catch (error) {
+      return answer(
+        502,
+        error instanceof Error ? error.message : String(error),
+        origin,
+      )
+    } finally {
+      clearTimeout(timer)
+    }
+  },
+}

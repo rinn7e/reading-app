@@ -1,0 +1,10 @@
+# The feed proxy of the reader, a Cloudflare Worker (free plan). Deploy with
+# `pnpm dlx wrangler deploy --config worker/wrangler.toml`, then build the
+# reader with `VITE_PROXY_URL=https://<name>.<account>.workers.dev`
+name = "rss-reader-proxy"
+main = "index.ts"
+compatibility_date = "2026-11-01"
+
+[vars]
+# The sites of the reader allowed to use the proxy, comma separated
+ALLOWED_ORIGINS = "https://rinn7e.github.io,http://localhost:5310"
