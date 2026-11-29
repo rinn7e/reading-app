@@ -65,7 +65,10 @@ const FEED_LINK = /application\/(rss\+xml|atom\+xml|feed\+json)/i
 // Whether a fetched text is a feed (RSS, Atom, RSS 1.0, JSON Feed), or a
 // page that points to one
 export const isFeedLike = (text: string): boolean => {
-  const start = text.replace(/^\uFEFF/, '').trimStart().slice(0, 2048)
+  const start = text
+    .replace(/^\uFEFF/, '')
+    .trimStart()
+    .slice(0, 2048)
   if (start.startsWith('{')) {
     return /jsonfeed\.org/i.test(start) || /"items"\s*:/.test(text)
   }

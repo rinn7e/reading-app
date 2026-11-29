@@ -31,7 +31,9 @@ describe('the feed proxy', () => {
 
   it('passes back feeds, and pages that point to one, nothing else', () => {
     expect(isFeedLike('<?xml version="1.0"?><rss version="2.0">')).toBe(true)
-    expect(isFeedLike('\uFEFF<feed xmlns="http://www.w3.org/2005/Atom">')).toBe(true)
+    expect(isFeedLike('\uFEFF<feed xmlns="http://www.w3.org/2005/Atom">')).toBe(
+      true,
+    )
     expect(isFeedLike('{"version":"https://jsonfeed.org/version/1.1"}')).toBe(
       true,
     )

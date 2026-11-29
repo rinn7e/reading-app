@@ -1,0 +1,46 @@
+# RSS Reader
+
+A free RSS reader that runs in your browser. Your feeds and what you have read stay on your device, with no account and no server of ours holding your data.
+
+## Features
+
+- **Follow feeds**: paste the address of a feed (RSS 2.0, RSS 1.0, Atom or JSON Feed) or of a site, which is followed to the feed its page points to.
+- **Read**: all articles, the unread ones or one feed, newest first. Opening an article marks it read; mark one or all on screen read or unread.
+- **Kept on your device**: feeds and articles live in IndexedDB in your browser. A feed is read again when the page opens, once it is older than 15 minutes, or with Refresh.
+- **Move your feeds**: import an OPML file from another reader (NetNewsWire: File, Export Subscriptions) and export yours.
+- **Safe with feeds written by strangers**: titles and summaries are shown as plain text, never as HTML, and only http and https links are kept.
+
+Planned: syncing between devices, with an end-to-end encrypted sync key or your own Google Drive.
+
+## Why a proxy
+
+A web page may read a feed of another site only when that site sends a CORS header, and most feeds do not. The reader fetches each feed directly first, and through a small proxy when the browser blocks it. The proxy is a Cloudflare Worker (`worker/`), free for a small community: it sees which feed addresses are fetched, nothing else. While developing, the dev server plays the proxy.
+
+## Development
+
+```bash
+pnpm install
+pnpm dev
+```
+
+Before calling a change done:
+
+```bash
+pnpm run check
+pnpm run lint
+pnpm run format:check
+pnpm test
+```
+
+`pnpm run build` writes the site to `dist/`, with relative paths so it works under a GitHub Pages subpath.
+
+## Deploying
+
+1. The proxy: `pnpm dlx wrangler deploy --config worker/wrangler.toml`, with the sites of the reader in `ALLOWED_ORIGINS`. Add a rate limiting rule for the Worker in the Cloudflare dashboard.
+2. The site: build with `VITE_PROXY_URL=https://<worker>.<account>.workers.dev pnpm run build`, and publish `dist/` on GitHub Pages.
+
+GitHub Pages serves a private repository only on a paid plan, and every project site of one account shares the origin `<account>.github.io` (and so its storage): a GitHub organization of its own gives the reader its own origin for free.
+
+## License
+
+[GPL-3.0](LICENSE)
