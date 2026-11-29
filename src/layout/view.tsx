@@ -228,9 +228,10 @@ const dividerView = ({
         : 'bg-theme-line hover:bg-theme-text-muted',
     )}
   >
-    {/* The line is thin; the place to grab it is about 16 px wide, over
-        the edges of the two panels */}
-    <span className='absolute inset-y-0 -right-[0.5rem] -left-[0.5rem] z-10' />
+    {/* The line is thin; the place to grab it is about 14 px wide, mostly
+        over the panel on its right: the panel on its left has its
+        scrollbar along this edge, which must stay free to drag */}
+    <span className='absolute inset-y-0 -right-[0.75rem] -left-[0.125rem] z-10' />
   </div>
 )
 
