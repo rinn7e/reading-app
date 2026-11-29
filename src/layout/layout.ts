@@ -21,7 +21,7 @@ import { Cmd, Task } from 'tea-cup-fp'
 // feeds to the articles to the content (`phoneView`).
 // A locked layout (`locked`) keeps its order and widths: no panel is
 // dragged to another place or resized until it is unlocked.
-// Focus (`focused`) gives the page to the reader: the other normal panels
+// Focus (`focus`) gives the page to the reader: the other normal panels
 // leave it and turn into floating panels, closed at first, that their
 // icons drop over the reader from its side (`floatingSides`), one per side
 
@@ -78,6 +78,18 @@ type StoredLayout = t.TypeOf<typeof StoredLayoutCodec>
 
 const STORAGE_KEY = 'rss-reader:layout:v1'
 
+// Whether the reader has the page to itself, and the other normal panels
+// shown floating over it meanwhile, from their side; not kept
+export type Focus =
+  { _tag: 'Unfocused' } | { _tag: 'Focused'; floatingSides: NormalPanel[] }
+
+// The panel being dragged, by its header or its icon in the top bar, to
+// move it, and the panel it is over
+export interface Dragging {
+  panel: NormalPanel
+  over: NormalPanel | null
+}
+
 export interface LayoutModel {
   // The normal panels from left to right, all of them, shown or not
   order: NormalPanel[]
@@ -87,14 +99,8 @@ export interface LayoutModel {
   widths: Widths
   // Whether the order and the widths are locked against changes
   locked: boolean
-  // Whether the reader has the page to itself, and the other normal panels
-  // shown floating over it meanwhile; not kept
-  focused: boolean
-  floatingSides: NormalPanel[]
-  // The panel being dragged, by its header or its icon in the top bar, to
-  // move it, and the panel it is over
-  dragging: NormalPanel | null
-  dragOver: NormalPanel | null
+  focus: Focus
+  dragging: Dragging | null
   // The divider being dragged, to resize a panel
   resizing: Resizing | null
   // The one panel a phone shows
@@ -175,17 +181,38 @@ export const layoutWith = (stored: StoredLayout | null): LayoutModel => ({
   hidden: stored?.hidden ?? [],
   widths: stored?.widths ?? DEFAULT_WIDTHS,
   locked: stored?.locked ?? false,
-  focused: false,
-  floatingSides: [],
+  focus: { _tag: 'Unfocused' },
   floating: [],
   dragging: null,
-  dragOver: null,
   resizing: null,
   phoneView: 'feeds',
 })
 
 export const initLayout = (): LayoutModel =>
   layoutWith(decodeLayout(localStorage.getItem(STORAGE_KEY)))
+
+export const isFocused = (model: LayoutModel): boolean =>
+  model.focus._tag === 'Focused'
+
+// The normal panels floating over the reader, none out of focus
+export const floatingSidesOf = (model: LayoutModel): NormalPanel[] => {
+  switch (model.focus._tag) {
+    case 'Unfocused':
+      return []
+    case 'Focused':
+      return model.focus.floatingSides
+  }
+}
+
+// The floating panels of focus closed, focus kept
+const withoutFloatingSides = (focus: Focus): Focus => {
+  switch (focus._tag) {
+    case 'Unfocused':
+      return focus
+    case 'Focused':
+      return { _tag: 'Focused', floatingSides: [] }
+  }
+}
 
 export const shownPanels = (model: LayoutModel): NormalPanel[] =>
   model.order.filter((panel) => !model.hidden.includes(panel))
@@ -241,7 +268,7 @@ const withOrder = (
   model: LayoutModel,
   order: NormalPanel[],
 ): [LayoutModel, Cmd<LayoutMsg>] => {
-  const next = { ...model, order, dragging: null, dragOver: null }
+  const next = { ...model, order, dragging: null }
   return [next, saveCmd(next)]
 }
 
@@ -258,7 +285,10 @@ export const layoutUpdate = (
   msg: LayoutMsg,
   model: LayoutModel,
 ): [LayoutModel, Cmd<LayoutMsg>] => {
-  if ((model.locked || model.focused) && MOVES_OR_RESIZES.includes(msg._tag)) {
+  if (
+    (model.locked || isFocused(model)) &&
+    MOVES_OR_RESIZES.includes(msg._tag)
+  ) {
     return [model, Cmd.none()]
   }
   switch (msg._tag) {
@@ -266,10 +296,10 @@ export const layoutUpdate = (
       return [
         {
           ...model,
-          focused: !model.focused,
-          floatingSides: [],
+          focus: isFocused(model)
+            ? { _tag: 'Unfocused' }
+            : { _tag: 'Focused', floatingSides: [] },
           dragging: null,
-          dragOver: null,
           resizing: null,
         },
         Cmd.none(),
@@ -279,7 +309,6 @@ export const layoutUpdate = (
         ...model,
         locked: !model.locked,
         dragging: null,
-        dragOver: null,
         resizing: null,
       }
       return [next, saveCmd(next)]
@@ -287,28 +316,30 @@ export const layoutUpdate = (
     case 'TogglePanel': {
       // In focus the reader stays, and the others float over it, one per
       // side
-      if (model.focused) {
+      if (model.focus._tag === 'Focused') {
         if (msg.panel === 'content') {
           return [model, Cmd.none()]
         }
         const side = sideOf(model, msg.panel)
+        const sides = model.focus.floatingSides
         return [
           {
             ...model,
             // One floating panel of the top bar at a time
-            floating: model.floatingSides.includes(msg.panel)
+            floating: sides.includes(msg.panel)
               ? model.floating
               : model.floating.filter(
                   (panel) => !TOP_BAR_FLOATING.includes(panel),
                 ),
-            floatingSides: model.floatingSides.includes(msg.panel)
-              ? model.floatingSides.filter((panel) => panel !== msg.panel)
-              : [
-                  ...model.floatingSides.filter(
-                    (panel) => sideOf(model, panel) !== side,
-                  ),
-                  msg.panel,
-                ],
+            focus: {
+              _tag: 'Focused',
+              floatingSides: sides.includes(msg.panel)
+                ? sides.filter((panel) => panel !== msg.panel)
+                : [
+                    ...sides.filter((panel) => sideOf(model, panel) !== side),
+                    msg.panel,
+                  ],
+            },
           },
           Cmd.none(),
         ]
@@ -346,9 +377,9 @@ export const layoutUpdate = (
           ],
           // A panel of the top bar takes the place of a panel floating in
           // focus
-          floatingSides: TOP_BAR_FLOATING.includes(msg.panel)
-            ? []
-            : model.floatingSides,
+          focus: TOP_BAR_FLOATING.includes(msg.panel)
+            ? withoutFloatingSides(model.focus)
+            : model.focus,
         },
         Cmd.none(),
       ]
@@ -357,23 +388,43 @@ export const layoutUpdate = (
       return [
         model.floating.length > 0
           ? { ...model, floating: model.floating.slice(0, -1) }
-          : { ...model, floatingSides: model.floatingSides.slice(0, -1) },
+          : model.focus._tag === 'Focused'
+            ? {
+                ...model,
+                focus: {
+                  _tag: 'Focused',
+                  floatingSides: model.focus.floatingSides.slice(0, -1),
+                },
+              }
+            : model,
         Cmd.none(),
       ]
     case 'CloseAllFloating':
-      return [{ ...model, floating: [], floatingSides: [] }, Cmd.none()]
+      return [
+        { ...model, floating: [], focus: withoutFloatingSides(model.focus) },
+        Cmd.none(),
+      ]
     case 'DragStart':
-      return [{ ...model, dragging: msg.panel, dragOver: null }, Cmd.none()]
+      return [
+        { ...model, dragging: { panel: msg.panel, over: null } },
+        Cmd.none(),
+      ]
     case 'DragEnd':
-      return [{ ...model, dragging: null, dragOver: null }, Cmd.none()]
+      return [{ ...model, dragging: null }, Cmd.none()]
     case 'DragOver':
-      return model.dragging === null || model.dragOver === msg.panel
+      return model.dragging === null || model.dragging.over === msg.panel
         ? [model, Cmd.none()]
-        : [{ ...model, dragOver: msg.panel }, Cmd.none()]
+        : [
+            { ...model, dragging: { ...model.dragging, over: msg.panel } },
+            Cmd.none(),
+          ]
     case 'DropOn':
       return model.dragging === null
-        ? [{ ...model, dragOver: null }, Cmd.none()]
-        : withOrder(model, movedTo(model.order, model.dragging, msg.panel))
+        ? [model, Cmd.none()]
+        : withOrder(
+            model,
+            movedTo(model.order, model.dragging.panel, msg.panel),
+          )
     case 'MoveBy': {
       const target = model.order[model.order.indexOf(msg.panel) + msg.step]
       return target === undefined

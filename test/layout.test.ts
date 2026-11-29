@@ -11,7 +11,9 @@ import {
   MAX_WIDTH,
   MIN_WIDTH,
   decodeLayout,
+  floatingSidesOf,
   growingPanel,
+  isFocused,
   layoutUpdate,
   layoutWith,
   movedTo,
@@ -61,11 +63,11 @@ describe('the normal panels', () => {
       _tag: 'DragOver',
       panel: 'content',
     })
-    expect(over.dragOver).toBe('content')
-    expect(step(over, { _tag: 'DragEnd' }).dragOver).toBeNull()
-    expect(
-      step(base, { _tag: 'DragOver', panel: 'content' }).dragOver,
-    ).toBeNull()
+    expect(over.dragging).toEqual({ panel: 'feeds', over: 'content' })
+    expect(step(over, { _tag: 'DragEnd' }).dragging).toBeNull()
+    // No panel is under a drag that is not there, nor dropped
+    expect(step(base, { _tag: 'DragOver', panel: 'content' })).toBe(base)
+    expect(step(base, { _tag: 'DropOn', panel: 'content' })).toBe(base)
     expect(
       step(base, { _tag: 'MoveBy', panel: 'feeds', step: 1 }).order,
     ).toEqual(['articles', 'feeds', 'content'])
@@ -175,23 +177,23 @@ describe('the lock', () => {
 describe('focus', () => {
   it('floats the other panels from their icons, one per side, closed at first', () => {
     const focused = step(base, { _tag: 'ToggleFocus' })
-    expect(focused.focused).toBe(true)
-    expect(focused.floatingSides).toEqual([])
+    expect(isFocused(focused)).toBe(true)
+    expect(floatingSidesOf(focused)).toEqual([])
     expect(sideOf(focused, 'feeds')).toBe('left')
     const feeds = step(focused, { _tag: 'TogglePanel', panel: 'feeds' })
-    expect(feeds.floatingSides).toEqual(['feeds'])
+    expect(floatingSidesOf(feeds)).toEqual(['feeds'])
     // The articles float from the same side, in place of the feeds
     const articles = step(feeds, { _tag: 'TogglePanel', panel: 'articles' })
-    expect(articles.floatingSides).toEqual(['articles'])
+    expect(floatingSidesOf(articles)).toEqual(['articles'])
     expect(step(articles, { _tag: 'TogglePanel', panel: 'content' })).toBe(
       articles,
     )
-    expect(step(articles, { _tag: 'CloseAllFloating' }).floatingSides).toEqual(
-      [],
-    )
-    expect(step(articles, { _tag: 'CloseTopFloating' }).floatingSides).toEqual(
-      [],
-    )
+    expect(
+      floatingSidesOf(step(articles, { _tag: 'CloseAllFloating' })),
+    ).toEqual([])
+    expect(
+      floatingSidesOf(step(articles, { _tag: 'CloseTopFloating' })),
+    ).toEqual([])
   })
 
   it('shows one floating panel of the top bar at a time', () => {
@@ -200,11 +202,11 @@ describe('focus', () => {
       panel: 'feeds',
     })
     const theme = step(feeds, { _tag: 'ToggleFloating', panel: 'theme' })
-    expect(theme.floatingSides).toEqual([])
+    expect(floatingSidesOf(theme)).toEqual([])
     expect(theme.floating).toEqual(['theme'])
     const back = step(theme, { _tag: 'TogglePanel', panel: 'feeds' })
     expect(back.floating).toEqual([])
-    expect(back.floatingSides).toEqual(['feeds'])
+    expect(floatingSidesOf(back)).toEqual(['feeds'])
   })
 
   it('leaves the layout as it was', () => {
@@ -215,8 +217,7 @@ describe('focus', () => {
     const left = step(step(focused, { _tag: 'TogglePanel', panel: 'feeds' }), {
       _tag: 'ToggleFocus',
     })
-    expect(left.focused).toBe(false)
-    expect(left.floatingSides).toEqual([])
+    expect(left.focus).toEqual({ _tag: 'Unfocused' })
     expect(left.hidden).toEqual(base.hidden)
     expect(left.order).toEqual(base.order)
   })

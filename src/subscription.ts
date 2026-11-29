@@ -5,6 +5,7 @@
 import { DocumentEvents, WindowEvents } from 'react-tea-cup'
 import { Sub, Time } from 'tea-cup-fp'
 
+import { floatingSidesOf } from './layout/layout'
 import { type Model, type Msg } from './type'
 import { SYNC_EVERY_MS } from './update'
 import { decodeAppUrl } from './url'
@@ -38,7 +39,7 @@ export const subscriptions = (model: Model): Sub<Msg> =>
       : Sub.none(),
     model.dialog !== null ||
     model.layout.floating.length > 0 ||
-    model.layout.floatingSides.length > 0
+    floatingSidesOf(model.layout).length > 0
       ? documentEvents.on('keydown', (event): Msg =>
           event.key !== 'Escape'
             ? { _tag: 'NoOp' }
@@ -49,7 +50,7 @@ export const subscriptions = (model: Model): Sub<Msg> =>
       : Sub.none(),
     // A press outside the floating panels (and their icons) closes them
     (model.layout.floating.length > 0 ||
-      model.layout.floatingSides.length > 0) &&
+      floatingSidesOf(model.layout).length > 0) &&
     model.dialog === null
       ? documentEvents.on('pointerdown', (event): Msg =>
           event.target instanceof Element &&
