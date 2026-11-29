@@ -119,7 +119,8 @@ const floatingIconView = ({
   </button>
 )
 
-// The top bar. On a desktop its icons follow the panels: the icons of the
+// The top bar. On a desktop its icons follow the panels, with the buttons
+// that open a dialog before the floating panels: the icons of the
 // panels left of the content on the left, the content in the middle, those
 // right of it on the right, after the floating panels. On a phone it has a
 // back button, the name of the panel shown, and the floating panels
@@ -128,9 +129,12 @@ export const topBarView = ({
   dispatch,
   labels,
   floatingLabels,
+  actions,
 }: LayoutProps & {
   labels: Record<NormalPanel, PanelLabel>
   floatingLabels: Record<FloatingPanel, PanelLabel>
+  // Buttons of the top bar that open a dialog (syncing), at its right end
+  actions?: React.ReactNode
 }) => {
   const middle = model.order.indexOf('content')
   const icon = (panel: NormalPanel) =>
@@ -149,6 +153,7 @@ export const topBarView = ({
         </div>
         <div className='flex items-center'>{icon('content')}</div>
         <div className='flex items-center justify-end gap-1'>
+          {actions}
           {floating}
           {model.order.slice(middle + 1).map(icon)}
         </div>
@@ -169,7 +174,10 @@ export const topBarView = ({
         <span className='text-sm font-semibold'>
           {labels[model.phoneView].label}
         </span>
-        <div className='flex justify-end gap-1'>{floating}</div>
+        <div className='flex justify-end gap-1'>
+          {actions}
+          {floating}
+        </div>
       </div>
     </header>
   )
@@ -228,10 +236,10 @@ const dividerView = ({
         : 'bg-theme-line hover:bg-theme-text-muted',
     )}
   >
-    {/* The line is thin; the place to grab it is about 14 px wide, mostly
-        over the panel on its right: the panel on its left has its
+    {/* The line is thin; the place to grab it is about 7 px wide, all on
+        the side of the panel on its right: the panel on its left has its
         scrollbar along this edge, which must stay free to drag */}
-    <span className='absolute inset-y-0 -right-[0.75rem] -left-[0.125rem] z-10' />
+    <span className='absolute inset-y-0 -right-[0.375rem] left-0 z-10' />
   </div>
 )
 

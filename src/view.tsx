@@ -9,6 +9,9 @@ import {
   IconCheck,
   IconCircle,
   IconCircleFilled,
+  IconCloud,
+  IconCloudCheck,
+  IconCopy,
   IconDownload,
   IconExternalLink,
   IconInbox,
@@ -53,6 +56,7 @@ import {
   canGrow,
   canShrink,
 } from './reading/reading'
+import { syncDialogContentView } from './sync/view'
 import { type Model, type Msg, type Selection } from './type'
 import { feedOf, selectionTitle, unreadCount, visibleArticles } from './update'
 
@@ -392,6 +396,24 @@ const contentPanelView = ({
     <>
       <header {...handle} className={PANEL_HEADER}>
         <h2 className='flex-1 text-sm font-semibold'>Reader</h2>
+        {model.selectedArticle !== null && (
+          <button
+            type='button'
+            aria-label='Copy the article'
+            title='Copy the whole article'
+            onClick={() =>
+              model.selectedArticle !== null &&
+              dispatch({ _tag: 'CopyArticle', id: model.selectedArticle })
+            }
+            className='hover:bg-theme-hover rounded-md p-1.5'
+          >
+            {model.copiedArticle === model.selectedArticle ? (
+              <IconCheck size='0.875rem' aria-label='Copied' />
+            ) : (
+              <IconCopy size='0.875rem' />
+            )}
+          </button>
+        )}
         {/* The settings of the reader belong to it: a floating panel it
             opens itself, closed like the others */}
         <button
@@ -749,10 +771,32 @@ const removeFeedDialogView = ({
   })
 }
 
+const syncDialogView = ({ model, dispatch }: Props) =>
+  dialogView({
+    title: 'Sync',
+    description: 'Your feeds and what you have read, on all your devices.',
+    onClose: () => dispatch({ _tag: 'CloseDialog' }),
+    children: syncDialogContentView({
+      model: model.sync,
+      dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
+    }),
+    actions: (
+      <button
+        type='button'
+        onClick={() => dispatch({ _tag: 'CloseDialog' })}
+        className={BUTTON}
+      >
+        Done
+      </button>
+    ),
+  })
+
 const dialogOf = ({ model, dispatch }: Props) => {
   switch (model.dialog?._tag) {
     case undefined:
       return null
+    case 'Sync':
+      return syncDialogView({ model, dispatch })
     case 'AddFeed':
       return addFeedDialogView({ model, dispatch })
     case 'RemoveFeed':
@@ -769,6 +813,28 @@ export const appView = ({ model, dispatch }: Props) => {
         dispatch: layoutDispatch,
         labels: PANEL_LABELS,
         floatingLabels: FLOATING_LABELS,
+        actions: (
+          <button
+            type='button'
+            aria-label='Sync'
+            title={model.sync._tag === 'KeyOn' ? 'Sync is on' : 'Sync'}
+            onClick={() =>
+              dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'Sync' } })
+            }
+            className={clsx(
+              'flex h-8 w-8 items-center justify-center rounded-md',
+              model.sync._tag === 'KeyOn'
+                ? 'bg-theme-accent text-theme-bg'
+                : 'text-theme-text-main hover:bg-theme-hover',
+            )}
+          >
+            {model.sync._tag === 'KeyOn' ? (
+              <IconCloudCheck size='1rem' />
+            ) : (
+              <IconCloud size='1rem' />
+            )}
+          </button>
+        ),
       })}
       {model.notice !== null && (
         <div

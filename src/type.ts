@@ -8,6 +8,7 @@ import { type Article, type Feed } from './common/type/feed'
 import { type LayoutModel, type LayoutMsg } from './layout/layout'
 import { type Reading, type ReadingMsg } from './reading/reading'
 import { type Stored } from './storage/db'
+import { type SyncModel, type SyncMsg } from './sync/sync'
 
 // Which articles are on screen
 export type Selection =
@@ -21,20 +22,24 @@ export type Load =
   { _tag: 'Loading' } | { _tag: 'Ready' } | { _tag: 'Failed'; error: string }
 
 // The dialog over the page, when one is open
-export type Dialog = { _tag: 'AddFeed' } | { _tag: 'RemoveFeed'; url: string }
+export type Dialog =
+  { _tag: 'AddFeed' } | { _tag: 'RemoveFeed'; url: string } | { _tag: 'Sync' }
 
 export interface Model {
   // The panels of the page
   layout: LayoutModel
   // How the reader shows an article
   reading: Reading
+  // Syncing between devices
+  sync: SyncModel
   // Reading the feeds kept on this device
   load: Load
   feeds: Feed[]
   articles: Article[]
   selection: Selection
-  // The article in the content panel
+  // The article in the content panel, and whether it was just copied
   selectedArticle: string | null
+  copiedArticle: string | null
   dialog: Dialog | null
   // What is typed in the form that adds a feed, and how adding goes
   addUrl: string
@@ -59,8 +64,12 @@ export type Msg =
   | { _tag: 'Select'; selection: Selection }
   | { _tag: 'Layout'; msg: LayoutMsg }
   | { _tag: 'Reading'; msg: ReadingMsg }
+  | { _tag: 'Sync'; msg: SyncMsg }
   // An article shown in the content panel: it is read
   | { _tag: 'SelectArticle'; id: string }
+  // The whole article to the clipboard
+  | { _tag: 'CopyArticle'; id: string }
+  | { _tag: 'ArticleCopied'; id: string }
   | { _tag: 'OpenDialog'; dialog: Dialog }
   | { _tag: 'CloseDialog' }
   | { _tag: 'ToggleRead'; id: string }

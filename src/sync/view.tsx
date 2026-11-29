@@ -1,0 +1,178 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+import {
+  IconBrandGoogleDrive,
+  IconCheck,
+  IconCopy,
+  IconEye,
+  IconEyeOff,
+  IconKey,
+} from '@tabler/icons-react'
+import clsx from 'clsx'
+import { type Dispatcher } from 'tea-cup-fp'
+
+import { type SyncModel, type SyncMsg } from './sync'
+
+const BUTTON =
+  'border-theme-line hover:bg-theme-hover flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
+const SOLID =
+  'bg-theme-accent text-theme-bg flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium'
+const CARD = 'border-theme-line flex flex-col gap-2 rounded-lg border p-3'
+
+interface SyncProps {
+  model: SyncModel
+  dispatch: Dispatcher<SyncMsg>
+}
+
+const cardTitleView = (icon: React.ReactNode, title: string) => (
+  <h3 className='flex items-center gap-2 text-sm font-semibold'>
+    {icon}
+    {title}
+  </h3>
+)
+
+// The sync key, turned on: shown or hidden, copied, turned off
+const keyOnView = ({
+  model,
+  dispatch,
+}: SyncProps & { model: Extract<SyncModel, { _tag: 'KeyOn' }> }) => (
+  <div className={CARD}>
+    {cardTitleView(<IconKey size='1rem' />, 'Sync key')}
+    <p className='text-theme-text-muted text-xs'>
+      Sync is on with this key. Type it on another device to bring your feeds
+      and what you have read there.
+    </p>
+    <code className='bg-theme-panel rounded-md px-3 py-2 text-center text-sm break-words'>
+      {model.showKey
+        ? model.key.split('-').join(' ')
+        : '•••• •••• •••• •••• •••• ••••'}
+    </code>
+    <div className='flex justify-center gap-2'>
+      <button
+        type='button'
+        onClick={() => dispatch({ _tag: 'ToggleShowKey' })}
+        className={BUTTON}
+      >
+        {model.showKey ? (
+          <IconEyeOff size='0.875rem' />
+        ) : (
+          <IconEye size='0.875rem' />
+        )}
+        {model.showKey ? 'Hide' : 'Show'}
+      </button>
+      <button
+        type='button'
+        onClick={() => dispatch({ _tag: 'CopyKey' })}
+        className={BUTTON}
+      >
+        {model.copied ? (
+          <IconCheck size='0.875rem' />
+        ) : (
+          <IconCopy size='0.875rem' />
+        )}
+        {model.copied ? 'Copied' : 'Copy'}
+      </button>
+    </div>
+    <p className='text-theme-text-muted text-xs'>
+      Keep it somewhere safe, like your password manager: it is the only way to
+      open your synced data, and nobody can recover it for you.
+    </p>
+    <p className='bg-theme-panel rounded-md px-3 py-2 text-xs'>
+      Not synced yet: the sync server is not connected. Your feeds stay on this
+      device until it is.
+    </p>
+    <button
+      type='button'
+      onClick={() => dispatch({ _tag: 'TurnOff' })}
+      className={clsx(BUTTON, 'text-theme-danger self-center')}
+    >
+      Turn off sync
+    </button>
+  </div>
+)
+
+// Sync is off: turn it on with a new key, or join with the key of another
+// device
+const keyOffView = ({
+  model,
+  dispatch,
+}: SyncProps & { model: Extract<SyncModel, { _tag: 'Off' }> }) => (
+  <div className={CARD}>
+    {cardTitleView(<IconKey size='1rem' />, 'Sync key')}
+    <p className='text-theme-text-muted text-xs'>
+      No account: a key of 6 words, made on this device. Your feeds and what you
+      have read are encrypted with it before they leave, so the sync server only
+      keeps a sealed box it cannot open.
+    </p>
+    <button
+      type='button'
+      onClick={() => dispatch({ _tag: 'TurnOnKey' })}
+      className={clsx(SOLID, 'self-center')}
+    >
+      Turn on sync
+    </button>
+    <form
+      className='flex flex-col gap-1.5'
+      onSubmit={(event) => {
+        event.preventDefault()
+        dispatch({ _tag: 'JoinSubmitted' })
+      }}
+    >
+      <label
+        htmlFor='join-key'
+        className='text-theme-text-muted text-center text-xs'
+      >
+        Or join with the key of another device
+      </label>
+      <div className='flex gap-1.5'>
+        <input
+          id='join-key'
+          type='text'
+          autoComplete='off'
+          spellCheck={false}
+          placeholder='six words of your key'
+          value={model.joinKey}
+          onChange={(event) =>
+            dispatch({ _tag: 'JoinKeyChanged', key: event.target.value })
+          }
+          className='border-theme-line focus:border-theme-text-muted min-w-0 flex-1 rounded-md border bg-transparent px-2 py-1 text-sm outline-none'
+        />
+        <button type='submit' className={BUTTON}>
+          Join
+        </button>
+      </div>
+      {model.joinError !== null && (
+        <p className='text-theme-danger text-center text-xs'>
+          {model.joinError}
+        </p>
+      )}
+    </form>
+  </div>
+)
+
+// Google Drive, the other way to sync: not set up yet
+const driveView = () => (
+  <div className={CARD}>
+    {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
+    <p className='text-theme-text-muted text-xs'>
+      Keep your feeds in a hidden folder of your own Google Drive: sign in again
+      on any device to get them back, with no key to keep.
+    </p>
+    <button type='button' disabled className={clsx(BUTTON, 'self-center')}>
+      Connect Google Drive
+    </button>
+    <p className='text-theme-text-muted text-center text-xs'>Not set up yet.</p>
+  </div>
+)
+
+// What the Sync dialog holds
+export const syncDialogContentView = ({ model, dispatch }: SyncProps) => (
+  <div className='flex flex-col gap-3'>
+    {model._tag === 'KeyOn'
+      ? keyOnView({ model, dispatch })
+      : keyOffView({ model, dispatch })}
+    {driveView()}
+  </div>
+)

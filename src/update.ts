@@ -12,9 +12,12 @@ import {
 } from './common/feed/fetch'
 import { parseOpml, toOpml } from './common/feed/opml'
 import { type ParsedItem } from './common/feed/parse'
+import { sanitizeHtml } from './common/html/sanitize'
+import { htmlToParagraphs } from './common/html/text'
 import {
   type Article,
   type Feed,
+  articleContent,
   articleIdOf,
   articleTime,
 } from './common/type/feed'
@@ -31,6 +34,7 @@ import {
   readingUpdate,
 } from './reading/reading'
 import { loadAll, removeFeed, saveChanges } from './storage/db'
+import { type SyncModel, initSync, syncUpdate } from './sync/sync'
 import { type Model, type Msg, type Selection } from './type'
 
 // A feed is read again from the web when the page opens, once it is older
@@ -42,14 +46,17 @@ export const MAX_ARTICLES_PER_FEED = 200
 export const modelWith = (
   layout: LayoutModel,
   reading: Reading = DEFAULT_READING,
+  sync: SyncModel = { _tag: 'Off', joinKey: '', joinError: null },
 ): Model => ({
   layout,
   reading,
+  sync,
   load: { _tag: 'Loading' },
   feeds: [],
   articles: [],
   selection: { _tag: 'All' },
   selectedArticle: null,
+  copiedArticle: null,
   dialog: null,
   addUrl: '',
   adding: { _tag: 'Idle' },
@@ -58,7 +65,7 @@ export const modelWith = (
 })
 
 export const init = (): [Model, Cmd<Msg>] => [
-  modelWith(initLayout(), initReading()),
+  modelWith(initLayout(), initReading(), initSync()),
   loadCmd(),
 ]
 
@@ -358,7 +365,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       )
       return [
         layoutStep(
-          { ...next, selectedArticle: msg.id },
+          { ...next, selectedArticle: msg.id, copiedArticle: null },
           { _tag: 'ShowOnPhone', panel: 'content' },
         ),
         saveCmd({ articles: changed }),
@@ -378,6 +385,27 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         cmd.map((readingMsg): Msg => ({ _tag: 'Reading', msg: readingMsg })),
       ]
     }
+    case 'Sync': {
+      const [sync, cmd] = syncUpdate(msg.msg, model.sync)
+      return [
+        { ...model, sync },
+        cmd.map((syncMsg): Msg => ({ _tag: 'Sync', msg: syncMsg })),
+      ]
+    }
+    case 'CopyArticle': {
+      const article = model.articles.find((a) => a.id === msg.id)
+      return [
+        model,
+        article === undefined
+          ? Cmd.none()
+          : copyArticleCmd(
+              article,
+              feedOf(model, article.feedUrl)?.title ?? '',
+            ),
+      ]
+    }
+    case 'ArticleCopied':
+      return [{ ...model, copiedArticle: msg.id }, Cmd.none()]
     case 'OpenDialog':
       // The form of a new feed opens empty
       return [
@@ -543,6 +571,50 @@ const readOpmlCmd = (file: Blob): Cmd<Msg> =>
         (error: unknown) => ({ _tag: 'Failed', error: errorText(error) }),
       ),
   )
+
+// The text of an article to copy: its title, its link and its paragraphs
+export const articleText = (article: Article, feedTitle: string): string =>
+  [
+    article.title,
+    [feedTitle, article.link]
+      .filter((part) => part !== '' && part !== null)
+      .join(' · '),
+    htmlToParagraphs(articleContent(article)) || article.summary,
+  ]
+    .filter((part) => part !== '')
+    .join('\n\n')
+
+// Copies an article as plain text and, where the browser can, as the
+// sanitized HTML too, so a paste into a document keeps its headings and links
+const copyArticleCmd = (article: Article, feedTitle: string): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(async () => {
+      const text = articleText(article, feedTitle)
+      const content = articleContent(article)
+      if (content !== '' && typeof ClipboardItem !== 'undefined') {
+        const html = `<h1>${escapeHtml(article.title)}</h1>${sanitizeHtml(content, article.link ?? article.feedUrl)}`
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/plain': new Blob([text], { type: 'text/plain' }),
+            'text/html': new Blob([html], { type: 'text/html' }),
+          }),
+        ])
+      } else {
+        await navigator.clipboard.writeText(text)
+      }
+    }),
+    (result) =>
+      result.match<Msg>(
+        () => ({ _tag: 'ArticleCopied', id: article.id }),
+        (error: unknown) => ({
+          _tag: 'Failed',
+          error: `Could not copy the article (${errorText(error)})`,
+        }),
+      ),
+  )
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 // Downloads the feeds as an OPML file
 const exportCmd = (feeds: Feed[]): Cmd<Msg> =>

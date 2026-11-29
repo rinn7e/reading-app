@@ -6,13 +6,14 @@ A free RSS reader that runs in your browser. Your feeds and what you have read s
 
 - **Follow feeds**: paste the address of a feed (RSS 2.0, RSS 1.0, Atom or JSON Feed) or of a site, which is followed to the feed its page points to.
 - **Read**: all articles, the unread ones or one feed, newest first, and the whole article in the reader when the feed gives it (sanitized: no scripts, styles or frames), with a link to the original. Reading an article marks it read; mark one or all on screen read or unread.
+- **Copy an article**: the copy button of the reader copies the whole article, its title, link and text in paragraphs (and the formatted article where the clipboard takes it).
 - **Read your way**: the Aa button of the reader sets the size of the text, the space between lines, the width of the column and a sans or serif font, kept on this device.
 - **Your layout, on a desktop**: the page is made of panels (feeds, articles, reader). The icons of the top bar show and hide them. To move a panel, drag it by its header onto another panel, which shows where it goes (or drag its icon in the top bar onto another icon, or use Alt with an arrow key on the icon); drag the line between two panels to resize them. Import and export floats over the page (its icon or a click outside closes it); adding a feed (the + of the Feeds panel) and removing one open a dialog. On a phone the layout is fixed: feeds, then articles, then the reader, with a Back button.
 - **Kept on your device**: feeds and articles live in IndexedDB in your browser. A feed is read again when the page opens, once it is older than 15 minutes, or with Refresh.
 - **Move your feeds**: import an OPML file from another reader (NetNewsWire: File, Export Subscriptions) and export yours.
 - **Safe with feeds written by strangers**: titles and summaries are shown as plain text, the content of an article only through DOMPurify, and only http and https links are kept.
 
-Planned: syncing between devices, with an end-to-end encrypted sync key or your own Google Drive.
+Syncing between devices has its interface (the Sync button of the top bar: a sync key of 6 words, turned on, shown, copied or joined, and Google Drive), but nothing is synced yet: the sync server and Google Drive come next, with the encryption of what is synced.
 
 ## Why a proxy
 

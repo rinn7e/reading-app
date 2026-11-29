@@ -11,6 +11,7 @@ import { type Model, type Msg } from '../src/type'
 import {
   MAX_ARTICLES_PER_FEED,
   STALE_MS,
+  articleText,
   isStale,
   mergeFetched,
   modelWith,
@@ -204,5 +205,29 @@ describe('following feeds', () => {
         at: 1,
       }).notice,
     ).toBe('Every feed of this file is followed already')
+  })
+})
+
+describe('copying an article', () => {
+  it('copies its title, feed and link, and its text in paragraphs', () => {
+    const copied = articleText(
+      {
+        ...article(FEED, 1),
+        title: 'A title',
+        link: 'https://a.example/1',
+        content:
+          '<p>First <b>bold</b>   line.</p><blockquote><p>Quoted</p></blockquote><ul><li>One</li><li>Two</li></ul>',
+      },
+      'A',
+    )
+    expect(copied).toBe(
+      'A title\n\nA · https://a.example/1\n\nFirst bold line.\n\nQuoted\n\nOne\n\nTwo',
+    )
+  })
+
+  it('copies the summary of an article with no content', () => {
+    expect(
+      articleText({ ...article(FEED, 1), title: 'T', summary: 'Short' }, ''),
+    ).toBe('T\n\nShort')
   })
 })
