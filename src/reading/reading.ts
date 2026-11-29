@@ -7,7 +7,7 @@ import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
 // How the reader shows an article: the size of its text, the space between
-// its lines, the width of its column and its font. A child TEA component,
+// its lines, the width of its column, where the column sits and its font. A child TEA component,
 // kept on this device
 
 export const ReadingWidthCodec = t.union([
@@ -28,14 +28,18 @@ const ReadingFieldsCodec = t.type({
   width: ReadingWidthCodec,
   font: ReadingFontCodec,
 })
-// One sentence per line (`breakSentences`); settings kept before it have
-// none, and get it on
+// One sentence per line (`breakSentences`) and the position of the column;
+// settings kept before them have none, and get the defaults
 const ReadingCodec = t.intersection([
   ReadingFieldsCodec,
-  t.partial({ sentenceLines: t.boolean }),
+  t.partial({ sentenceLines: t.boolean, position: t.number }),
 ])
 export type Reading = t.TypeOf<typeof ReadingFieldsCodec> & {
   sentenceLines: boolean
+  // Where the column sits in the reader, from its left edge (0) through the
+  // middle (0.5) to its right edge (1), for a screen that is not straight
+  // ahead of the reader
+  position: number
 }
 
 export const DEFAULT_READING: Reading = {
@@ -44,7 +48,10 @@ export const DEFAULT_READING: Reading = {
   width: 'medium',
   font: 'sans',
   sentenceLines: true,
+  position: 0.5,
 }
+
+export const POSITION = { min: 0, max: 1, step: 0.05 }
 
 export const FONT_SIZE = { min: 0.75, max: 1.75, step: 0.0625 }
 export const LINE_HEIGHT = { min: 1.2, max: 3, step: 0.1 }
@@ -69,6 +76,7 @@ export const decodeReading = (raw: string | null): Reading => {
       ? clampReading({
           ...decoded.right,
           sentenceLines: decoded.right.sentenceLines ?? true,
+          position: decoded.right.position ?? DEFAULT_READING.position,
         })
       : DEFAULT_READING
   } catch {
@@ -91,6 +99,7 @@ const clampReading = (reading: Reading): Reading => ({
   ...reading,
   fontSize: clamp(round(reading.fontSize, FONT_SIZE.step), FONT_SIZE),
   lineHeight: clamp(round(reading.lineHeight, LINE_HEIGHT.step), LINE_HEIGHT),
+  position: clamp(round(reading.position, POSITION.step), POSITION),
 })
 
 export type ReadingMsg =
@@ -100,6 +109,7 @@ export type ReadingMsg =
   | { _tag: 'SetWidth'; width: ReadingWidth }
   | { _tag: 'SetFont'; font: ReadingFont }
   | { _tag: 'SetSentenceLines'; on: boolean }
+  | { _tag: 'SetPosition'; position: number }
   | { _tag: 'Reset' }
   | { _tag: 'Saved' }
 
@@ -138,6 +148,8 @@ export const readingUpdate = (
       return changed({ ...model, font: msg.font })
     case 'SetSentenceLines':
       return changed({ ...model, sentenceLines: msg.on })
+    case 'SetPosition':
+      return changed({ ...model, position: msg.position })
     case 'Reset':
       return changed(DEFAULT_READING)
     case 'Saved':

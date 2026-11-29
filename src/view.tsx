@@ -49,6 +49,7 @@ import {
 import {
   FONT_SIZE,
   LINE_HEIGHT,
+  POSITION,
   READING_WIDTH,
   type ReadingFont,
   type ReadingMsg,
@@ -476,7 +477,7 @@ const articleView = ({ model }: { model: Model }) => {
     <div className={clsx('min-h-0 flex-1', SCROLLBAR)}>
       <article
         className={clsx(
-          'flex justify-center px-6 py-8',
+          'px-6 py-8',
           model.reading.font === 'serif' && 'reading-serif',
         )}
         style={
@@ -488,7 +489,12 @@ const articleView = ({ model }: { model: Model }) => {
       >
         <div
           className='flex w-full flex-col gap-5'
-          style={{ maxWidth: `${READING_WIDTH[model.reading.width]}rem` }}
+          style={{
+            maxWidth: `${READING_WIDTH[model.reading.width]}rem`,
+            // The room the column leaves, shared out by its position: all
+            // on the right at 0, half on each side at 0.5
+            marginLeft: `calc((100% - min(100%, ${READING_WIDTH[model.reading.width]}rem)) * ${model.reading.position})`,
+          }}
         >
           <header className='flex flex-col gap-2'>
             <span className='text-theme-text-muted text-xs'>
@@ -607,6 +613,45 @@ const choiceView = <A extends string>({
   </div>
 )
 
+// Where the column sits, as a slider from the left edge to the right one;
+// a double click puts it back in the middle
+const positionView = ({
+  position,
+  onChange,
+}: {
+  position: number
+  onChange: (position: number) => void
+}) => (
+  <div className='flex items-center gap-2'>
+    <label htmlFor='reading-position' className='flex-1 text-xs'>
+      Position
+    </label>
+    <span aria-hidden='true' className='text-theme-text-muted text-xs'>
+      Left
+    </span>
+    <input
+      id='reading-position'
+      type='range'
+      min={POSITION.min}
+      max={POSITION.max}
+      step={POSITION.step}
+      value={position}
+      title='Double click to put it back in the middle'
+      aria-valuetext={
+        position === 0.5
+          ? 'Middle'
+          : `${Math.round(Math.abs(position - 0.5) * 200)}% to the ${position < 0.5 ? 'left' : 'right'}`
+      }
+      onChange={(event) => onChange(Number(event.target.value))}
+      onDoubleClick={() => onChange(0.5)}
+      className='accent-theme-accent w-28 cursor-pointer'
+    />
+    <span aria-hidden='true' className='text-theme-text-muted text-xs'>
+      Right
+    </span>
+  </div>
+)
+
 const readingView = ({ model, dispatch }: Props) => {
   const reading = model.reading
   const send = (msg: ReadingMsg) => dispatch({ _tag: 'Reading', msg })
@@ -637,6 +682,10 @@ const readingView = ({ model, dispatch }: Props) => {
         ],
         value: reading.width,
         onChoose: (width) => send({ _tag: 'SetWidth', width }),
+      })}
+      {positionView({
+        position: reading.position,
+        onChange: (position) => send({ _tag: 'SetPosition', position }),
       })}
       {choiceView<ReadingFont>({
         label: 'Font',

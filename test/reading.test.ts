@@ -55,6 +55,14 @@ describe('the settings of the reader', () => {
     expect(step(chosen, { _tag: 'Reset' })).toEqual(DEFAULT_READING)
   })
 
+  it('move the column between the edges, in the middle by default', () => {
+    expect(DEFAULT_READING.position).toBe(0.5)
+    const left = step(DEFAULT_READING, { _tag: 'SetPosition', position: 0.2 })
+    expect(left.position).toBe(0.2)
+    expect(step(left, { _tag: 'SetPosition', position: 3 }).position).toBe(1)
+    expect(step(left, { _tag: 'Reset' }).position).toBe(0.5)
+  })
+
   it('come back as kept, and fall back for settings that cannot be read', () => {
     const kept = {
       fontSize: 1.25,
@@ -62,10 +70,12 @@ describe('the settings of the reader', () => {
       width: 'narrow',
       font: 'serif',
     }
-    // Settings kept before the sentence guide get it on
+    // Settings kept before the sentence guide and the position get them on
+    // and in the middle
     expect(decodeReading(JSON.stringify(kept))).toEqual({
       ...kept,
       sentenceLines: true,
+      position: 0.5,
     })
     expect(
       decodeReading(JSON.stringify({ ...kept, sentenceLines: false }))
