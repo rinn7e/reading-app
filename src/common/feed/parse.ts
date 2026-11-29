@@ -71,6 +71,16 @@ export const safeUrl = (raw: string | null, base: string): string | null => {
   }
 }
 
+// The name of a feed with no title: the host of its site, else of the feed,
+// without `www.`
+const fallbackTitle = (siteUrl: string | null, feedUrl: string): string => {
+  try {
+    return new URL(siteUrl ?? feedUrl).hostname.replace(/^www\./, '')
+  } catch {
+    return feedUrl
+  }
+}
+
 const dateOf = (raw: string | null): number | null => {
   if (raw === null) {
     return null
@@ -151,9 +161,12 @@ const parseXmlFeed = (text: string, feedUrl: string): ParsedFeed | string => {
   }
   const root = doc.documentElement
   if (root.localName === 'feed') {
+    const siteUrl = atomLink(root, feedUrl)
     return {
-      title: htmlToText(childText(root, 'title') ?? '') || feedUrl,
-      siteUrl: atomLink(root, feedUrl),
+      title:
+        htmlToText(childText(root, 'title') ?? '') ||
+        fallbackTitle(siteUrl, feedUrl),
+      siteUrl,
       items: childrenNamed(root, 'entry').map((entry) =>
         itemOf(entry, atomLink(entry, feedUrl)),
       ),
@@ -171,9 +184,12 @@ const parseXmlFeed = (text: string, feedUrl: string): ParsedFeed | string => {
     ...childrenNamed(channel, 'item'),
     ...childrenNamed(root, 'item'),
   ]
+  const siteUrl = safeUrl(childText(channel, 'link'), feedUrl)
   return {
-    title: htmlToText(childText(channel, 'title') ?? '') || feedUrl,
-    siteUrl: safeUrl(childText(channel, 'link'), feedUrl),
+    title:
+      htmlToText(childText(channel, 'title') ?? '') ||
+      fallbackTitle(siteUrl, feedUrl),
+    siteUrl,
     items: items.map((item) =>
       itemOf(item, safeUrl(childText(item, 'link'), feedUrl)),
     ),
@@ -201,7 +217,9 @@ const parseJsonFeed = (text: string, feedUrl: string): ParsedFeed | string => {
   }
   const feed = json as Record<string, unknown> & { items: unknown[] }
   return {
-    title: stringOf(feed.title) ?? feedUrl,
+    title:
+      stringOf(feed.title)?.trim() ||
+      fallbackTitle(safeUrl(stringOf(feed.home_page_url), feedUrl), feedUrl),
     siteUrl: safeUrl(stringOf(feed.home_page_url), feedUrl),
     items: feed.items.flatMap((raw): ParsedItem[] => {
       if (typeof raw !== 'object' || raw === null) {

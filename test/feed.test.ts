@@ -144,6 +144,15 @@ describe('reading a feed', () => {
     )
   })
 
+  it('names a feed with no title after its site', () => {
+    const feed = parseFeed(
+      '<rss version="2.0"><channel><title></title><link>https://www.site.example/</link></channel></rss>',
+      'https://www.site.example/feed/',
+    )
+    if (typeof feed === 'string') throw new Error(feed)
+    expect(feed.title).toBe('site.example')
+  })
+
   it('says when a text is not a feed', () => {
     expect(parseFeed('<html><body>hi</body></html>', 'https://x/')).toBe(
       'This address is not a feed',
