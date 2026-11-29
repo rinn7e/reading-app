@@ -22,6 +22,7 @@ import {
   IconPalette,
   IconPlus,
   IconRefresh,
+  IconRestore,
   IconRss,
   IconTrash,
   IconTypography,
@@ -615,7 +616,7 @@ const choiceView = <A extends string>({
 )
 
 // Where the column sits, as a slider from the left edge to the right one;
-// a double click puts it back in the middle
+// a double click or the reset button beside it puts it back in the middle
 const positionView = ({
   label,
   position,
@@ -647,11 +648,22 @@ const positionView = ({
       }
       onChange={(event) => onChange(Number(event.target.value))}
       onDoubleClick={() => onChange(0.5)}
-      className='accent-theme-accent w-28 cursor-pointer'
+      // The slider takes the room the row has left
+      className='accent-theme-accent w-28 min-w-0 shrink cursor-pointer'
     />
     <span aria-hidden='true' className='text-theme-text-muted text-xs'>
       Right
     </span>
+    <button
+      type='button'
+      aria-label={`Reset ${label.toLowerCase()} to the middle`}
+      title='Back to the middle'
+      onClick={() => onChange(0.5)}
+      disabled={position === 0.5}
+      className='hover:bg-theme-hover text-theme-text-muted rounded-md p-1 disabled:opacity-30'
+    >
+      <IconRestore size='0.875rem' />
+    </button>
   </div>
 )
 
