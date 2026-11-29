@@ -5,10 +5,11 @@ A free RSS reader that runs in your browser. Your feeds and what you have read s
 ## Features
 
 - **Follow feeds**: paste the address of a feed (RSS 2.0, RSS 1.0, Atom or JSON Feed) or of a site, which is followed to the feed its page points to.
-- **Read**: all articles, the unread ones or one feed, newest first. Opening an article marks it read; mark one or all on screen read or unread.
+- **Read**: all articles, the unread ones or one feed, newest first, and the whole article in the reader when the feed gives it (sanitized: no scripts, styles or frames), with a link to the original. Reading an article marks it read; mark one or all on screen read or unread.
+- **Your layout, on a desktop**: the page is made of panels (feeds, articles, reader). The icons of the top bar show and hide them; drag an icon onto another to move its panel (or Alt with an arrow key), and drag the line between two panels to resize them. Adding a feed and import and export float over the page; removing a feed asks in a dialog. On a phone the layout is fixed: feeds, then articles, then the reader, with a Back button.
 - **Kept on your device**: feeds and articles live in IndexedDB in your browser. A feed is read again when the page opens, once it is older than 15 minutes, or with Refresh.
 - **Move your feeds**: import an OPML file from another reader (NetNewsWire: File, Export Subscriptions) and export yours.
-- **Safe with feeds written by strangers**: titles and summaries are shown as plain text, never as HTML, and only http and https links are kept.
+- **Safe with feeds written by strangers**: titles and summaries are shown as plain text, the content of an article only through DOMPurify, and only http and https links are kept.
 
 Planned: syncing between devices, with an end-to-end encrypted sync key or your own Google Drive.
 

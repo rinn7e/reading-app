@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 import { Program } from 'react-tea-cup'
-import { Sub } from 'tea-cup-fp'
 
+import { subscriptions } from './subscription'
 import { type Model, type Msg } from './type'
 import { init, update } from './update'
 import { appView } from './view'
@@ -15,6 +15,6 @@ export const AppProgram = () => (
     init={init}
     update={update}
     view={(dispatch, model) => appView({ dispatch, model })}
-    subscriptions={() => Sub.none()}
+    subscriptions={subscriptions}
   />
 )

@@ -25,7 +25,7 @@ The rules every change to RSS Reader follows, for humans and agents.
 ## 4. Data and safety
 
 - Anything read from the network or from storage is decoded: feeds by `parseFeed`, stored records with the io-ts codecs of `src/common/type/feed.ts`. A record that cannot be read is skipped.
-- Feed content is written by strangers: show it as text (never `dangerouslySetInnerHTML`), and keep only http and https links (`safeUrl`).
+- Feed content is written by strangers: show titles and summaries as text, and the content of an article only through `sanitizeHtml` (DOMPurify), the one place that may use `dangerouslySetInnerHTML` (`ArticleContentMemo`). Keep only http and https links (`safeUrl`).
 - Requests send no cookies (`credentials: 'omit'`) and no personal data.
 
 ## 5. Tests

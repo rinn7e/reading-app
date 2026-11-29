@@ -4,15 +4,20 @@
  */
 import {
   IconAlertCircle,
+  IconArrowsExchange,
+  IconArticle,
   IconCheck,
   IconCircle,
   IconCircleFilled,
   IconDownload,
+  IconExternalLink,
   IconInbox,
   IconList,
+  IconListDetails,
   IconLoader2,
   IconPlus,
   IconRefresh,
+  IconRss,
   IconTrash,
   IconUpload,
   IconX,
@@ -20,13 +25,40 @@ import {
 import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
 
-import { type Article, articleTime } from './common/type/feed'
+import { ArticleContentMemo } from './article-content'
+import { type Article, articleContent, articleTime } from './common/type/feed'
+import {
+  type FloatingPanel,
+  type LayoutMsg,
+  type NormalPanel,
+} from './layout/layout'
+import {
+  type PanelLabel,
+  dialogView,
+  floatingView,
+  panelsView,
+  topBarView,
+} from './layout/view'
 import { type Model, type Msg, type Selection } from './type'
 import { feedOf, selectionTitle, unreadCount, visibleArticles } from './update'
 
 interface Props {
   model: Model
   dispatch: Dispatcher<Msg>
+}
+
+const PANEL_LABELS: Record<NormalPanel, PanelLabel> = {
+  feeds: { label: 'Feeds', icon: <IconRss size='1rem' /> },
+  articles: { label: 'Articles', icon: <IconListDetails size='1rem' /> },
+  content: { label: 'Reader', icon: <IconArticle size='1rem' /> },
+}
+
+const FLOATING_LABELS: Record<FloatingPanel, PanelLabel> = {
+  addFeed: { label: 'Add a feed', icon: <IconPlus size='1rem' /> },
+  transfer: {
+    label: 'Import and export',
+    icon: <IconArrowsExchange size='1rem' />,
+  },
 }
 
 const isSelected = (model: Model, selection: Selection) =>
@@ -38,13 +70,31 @@ const SIDE_ROW =
   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-theme-hover'
 const BUTTON =
   'border-theme-line hover:bg-theme-hover flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
+const PANEL_HEADER =
+  'border-theme-line flex min-h-12 items-center gap-2 border-b px-4 py-2'
 
 const countView = (count: number) =>
   count > 0 && (
     <span className='text-theme-text-muted text-xs tabular-nums'>{count}</span>
   )
 
-// One row of the sidebar: All, Unread or a feed
+const dateFormat = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric',
+  month: 'short',
+})
+const dateYearFormat = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+})
+
+const dateLabel = (time: number) =>
+  new Date(time).getFullYear() === new Date().getFullYear()
+    ? dateFormat.format(time)
+    : dateYearFormat.format(time)
+
+// --- The feeds panel
+
 const sideRowView = ({
   dispatch,
   model,
@@ -76,22 +126,301 @@ const sideRowView = ({
   </button>
 )
 
-// The form that adds a feed, from its address or the address of its site
-const addFormView = ({ model, dispatch }: Props) => (
+const feedsPanelView = ({ model, dispatch }: Props) => (
+  <>
+    <header className={PANEL_HEADER}>
+      <h2 className='flex-1 text-sm font-semibold'>Feeds</h2>
+      <button
+        type='button'
+        aria-label='Refresh every feed'
+        title='Refresh every feed'
+        onClick={() => dispatch({ _tag: 'RefreshAll' })}
+        disabled={model.feeds.length === 0}
+        className='hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-50'
+      >
+        <IconRefresh size='0.875rem' />
+      </button>
+    </header>
+    <div className='flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2'>
+      <nav aria-label='Articles' className='flex flex-col gap-0.5'>
+        {sideRowView({
+          model,
+          dispatch,
+          selection: { _tag: 'All' },
+          icon: <IconList size='0.875rem' className='shrink-0' />,
+          label: 'All articles',
+          count: 0,
+        })}
+        {sideRowView({
+          model,
+          dispatch,
+          selection: { _tag: 'Unread' },
+          icon: <IconInbox size='0.875rem' className='shrink-0' />,
+          label: 'Unread',
+          count: unreadCount(model),
+        })}
+      </nav>
+      <nav aria-label='Feeds' className='flex flex-col gap-0.5'>
+        {model.feeds.length === 0 && model.load._tag === 'Ready' && (
+          <button
+            type='button'
+            onClick={() =>
+              dispatch({
+                _tag: 'Layout',
+                msg: { _tag: 'ToggleFloating', panel: 'addFeed' },
+              })
+            }
+            className={clsx(SIDE_ROW, 'text-theme-text-muted')}
+          >
+            <IconPlus size='0.875rem' />
+            Add your first feed
+          </button>
+        )}
+        {model.feeds.map((feed) => (
+          <span key={feed.url} className='contents'>
+            {sideRowView({
+              model,
+              dispatch,
+              selection: { _tag: 'Feed', url: feed.url },
+              icon: model.fetching.includes(feed.url) ? (
+                <IconLoader2
+                  size='0.875rem'
+                  aria-label='Reading'
+                  className='text-theme-text-muted shrink-0'
+                />
+              ) : (
+                <IconRss
+                  size='0.875rem'
+                  className='text-theme-text-muted shrink-0'
+                />
+              ),
+              label: feed.title,
+              count: unreadCount(model, feed.url),
+              detail: feed.error !== null && (
+                <span title={feed.error} className='text-theme-danger shrink-0'>
+                  <IconAlertCircle size='0.875rem' aria-label={feed.error} />
+                </span>
+              ),
+            })}
+          </span>
+        ))}
+      </nav>
+    </div>
+  </>
+)
+
+// --- The articles panel
+
+const articleRowView = ({
+  model,
+  dispatch,
+  article,
+}: Props & { article: Article }) => {
+  const selected = model.selectedArticle === article.id
+  return (
+    <li
+      className={clsx(
+        'border-theme-line group relative border-b',
+        selected && 'bg-theme-hover',
+      )}
+    >
+      <button
+        type='button'
+        aria-current={selected ? 'true' : undefined}
+        onClick={() => dispatch({ _tag: 'SelectArticle', id: article.id })}
+        className='hover:bg-theme-hover flex w-full gap-2.5 py-3 pr-10 pl-3 text-left'
+      >
+        <span className='pt-1.5' aria-hidden='true'>
+          {article.read ? (
+            <IconCircle size='0.5rem' className='text-transparent' />
+          ) : (
+            <IconCircleFilled size='0.5rem' className='text-theme-accent' />
+          )}
+        </span>
+        <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
+          <span className={clsx('text-sm', !article.read && 'font-semibold')}>
+            {article.title}
+          </span>
+          <span className='text-theme-text-muted text-xs'>
+            {feedOf(model, article.feedUrl)?.title} ·{' '}
+            {dateLabel(articleTime(article))}
+          </span>
+          {article.summary !== '' && (
+            <span className='text-theme-text-muted line-clamp-2 text-xs'>
+              {article.summary}
+            </span>
+          )}
+        </span>
+      </button>
+      <button
+        type='button'
+        aria-label={article.read ? 'Mark as unread' : 'Mark as read'}
+        title={article.read ? 'Mark as unread' : 'Mark as read'}
+        onClick={() => dispatch({ _tag: 'ToggleRead', id: article.id })}
+        className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-2.5 right-2 flex h-7 w-7 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+      >
+        {article.read ? (
+          <IconCircleFilled size='0.75rem' />
+        ) : (
+          <IconCheck size='0.875rem' />
+        )}
+      </button>
+    </li>
+  )
+}
+
+const emptyView = (text: string) => (
+  <p className='text-theme-text-muted p-8 text-center text-sm'>{text}</p>
+)
+
+const articlesPanelView = ({ model, dispatch }: Props) => {
+  const articles = visibleArticles(model)
+  const selection = model.selection
+  const feed = selection._tag === 'Feed' ? feedOf(model, selection.url) : null
+  return (
+    <>
+      <header className={PANEL_HEADER}>
+        <div className='flex min-w-0 flex-1 flex-col'>
+          <h2 className='truncate text-sm font-semibold'>
+            {selectionTitle(model, selection)}
+          </h2>
+          {feed?.error != null && (
+            <span className='text-theme-danger truncate text-xs'>
+              {feed.error}
+            </span>
+          )}
+        </div>
+        <button
+          type='button'
+          aria-label='Mark all read'
+          title='Mark every article here read'
+          onClick={() => dispatch({ _tag: 'MarkAllRead' })}
+          disabled={!articles.some((article) => !article.read)}
+          className='hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-50'
+        >
+          <IconCheck size='0.875rem' />
+        </button>
+        {feed != null && (
+          <button
+            type='button'
+            aria-label={`Stop following ${feed.title}`}
+            title='Stop following this feed'
+            onClick={() =>
+              dispatch({
+                _tag: 'OpenDialog',
+                dialog: { _tag: 'RemoveFeed', url: feed.url },
+              })
+            }
+            className='hover:bg-theme-hover rounded-md p-1.5'
+          >
+            <IconTrash size='0.875rem' />
+          </button>
+        )}
+      </header>
+      <div className='min-h-0 flex-1 overflow-y-auto'>
+        {model.load._tag === 'Loading' ? (
+          emptyView('Reading your feeds…')
+        ) : model.load._tag === 'Failed' ? (
+          emptyView(`Could not read your feeds (${model.load.error})`)
+        ) : model.feeds.length === 0 ? (
+          emptyView(
+            'No feeds yet: add one with the + of the top bar, or import an OPML file from another reader.',
+          )
+        ) : articles.length === 0 ? (
+          emptyView(
+            selection._tag === 'Unread'
+              ? 'All read.'
+              : model.fetching.length > 0
+                ? 'Reading…'
+                : 'No articles here yet.',
+          )
+        ) : (
+          <ul>
+            {articles.map((article) => (
+              <span key={article.id} className='contents'>
+                {articleRowView({ model, dispatch, article })}
+              </span>
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
+  )
+}
+
+// --- The content panel
+
+const contentPanelView = ({ model }: Props) => {
+  const article = model.articles.find((a) => a.id === model.selectedArticle)
+  if (article === undefined) {
+    return emptyView('Choose an article to read it here.')
+  }
+  const feed = feedOf(model, article.feedUrl)
+  const content = articleContent(article)
+  return (
+    <div className='min-h-0 flex-1 overflow-y-auto'>
+      <article className='flex justify-center px-6 py-8'>
+        <div className='flex w-full max-w-[42rem] flex-col gap-5'>
+          <header className='flex flex-col gap-2'>
+            <span className='text-theme-text-muted text-xs'>
+              {feed?.title} · {dateLabel(articleTime(article))}
+            </span>
+            <h1 className='text-2xl leading-tight font-semibold text-balance'>
+              {article.title}
+            </h1>
+            {article.link !== null && (
+              <a
+                href={article.link}
+                target='_blank'
+                rel='noopener noreferrer'
+                className={clsx(BUTTON, 'self-start')}
+              >
+                <IconExternalLink size='0.875rem' />
+                Open the original
+              </a>
+            )}
+          </header>
+          {content !== '' ? (
+            <ArticleContentMemo
+              html={content}
+              base={article.link ?? article.feedUrl}
+            />
+          ) : article.summary !== '' ? (
+            <p className='leading-relaxed'>{article.summary}</p>
+          ) : (
+            <p className='text-theme-text-muted text-sm'>
+              This feed gives no text for its articles: open the original to
+              read it.
+            </p>
+          )}
+        </div>
+      </article>
+    </div>
+  )
+}
+
+// --- The floating panels
+
+const addFeedView = ({ model, dispatch }: Props) => (
   <form
-    className='flex flex-col gap-1.5'
+    className='flex flex-col gap-2'
     onSubmit={(event) => {
       event.preventDefault()
       dispatch({ _tag: 'AddSubmitted' })
     }}
   >
+    <p className='text-theme-text-muted text-xs'>
+      The address of a feed, or of a site that has one.
+    </p>
     <div className='flex gap-1.5'>
       <input
         type='text'
         inputMode='url'
         autoComplete='off'
+        // The panel opens to type in it
+        autoFocus
         aria-label='The address of a feed or a site'
-        placeholder='Feed or site address'
+        placeholder='example.com/feed'
         value={model.addUrl}
         onChange={(event) =>
           dispatch({ _tag: 'AddUrlChanged', url: event.target.value })
@@ -100,15 +429,10 @@ const addFormView = ({ model, dispatch }: Props) => (
       />
       <button
         type='submit'
-        aria-label='Add the feed'
         disabled={model.adding._tag === 'Adding'}
         className={BUTTON}
       >
-        {model.adding._tag === 'Adding' ? (
-          <IconLoader2 size='0.875rem' aria-label='Adding' />
-        ) : (
-          <IconPlus size='0.875rem' />
-        )}
+        {model.adding._tag === 'Adding' ? 'Adding…' : 'Add'}
       </button>
     </div>
     {model.adding._tag === 'Failed' && (
@@ -117,72 +441,13 @@ const addFormView = ({ model, dispatch }: Props) => (
   </form>
 )
 
-const sidebarView = ({ model, dispatch }: Props) => (
-  <aside className='bg-theme-panel border-theme-line flex min-h-0 w-[17rem] shrink-0 flex-col gap-3 border-r p-3'>
-    <h1 className='px-2 text-sm font-semibold'>RSS Reader</h1>
-    {addFormView({ model, dispatch })}
-    <nav aria-label='Articles' className='flex flex-col gap-0.5'>
-      {sideRowView({
-        model,
-        dispatch,
-        selection: { _tag: 'All' },
-        icon: <IconList size='0.875rem' className='shrink-0' />,
-        label: 'All articles',
-        count: 0,
-      })}
-      {sideRowView({
-        model,
-        dispatch,
-        selection: { _tag: 'Unread' },
-        icon: <IconInbox size='0.875rem' className='shrink-0' />,
-        label: 'Unread',
-        count: unreadCount(model),
-      })}
-    </nav>
-    <h2 className='text-theme-text-muted px-2 text-xs'>Feeds</h2>
-    <nav
-      aria-label='Feeds'
-      className='flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto'
-    >
-      {model.feeds.map((feed) => (
-        <span key={feed.url} className='contents'>
-          {sideRowView({
-            model,
-            dispatch,
-            selection: { _tag: 'Feed', url: feed.url },
-            icon: model.fetching.includes(feed.url) ? (
-              <IconLoader2
-                size='0.875rem'
-                aria-label='Reading'
-                className='text-theme-text-muted shrink-0'
-              />
-            ) : (
-              <IconCircle
-                size='0.875rem'
-                className='text-theme-text-muted shrink-0'
-              />
-            ),
-            label: feed.title,
-            count: unreadCount(model, feed.url),
-            detail: feed.error !== null && (
-              <span title={feed.error} className='text-theme-danger shrink-0'>
-                <IconAlertCircle size='0.875rem' aria-label={feed.error} />
-              </span>
-            ),
-          })}
-        </span>
-      ))}
-    </nav>
-    <div className='flex flex-wrap gap-1.5'>
-      <button
-        type='button'
-        onClick={() => dispatch({ _tag: 'RefreshAll' })}
-        disabled={model.feeds.length === 0}
-        className={BUTTON}
-      >
-        <IconRefresh size='0.875rem' />
-        Refresh
-      </button>
+const transferView = ({ model, dispatch }: Props) => (
+  <div className='flex flex-col gap-2'>
+    <p className='text-theme-text-muted text-xs'>
+      Move your feeds as an OPML file, which every reader can export (in
+      NetNewsWire: File, Export Subscriptions) and import.
+    </p>
+    <div className='flex gap-1.5'>
       <label className={BUTTON}>
         <IconUpload size='0.875rem' />
         Import
@@ -209,143 +474,57 @@ const sidebarView = ({ model, dispatch }: Props) => (
         Export
       </button>
     </div>
-  </aside>
+  </div>
 )
 
-const dateFormat = new Intl.DateTimeFormat(undefined, {
-  day: 'numeric',
-  month: 'short',
-})
-const dateYearFormat = new Intl.DateTimeFormat(undefined, {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-})
+// --- The page
 
-const dateLabel = (time: number) =>
-  new Date(time).getFullYear() === new Date().getFullYear()
-    ? dateFormat.format(time)
-    : dateYearFormat.format(time)
-
-// One article: its title opens it in a new tab and marks it read
-const articleRowView = ({
-  model,
-  dispatch,
-  article,
-}: Props & { article: Article }) => {
-  const open = () => dispatch({ _tag: 'OpenArticle', id: article.id })
-  return (
-    <li className='border-theme-line group flex gap-3 border-b px-5 py-3'>
-      <span className='pt-1.5' aria-hidden='true'>
-        {article.read ? (
-          <IconCircle size='0.5rem' className='text-transparent' />
-        ) : (
-          <IconCircleFilled size='0.5rem' className='text-theme-accent' />
-        )}
-      </span>
-      <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
-        {article.link === null ? (
-          <span className={clsx('text-sm', !article.read && 'font-semibold')}>
-            {article.title}
-          </span>
-        ) : (
-          <a
-            href={article.link}
-            target='_blank'
-            rel='noopener noreferrer'
-            onClick={open}
-            onAuxClick={(event) => event.button === 1 && open()}
-            className={clsx(
-              'text-sm hover:underline',
-              !article.read && 'font-semibold',
-            )}
-          >
-            {article.title}
-          </a>
-        )}
-        <span className='text-theme-text-muted text-xs'>
-          {feedOf(model, article.feedUrl)?.title} ·{' '}
-          {dateLabel(articleTime(article))}
-        </span>
-        {article.summary !== '' && (
-          <p className='text-theme-text-muted line-clamp-2 text-xs'>
-            {article.summary}
-          </p>
-        )}
-      </div>
-      <button
-        type='button'
-        aria-label={article.read ? 'Mark as unread' : 'Mark as read'}
-        title={article.read ? 'Mark as unread' : 'Mark as read'}
-        onClick={() => dispatch({ _tag: 'ToggleRead', id: article.id })}
-        className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-hover flex h-7 w-7 shrink-0 items-center justify-center self-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-      >
-        {article.read ? (
-          <IconCircleFilled size='0.875rem' />
-        ) : (
-          <IconCheck size='0.875rem' />
-        )}
-      </button>
-    </li>
-  )
-}
-
-const emptyView = (text: string) => (
-  <p className='text-theme-text-muted p-10 text-center text-sm'>{text}</p>
-)
-
-const mainView = ({ model, dispatch }: Props) => {
-  const articles = visibleArticles(model)
-  const selection = model.selection
-  const feed = selection._tag === 'Feed' ? feedOf(model, selection.url) : null
-  return (
-    <main className='flex min-h-0 min-w-0 flex-1 flex-col'>
-      <header className='border-theme-line flex items-center gap-3 border-b px-5 py-3'>
-        <div className='flex min-w-0 flex-1 flex-col'>
-          <h2 className='truncate font-semibold'>
-            {selectionTitle(model, selection)}
-          </h2>
-          {feed?.siteUrl != null && (
-            <a
-              href={feed.siteUrl}
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-theme-text-muted truncate text-xs hover:underline'
-            >
-              {feed.siteUrl}
-            </a>
-          )}
-          {feed?.error != null && (
-            <span className='text-theme-danger text-xs'>{feed.error}</span>
-          )}
-        </div>
+const dialogOf = ({ model, dispatch }: Props) => {
+  const dialog = model.dialog
+  if (dialog === null) {
+    return null
+  }
+  const feed = feedOf(model, dialog.url)
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogView({
+    title: 'Stop following this feed?',
+    body: `${feed?.title ?? 'This feed'} and its articles will be removed from this device.`,
+    onClose: close,
+    actions: (
+      <>
+        <button type='button' onClick={close} className={BUTTON}>
+          Keep it
+        </button>
         <button
           type='button'
-          onClick={() => dispatch({ _tag: 'MarkAllRead' })}
-          disabled={!articles.some((article) => !article.read)}
-          className={BUTTON}
+          // The answer that changes something waits for a choice, so the
+          // dialog opens on it
+          autoFocus
+          onClick={() => dispatch({ _tag: 'RemoveFeed', url: dialog.url })}
+          className={clsx(BUTTON, 'text-theme-danger')}
         >
-          <IconCheck size='0.875rem' />
-          Mark all read
+          <IconTrash size='0.875rem' />
+          Remove
         </button>
-        {feed != null && (
-          <button
-            type='button'
-            onClick={() =>
-              window.confirm(`Stop following ${feed.title}?`) &&
-              dispatch({ _tag: 'RemoveFeed', url: feed.url })
-            }
-            className={BUTTON}
-          >
-            <IconTrash size='0.875rem' />
-            Remove
-          </button>
-        )}
-      </header>
+      </>
+    ),
+  })
+}
+
+export const appView = ({ model, dispatch }: Props) => {
+  const layoutDispatch = (msg: LayoutMsg) => dispatch({ _tag: 'Layout', msg })
+  return (
+    <div className='flex h-full flex-col'>
+      {topBarView({
+        model: model.layout,
+        dispatch: layoutDispatch,
+        labels: PANEL_LABELS,
+        floatingLabels: FLOATING_LABELS,
+      })}
       {model.notice !== null && (
         <div
           role='status'
-          className='bg-theme-panel border-theme-line flex items-center gap-2 border-b px-5 py-2 text-xs'
+          className='bg-theme-panel border-theme-line flex items-center gap-2 border-b px-4 py-2 text-xs'
         >
           <span className='flex-1'>{model.notice}</span>
           <button
@@ -358,40 +537,28 @@ const mainView = ({ model, dispatch }: Props) => {
           </button>
         </div>
       )}
-      <div className='min-h-0 flex-1 overflow-y-auto'>
-        {model.load._tag === 'Loading' ? (
-          emptyView('Reading your feeds…')
-        ) : model.load._tag === 'Failed' ? (
-          emptyView(`Could not read your feeds (${model.load.error})`)
-        ) : model.feeds.length === 0 ? (
-          emptyView(
-            'Add a feed to start: paste the address of a feed or of a site on the left, or import an OPML file from another reader.',
-          )
-        ) : articles.length === 0 ? (
-          emptyView(
-            selection._tag === 'Unread'
-              ? 'All read.'
-              : model.fetching.length > 0
-                ? 'Reading…'
-                : 'No articles here yet.',
-          )
-        ) : (
-          <ul>
-            {articles.map((article) => (
-              <span key={article.id} className='contents'>
-                {articleRowView({ model, dispatch, article })}
-              </span>
-            ))}
-          </ul>
-        )}
+      <div className='relative min-h-0 flex-1'>
+        {panelsView({
+          model: model.layout,
+          dispatch: layoutDispatch,
+          render: (panel) =>
+            panel === 'feeds'
+              ? feedsPanelView({ model, dispatch })
+              : panel === 'articles'
+                ? articlesPanelView({ model, dispatch })
+                : contentPanelView({ model, dispatch }),
+        })}
+        {floatingView({
+          model: model.layout,
+          dispatch: layoutDispatch,
+          labels: FLOATING_LABELS,
+          render: (panel) =>
+            panel === 'addFeed'
+              ? addFeedView({ model, dispatch })
+              : transferView({ model, dispatch }),
+        })}
       </div>
-    </main>
+      {dialogOf({ model, dispatch })}
+    </div>
   )
 }
-
-export const appView = ({ model, dispatch }: Props) => (
-  <div className='flex h-full'>
-    {sidebarView({ model, dispatch })}
-    {mainView({ model, dispatch })}
-  </div>
-)

@@ -1,0 +1,336 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+import { IconChevronLeft, IconX } from '@tabler/icons-react'
+import clsx from 'clsx'
+import { type Dispatcher } from 'tea-cup-fp'
+
+import {
+  FLOATING_ANCHOR,
+  FLOATING_PANELS,
+  type FloatingPanel,
+  type LayoutModel,
+  type LayoutMsg,
+  type NormalPanel,
+  growingPanel,
+  shownPanels,
+} from './layout'
+
+// What a panel shows in the top bar: its name and icon
+export interface PanelLabel {
+  label: string
+  icon: React.ReactNode
+}
+
+interface LayoutProps {
+  model: LayoutModel
+  dispatch: Dispatcher<LayoutMsg>
+}
+
+const ICON =
+  'flex h-8 w-8 items-center justify-center rounded-md border border-transparent hover:bg-theme-hover'
+
+// The icon of a normal panel: a click shows or hides it, a drag onto
+// another icon moves the panel to its place, and Alt with an arrow key moves
+// it one place
+const normalIconView = ({
+  model,
+  dispatch,
+  panel,
+  label,
+}: LayoutProps & { panel: NormalPanel; label: PanelLabel }) => {
+  const shown = !model.hidden.includes(panel)
+  return (
+    <button
+      key={panel}
+      type='button'
+      draggable
+      aria-pressed={shown}
+      aria-label={label.label}
+      title={`${shown ? 'Hide' : 'Show'} ${label.label} (drag to move it)`}
+      onClick={() => dispatch({ _tag: 'TogglePanel', panel })}
+      onKeyDown={(event) => {
+        if (
+          event.altKey &&
+          (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+        ) {
+          event.preventDefault()
+          dispatch({
+            _tag: 'MoveBy',
+            panel,
+            step: event.key === 'ArrowLeft' ? -1 : 1,
+          })
+        }
+      }}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = 'move'
+        dispatch({ _tag: 'DragStart', panel })
+      }}
+      onDragOver={(event) => {
+        if (model.dragging !== null && model.dragging !== panel) {
+          event.preventDefault()
+        }
+      }}
+      onDrop={(event) => {
+        event.preventDefault()
+        dispatch({ _tag: 'DropOn', panel })
+      }}
+      onDragEnd={() => dispatch({ _tag: 'DragEnd' })}
+      className={clsx(
+        ICON,
+        shown ? 'text-theme-text-main' : 'text-theme-text-muted opacity-50',
+        model.dragging === panel && 'border-theme-line',
+      )}
+    >
+      {label.icon}
+    </button>
+  )
+}
+
+const floatingIconView = ({
+  model,
+  dispatch,
+  panel,
+  label,
+}: LayoutProps & { panel: FloatingPanel; label: PanelLabel }) => (
+  <button
+    key={panel}
+    type='button'
+    aria-pressed={model.floating.includes(panel)}
+    aria-label={label.label}
+    title={label.label}
+    onClick={() => dispatch({ _tag: 'ToggleFloating', panel })}
+    className={clsx(
+      ICON,
+      model.floating.includes(panel) && 'bg-theme-hover border-theme-line',
+    )}
+  >
+    {label.icon}
+  </button>
+)
+
+// The top bar. On a desktop its icons follow the panels: the icons of the
+// panels left of the content on the left, the content in the middle, those
+// right of it on the right, after the floating panels. On a phone it has a
+// back button, the name of the panel shown, and the floating panels
+export const topBarView = ({
+  model,
+  dispatch,
+  labels,
+  floatingLabels,
+}: LayoutProps & {
+  labels: Record<NormalPanel, PanelLabel>
+  floatingLabels: Record<FloatingPanel, PanelLabel>
+}) => {
+  const middle = model.order.indexOf('content')
+  const icon = (panel: NormalPanel) =>
+    normalIconView({ model, dispatch, panel, label: labels[panel] })
+  const floating = FLOATING_PANELS.map((panel) =>
+    floatingIconView({ model, dispatch, panel, label: floatingLabels[panel] }),
+  )
+  return (
+    <header className='bg-theme-panel border-theme-line border-b px-2 py-1'>
+      <nav
+        aria-label='Panels'
+        className='grid grid-cols-[1fr_auto_1fr] items-center max-md:hidden'
+      >
+        <div className='flex items-center gap-1'>
+          {model.order.slice(0, middle).map(icon)}
+        </div>
+        <div className='flex items-center'>{icon('content')}</div>
+        <div className='flex items-center justify-end gap-1'>
+          {floating}
+          {model.order.slice(middle + 1).map(icon)}
+        </div>
+      </nav>
+      <div className='grid grid-cols-[1fr_auto_1fr] items-center md:hidden'>
+        <div className='flex'>
+          {model.phoneView !== 'feeds' && (
+            <button
+              type='button'
+              onClick={() => dispatch({ _tag: 'PhoneBack' })}
+              className='hover:bg-theme-hover flex items-center gap-1 rounded-md py-1.5 pr-2 pl-1 text-sm'
+            >
+              <IconChevronLeft size='1rem' />
+              Back
+            </button>
+          )}
+        </div>
+        <span className='text-sm font-semibold'>
+          {labels[model.phoneView].label}
+        </span>
+        <div className='flex justify-end gap-1'>{floating}</div>
+      </div>
+    </header>
+  )
+}
+
+const remOf = (element: Element) =>
+  parseFloat(
+    getComputedStyle(element.ownerDocument.documentElement).fontSize,
+  ) || 16
+
+// The divider between two panels shown side by side: dragging it resizes
+// the one of the two that does not take the room left
+const dividerView = ({
+  dispatch,
+  left,
+  right,
+  growing,
+}: {
+  dispatch: Dispatcher<LayoutMsg>
+  left: NormalPanel
+  right: NormalPanel
+  growing: NormalPanel | undefined
+}) => (
+  <div
+    role='separator'
+    aria-orientation='vertical'
+    aria-label='Resize the panels'
+    onPointerDown={(event) => {
+      event.preventDefault()
+      dispatch(
+        left === growing
+          ? {
+              _tag: 'ResizeStart',
+              panel: right,
+              direction: -1,
+              x: event.clientX,
+              pxPerRem: remOf(event.currentTarget),
+            }
+          : {
+              _tag: 'ResizeStart',
+              panel: left,
+              direction: 1,
+              x: event.clientX,
+              pxPerRem: remOf(event.currentTarget),
+            },
+      )
+    }}
+    className='bg-theme-line hover:bg-theme-text-muted w-px shrink-0 cursor-col-resize max-md:hidden'
+  />
+)
+
+// The normal panels side by side, in their order, with a divider between
+// two shown ones. On a phone only the panel of `phoneView` shows, full width
+export const panelsView = ({
+  model,
+  dispatch,
+  render,
+}: LayoutProps & { render: (panel: NormalPanel) => React.ReactNode }) => {
+  const shown = shownPanels(model)
+  const growing = growingPanel(model)
+  return (
+    <div
+      className={clsx(
+        'flex h-full min-h-0',
+        model.resizing !== null && 'cursor-col-resize select-none',
+      )}
+    >
+      {model.order.map((panel) => {
+        const next = shown[shown.indexOf(panel) + 1]
+        return (
+          <div key={panel} className='contents'>
+            <section
+              aria-label={panel}
+              style={
+                {
+                  '--panel-width': `${model.widths[panel]}rem`,
+                } as React.CSSProperties
+              }
+              className={clsx(
+                'flex min-h-0 min-w-0 flex-col',
+                model.hidden.includes(panel) && 'md:hidden',
+                panel === growing
+                  ? 'md:flex-1'
+                  : 'md:w-[var(--panel-width)] md:shrink-0',
+                model.phoneView === panel ? 'max-md:flex-1' : 'max-md:hidden',
+              )}
+            >
+              {render(panel)}
+            </section>
+            {shown.includes(panel) &&
+              next !== undefined &&
+              dividerView({ dispatch, left: panel, right: next, growing })}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+const ANCHOR_CLASS: Record<string, string> = {
+  left: 'md:left-3',
+  middle: 'md:left-1/2 md:-translate-x-1/2',
+  right: 'md:right-3',
+}
+
+// The floating panels shown, over the panels, each on its side
+export const floatingView = ({
+  model,
+  dispatch,
+  labels,
+  render,
+}: LayoutProps & {
+  labels: Record<FloatingPanel, { label: string }>
+  render: (panel: FloatingPanel) => React.ReactNode
+}) =>
+  model.floating.map((panel) => (
+    <section
+      key={panel}
+      aria-label={labels[panel].label}
+      className={clsx(
+        'bg-theme-bg border-theme-line absolute top-3 z-20 flex flex-col gap-3 rounded-xl border p-4 shadow-sm max-md:right-3 max-md:left-3 md:w-80',
+        ANCHOR_CLASS[FLOATING_ANCHOR[panel]],
+      )}
+    >
+      <header className='flex items-center gap-2'>
+        <h2 className='flex-1 text-sm font-semibold'>{labels[panel].label}</h2>
+        <button
+          type='button'
+          aria-label='Close'
+          onClick={() => dispatch({ _tag: 'CloseFloating', panel })}
+          className='hover:bg-theme-hover rounded-md p-1'
+        >
+          <IconX size='0.875rem' />
+        </button>
+      </header>
+      {render(panel)}
+    </section>
+  ))
+
+// A dialog, over everything: the backdrop, its close button and Escape
+// close it
+export const dialogView = ({
+  title,
+  body,
+  actions,
+  onClose,
+}: {
+  title: string
+  body: React.ReactNode
+  actions: React.ReactNode
+  onClose: () => void
+}) => (
+  <div className='fixed inset-0 z-50 flex items-center justify-center p-6'>
+    <button
+      type='button'
+      aria-label='Close the dialog'
+      className='bg-theme-bg/70 absolute inset-0'
+      onClick={onClose}
+    />
+    <section
+      role='dialog'
+      aria-modal='true'
+      aria-labelledby='dialog-title'
+      className='bg-theme-bg border-theme-line relative flex w-[min(26rem,100%)] flex-col gap-4 rounded-xl border p-5 shadow-sm'
+    >
+      <h2 id='dialog-title' className='text-center font-semibold'>
+        {title}
+      </h2>
+      <div className='text-theme-text-muted text-center text-sm'>{body}</div>
+      <div className='flex justify-center gap-2'>{actions}</div>
+    </section>
+  </div>
+)

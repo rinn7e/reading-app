@@ -6,13 +6,14 @@ import { describe, expect, it } from 'vitest'
 
 import { type ParsedItem } from '../src/common/feed/parse'
 import { type Article, type Feed, articleIdOf } from '../src/common/type/feed'
+import { layoutWith } from '../src/layout/layout'
 import { type Model, type Msg } from '../src/type'
 import {
   MAX_ARTICLES_PER_FEED,
   STALE_MS,
-  initialModel,
   isStale,
   mergeFetched,
+  modelWith,
   unreadCount,
   update,
   visibleArticles,
@@ -51,7 +52,7 @@ const article = (feedUrl: string, n: number, read = false): Article => ({
 })
 
 const ready: Model = {
-  ...initialModel,
+  ...modelWith(layoutWith(null)),
   load: { _tag: 'Ready' },
   feeds: [feed(FEED, 'A'), feed(OTHER, 'B')],
   articles: [article(FEED, 1), article(FEED, 2, true), article(OTHER, 3)],
@@ -116,7 +117,8 @@ describe('reading articles', () => {
 
   it('marks an opened article read, and toggles it back', () => {
     const id = articleIdOf(FEED, 'g1')
-    const opened = step(ready, { _tag: 'OpenArticle', id })
+    const opened = step(ready, { _tag: 'SelectArticle', id })
+    expect(opened.selectedArticle).toBe(id)
     expect(unreadCount(opened, FEED)).toBe(0)
     expect(unreadCount(step(opened, { _tag: 'ToggleRead', id }), FEED)).toBe(1)
   })

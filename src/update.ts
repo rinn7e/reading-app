@@ -18,6 +18,12 @@ import {
   articleIdOf,
   articleTime,
 } from './common/type/feed'
+import {
+  type LayoutModel,
+  type LayoutMsg,
+  initLayout,
+  layoutUpdate,
+} from './layout/layout'
 import { loadAll, removeFeed, saveChanges } from './storage/db'
 import { type Model, type Msg, type Selection } from './type'
 
@@ -27,18 +33,30 @@ export const STALE_MS = 15 * 60 * 1000
 // The articles kept per feed, the newest; older ones are dropped
 export const MAX_ARTICLES_PER_FEED = 200
 
-export const initialModel: Model = {
+export const modelWith = (layout: LayoutModel): Model => ({
+  layout,
   load: { _tag: 'Loading' },
   feeds: [],
   articles: [],
   selection: { _tag: 'All' },
+  selectedArticle: null,
+  dialog: null,
   addUrl: '',
   adding: { _tag: 'Idle' },
   fetching: [],
   notice: null,
-}
+})
 
-export const init = (): [Model, Cmd<Msg>] => [initialModel, loadCmd()]
+export const init = (): [Model, Cmd<Msg>] => [
+  modelWith(initLayout()),
+  loadCmd(),
+]
+
+// A step of the layout, from the page itself
+const layoutStep = (model: Model, msg: LayoutMsg): Model => ({
+  ...model,
+  layout: layoutUpdate(msg, model.layout)[0],
+})
 
 // --- Reading the model
 
@@ -266,6 +284,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           addUrl: '',
           adding: { _tag: 'Idle' },
           selection: { _tag: 'Feed', url: feed.url },
+          layout: layoutUpdate(
+            { _tag: 'CloseFloating', panel: 'addFeed' },
+            layoutUpdate(
+              { _tag: 'ShowOnPhone', panel: 'articles' },
+              next.layout,
+            )[0],
+          )[0],
         },
         cmd,
       ]
@@ -309,15 +334,38 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     }
     case 'Select':
-      return [{ ...model, selection: msg.selection }, Cmd.none()]
-    case 'OpenArticle': {
+      return [
+        layoutStep(
+          { ...model, selection: msg.selection },
+          { _tag: 'ShowOnPhone', panel: 'articles' },
+        ),
+        Cmd.none(),
+      ]
+    case 'SelectArticle': {
       const [next, changed] = withRead(
         model,
         (article) => article.id === msg.id,
         () => true,
       )
-      return [next, saveCmd({ articles: changed })]
+      return [
+        layoutStep(
+          { ...next, selectedArticle: msg.id },
+          { _tag: 'ShowOnPhone', panel: 'content' },
+        ),
+        saveCmd({ articles: changed }),
+      ]
     }
+    case 'Layout': {
+      const [layout, cmd] = layoutUpdate(msg.msg, model.layout)
+      return [
+        { ...model, layout },
+        cmd.map((layoutMsg): Msg => ({ _tag: 'Layout', msg: layoutMsg })),
+      ]
+    }
+    case 'OpenDialog':
+      return [{ ...model, dialog: msg.dialog }, Cmd.none()]
+    case 'CloseDialog':
+      return [{ ...model, dialog: null }, Cmd.none()]
     case 'ToggleRead': {
       const [next, changed] = withRead(
         model,
@@ -347,6 +395,12 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
             model.selection._tag === 'Feed' && model.selection.url === msg.url
               ? { _tag: 'All' }
               : model.selection,
+          selectedArticle:
+            model.articles.find((a) => a.id === model.selectedArticle)
+              ?.feedUrl === msg.url
+              ? null
+              : model.selectedArticle,
+          dialog: null,
         },
         removeCmd(msg.url),
       ]

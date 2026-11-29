@@ -5,6 +5,7 @@
 import { type LoadedFeed } from './common/feed/fetch'
 import { type Subscription } from './common/feed/opml'
 import { type Article, type Feed } from './common/type/feed'
+import { type LayoutModel, type LayoutMsg } from './layout/layout'
 import { type Stored } from './storage/db'
 
 // Which articles are on screen
@@ -18,12 +19,20 @@ export type AddState =
 export type Load =
   { _tag: 'Loading' } | { _tag: 'Ready' } | { _tag: 'Failed'; error: string }
 
+// The dialog over the page, when one is open
+export type Dialog = { _tag: 'RemoveFeed'; url: string }
+
 export interface Model {
+  // The panels of the page
+  layout: LayoutModel
   // Reading the feeds kept on this device
   load: Load
   feeds: Feed[]
   articles: Article[]
   selection: Selection
+  // The article in the content panel
+  selectedArticle: string | null
+  dialog: Dialog | null
   // What is typed in the form that adds a feed, and how adding goes
   addUrl: string
   adding: AddState
@@ -45,8 +54,11 @@ export type Msg =
   | { _tag: 'FeedFetched'; url: string; loaded: LoadedFeed; at: number }
   | { _tag: 'FeedFailed'; url: string; error: string; at: number }
   | { _tag: 'Select'; selection: Selection }
-  // An article opened (its link opens in a new tab): it is read
-  | { _tag: 'OpenArticle'; id: string }
+  | { _tag: 'Layout'; msg: LayoutMsg }
+  // An article shown in the content panel: it is read
+  | { _tag: 'SelectArticle'; id: string }
+  | { _tag: 'OpenDialog'; dialog: Dialog }
+  | { _tag: 'CloseDialog' }
   | { _tag: 'ToggleRead'; id: string }
   // Every article on screen is read
   | { _tag: 'MarkAllRead' }
