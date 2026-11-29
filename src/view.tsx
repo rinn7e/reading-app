@@ -33,6 +33,7 @@ import {
   type NormalPanel,
 } from './layout/layout'
 import {
+  type DragHandle,
   type PanelLabel,
   dialogView,
   floatingView,
@@ -69,8 +70,10 @@ const SIDE_ROW =
   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-theme-hover'
 const BUTTON =
   'border-theme-line hover:bg-theme-hover flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
+// The header of a panel, also the handle that drags the panel elsewhere
+// (`DragHandle`)
 const PANEL_HEADER =
-  'border-theme-line flex min-h-12 items-center gap-2 border-b px-4 py-2'
+  'border-theme-line flex min-h-12 cursor-grab items-center gap-2 border-b px-4 py-2 active:cursor-grabbing'
 
 const countView = (count: number) =>
   count > 0 && (
@@ -125,9 +128,13 @@ const sideRowView = ({
   </button>
 )
 
-const feedsPanelView = ({ model, dispatch }: Props) => (
+const feedsPanelView = ({
+  model,
+  dispatch,
+  handle,
+}: Props & { handle: DragHandle }) => (
   <>
-    <header className={PANEL_HEADER}>
+    <header {...handle} className={PANEL_HEADER}>
       <h2 className='flex-1 text-sm font-semibold'>Feeds</h2>
       <button
         type='button'
@@ -280,13 +287,17 @@ const emptyView = (text: string) => (
   <p className='text-theme-text-muted p-8 text-center text-sm'>{text}</p>
 )
 
-const articlesPanelView = ({ model, dispatch }: Props) => {
+const articlesPanelView = ({
+  model,
+  dispatch,
+  handle,
+}: Props & { handle: DragHandle }) => {
   const articles = visibleArticles(model)
   const selection = model.selection
   const feed = selection._tag === 'Feed' ? feedOf(model, selection.url) : null
   return (
     <>
-      <header className={PANEL_HEADER}>
+      <header {...handle} className={PANEL_HEADER}>
         <div className='flex min-w-0 flex-1 flex-col'>
           <h2 className='truncate text-sm font-semibold'>
             {selectionTitle(model, selection)}
@@ -357,7 +368,20 @@ const articlesPanelView = ({ model, dispatch }: Props) => {
 
 // --- The content panel
 
-const contentPanelView = ({ model }: Props) => {
+const contentPanelView = ({
+  model,
+  handle,
+}: Props & { handle: DragHandle }) => (
+  <>
+    <header {...handle} className={PANEL_HEADER}>
+      <h2 className='text-sm font-semibold'>Reader</h2>
+    </header>
+    {articleView({ model })}
+  </>
+)
+
+// The article chosen, whole when its feed gives its content
+const articleView = ({ model }: { model: Model }) => {
   const article = model.articles.find((a) => a.id === model.selectedArticle)
   if (article === undefined) {
     return emptyView('Choose an article to read it here.')
@@ -570,12 +594,12 @@ export const appView = ({ model, dispatch }: Props) => {
         {panelsView({
           model: model.layout,
           dispatch: layoutDispatch,
-          render: (panel) =>
+          render: (panel, handle) =>
             panel === 'feeds'
-              ? feedsPanelView({ model, dispatch })
+              ? feedsPanelView({ model, dispatch, handle })
               : panel === 'articles'
-                ? articlesPanelView({ model, dispatch })
-                : contentPanelView({ model, dispatch }),
+                ? articlesPanelView({ model, dispatch, handle })
+                : contentPanelView({ model, dispatch, handle }),
         })}
         {floatingView({
           model: model.layout,

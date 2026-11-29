@@ -65,6 +65,8 @@ const normalIconView = ({
       }}
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = 'move'
+        // Firefox starts a drag only with some data
+        event.dataTransfer.setData('text/plain', panel)
         dispatch({ _tag: 'DragStart', panel })
       }}
       onDragOver={(event) => {
@@ -229,11 +231,41 @@ const dividerView = ({
 
 // The normal panels side by side, in their order, with a divider between
 // two shown ones. On a phone only the panel of `phoneView` shows, full width
+// What makes the header of a panel the handle that drags it to another place
+export interface DragHandle {
+  draggable: true
+  title: string
+  onDragStart: (event: React.DragEvent) => void
+  onDragEnd: () => void
+}
+
+const dragHandleOf = (
+  dispatch: Dispatcher<LayoutMsg>,
+  panel: NormalPanel,
+): DragHandle => ({
+  draggable: true,
+  title: 'Drag to move this panel',
+  onDragStart: (event) => {
+    // A drag that starts on a button of the header is no move
+    if (event.target instanceof Element && event.target.closest('button')) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', panel)
+    dispatch({ _tag: 'DragStart', panel })
+  },
+  onDragEnd: () => dispatch({ _tag: 'DragEnd' }),
+})
+
 export const panelsView = ({
   model,
   dispatch,
   render,
-}: LayoutProps & { render: (panel: NormalPanel) => React.ReactNode }) => {
+}: LayoutProps & {
+  // A panel, given the handle its header spreads to be dragged
+  render: (panel: NormalPanel, handle: DragHandle) => React.ReactNode
+}) => {
   const shown = shownPanels(model)
   const growing = growingPanel(model)
   return (
@@ -254,16 +286,35 @@ export const panelsView = ({
                   '--panel-width': `${model.widths[panel]}rem`,
                 } as React.CSSProperties
               }
+              // Another panel dropped here takes this place
+              onDragOver={(event) => {
+                if (model.dragging !== null && model.dragging !== panel) {
+                  event.preventDefault()
+                  dispatch({ _tag: 'DragOver', panel })
+                }
+              }}
+              onDrop={(event) => {
+                event.preventDefault()
+                dispatch({ _tag: 'DropOn', panel })
+              }}
               className={clsx(
-                'flex min-h-0 min-w-0 flex-col',
+                'relative flex min-h-0 min-w-0 flex-col',
                 model.hidden.includes(panel) && 'md:hidden',
+                // The growing panel keeps room to read; the others give
+                // way in a narrow window, down to a minimum
                 panel === growing
-                  ? 'md:flex-1'
-                  : 'md:w-[var(--panel-width)] md:shrink-0',
+                  ? 'md:min-w-[18rem] md:flex-1'
+                  : 'md:w-[var(--panel-width)] md:min-w-[10rem] md:shrink',
                 model.phoneView === panel ? 'max-md:flex-1' : 'max-md:hidden',
               )}
             >
-              {render(panel)}
+              {render(panel, dragHandleOf(dispatch, panel))}
+              {model.dragOver === panel && (
+                <div
+                  aria-hidden='true'
+                  className='border-theme-text-muted bg-theme-hover/60 pointer-events-none absolute inset-1 z-10 rounded-lg border-2 border-dashed'
+                />
+              )}
             </section>
             {shown.includes(panel) &&
               next !== undefined &&

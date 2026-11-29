@@ -55,6 +55,16 @@ describe('the normal panels', () => {
     })
     expect(dragged.order).toEqual(['feeds', 'content', 'articles'])
     expect(dragged.dragging).toBeNull()
+    // The panel under the drag shows where it goes, until the drop or the end
+    const over = step(step(base, { _tag: 'DragStart', panel: 'feeds' }), {
+      _tag: 'DragOver',
+      panel: 'content',
+    })
+    expect(over.dragOver).toBe('content')
+    expect(step(over, { _tag: 'DragEnd' }).dragOver).toBeNull()
+    expect(
+      step(base, { _tag: 'DragOver', panel: 'content' }).dragOver,
+    ).toBeNull()
     expect(
       step(base, { _tag: 'MoveBy', panel: 'feeds', step: 1 }).order,
     ).toEqual(['articles', 'feeds', 'content'])

@@ -71,8 +71,10 @@ export interface LayoutModel {
   // The floating panels shown, the last shown on top
   floating: FloatingPanel[]
   widths: Widths
-  // The icon of the top bar being dragged, to reorder its panel
+  // The panel being dragged, by its header or its icon in the top bar, to
+  // move it, and the panel it is over
   dragging: NormalPanel | null
+  dragOver: NormalPanel | null
   // The divider being dragged, to resize a panel
   resizing: Resizing | null
   // The one panel a phone shows
@@ -98,6 +100,7 @@ export type LayoutMsg =
   | { _tag: 'CloseAllFloating' }
   | { _tag: 'DragStart'; panel: NormalPanel }
   | { _tag: 'DragEnd' }
+  | { _tag: 'DragOver'; panel: NormalPanel }
   // The dragged panel takes the place of another
   | { _tag: 'DropOn'; panel: NormalPanel }
   // One place to the left or right, from the keyboard
@@ -146,6 +149,7 @@ export const layoutWith = (stored: StoredLayout | null): LayoutModel => ({
   widths: stored?.widths ?? DEFAULT_WIDTHS,
   floating: [],
   dragging: null,
+  dragOver: null,
   resizing: null,
   phoneView: 'feeds',
 })
@@ -199,7 +203,7 @@ const withOrder = (
   model: LayoutModel,
   order: NormalPanel[],
 ): [LayoutModel, Cmd<LayoutMsg>] => {
-  const next = { ...model, order, dragging: null }
+  const next = { ...model, order, dragging: null, dragOver: null }
   return [next, saveCmd(next)]
 }
 
@@ -249,12 +253,16 @@ export const layoutUpdate = (
     case 'CloseAllFloating':
       return [{ ...model, floating: [] }, Cmd.none()]
     case 'DragStart':
-      return [{ ...model, dragging: msg.panel }, Cmd.none()]
+      return [{ ...model, dragging: msg.panel, dragOver: null }, Cmd.none()]
     case 'DragEnd':
-      return [{ ...model, dragging: null }, Cmd.none()]
+      return [{ ...model, dragging: null, dragOver: null }, Cmd.none()]
+    case 'DragOver':
+      return model.dragging === null || model.dragOver === msg.panel
+        ? [model, Cmd.none()]
+        : [{ ...model, dragOver: msg.panel }, Cmd.none()]
     case 'DropOn':
       return model.dragging === null
-        ? [model, Cmd.none()]
+        ? [{ ...model, dragOver: null }, Cmd.none()]
         : withOrder(model, movedTo(model.order, model.dragging, msg.panel))
     case 'MoveBy': {
       const target = model.order[model.order.indexOf(msg.panel) + msg.step]
