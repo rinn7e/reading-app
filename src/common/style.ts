@@ -11,7 +11,7 @@ import clsx from 'clsx'
 // which set the standard `scrollbar-color` and make Chrome draw its
 // full-size bar
 export const SCROLLBAR = clsx(
-  'scrollbar scrollbar-w-[0.375rem] overflow-y-auto',
+  'scrollbar scrollbar-w-[0.625rem] overflow-y-auto',
   '[--scrollbar-thumb-radius:9999px] [--scrollbar-thumb:var(--color-line)] [--scrollbar-track:transparent]',
   'hover:[--scrollbar-thumb:var(--color-text-muted)]',
 )
