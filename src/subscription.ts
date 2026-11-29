@@ -9,8 +9,9 @@ import { type Model, type Msg } from './type'
 
 const documentEvents = new DocumentEvents<Msg>()
 
-// Escape closes the dialog, else the floating panel on top; while a divider
-// is dragged, the pointer resizes its panel
+// Escape closes the dialog, else the floating panel on top, and a press
+// outside the floating panels closes them; while a divider is dragged, the
+// pointer resizes its panel
 export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
     model.dialog !== null || model.layout.floating.length > 0
@@ -20,6 +21,15 @@ export const subscriptions = (model: Model): Sub<Msg> =>
             : model.dialog !== null
               ? { _tag: 'CloseDialog' }
               : { _tag: 'Layout', msg: { _tag: 'CloseTopFloating' } },
+        )
+      : Sub.none(),
+    // A press outside the floating panels (and their icons) closes them
+    model.layout.floating.length > 0 && model.dialog === null
+      ? documentEvents.on('pointerdown', (event): Msg =>
+          event.target instanceof Element &&
+          event.target.closest('[data-floating]') !== null
+            ? { _tag: 'NoOp' }
+            : { _tag: 'Layout', msg: { _tag: 'CloseAllFloating' } },
         )
       : Sub.none(),
     model.layout.resizing !== null

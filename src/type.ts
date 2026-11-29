@@ -20,7 +20,7 @@ export type Load =
   { _tag: 'Loading' } | { _tag: 'Ready' } | { _tag: 'Failed'; error: string }
 
 // The dialog over the page, when one is open
-export type Dialog = { _tag: 'RemoveFeed'; url: string }
+export type Dialog = { _tag: 'AddFeed' } | { _tag: 'RemoveFeed'; url: string }
 
 export interface Model {
   // The panels of the page

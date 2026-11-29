@@ -54,7 +54,6 @@ const PANEL_LABELS: Record<NormalPanel, PanelLabel> = {
 }
 
 const FLOATING_LABELS: Record<FloatingPanel, PanelLabel> = {
-  addFeed: { label: 'Add a feed', icon: <IconPlus size='1rem' /> },
   transfer: {
     label: 'Import and export',
     icon: <IconArrowsExchange size='1rem' />,
@@ -132,6 +131,17 @@ const feedsPanelView = ({ model, dispatch }: Props) => (
       <h2 className='flex-1 text-sm font-semibold'>Feeds</h2>
       <button
         type='button'
+        aria-label='Add a feed'
+        title='Add a feed'
+        onClick={() =>
+          dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } })
+        }
+        className='hover:bg-theme-hover rounded-md p-1.5'
+      >
+        <IconPlus size='0.875rem' />
+      </button>
+      <button
+        type='button'
         aria-label='Refresh every feed'
         title='Refresh every feed'
         onClick={() => dispatch({ _tag: 'RefreshAll' })}
@@ -165,10 +175,7 @@ const feedsPanelView = ({ model, dispatch }: Props) => (
           <button
             type='button'
             onClick={() =>
-              dispatch({
-                _tag: 'Layout',
-                msg: { _tag: 'ToggleFloating', panel: 'addFeed' },
-              })
+              dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } })
             }
             className={clsx(SIDE_ROW, 'text-theme-text-muted')}
           >
@@ -324,7 +331,7 @@ const articlesPanelView = ({ model, dispatch }: Props) => {
           emptyView(`Could not read your feeds (${model.load.error})`)
         ) : model.feeds.length === 0 ? (
           emptyView(
-            'No feeds yet: add one with the + of the top bar, or import an OPML file from another reader.',
+            'No feeds yet: add one with the + of the Feeds panel, or import an OPML file from another reader.',
           )
         ) : articles.length === 0 ? (
           emptyView(
@@ -401,46 +408,6 @@ const contentPanelView = ({ model }: Props) => {
 
 // --- The floating panels
 
-const addFeedView = ({ model, dispatch }: Props) => (
-  <form
-    className='flex flex-col gap-2'
-    onSubmit={(event) => {
-      event.preventDefault()
-      dispatch({ _tag: 'AddSubmitted' })
-    }}
-  >
-    <p className='text-theme-text-muted text-xs'>
-      The address of a feed, or of a site that has one.
-    </p>
-    <div className='flex gap-1.5'>
-      <input
-        type='text'
-        inputMode='url'
-        autoComplete='off'
-        // The panel opens to type in it
-        autoFocus
-        aria-label='The address of a feed or a site'
-        placeholder='example.com/feed'
-        value={model.addUrl}
-        onChange={(event) =>
-          dispatch({ _tag: 'AddUrlChanged', url: event.target.value })
-        }
-        className='border-theme-line focus:border-theme-text-muted min-w-0 flex-1 rounded-md border bg-transparent px-2 py-1 text-sm outline-none'
-      />
-      <button
-        type='submit'
-        disabled={model.adding._tag === 'Adding'}
-        className={BUTTON}
-      >
-        {model.adding._tag === 'Adding' ? 'Adding…' : 'Add'}
-      </button>
-    </div>
-    {model.adding._tag === 'Failed' && (
-      <p className='text-theme-danger text-xs'>{model.adding.error}</p>
-    )}
-  </form>
-)
-
 const transferView = ({ model, dispatch }: Props) => (
   <div className='flex flex-col gap-2'>
     <p className='text-theme-text-muted text-xs'>
@@ -479,16 +446,67 @@ const transferView = ({ model, dispatch }: Props) => (
 
 // --- The page
 
-const dialogOf = ({ model, dispatch }: Props) => {
-  const dialog = model.dialog
-  if (dialog === null) {
-    return null
-  }
-  const feed = feedOf(model, dialog.url)
+// The form of a new feed, in its dialog
+const addFeedDialogView = ({ model, dispatch }: Props) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogView({
+    title: 'Add a feed',
+    description: 'The address of a feed, or of a site that has one.',
+    onClose: close,
+    children: (
+      <form
+        className='flex flex-col gap-3'
+        onSubmit={(event) => {
+          event.preventDefault()
+          dispatch({ _tag: 'AddSubmitted' })
+        }}
+      >
+        <input
+          type='text'
+          inputMode='url'
+          autoComplete='off'
+          // The dialog opens to type in it
+          autoFocus
+          aria-label='The address of a feed or a site'
+          placeholder='example.com/feed'
+          value={model.addUrl}
+          onChange={(event) =>
+            dispatch({ _tag: 'AddUrlChanged', url: event.target.value })
+          }
+          className='border-theme-line focus:border-theme-text-muted rounded-md border bg-transparent px-3 py-2 text-sm outline-none'
+        />
+        {model.adding._tag === 'Failed' && (
+          <p className='text-theme-danger text-center text-xs'>
+            {model.adding.error}
+          </p>
+        )}
+        <div className='flex justify-center gap-2'>
+          <button type='button' onClick={close} className={BUTTON}>
+            Cancel
+          </button>
+          <button
+            type='submit'
+            disabled={model.adding._tag === 'Adding'}
+            className={BUTTON}
+          >
+            <IconPlus size='0.875rem' />
+            {model.adding._tag === 'Adding' ? 'Adding…' : 'Add'}
+          </button>
+        </div>
+      </form>
+    ),
+  })
+}
+
+const removeFeedDialogView = ({
+  model,
+  dispatch,
+  url,
+}: Props & { url: string }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
   return dialogView({
     title: 'Stop following this feed?',
-    body: `${feed?.title ?? 'This feed'} and its articles will be removed from this device.`,
+    description: `${feedOf(model, url)?.title ?? 'This feed'} and its articles will be removed from this device.`,
     onClose: close,
     actions: (
       <>
@@ -500,7 +518,7 @@ const dialogOf = ({ model, dispatch }: Props) => {
           // The answer that changes something waits for a choice, so the
           // dialog opens on it
           autoFocus
-          onClick={() => dispatch({ _tag: 'RemoveFeed', url: dialog.url })}
+          onClick={() => dispatch({ _tag: 'RemoveFeed', url })}
           className={clsx(BUTTON, 'text-theme-danger')}
         >
           <IconTrash size='0.875rem' />
@@ -509,6 +527,17 @@ const dialogOf = ({ model, dispatch }: Props) => {
       </>
     ),
   })
+}
+
+const dialogOf = ({ model, dispatch }: Props) => {
+  switch (model.dialog?._tag) {
+    case undefined:
+      return null
+    case 'AddFeed':
+      return addFeedDialogView({ model, dispatch })
+    case 'RemoveFeed':
+      return removeFeedDialogView({ model, dispatch, url: model.dialog.url })
+  }
 }
 
 export const appView = ({ model, dispatch }: Props) => {
@@ -550,12 +579,8 @@ export const appView = ({ model, dispatch }: Props) => {
         })}
         {floatingView({
           model: model.layout,
-          dispatch: layoutDispatch,
           labels: FLOATING_LABELS,
-          render: (panel) =>
-            panel === 'addFeed'
-              ? addFeedView({ model, dispatch })
-              : transferView({ model, dispatch }),
+          render: () => transferView({ model, dispatch }),
         })}
       </div>
       {dialogOf({ model, dispatch })}

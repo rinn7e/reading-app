@@ -284,12 +284,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           addUrl: '',
           adding: { _tag: 'Idle' },
           selection: { _tag: 'Feed', url: feed.url },
+          // The dialog closes on its new feed
+          dialog: null,
           layout: layoutUpdate(
-            { _tag: 'CloseFloating', panel: 'addFeed' },
-            layoutUpdate(
-              { _tag: 'ShowOnPhone', panel: 'articles' },
-              next.layout,
-            )[0],
+            { _tag: 'ShowOnPhone', panel: 'articles' },
+            next.layout,
           )[0],
         },
         cmd,
@@ -363,7 +362,18 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     }
     case 'OpenDialog':
-      return [{ ...model, dialog: msg.dialog }, Cmd.none()]
+      // The form of a new feed opens empty
+      return [
+        msg.dialog._tag === 'AddFeed'
+          ? {
+              ...model,
+              dialog: msg.dialog,
+              addUrl: '',
+              adding: { _tag: 'Idle' },
+            }
+          : { ...model, dialog: msg.dialog },
+        Cmd.none(),
+      ]
     case 'CloseDialog':
       return [{ ...model, dialog: null }, Cmd.none()]
     case 'ToggleRead': {

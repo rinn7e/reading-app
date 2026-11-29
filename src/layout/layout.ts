@@ -12,8 +12,9 @@ import { Cmd, Task } from 'tea-cup-fp'
 //   On a desktop the user shows, hides and reorders them from the top bar,
 //   and the layout is kept on this device.
 // - Floating panels float over the page, anchored left, in the middle or
-//   right, shown and hidden from the top bar (adding a feed, import and
-//   export).
+//   right, shown and hidden from the top bar (import and export).
+// A short task of a panel (adding a feed) is a dialog instead, opened from
+// the panel.
 // On a phone the layout is fixed: one normal panel at a time, from the
 // feeds to the articles to the content (`phoneView`)
 
@@ -24,17 +25,16 @@ export const NormalPanelCodec = t.union([
 ])
 export type NormalPanel = t.TypeOf<typeof NormalPanelCodec>
 
-export type FloatingPanel = 'addFeed' | 'transfer'
+export type FloatingPanel = 'transfer'
 
 export type Anchor = 'left' | 'middle' | 'right'
 
 // Where each floating panel floats
 export const FLOATING_ANCHOR: Record<FloatingPanel, Anchor> = {
-  addFeed: 'left',
   transfer: 'right',
 }
 
-export const FLOATING_PANELS: FloatingPanel[] = ['addFeed', 'transfer']
+export const FLOATING_PANELS: FloatingPanel[] = ['transfer']
 
 // The order of the panels on a phone, and their default order on a desktop
 export const NORMAL_PANELS: NormalPanel[] = ['feeds', 'articles', 'content']
@@ -92,9 +92,10 @@ export interface Resizing {
 export type LayoutMsg =
   | { _tag: 'TogglePanel'; panel: NormalPanel }
   | { _tag: 'ToggleFloating'; panel: FloatingPanel }
-  | { _tag: 'CloseFloating'; panel: FloatingPanel }
   // Escape: the floating panel on top closes
   | { _tag: 'CloseTopFloating' }
+  // A click outside the floating panels closes them all
+  | { _tag: 'CloseAllFloating' }
   | { _tag: 'DragStart'; panel: NormalPanel }
   | { _tag: 'DragEnd' }
   // The dragged panel takes the place of another
@@ -243,16 +244,10 @@ export const layoutUpdate = (
         Cmd.none(),
       ]
     }
-    case 'CloseFloating':
-      return [
-        {
-          ...model,
-          floating: model.floating.filter((panel) => panel !== msg.panel),
-        },
-        Cmd.none(),
-      ]
     case 'CloseTopFloating':
       return [{ ...model, floating: model.floating.slice(0, -1) }, Cmd.none()]
+    case 'CloseAllFloating':
+      return [{ ...model, floating: [] }, Cmd.none()]
     case 'DragStart':
       return [{ ...model, dragging: msg.panel }, Cmd.none()]
     case 'DragEnd':

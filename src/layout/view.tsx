@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: GPL-3.0-only
  */
-import { IconChevronLeft, IconX } from '@tabler/icons-react'
+import { IconChevronLeft } from '@tabler/icons-react'
 import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
 
@@ -99,6 +99,8 @@ const floatingIconView = ({
     type='button'
     aria-pressed={model.floating.includes(panel)}
     aria-label={label.label}
+    // Its own click toggles it, so it is not a click outside
+    data-floating=''
     title={label.label}
     onClick={() => dispatch({ _tag: 'ToggleFloating', panel })}
     className={clsx(
@@ -266,13 +268,15 @@ const ANCHOR_CLASS: Record<string, string> = {
   right: 'md:right-3',
 }
 
-// The floating panels shown, over the panels, each on its side
+// The floating panels shown, over the panels, each on its side. They have
+// no close button: their icon in the top bar, a press outside them or
+// Escape closes them
 export const floatingView = ({
   model,
-  dispatch,
   labels,
   render,
-}: LayoutProps & {
+}: {
+  model: LayoutModel
   labels: Record<FloatingPanel, { label: string }>
   render: (panel: FloatingPanel) => React.ReactNode
 }) =>
@@ -280,37 +284,30 @@ export const floatingView = ({
     <section
       key={panel}
       aria-label={labels[panel].label}
+      data-floating=''
       className={clsx(
         'bg-theme-bg border-theme-line absolute top-3 z-20 flex flex-col gap-3 rounded-xl border p-4 shadow-sm max-md:right-3 max-md:left-3 md:w-80',
         ANCHOR_CLASS[FLOATING_ANCHOR[panel]],
       )}
     >
-      <header className='flex items-center gap-2'>
-        <h2 className='flex-1 text-sm font-semibold'>{labels[panel].label}</h2>
-        <button
-          type='button'
-          aria-label='Close'
-          onClick={() => dispatch({ _tag: 'CloseFloating', panel })}
-          className='hover:bg-theme-hover rounded-md p-1'
-        >
-          <IconX size='0.875rem' />
-        </button>
-      </header>
+      <h2 className='text-sm font-semibold'>{labels[panel].label}</h2>
       {render(panel)}
     </section>
   ))
 
-// A dialog, over everything: the backdrop, its close button and Escape
-// close it
+// A dialog, over everything: a title, a line that says what it is for, what
+// it holds (a form) and its buttons. The backdrop and Escape close it
 export const dialogView = ({
   title,
-  body,
+  description,
+  children,
   actions,
   onClose,
 }: {
   title: string
-  body: React.ReactNode
-  actions: React.ReactNode
+  description?: React.ReactNode
+  children?: React.ReactNode
+  actions?: React.ReactNode
   onClose: () => void
 }) => (
   <div className='fixed inset-0 z-50 flex items-center justify-center p-6'>
@@ -329,8 +326,15 @@ export const dialogView = ({
       <h2 id='dialog-title' className='text-center font-semibold'>
         {title}
       </h2>
-      <div className='text-theme-text-muted text-center text-sm'>{body}</div>
-      <div className='flex justify-center gap-2'>{actions}</div>
+      {description !== undefined && (
+        <p className='text-theme-text-muted text-center text-sm'>
+          {description}
+        </p>
+      )}
+      {children}
+      {actions !== undefined && (
+        <div className='flex justify-center gap-2'>{actions}</div>
+      )}
     </section>
   </div>
 )

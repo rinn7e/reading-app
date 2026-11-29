@@ -122,15 +122,13 @@ describe('the normal panels', () => {
 })
 
 describe('the floating panels', () => {
-  it('show one per side, and Escape closes the one on top', () => {
-    const add = step(base, { _tag: 'ToggleFloating', panel: 'addFeed' })
-    const both = step(add, { _tag: 'ToggleFloating', panel: 'transfer' })
-    expect(both.floating).toEqual(['addFeed', 'transfer'])
-    expect(step(both, { _tag: 'CloseTopFloating' }).floating).toEqual([
-      'addFeed',
-    ])
+  it('show and hide from the top bar, and Escape closes the one on top', () => {
+    const open = step(base, { _tag: 'ToggleFloating', panel: 'transfer' })
+    expect(open.floating).toEqual(['transfer'])
+    expect(step(open, { _tag: 'CloseTopFloating' }).floating).toEqual([])
+    expect(step(open, { _tag: 'CloseAllFloating' }).floating).toEqual([])
     expect(
-      step(add, { _tag: 'ToggleFloating', panel: 'addFeed' }).floating,
+      step(open, { _tag: 'ToggleFloating', panel: 'transfer' }).floating,
     ).toEqual([])
   })
 })
