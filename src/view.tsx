@@ -39,6 +39,7 @@ import {
   type FloatingPanel,
   type LayoutMsg,
   type NormalPanel,
+  isFocused,
 } from './layout/layout'
 import {
   type DragHandle,
@@ -65,8 +66,19 @@ import {
   type ThemeMsg,
   paletteOf,
 } from './theme/theme'
-import { type Model, type Msg, type Selection } from './type'
-import { feedOf, selectionTitle, unreadCount, visibleArticles } from './update'
+import {
+  type AddFeedDialog,
+  type Model,
+  type Msg,
+  type Selection,
+} from './type'
+import {
+  feedOf,
+  libraryOf,
+  selectionTitle,
+  unreadCount,
+  visibleArticles,
+} from './update'
 
 interface Props {
   model: Model
@@ -179,7 +191,7 @@ const feedsPanelView = ({
         aria-label='Refresh every feed'
         title='Refresh every feed'
         onClick={() => dispatch({ _tag: 'RefreshAll' })}
-        disabled={model.feeds.length === 0}
+        disabled={libraryOf(model).feeds.length === 0}
         className='hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-50'
       >
         <IconRefresh size='0.875rem' />
@@ -205,19 +217,20 @@ const feedsPanelView = ({
         })}
       </nav>
       <nav aria-label='Feeds' className='flex flex-col gap-0.5'>
-        {model.feeds.length === 0 && model.load._tag === 'Ready' && (
-          <button
-            type='button'
-            onClick={() =>
-              dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } })
-            }
-            className={clsx(SIDE_ROW, 'text-theme-text-muted')}
-          >
-            <IconPlus size='0.875rem' />
-            Add your first feed
-          </button>
-        )}
-        {model.feeds.map((feed) => (
+        {model.load._tag === 'Ready' &&
+          model.load.library.feeds.length === 0 && (
+            <button
+              type='button'
+              onClick={() =>
+                dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } })
+              }
+              className={clsx(SIDE_ROW, 'text-theme-text-muted')}
+            >
+              <IconPlus size='0.875rem' />
+              Add your first feed
+            </button>
+          )}
+        {libraryOf(model).feeds.map((feed) => (
           <span key={feed.url} className='contents'>
             {sideRowView({
               model,
@@ -257,7 +270,7 @@ const articleRowView = ({
   dispatch,
   article,
 }: Props & { article: Article }) => {
-  const selected = model.selectedArticle === article.id
+  const selected = model.selectedArticle?.id === article.id
   return (
     <li
       className={clsx(
@@ -363,34 +376,46 @@ const articlesPanelView = ({
         )}
       </header>
       <div className={clsx('min-h-0 flex-1', SCROLLBAR)}>
-        {model.load._tag === 'Loading' ? (
-          emptyView('Reading your feeds…')
-        ) : model.load._tag === 'Failed' ? (
-          emptyView(`Could not read your feeds (${model.load.error})`)
-        ) : model.feeds.length === 0 ? (
-          emptyView(
-            'No feeds yet: add one with the + of the Feeds panel, or import an OPML file from another reader.',
-          )
-        ) : articles.length === 0 ? (
-          emptyView(
-            selection._tag === 'Unread'
-              ? 'All read.'
-              : model.fetching.length > 0
-                ? 'Reading…'
-                : 'No articles here yet.',
-          )
-        ) : (
-          <ul>
-            {articles.map((article) => (
-              <span key={article.id} className='contents'>
-                {articleRowView({ model, dispatch, article })}
-              </span>
-            ))}
-          </ul>
-        )}
+        {articleListView({ model, dispatch, articles })}
       </div>
     </>
   )
+}
+
+// The articles on screen, or why there are none
+const articleListView = ({
+  model,
+  dispatch,
+  articles,
+}: Props & { articles: Article[] }) => {
+  switch (model.load._tag) {
+    case 'Loading':
+      return emptyView('Reading your feeds…')
+    case 'Failed':
+      return emptyView(`Could not read your feeds (${model.load.error})`)
+    case 'Ready':
+      return model.load.library.feeds.length === 0 ? (
+        emptyView(
+          'No feeds yet: add one with the + of the Feeds panel, or import an OPML file from another reader.',
+        )
+      ) : articles.length === 0 ? (
+        emptyView(
+          model.selection._tag === 'Unread'
+            ? 'All read.'
+            : model.fetching.length > 0
+              ? 'Reading…'
+              : 'No articles here yet.',
+        )
+      ) : (
+        <ul>
+          {articles.map((article) => (
+            <span key={article.id} className='contents'>
+              {articleRowView({ model, dispatch, article })}
+            </span>
+          ))}
+        </ul>
+      )
+  }
 }
 
 // --- The content panel
@@ -412,11 +437,11 @@ const contentPanelView = ({
             title='Copy the whole article'
             onClick={() =>
               model.selectedArticle !== null &&
-              dispatch({ _tag: 'CopyArticle', id: model.selectedArticle })
+              dispatch({ _tag: 'CopyArticle', id: model.selectedArticle.id })
             }
             className='hover:bg-theme-hover rounded-md p-1.5'
           >
-            {model.copiedArticle === model.selectedArticle ? (
+            {model.selectedArticle.copied ? (
               <IconCheck size='0.875rem' aria-label='Copied' />
             ) : (
               <IconCopy size='0.875rem' />
@@ -464,7 +489,9 @@ const contentPanelView = ({
 
 // The article chosen, whole when its feed gives its content
 const articleView = ({ model }: { model: Model }) => {
-  const article = model.articles.find((a) => a.id === model.selectedArticle)
+  const article = libraryOf(model).articles.find(
+    (a) => a.id === model.selectedArticle?.id,
+  )
   if (article === undefined) {
     return (
       <p className='text-theme-text-muted px-6 py-8 text-center text-sm'>
@@ -481,12 +508,10 @@ const articleView = ({ model }: { model: Model }) => {
           'px-6 py-8',
           model.reading.font === 'serif' && 'reading-serif',
         )}
-        style={
-          {
-            '--reading-size': `${model.reading.fontSize}rem`,
-            '--reading-leading': model.reading.lineHeight,
-          } as React.CSSProperties
-        }
+        style={{
+          '--reading-size': `${model.reading.fontSize}rem`,
+          '--reading-leading': model.reading.lineHeight,
+        }}
       >
         <div
           className='flex w-full flex-col gap-5'
@@ -495,7 +520,7 @@ const articleView = ({ model }: { model: Model }) => {
             // The room the column leaves, shared out by its position: all
             // on the right at 0, half on each side at 0.5
             // (each mode has its own position)
-            marginLeft: `calc((100% - min(100%, ${READING_WIDTH[model.reading.width]}rem)) * ${model.layout.focused ? model.reading.focusPosition : model.reading.position})`,
+            marginLeft: `calc((100% - min(100%, ${READING_WIDTH[model.reading.width]}rem)) * ${isFocused(model.layout) ? model.reading.focusPosition : model.reading.position})`,
           }}
         >
           <header className='flex flex-col gap-2'>
@@ -700,15 +725,15 @@ const readingView = ({ model, dispatch }: Props) => {
       })}
       {/* Each mode has its own position: the one of the mode on screen */}
       {positionView({
-        label: model.layout.focused ? 'Position (focus)' : 'Position',
-        position: model.layout.focused
+        label: isFocused(model.layout) ? 'Position (focus)' : 'Position',
+        position: isFocused(model.layout)
           ? reading.focusPosition
           : reading.position,
         onChange: (position) =>
           send({
             _tag: 'SetPosition',
             position,
-            focus: model.layout.focused,
+            focus: isFocused(model.layout),
           }),
       })}
       {choiceView<ReadingFont>({
@@ -827,7 +852,7 @@ const transferView = ({ model, dispatch }: Props) => (
       <button
         type='button'
         onClick={() => dispatch({ _tag: 'ExportOpml' })}
-        disabled={model.feeds.length === 0}
+        disabled={libraryOf(model).feeds.length === 0}
         className={BUTTON}
       >
         <IconDownload size='0.875rem' />
@@ -840,7 +865,10 @@ const transferView = ({ model, dispatch }: Props) => (
 // --- The page
 
 // The form of a new feed, in its dialog
-const addFeedDialogView = ({ model, dispatch }: Props) => {
+const addFeedDialogView = ({
+  dispatch,
+  form,
+}: Pick<Props, 'dispatch'> & { form: AddFeedDialog }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
   return dialogView({
     title: 'Add a feed',
@@ -862,15 +890,15 @@ const addFeedDialogView = ({ model, dispatch }: Props) => {
           autoFocus
           aria-label='The address of a feed or a site'
           placeholder='example.com/feed'
-          value={model.addUrl}
+          value={form.url}
           onChange={(event) =>
             dispatch({ _tag: 'AddUrlChanged', url: event.target.value })
           }
           className='border-theme-line focus:border-theme-text-muted rounded-md border bg-transparent px-3 py-2 text-sm outline-none'
         />
-        {model.adding._tag === 'Failed' && (
+        {form.adding._tag === 'Failed' && (
           <p className='text-theme-danger text-center text-xs'>
-            {model.adding.error}
+            {form.adding.error}
           </p>
         )}
         <div className='flex justify-center gap-2'>
@@ -879,11 +907,11 @@ const addFeedDialogView = ({ model, dispatch }: Props) => {
           </button>
           <button
             type='submit'
-            disabled={model.adding._tag === 'Adding'}
+            disabled={form.adding._tag === 'Adding'}
             className={BUTTON}
           >
             <IconPlus size='0.875rem' />
-            {model.adding._tag === 'Adding' ? 'Adding…' : 'Add'}
+            {form.adding._tag === 'Adding' ? 'Adding…' : 'Add'}
           </button>
         </div>
       </form>
@@ -950,7 +978,7 @@ const dialogOf = ({ model, dispatch }: Props) => {
     case 'Sync':
       return syncDialogView({ model, dispatch })
     case 'AddFeed':
-      return addFeedDialogView({ model, dispatch })
+      return addFeedDialogView({ dispatch, form: model.dialog })
     case 'RemoveFeed':
       return removeFeedDialogView({ model, dispatch, url: model.dialog.url })
   }

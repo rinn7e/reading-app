@@ -24,7 +24,7 @@ export interface AppUrl {
 // Where the reader is, read from the model, never stored
 export const appUrlOf = (model: Model): AppUrl => ({
   selection: model.selection,
-  article: model.selectedArticle,
+  article: model.selectedArticle?.id ?? null,
 })
 
 // The query string of a place, empty for all the articles with none open

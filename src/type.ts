@@ -18,16 +18,55 @@ import { type AppUrl } from './url'
 export type Selection =
   { _tag: 'All' } | { _tag: 'Unread' } | { _tag: 'Feed'; url: string }
 
-// The form that adds a feed
+// How adding a feed goes
 export type AddState =
   { _tag: 'Idle' } | { _tag: 'Adding' } | { _tag: 'Failed'; error: string }
 
-export type Load =
-  { _tag: 'Loading' } | { _tag: 'Ready' } | { _tag: 'Failed'; error: string }
+// The feeds kept on this device, and what goes with them
+export interface Library {
+  feeds: Feed[]
+  articles: Article[]
+  // For sync: when each article was marked read or unread, and when each
+  // feed was removed, by id and by address (`src/sync/snapshot.ts`).
+  // Not a second copy of `Article.read`: a mark is the log of a change,
+  // forgotten after `KEEP_MARKS_MS`, and also stands for an article not
+  // read from the web here yet
+  readMarks: Record<string, ReadMark>
+  feedRemovals: Record<string, number>
+}
 
-// The dialog over the page, when one is open
+// Reading the library kept on this device: there is none before it is read,
+// so no step can change a library that is not there yet
+export type Load =
+  | { _tag: 'Loading' }
+  | { _tag: 'Ready'; library: Library }
+  | { _tag: 'Failed'; error: string }
+
+// The dialog over the page, when one is open. The form that adds a feed
+// lives in its dialog: it opens empty and goes with it
 export type Dialog =
+  | { _tag: 'AddFeed'; url: string; adding: AddState }
+  | { _tag: 'RemoveFeed'; url: string }
+  | { _tag: 'Sync' }
+
+export type AddFeedDialog = Extract<Dialog, { _tag: 'AddFeed' }>
+
+// Which dialog to open: `update` opens it, the form of a new feed empty
+export type DialogRequest =
   { _tag: 'AddFeed' } | { _tag: 'RemoveFeed'; url: string } | { _tag: 'Sync' }
+
+export const ADD_FEED_DIALOG: AddFeedDialog = {
+  _tag: 'AddFeed',
+  url: '',
+  adding: { _tag: 'Idle' },
+}
+
+// The article in the content panel, and whether it was just copied: a copy
+// belongs to the article it was made of
+export interface SelectedArticle {
+  id: string
+  copied: boolean
+}
 
 export interface Model {
   // The panels of the page
@@ -38,27 +77,15 @@ export interface Model {
   sync: SyncModel
   // The colors of the page
   theme: ThemeModel
-  // Reading the feeds kept on this device
   load: Load
-  feeds: Feed[]
-  articles: Article[]
   selection: Selection
-  // The article in the content panel, and whether it was just copied
-  selectedArticle: string | null
-  copiedArticle: string | null
+  selectedArticle: SelectedArticle | null
   dialog: Dialog | null
-  // What is typed in the form that adds a feed, and how adding goes
-  addUrl: string
-  adding: AddState
   // The feeds being read from the web
   fetching: string[]
   // The last problem to tell (a save or an import that failed), until the
   // next one or until closed
   notice: string | null
-  // For sync: when each article was marked read or unread, and when each
-  // feed was removed, by id and by address (`src/sync/snapshot.ts`)
-  readMarks: Record<string, ReadMark>
-  feedRemovals: Record<string, number>
   // Counts the changes to sync, so only the last of a burst starts a sync
   // (`SyncDue`)
   syncSeq: number
@@ -86,7 +113,7 @@ export type Msg =
   // The whole article to the clipboard
   | { _tag: 'CopyArticle'; id: string }
   | { _tag: 'ArticleCopied'; id: string }
-  | { _tag: 'OpenDialog'; dialog: Dialog }
+  | { _tag: 'OpenDialog'; dialog: DialogRequest }
   | { _tag: 'CloseDialog' }
   | { _tag: 'ToggleRead'; id: string }
   // Every article on screen is read

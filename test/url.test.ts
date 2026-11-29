@@ -23,20 +23,26 @@ const feed: Feed = {
 
 const ready: Model = {
   ...modelWith(layoutWith(null)),
-  load: { _tag: 'Ready' },
-  feeds: [feed],
-  articles: [
-    {
-      id: `${FEED}\ng1`,
-      feedUrl: FEED,
-      title: 'One',
-      link: null,
-      summary: '',
-      published: 1,
-      fetchedAt: 0,
-      read: false,
+  load: {
+    _tag: 'Ready',
+    library: {
+      feeds: [feed],
+      articles: [
+        {
+          id: `${FEED}\ng1`,
+          feedUrl: FEED,
+          title: 'One',
+          link: null,
+          summary: '',
+          published: 1,
+          fetchedAt: 0,
+          read: false,
+        },
+      ],
+      readMarks: {},
+      feedRemovals: {},
     },
-  ],
+  },
 }
 
 describe('the URL of a place', () => {
