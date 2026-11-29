@@ -1,0 +1,85 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+@import 'tailwindcss';
+
+/* `pseudoelements`: style the bar with `::-webkit-scrollbar` only, so
+   Chrome does not draw its full-size bar */
+@plugin 'tailwind-scrollbar' {
+  nocompatible: true;
+  preferredstrategy: pseudoelements;
+}
+
+/* Light theme. The dark theme below follows the system setting */
+:root {
+  color-scheme: light dark;
+  --color-bg: #ffffff;
+  --color-panel: #fafafa;
+  --color-line: #ececec;
+  --color-hover: #f3f3f3;
+  --color-text-main: #1f2328;
+  --color-text-muted: #59636e;
+  --color-accent: #1f2328;
+  --color-danger: #b42318;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #111317;
+    --color-panel: #16191e;
+    --color-line: #262a31;
+    --color-hover: #1f232a;
+    --color-text-main: #e6e8eb;
+    --color-text-muted: #9aa3ad;
+    --color-accent: #e6e8eb;
+    --color-danger: #f97066;
+  }
+}
+
+/* The colors as Tailwind utilities (`bg-theme-bg`, `text-theme-text-muted`) */
+@theme {
+  --color-theme-bg: var(--color-bg);
+  --color-theme-panel: var(--color-panel);
+  --color-theme-line: var(--color-line);
+  --color-theme-hover: var(--color-hover);
+  --color-theme-text-main: var(--color-text-main);
+  --color-theme-text-muted: var(--color-text-muted);
+  --color-theme-accent: var(--color-accent);
+  --color-theme-danger: var(--color-danger);
+}
+
+/* The page fills the window and never scrolls; each column scrolls inside */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-bg);
+  color: var(--color-text-main);
+  font-family:
+    Inter,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+
+/* Every clickable element shows the hand cursor */
+a[href],
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']),
+select:not(:disabled),
+summary,
+label[for],
+label:has(input) {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
