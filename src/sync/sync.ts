@@ -19,12 +19,28 @@ const WORD_SET = new Set(WORDS)
 
 export const KEY_WORDS = 6
 
+// A sync key that is one: made only here, by `readKey` from what was typed
+// or kept, and by `createKey`, so a string that skipped them (and would
+// sync to an address of its own) does not type check as a key. Reading it
+// as a string stays free
+declare class _SyncKeyBrand {
+  private _syncKeyBrand(): void
+}
+export type SyncKey = string & _SyncKeyBrand
+
 // How syncing goes
 export type SyncStatus =
   | { _tag: 'Idle' }
-  | { _tag: 'Syncing' }
+  // `again`: something changed during the sync, another one follows it
+  | { _tag: 'Syncing'; again: boolean }
   | { _tag: 'Synced'; at: number }
   | { _tag: 'Failed'; error: string }
+
+// Deleting what the server keeps, before turning off. Apart from `status`,
+// not one of its cases: a sync that started before the delete still runs,
+// and its status still counts (a sync queued after it included)
+export type Deletion =
+  { _tag: 'None' } | { _tag: 'Deleting' } | { _tag: 'Failed'; error: string }
 
 export type SyncModel =
   | {
@@ -35,20 +51,17 @@ export type SyncModel =
     }
   | {
       _tag: 'KeyOn'
-      key: string
+      key: SyncKey
       // Whether the key shows in full, and whether it was just copied
       showKey: boolean
       copied: boolean
       status: SyncStatus
-      // Something changed during a sync: another one follows it
-      again: boolean
-      // Deleting what the server keeps, before turning off
-      deleting: boolean
+      deletion: Deletion
     }
 
 export type SyncMsg =
   | { _tag: 'TurnOnKey' }
-  | { _tag: 'KeyCreated'; key: string }
+  | { _tag: 'KeyCreated'; key: SyncKey }
   | { _tag: 'JoinKeyChanged'; key: string }
   | { _tag: 'JoinSubmitted' }
   | { _tag: 'ToggleShowKey' }
@@ -71,18 +84,17 @@ const STORAGE_KEY = 'rss-reader:sync:v1'
 const off: SyncModel = { _tag: 'Off', joinKey: '', joinError: null }
 
 // A key turned on: shown when it was just created, hidden when it came in
-const keyOn = (key: string, showKey = true): SyncModel => ({
+const keyOn = (key: SyncKey, showKey = true): SyncModel => ({
   _tag: 'KeyOn',
   key,
   showKey,
   copied: false,
   status: { _tag: 'Idle' },
-  again: false,
-  deleting: false,
+  deletion: { _tag: 'None' },
 })
 
 // A key as typed, words on one line and lower case, or why it is not one
-export const readKey = (typed: string): string | { error: string } => {
+export const readKey = (typed: string): SyncKey | { error: string } => {
   const words = typed
     .toLowerCase()
     .split(/[^a-z]+/)
@@ -92,17 +104,19 @@ export const readKey = (typed: string): string | { error: string } => {
   }
   const unknown = words.find((word) => !WORD_SET.has(word))
   return unknown === undefined
-    ? words.join('-')
+    ? // The one place a typed key becomes a key: every word checked above
+      (words.join('-') as SyncKey)
     : { error: `"${unknown}" is not a word of a sync key` }
 }
 
 // A new key of `KEY_WORDS` words, each picked by `randomIndex` (a whole
 // number from 0 up to the number of words, not included)
-export const createKey = (randomIndex: (count: number) => number): string =>
+export const createKey = (randomIndex: (count: number) => number): SyncKey =>
+  // Made of the words of the list only, so it is a key
   Array.from(
     { length: KEY_WORDS },
     () => WORDS[randomIndex(WORDS.length)] ?? 'abacus',
-  ).join('-')
+  ).join('-') as SyncKey
 
 // A random whole number below `count`, from the random numbers of the
 // browser, with no bias: a number past the last whole round of `count` is
@@ -178,12 +192,39 @@ const deleteCmd = (key: string): Cmd<SyncMsg> =>
       ),
   )
 
-// A change of the status of a key turned on
-const withStatus = (
+type KeyOn = Extract<SyncModel, { _tag: 'KeyOn' }>
+
+// A change of a key turned on
+const withKeyOn = (
   model: SyncModel,
-  change: (on: Extract<SyncModel, { _tag: 'KeyOn' }>) => SyncModel,
+  change: (on: KeyOn) => KeyOn,
 ): [SyncModel, Cmd<SyncMsg>] =>
   model._tag === 'KeyOn' ? [change(model), Cmd.none()] : [model, Cmd.none()]
+
+// A new status of the sync. The status line tells the latest news, so it
+// takes the place of a delete that failed before
+const withStatus = (on: KeyOn, status: SyncStatus): KeyOn => ({
+  ...on,
+  status,
+  deletion: on.deletion._tag === 'Failed' ? { _tag: 'None' } : on.deletion,
+})
+
+// --- Reading the sync, for the page that runs it
+
+export const isSyncing = (model: SyncModel): boolean =>
+  model._tag === 'KeyOn' && model.status._tag === 'Syncing'
+
+// Something changed during the sync running: another one follows it
+export const isSyncQueued = (model: SyncModel): boolean =>
+  model._tag === 'KeyOn' &&
+  model.status._tag === 'Syncing' &&
+  model.status.again
+
+// When the last sync ended well, if the last one did
+export const lastSyncedAt = (model: SyncModel): number | null =>
+  model._tag === 'KeyOn' && model.status._tag === 'Synced'
+    ? model.status.at
+    : null
 
 export const syncUpdate = (
   msg: SyncMsg,
@@ -223,33 +264,31 @@ export const syncUpdate = (
       return [off, saveCmd(null)]
     case 'TurnOffAndDelete':
       return model._tag === 'KeyOn'
-        ? [{ ...model, deleting: true }, deleteCmd(model.key)]
+        ? [{ ...model, deletion: { _tag: 'Deleting' } }, deleteCmd(model.key)]
         : [model, Cmd.none()]
     case 'DeleteFailed':
-      return withStatus(model, (on) => ({
+      return withKeyOn(model, (on) => ({
         ...on,
-        deleting: false,
-        status: { _tag: 'Failed', error: msg.error },
+        deletion: { _tag: 'Failed', error: msg.error },
       }))
     case 'SyncStarted':
-      return withStatus(model, (on) => ({
-        ...on,
-        status: { _tag: 'Syncing' },
-        again: false,
-      }))
+      return withKeyOn(model, (on) =>
+        withStatus(on, { _tag: 'Syncing', again: false }),
+      )
     case 'SyncQueued':
-      return withStatus(model, (on) => ({ ...on, again: true }))
+      return withKeyOn(model, (on) =>
+        on.status._tag === 'Syncing'
+          ? { ...on, status: { _tag: 'Syncing', again: true } }
+          : on,
+      )
     case 'SyncSucceeded':
-      return withStatus(model, (on) => ({
-        ...on,
-        status: { _tag: 'Synced', at: msg.at },
-      }))
+      return withKeyOn(model, (on) =>
+        withStatus(on, { _tag: 'Synced', at: msg.at }),
+      )
     case 'SyncFailed':
-      return withStatus(model, (on) => ({
-        ...on,
-        status: { _tag: 'Failed', error: msg.error },
-        again: false,
-      }))
+      return withKeyOn(model, (on) =>
+        withStatus(on, { _tag: 'Failed', error: msg.error }),
+      )
     case 'Saved':
       return [model, Cmd.none()]
   }
