@@ -1,0 +1,17 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+import clsx from 'clsx'
+
+// Thin scrollbars for the areas that scroll inside themselves, as in the
+// other apps of the maintainer, so the page itself never scrolls. The
+// colors and the radius go through the variables of `tailwind-scrollbar`:
+// its `scrollbar-thumb-*` classes clash with the ones of Tailwind itself,
+// which set the standard `scrollbar-color` and make Chrome draw its
+// full-size bar
+export const SCROLLBAR = clsx(
+  'scrollbar scrollbar-w-[0.375rem] overflow-y-auto',
+  '[--scrollbar-thumb-radius:9999px] [--scrollbar-thumb:var(--color-line)] [--scrollbar-track:transparent]',
+  'hover:[--scrollbar-thumb:var(--color-text-muted)]',
+)

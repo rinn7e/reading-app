@@ -26,6 +26,7 @@ import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { ArticleContentMemo } from './article-content'
+import { SCROLLBAR } from './common/style'
 import { type Article, articleContent, articleTime } from './common/type/feed'
 import {
   type FloatingPanel,
@@ -158,7 +159,7 @@ const feedsPanelView = ({
         <IconRefresh size='0.875rem' />
       </button>
     </header>
-    <div className='flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-2'>
+    <div className={clsx('flex min-h-0 flex-1 flex-col gap-3 p-2', SCROLLBAR)}>
       <nav aria-label='Articles' className='flex flex-col gap-0.5'>
         {sideRowView({
           model,
@@ -335,7 +336,7 @@ const articlesPanelView = ({
           </button>
         )}
       </header>
-      <div className='min-h-0 flex-1 overflow-y-auto'>
+      <div className={clsx('min-h-0 flex-1', SCROLLBAR)}>
         {model.load._tag === 'Loading' ? (
           emptyView('Reading your feeds…')
         ) : model.load._tag === 'Failed' ? (
@@ -389,7 +390,7 @@ const articleView = ({ model }: { model: Model }) => {
   const feed = feedOf(model, article.feedUrl)
   const content = articleContent(article)
   return (
-    <div className='min-h-0 flex-1 overflow-y-auto'>
+    <div className={clsx('min-h-0 flex-1', SCROLLBAR)}>
       <article className='flex justify-center px-6 py-8'>
         <div className='flex w-full max-w-[42rem] flex-col gap-5'>
           <header className='flex flex-col gap-2'>
