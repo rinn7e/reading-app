@@ -24,6 +24,12 @@ import {
   initLayout,
   layoutUpdate,
 } from './layout/layout'
+import {
+  DEFAULT_READING,
+  type Reading,
+  initReading,
+  readingUpdate,
+} from './reading/reading'
 import { loadAll, removeFeed, saveChanges } from './storage/db'
 import { type Model, type Msg, type Selection } from './type'
 
@@ -33,8 +39,12 @@ export const STALE_MS = 15 * 60 * 1000
 // The articles kept per feed, the newest; older ones are dropped
 export const MAX_ARTICLES_PER_FEED = 200
 
-export const modelWith = (layout: LayoutModel): Model => ({
+export const modelWith = (
+  layout: LayoutModel,
+  reading: Reading = DEFAULT_READING,
+): Model => ({
   layout,
+  reading,
   load: { _tag: 'Loading' },
   feeds: [],
   articles: [],
@@ -48,7 +58,7 @@ export const modelWith = (layout: LayoutModel): Model => ({
 })
 
 export const init = (): [Model, Cmd<Msg>] => [
-  modelWith(initLayout()),
+  modelWith(initLayout(), initReading()),
   loadCmd(),
 ]
 
@@ -359,6 +369,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [
         { ...model, layout },
         cmd.map((layoutMsg): Msg => ({ _tag: 'Layout', msg: layoutMsg })),
+      ]
+    }
+    case 'Reading': {
+      const [reading, cmd] = readingUpdate(msg.msg, model.reading)
+      return [
+        { ...model, reading },
+        cmd.map((readingMsg): Msg => ({ _tag: 'Reading', msg: readingMsg })),
       ]
     }
     case 'OpenDialog':

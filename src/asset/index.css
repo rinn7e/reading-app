@@ -84,11 +84,25 @@ button:disabled {
   cursor: not-allowed;
 }
 
-/* The content of an article (sanitized HTML from a feed), for reading */
+/* The content of an article (sanitized HTML from a feed), for reading, in
+   the size and line spacing of the settings of the reader */
 .article-content {
-  font-size: 1rem;
-  line-height: 1.65;
+  font-size: var(--reading-size, 1rem);
+  line-height: var(--reading-leading, 1.7);
   overflow-wrap: anywhere;
+}
+
+/* The title of the article follows the size of its text */
+.reading-title {
+  font-size: calc(var(--reading-size, 1rem) * 1.5);
+}
+
+/* The serif font of the settings of the reader */
+.reading-serif .article-content,
+.reading-serif .reading-title {
+  font-family:
+    'Iowan Old Style', 'Charter', 'Source Serif Pro', Georgia,
+    'Times New Roman', serif;
 }
 
 .article-content > * + * {

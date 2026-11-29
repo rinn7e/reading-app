@@ -1,0 +1,134 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+import { isRight } from 'fp-ts/Either'
+import * as t from 'io-ts'
+import { Cmd, Task } from 'tea-cup-fp'
+
+// How the reader shows an article: the size of its text, the space between
+// its lines, the width of its column and its font. A child TEA component,
+// kept on this device
+
+export const ReadingWidthCodec = t.union([
+  t.literal('narrow'),
+  t.literal('medium'),
+  t.literal('wide'),
+])
+export type ReadingWidth = t.TypeOf<typeof ReadingWidthCodec>
+
+export const ReadingFontCodec = t.union([t.literal('sans'), t.literal('serif')])
+export type ReadingFont = t.TypeOf<typeof ReadingFontCodec>
+
+const ReadingCodec = t.type({
+  // The size of the text, in rem
+  fontSize: t.number,
+  // The height of a line, as a multiple of the size of the text
+  lineHeight: t.number,
+  width: ReadingWidthCodec,
+  font: ReadingFontCodec,
+})
+export type Reading = t.TypeOf<typeof ReadingCodec>
+
+export const DEFAULT_READING: Reading = {
+  fontSize: 1,
+  lineHeight: 1.7,
+  width: 'medium',
+  font: 'sans',
+}
+
+export const FONT_SIZE = { min: 0.75, max: 1.75, step: 0.0625 }
+export const LINE_HEIGHT = { min: 1.2, max: 2.4, step: 0.1 }
+
+// The width of the column of each choice, in rem
+export const READING_WIDTH: Record<ReadingWidth, number> = {
+  narrow: 34,
+  medium: 42,
+  wide: 56,
+}
+
+const STORAGE_KEY = 'rss-reader:reading:v1'
+
+// The kept settings, or the defaults for none or one that cannot be read
+export const decodeReading = (raw: string | null): Reading => {
+  if (raw === null) {
+    return DEFAULT_READING
+  }
+  try {
+    const decoded = ReadingCodec.decode(JSON.parse(raw))
+    return isRight(decoded) ? clampReading(decoded.right) : DEFAULT_READING
+  } catch {
+    return DEFAULT_READING
+  }
+}
+
+export const initReading = (): Reading =>
+  decodeReading(localStorage.getItem(STORAGE_KEY))
+
+const clamp = (value: number, { min, max }: { min: number; max: number }) =>
+  Math.min(max, Math.max(min, value))
+
+// Steps are added as decimals, so a value is rounded back onto its steps,
+// and to 4 places so no float error is left (`1.7000000000000002`)
+const round = (value: number, step: number) =>
+  Number((Math.round(value / step) * step).toFixed(4))
+
+const clampReading = (reading: Reading): Reading => ({
+  ...reading,
+  fontSize: clamp(round(reading.fontSize, FONT_SIZE.step), FONT_SIZE),
+  lineHeight: clamp(round(reading.lineHeight, LINE_HEIGHT.step), LINE_HEIGHT),
+})
+
+export type ReadingMsg =
+  // One step bigger (1) or smaller (-1)
+  | { _tag: 'FontSizeBy'; step: 1 | -1 }
+  | { _tag: 'LineHeightBy'; step: 1 | -1 }
+  | { _tag: 'SetWidth'; width: ReadingWidth }
+  | { _tag: 'SetFont'; font: ReadingFont }
+  | { _tag: 'Reset' }
+  | { _tag: 'Saved' }
+
+const saveCmd = (reading: Reading): Cmd<ReadingMsg> =>
+  Task.attempt(
+    Task.fromLambda(() =>
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(reading)),
+    ),
+    // Settings that cannot be kept are only lost on the next visit
+    (): ReadingMsg => ({ _tag: 'Saved' }),
+  )
+
+const changed = (reading: Reading): [Reading, Cmd<ReadingMsg>] => {
+  const next = clampReading(reading)
+  return [next, saveCmd(next)]
+}
+
+export const readingUpdate = (
+  msg: ReadingMsg,
+  model: Reading,
+): [Reading, Cmd<ReadingMsg>] => {
+  switch (msg._tag) {
+    case 'FontSizeBy':
+      return changed({
+        ...model,
+        fontSize: model.fontSize + msg.step * FONT_SIZE.step,
+      })
+    case 'LineHeightBy':
+      return changed({
+        ...model,
+        lineHeight: model.lineHeight + msg.step * LINE_HEIGHT.step,
+      })
+    case 'SetWidth':
+      return changed({ ...model, width: msg.width })
+    case 'SetFont':
+      return changed({ ...model, font: msg.font })
+    case 'Reset':
+      return changed(DEFAULT_READING)
+    case 'Saved':
+      return [model, Cmd.none()]
+  }
+}
+
+export const canGrow = (value: number, limits: { max: number }) =>
+  value < limits.max - 1e-9
+export const canShrink = (value: number, limits: { min: number }) =>
+  value > limits.min + 1e-9

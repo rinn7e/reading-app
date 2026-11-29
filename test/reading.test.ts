@@ -1,0 +1,75 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+import { describe, expect, it } from 'vitest'
+
+import {
+  DEFAULT_READING,
+  FONT_SIZE,
+  LINE_HEIGHT,
+  type Reading,
+  type ReadingMsg,
+  canGrow,
+  canShrink,
+  decodeReading,
+  readingUpdate,
+} from '../src/reading/reading'
+
+const step = (model: Reading, msg: ReadingMsg) => readingUpdate(msg, model)[0]
+
+describe('the settings of the reader', () => {
+  it('make the text bigger and smaller by steps, within limits', () => {
+    const bigger = step(DEFAULT_READING, { _tag: 'FontSizeBy', step: 1 })
+    expect(bigger.fontSize).toBe(1 + FONT_SIZE.step)
+    let model = DEFAULT_READING
+    for (let i = 0; i < 40; i++) {
+      model = step(model, { _tag: 'FontSizeBy', step: 1 })
+    }
+    expect(model.fontSize).toBe(FONT_SIZE.max)
+    expect(canGrow(model.fontSize, FONT_SIZE)).toBe(false)
+    expect(canShrink(model.fontSize, FONT_SIZE)).toBe(true)
+  })
+
+  it('space the lines by steps, with no rounding drift', () => {
+    let model = DEFAULT_READING
+    for (let i = 0; i < 3; i++) {
+      model = step(model, { _tag: 'LineHeightBy', step: 1 })
+    }
+    expect(model.lineHeight).toBe(2)
+    for (let i = 0; i < 30; i++) {
+      model = step(model, { _tag: 'LineHeightBy', step: -1 })
+    }
+    expect(model.lineHeight).toBe(LINE_HEIGHT.min)
+  })
+
+  it('choose the width and the font, and reset to the defaults', () => {
+    const chosen = step(
+      step(DEFAULT_READING, { _tag: 'SetWidth', width: 'wide' }),
+      {
+        _tag: 'SetFont',
+        font: 'serif',
+      },
+    )
+    expect(chosen).toMatchObject({ width: 'wide', font: 'serif' })
+    expect(step(chosen, { _tag: 'Reset' })).toEqual(DEFAULT_READING)
+  })
+
+  it('come back as kept, and fall back for settings that cannot be read', () => {
+    const kept = {
+      fontSize: 1.25,
+      lineHeight: 2,
+      width: 'narrow',
+      font: 'serif',
+    }
+    expect(decodeReading(JSON.stringify(kept))).toEqual(kept)
+    expect(decodeReading(JSON.stringify({ fontSize: 'big' }))).toEqual(
+      DEFAULT_READING,
+    )
+    expect(decodeReading(null)).toEqual(DEFAULT_READING)
+    // A value out of its limits is brought back into them
+    expect(
+      decodeReading(JSON.stringify({ ...kept, fontSize: 9 })).fontSize,
+    ).toBe(FONT_SIZE.max)
+  })
+})

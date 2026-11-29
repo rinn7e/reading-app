@@ -6,6 +6,7 @@ import { type LoadedFeed } from './common/feed/fetch'
 import { type Subscription } from './common/feed/opml'
 import { type Article, type Feed } from './common/type/feed'
 import { type LayoutModel, type LayoutMsg } from './layout/layout'
+import { type Reading, type ReadingMsg } from './reading/reading'
 import { type Stored } from './storage/db'
 
 // Which articles are on screen
@@ -25,6 +26,8 @@ export type Dialog = { _tag: 'AddFeed' } | { _tag: 'RemoveFeed'; url: string }
 export interface Model {
   // The panels of the page
   layout: LayoutModel
+  // How the reader shows an article
+  reading: Reading
   // Reading the feeds kept on this device
   load: Load
   feeds: Feed[]
@@ -55,6 +58,7 @@ export type Msg =
   | { _tag: 'FeedFailed'; url: string; error: string; at: number }
   | { _tag: 'Select'; selection: Selection }
   | { _tag: 'Layout'; msg: LayoutMsg }
+  | { _tag: 'Reading'; msg: ReadingMsg }
   // An article shown in the content panel: it is read
   | { _tag: 'SelectArticle'; id: string }
   | { _tag: 'OpenDialog'; dialog: Dialog }

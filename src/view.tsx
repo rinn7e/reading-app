@@ -15,10 +15,12 @@ import {
   IconList,
   IconListDetails,
   IconLoader2,
+  IconMinus,
   IconPlus,
   IconRefresh,
   IconRss,
   IconTrash,
+  IconTypography,
   IconUpload,
   IconX,
 } from '@tabler/icons-react'
@@ -41,6 +43,16 @@ import {
   panelsView,
   topBarView,
 } from './layout/view'
+import {
+  FONT_SIZE,
+  LINE_HEIGHT,
+  READING_WIDTH,
+  type ReadingFont,
+  type ReadingMsg,
+  type ReadingWidth,
+  canGrow,
+  canShrink,
+} from './reading/reading'
 import { type Model, type Msg, type Selection } from './type'
 import { feedOf, selectionTitle, unreadCount, visibleArticles } from './update'
 
@@ -56,6 +68,7 @@ const PANEL_LABELS: Record<NormalPanel, PanelLabel> = {
 }
 
 const FLOATING_LABELS: Record<FloatingPanel, PanelLabel> = {
+  reading: { label: 'Reading', icon: <IconTypography size='1rem' /> },
   transfer: {
     label: 'Import and export',
     icon: <IconArrowsExchange size='1rem' />,
@@ -391,13 +404,27 @@ const articleView = ({ model }: { model: Model }) => {
   const content = articleContent(article)
   return (
     <div className={clsx('min-h-0 flex-1', SCROLLBAR)}>
-      <article className='flex justify-center px-6 py-8'>
-        <div className='flex w-full max-w-[42rem] flex-col gap-5'>
+      <article
+        className={clsx(
+          'flex justify-center px-6 py-8',
+          model.reading.font === 'serif' && 'reading-serif',
+        )}
+        style={
+          {
+            '--reading-size': `${model.reading.fontSize}rem`,
+            '--reading-leading': model.reading.lineHeight,
+          } as React.CSSProperties
+        }
+      >
+        <div
+          className='flex w-full flex-col gap-5'
+          style={{ maxWidth: `${READING_WIDTH[model.reading.width]}rem` }}
+        >
           <header className='flex flex-col gap-2'>
             <span className='text-theme-text-muted text-xs'>
               {feed?.title} · {dateLabel(articleTime(article))}
             </span>
-            <h1 className='text-2xl leading-tight font-semibold text-balance'>
+            <h1 className='reading-title leading-tight font-semibold text-balance'>
               {article.title}
             </h1>
             {article.link !== null && (
@@ -418,7 +445,7 @@ const articleView = ({ model }: { model: Model }) => {
               base={article.link ?? article.feedUrl}
             />
           ) : article.summary !== '' ? (
-            <p className='leading-relaxed'>{article.summary}</p>
+            <p className='article-content'>{article.summary}</p>
           ) : (
             <p className='text-theme-text-muted text-sm'>
               This feed gives no text for its articles: open the original to
@@ -432,6 +459,133 @@ const articleView = ({ model }: { model: Model }) => {
 }
 
 // --- The floating panels
+
+// The settings of the reader, which change the article on screen at once
+const stepperView = ({
+  label,
+  value,
+  onLess,
+  onMore,
+  canLess,
+  canMore,
+}: {
+  label: string
+  value: string
+  onLess: () => void
+  onMore: () => void
+  canLess: boolean
+  canMore: boolean
+}) => (
+  <div className='flex items-center gap-2'>
+    <span className='flex-1 text-xs'>{label}</span>
+    <button
+      type='button'
+      aria-label={`Less ${label.toLowerCase()}`}
+      onClick={onLess}
+      disabled={!canLess}
+      className={BUTTON}
+    >
+      <IconMinus size='0.75rem' />
+    </button>
+    <span className='w-12 text-center text-xs tabular-nums'>{value}</span>
+    <button
+      type='button'
+      aria-label={`More ${label.toLowerCase()}`}
+      onClick={onMore}
+      disabled={!canMore}
+      className={BUTTON}
+    >
+      <IconPlus size='0.75rem' />
+    </button>
+  </div>
+)
+
+// A choice of a few, as a row of buttons, the one chosen solid
+const choiceView = <A extends string>({
+  label,
+  options,
+  value,
+  onChoose,
+}: {
+  label: string
+  options: { value: A; label: string }[]
+  value: A
+  onChoose: (value: A) => void
+}) => (
+  <div className='flex items-center gap-2'>
+    <span className='flex-1 text-xs'>{label}</span>
+    <div role='radiogroup' aria-label={label} className='flex gap-1'>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type='button'
+          role='radio'
+          aria-checked={option.value === value}
+          onClick={() => onChoose(option.value)}
+          className={clsx(
+            'rounded-md border px-2 py-1 text-xs',
+            option.value === value
+              ? 'bg-theme-accent text-theme-bg border-transparent'
+              : 'border-theme-line hover:bg-theme-hover',
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  </div>
+)
+
+const readingView = ({ model, dispatch }: Props) => {
+  const reading = model.reading
+  const send = (msg: ReadingMsg) => dispatch({ _tag: 'Reading', msg })
+  return (
+    <div className='flex flex-col gap-3'>
+      {stepperView({
+        label: 'Text size',
+        value: `${Math.round(reading.fontSize * 100)}%`,
+        onLess: () => send({ _tag: 'FontSizeBy', step: -1 }),
+        onMore: () => send({ _tag: 'FontSizeBy', step: 1 }),
+        canLess: canShrink(reading.fontSize, FONT_SIZE),
+        canMore: canGrow(reading.fontSize, FONT_SIZE),
+      })}
+      {stepperView({
+        label: 'Line spacing',
+        value: reading.lineHeight.toFixed(1),
+        onLess: () => send({ _tag: 'LineHeightBy', step: -1 }),
+        onMore: () => send({ _tag: 'LineHeightBy', step: 1 }),
+        canLess: canShrink(reading.lineHeight, LINE_HEIGHT),
+        canMore: canGrow(reading.lineHeight, LINE_HEIGHT),
+      })}
+      {choiceView<ReadingWidth>({
+        label: 'Width',
+        options: [
+          { value: 'narrow', label: 'Narrow' },
+          { value: 'medium', label: 'Medium' },
+          { value: 'wide', label: 'Wide' },
+        ],
+        value: reading.width,
+        onChoose: (width) => send({ _tag: 'SetWidth', width }),
+      })}
+      {choiceView<ReadingFont>({
+        label: 'Font',
+        options: [
+          { value: 'sans', label: 'Sans' },
+          { value: 'serif', label: 'Serif' },
+        ],
+        value: reading.font,
+        onChoose: (font) => send({ _tag: 'SetFont', font }),
+      })}
+      <button
+        type='button'
+        onClick={() => send({ _tag: 'Reset' })}
+        className={clsx(BUTTON, 'self-center')}
+      >
+        Reset
+      </button>
+    </div>
+  )
+}
 
 const transferView = ({ model, dispatch }: Props) => (
   <div className='flex flex-col gap-2'>
@@ -605,7 +759,10 @@ export const appView = ({ model, dispatch }: Props) => {
         {floatingView({
           model: model.layout,
           labels: FLOATING_LABELS,
-          render: () => transferView({ model, dispatch }),
+          render: (panel) =>
+            panel === 'reading'
+              ? readingView({ model, dispatch })
+              : transferView({ model, dispatch }),
         })}
       </div>
       {dialogOf({ model, dispatch })}
