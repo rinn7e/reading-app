@@ -23,6 +23,8 @@
   --color-text-muted: #59636e;
   --color-accent: #1f2328;
   --color-danger: #b42318;
+  /* Links: blue, so they stand apart from text and the sentence guide */
+  --color-link: #0969da;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -35,6 +37,7 @@
     --color-text-muted: #9aa3ad;
     --color-accent: #e6e8eb;
     --color-danger: #f97066;
+    --color-link: #58a6ff;
   }
 }
 
@@ -92,6 +95,19 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+/* The sentence guide: every other sentence underlined, softly and below
+   the letters, so it reads as a rhythm and not as a link */
+.sentence-alt {
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(
+    in srgb,
+    var(--color-text-muted) 80%,
+    transparent
+  );
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.3em;
+}
+
 /* The title of the article follows the size of its text */
 .reading-title {
   font-size: calc(var(--reading-size, 1rem) * 1.5);
@@ -117,6 +133,11 @@ button:disabled {
 }
 
 .article-content a {
+  color: var(--color-link);
+  text-decoration: none;
+}
+
+.article-content a:hover {
   text-decoration: underline;
 }
 

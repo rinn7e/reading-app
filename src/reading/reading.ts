@@ -20,7 +20,7 @@ export type ReadingWidth = t.TypeOf<typeof ReadingWidthCodec>
 export const ReadingFontCodec = t.union([t.literal('sans'), t.literal('serif')])
 export type ReadingFont = t.TypeOf<typeof ReadingFontCodec>
 
-const ReadingCodec = t.type({
+const ReadingFieldsCodec = t.type({
   // The size of the text, in rem
   fontSize: t.number,
   // The height of a line, as a multiple of the size of the text
@@ -28,13 +28,22 @@ const ReadingCodec = t.type({
   width: ReadingWidthCodec,
   font: ReadingFontCodec,
 })
-export type Reading = t.TypeOf<typeof ReadingCodec>
+// Every other sentence underlined (`markSentences`); settings kept before it
+// have none, and get it on
+const ReadingCodec = t.intersection([
+  ReadingFieldsCodec,
+  t.partial({ sentenceGuide: t.boolean }),
+])
+export type Reading = t.TypeOf<typeof ReadingFieldsCodec> & {
+  sentenceGuide: boolean
+}
 
 export const DEFAULT_READING: Reading = {
   fontSize: 1,
   lineHeight: 1.7,
   width: 'medium',
   font: 'sans',
+  sentenceGuide: true,
 }
 
 export const FONT_SIZE = { min: 0.75, max: 1.75, step: 0.0625 }
@@ -56,7 +65,12 @@ export const decodeReading = (raw: string | null): Reading => {
   }
   try {
     const decoded = ReadingCodec.decode(JSON.parse(raw))
-    return isRight(decoded) ? clampReading(decoded.right) : DEFAULT_READING
+    return isRight(decoded)
+      ? clampReading({
+          ...decoded.right,
+          sentenceGuide: decoded.right.sentenceGuide ?? true,
+        })
+      : DEFAULT_READING
   } catch {
     return DEFAULT_READING
   }
@@ -85,6 +99,7 @@ export type ReadingMsg =
   | { _tag: 'LineHeightBy'; step: 1 | -1 }
   | { _tag: 'SetWidth'; width: ReadingWidth }
   | { _tag: 'SetFont'; font: ReadingFont }
+  | { _tag: 'SetSentenceGuide'; on: boolean }
   | { _tag: 'Reset' }
   | { _tag: 'Saved' }
 
@@ -121,6 +136,8 @@ export const readingUpdate = (
       return changed({ ...model, width: msg.width })
     case 'SetFont':
       return changed({ ...model, font: msg.font })
+    case 'SetSentenceGuide':
+      return changed({ ...model, sentenceGuide: msg.on })
     case 'Reset':
       return changed(DEFAULT_READING)
     case 'Saved':
