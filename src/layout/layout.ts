@@ -34,7 +34,8 @@ export type Anchor = 'left' | 'middle' | 'right'
 // Where each floating panel floats
 export const FLOATING_ANCHOR: Record<FloatingPanel, Anchor> = {
   reading: 'middle',
-  theme: 'middle',
+  // The floating panels of the top bar drop from their icons, one at a time
+  theme: 'right',
   transfer: 'right',
 }
 

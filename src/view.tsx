@@ -43,7 +43,6 @@ import {
   type DragHandle,
   type PanelLabel,
   dialogView,
-  floatingView,
   panelsView,
   topBarView,
 } from './layout/view'
@@ -892,6 +891,10 @@ export const appView = ({ model, dispatch }: Props) => {
         dispatch: layoutDispatch,
         labels: PANEL_LABELS,
         floatingLabels: FLOATING_LABELS,
+        renderFloating: (panel) =>
+          panel === 'theme'
+            ? themeView({ model, dispatch })
+            : transferView({ model, dispatch }),
         actions: (
           <button
             type='button'
@@ -941,14 +944,6 @@ export const appView = ({ model, dispatch }: Props) => {
               : panel === 'articles'
                 ? articlesPanelView({ model, dispatch, handle })
                 : contentPanelView({ model, dispatch, handle }),
-        })}
-        {floatingView({
-          model: model.layout,
-          labels: FLOATING_LABELS,
-          render: (panel) =>
-            panel === 'theme'
-              ? themeView({ model, dispatch })
-              : transferView({ model, dispatch }),
         })}
       </div>
       {dialogOf({ model, dispatch })}

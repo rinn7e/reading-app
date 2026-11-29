@@ -7,7 +7,6 @@ import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import {
-  FLOATING_ANCHOR,
   type FloatingPanel,
   type LayoutModel,
   type LayoutMsg,
@@ -98,25 +97,45 @@ const normalIconView = ({
   )
 }
 
+// The icon of a floating panel of the top bar, and the panel itself, which
+// drops from it, its edge under the edge of the icon. It has no close
+// button: its icon, a press outside it or Escape closes it
 const floatingIconView = ({
   model,
   dispatch,
   panel,
   label,
-}: LayoutProps & { panel: FloatingPanel; label: PanelLabel }) => (
-  <button
-    key={panel}
-    type='button'
-    aria-pressed={model.floating.includes(panel)}
-    aria-label={label.label}
-    // Its own click toggles it, so it is not a click outside
-    data-floating=''
-    title={label.label}
-    onClick={() => dispatch({ _tag: 'ToggleFloating', panel })}
-    className={clsx(ICON, iconState(model.floating.includes(panel)))}
-  >
-    {label.icon}
-  </button>
+  render,
+}: LayoutProps & {
+  panel: FloatingPanel
+  label: PanelLabel
+  render: (panel: FloatingPanel) => React.ReactNode
+}) => (
+  <div key={panel} className='relative'>
+    <button
+      type='button'
+      aria-pressed={model.floating.includes(panel)}
+      aria-label={label.label}
+      aria-haspopup='dialog'
+      // Its own click toggles it, so it is not a click outside
+      data-floating=''
+      title={label.label}
+      onClick={() => dispatch({ _tag: 'ToggleFloating', panel })}
+      className={clsx(ICON, iconState(model.floating.includes(panel)))}
+    >
+      {label.icon}
+    </button>
+    {model.floating.includes(panel) && (
+      <section
+        aria-label={label.label}
+        data-floating=''
+        className='bg-theme-bg border-theme-line absolute top-[calc(100%+0.375rem)] right-0 z-30 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-3 rounded-xl border p-4 shadow-sm'
+      >
+        <h2 className='text-sm font-semibold'>{label.label}</h2>
+        {render(panel)}
+      </section>
+    )}
+  </div>
 )
 
 // The top bar. On a desktop its icons follow the order of the panels: the
@@ -129,10 +148,13 @@ export const topBarView = ({
   dispatch,
   labels,
   floatingLabels,
+  renderFloating,
   actions,
 }: LayoutProps & {
   labels: Record<NormalPanel, PanelLabel>
   floatingLabels: Record<FloatingPanel, PanelLabel>
+  // What a floating panel of the top bar holds
+  renderFloating: (panel: FloatingPanel) => React.ReactNode
   // Buttons of the top bar that open a dialog (syncing), at its right end
   actions?: React.ReactNode
 }) => {
@@ -141,7 +163,13 @@ export const topBarView = ({
   const icon = (panel: NormalPanel) =>
     normalIconView({ model, dispatch, panel, label: labels[panel] })
   const floating = TOP_BAR_FLOATING.map((panel) =>
-    floatingIconView({ model, dispatch, panel, label: floatingLabels[panel] }),
+    floatingIconView({
+      model,
+      dispatch,
+      panel,
+      label: floatingLabels[panel],
+      render: renderFloating,
+    }),
   )
   return (
     <header className='bg-theme-panel border-theme-line border-b px-2 py-1'>
@@ -348,41 +376,6 @@ export const panelsView = ({
     </div>
   )
 }
-
-const ANCHOR_CLASS: Record<string, string> = {
-  left: 'md:left-3',
-  middle: 'md:left-1/2 md:-translate-x-1/2',
-  right: 'md:right-3',
-}
-
-// The floating panels shown, over the panels, each on its side. They have
-// no close button: their icon in the top bar, a press outside them or
-// Escape closes them
-export const floatingView = ({
-  model,
-  labels,
-  render,
-}: {
-  model: LayoutModel
-  labels: Record<FloatingPanel, { label: string }>
-  render: (panel: FloatingPanel) => React.ReactNode
-}) =>
-  model.floating
-    .filter((panel) => TOP_BAR_FLOATING.includes(panel))
-    .map((panel) => (
-      <section
-        key={panel}
-        aria-label={labels[panel].label}
-        data-floating=''
-        className={clsx(
-          'bg-theme-bg border-theme-line absolute top-3 z-20 flex flex-col gap-3 rounded-xl border p-4 shadow-sm max-md:right-3 max-md:left-3 md:w-80',
-          ANCHOR_CLASS[FLOATING_ANCHOR[panel]],
-        )}
-      >
-        <h2 className='text-sm font-semibold'>{labels[panel].label}</h2>
-        {render(panel)}
-      </section>
-    ))
 
 // A dialog, over everything: a title, a line that says what it is for, what
 // it holds (a form) and its buttons. The backdrop and Escape close it
