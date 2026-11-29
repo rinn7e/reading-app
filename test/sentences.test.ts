@@ -21,9 +21,9 @@ describe('one sentence per line', () => {
     ])
   })
 
-  it('puts each sentence of a paragraph on its own line, behind a dash', () => {
+  it('puts each sentence of a paragraph on its own line, behind a dot', () => {
     expect(breakSentences('<p>One. Two. Three.</p>')).toBe(
-      '<p><span class="sentence-mark" aria-hidden="true">–</span>One.<br><span class="sentence-mark" aria-hidden="true">–</span>Two.<br><span class="sentence-mark" aria-hidden="true">–</span>Three.</p>',
+      '<p><span class="sentence-mark" aria-hidden="true">•</span>One.<br><span class="sentence-mark" aria-hidden="true">•</span>Two.<br><span class="sentence-mark" aria-hidden="true">•</span>Three.</p>',
     )
   })
 
@@ -31,15 +31,15 @@ describe('one sentence per line', () => {
     expect(
       breakSentences('<p>One. Two <em>has italics</em> in it. Three.</p>'),
     ).toBe(
-      '<p><span class="sentence-mark" aria-hidden="true">–</span>One.<br><span class="sentence-mark" aria-hidden="true">–</span>Two <em>has italics</em> in it.<br><span class="sentence-mark" aria-hidden="true">–</span>Three.</p>',
+      '<p><span class="sentence-mark" aria-hidden="true">•</span>One.<br><span class="sentence-mark" aria-hidden="true">•</span>Two <em>has italics</em> in it.<br><span class="sentence-mark" aria-hidden="true">•</span>Three.</p>',
     )
   })
 
-  it('gives each paragraph its dashes, lines alone outside one, code as it is', () => {
+  it('gives each paragraph its dots, lines alone outside one, code as it is', () => {
     expect(
       breakSentences('<p>A. B.</p><p>C.</p><li>D. E.</li><pre>x. Y.</pre>'),
     ).toBe(
-      '<p><span class="sentence-mark" aria-hidden="true">–</span>A.<br><span class="sentence-mark" aria-hidden="true">–</span>B.</p><p><span class="sentence-mark" aria-hidden="true">–</span>C.</p><li>D.<br>E.</li><pre>x. Y.</pre>',
+      '<p><span class="sentence-mark" aria-hidden="true">•</span>A.<br><span class="sentence-mark" aria-hidden="true">•</span>B.</p><p><span class="sentence-mark" aria-hidden="true">•</span>C.</p><li>D.<br>E.</li><pre>x. Y.</pre>',
     )
   })
 })

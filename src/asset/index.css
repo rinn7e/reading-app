@@ -95,7 +95,7 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-/* One sentence per line: each sentence of a paragraph behind a dash that
+/* One sentence per line: each sentence of a paragraph behind a dot that
    hangs in the margin, so a long sentence wraps under its own words; a
    paragraph gets a wide gap, so a new paragraph stays plain to see */
 .article-content.sentence-lines > * + * {

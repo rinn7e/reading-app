@@ -4,7 +4,7 @@
  */
 
 // One sentence per line in the reader: in a paragraph each sentence starts
-// a line of its own behind a dash (`.sentence-mark`, hanging in the margin),
+// a line of its own behind a dot (`.sentence-mark`, hanging in the margin),
 // so the eye sees at a glance where a sentence starts and ends, and
 // paragraphs keep a wider gap (`.sentence-lines` in `index.css`). Outside a
 // paragraph a sentence only starts a new line. Code is left as it is
@@ -32,7 +32,7 @@ const markOf = (doc: Document) => {
   const mark = doc.createElement('span')
   mark.className = 'sentence-mark'
   mark.setAttribute('aria-hidden', 'true')
-  mark.textContent = '–'
+  mark.textContent = '•'
   return mark
 }
 
@@ -40,7 +40,7 @@ const inParagraph = (node: Node) =>
   (node.parentElement?.closest('p') ?? null) !== null
 
 // The HTML with each sentence that another follows on a line of its own,
-// and in a paragraph each sentence behind a dash
+// and in a paragraph each sentence behind a dot
 export const breakSentences = (html: string): string => {
   const doc = new DOMParser().parseFromString(
     `<body>${html}</body>`,
@@ -70,7 +70,7 @@ export const breakSentences = (html: string): string => {
       text.replaceWith(fragment)
     }
   }
-  // The first sentence of each paragraph gets its dash too
+  // The first sentence of each paragraph gets its dot too
   for (const paragraph of Array.from(doc.body.querySelectorAll('p'))) {
     if ((paragraph.textContent ?? '').trim() !== '') {
       paragraph.prepend(markOf(doc))
