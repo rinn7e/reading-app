@@ -121,8 +121,8 @@ const lockView = ({ model, dispatch }: LayoutProps) => (
   </button>
 )
 
-// Focus: everything but the reader hides, in place, and this button alone
-// stays, to leave it (Escape leaves it too)
+// Focus: the reader shows alone, at the width it has now, and this button
+// alone stays in the top bar, to leave it (Escape leaves it too)
 const focusView = ({ model, dispatch }: LayoutProps) => (
   <button
     type='button'
@@ -134,7 +134,17 @@ const focusView = ({ model, dispatch }: LayoutProps) => (
         ? 'Leave focus (Escape)'
         : 'Focus on the reader: hide everything else'
     }
-    onClick={() => dispatch({ _tag: 'ToggleFocus' })}
+    onClick={(event) => {
+      const reader = event.currentTarget.ownerDocument.querySelector(
+        'section[aria-label="content"]',
+      )
+      dispatch({
+        _tag: 'ToggleFocus',
+        ...(reader === null
+          ? {}
+          : { width: reader.getBoundingClientRect().width / remOf(reader) }),
+      })
+    }}
     className={clsx(ICON, iconState(model.focused), 'disabled:opacity-40')}
   >
     <IconFocusCentered size='1rem' />
@@ -293,7 +303,6 @@ const dividerView = ({
   growing,
   active,
   locked,
-  focused,
 }: {
   dispatch: Dispatcher<LayoutMsg>
   left: NormalPanel
@@ -303,8 +312,6 @@ const dividerView = ({
   active: boolean
   // A locked layout has a plain line, with nothing to grab
   locked: boolean
-  // Hidden in focus, keeping its place
-  focused: boolean
 }) => (
   <div
     role='separator'
@@ -335,7 +342,6 @@ const dividerView = ({
     }}
     className={clsx(
       'group relative w-px shrink-0 max-md:hidden',
-      focused && 'invisible',
       locked
         ? 'bg-theme-line'
         : active
@@ -415,6 +421,7 @@ export const panelsView = ({
               style={
                 {
                   '--panel-width': `${model.widths[panel]}rem`,
+                  '--focus-width': `${model.focusWidth}rem`,
                 } as React.CSSProperties
               }
               // Another panel dropped here takes this place
@@ -431,13 +438,17 @@ export const panelsView = ({
               className={clsx(
                 'relative flex min-h-0 min-w-0 flex-col',
                 model.hidden.includes(panel) && 'md:hidden',
-                // Focus hides the other panels, keeping their room
-                model.focused && panel !== 'content' && 'md:invisible',
-                // The growing panel keeps room to read; the others give
-                // way in a narrow window, down to a minimum
-                panel === growing
-                  ? 'md:min-w-[18rem] md:flex-1'
-                  : 'md:w-[var(--panel-width)] md:min-w-[10rem] md:shrink',
+                // Focus shows the reader alone, in the middle, at the width
+                // it had; the other panels leave the page
+                model.focused
+                  ? panel === 'content'
+                    ? 'md:mx-auto md:w-[var(--focus-width)] md:max-w-full'
+                    : 'md:hidden'
+                  : // The growing panel keeps room to read; the others
+                    // give way in a narrow window, down to a minimum
+                    panel === growing
+                    ? 'md:min-w-[18rem] md:flex-1'
+                    : 'md:w-[var(--panel-width)] md:min-w-[10rem] md:shrink',
                 model.phoneView === panel ? 'max-md:flex-1' : 'max-md:hidden',
               )}
             >
@@ -454,13 +465,13 @@ export const panelsView = ({
             </section>
             {shown.includes(panel) &&
               next !== undefined &&
+              !model.focused &&
               dividerView({
                 dispatch,
                 left: panel,
                 right: next,
                 growing,
-                locked: model.locked || model.focused,
-                focused: model.focused,
+                locked: model.locked,
                 active:
                   model.resizing !== null &&
                   (model.resizing.panel === panel ||
