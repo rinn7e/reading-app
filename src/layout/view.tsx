@@ -28,8 +28,16 @@ interface LayoutProps {
   dispatch: Dispatcher<LayoutMsg>
 }
 
+// Every icon of the top bar has the same two looks: a solid dark square
+// while its panel shows (normal or floating), a plain icon while it is
+// hidden
 const ICON =
-  'flex h-8 w-8 items-center justify-center rounded-md border border-transparent hover:bg-theme-hover'
+  'flex h-8 w-8 items-center justify-center rounded-md border border-transparent'
+
+const iconState = (shown: boolean) =>
+  shown
+    ? 'bg-theme-accent text-theme-bg'
+    : 'text-theme-text-main hover:bg-theme-hover'
 
 // The icon of a normal panel: a click shows or hides it, a drag onto
 // another icon moves the panel to its place, and Alt with an arrow key moves
@@ -81,8 +89,8 @@ const normalIconView = ({
       onDragEnd={() => dispatch({ _tag: 'DragEnd' })}
       className={clsx(
         ICON,
-        shown ? 'text-theme-text-main' : 'text-theme-text-muted opacity-50',
-        model.dragging === panel && 'border-theme-line',
+        iconState(shown),
+        model.dragging === panel && 'opacity-60',
       )}
     >
       {label.icon}
@@ -105,10 +113,7 @@ const floatingIconView = ({
     data-floating=''
     title={label.label}
     onClick={() => dispatch({ _tag: 'ToggleFloating', panel })}
-    className={clsx(
-      ICON,
-      model.floating.includes(panel) && 'bg-theme-hover border-theme-line',
-    )}
+    className={clsx(ICON, iconState(model.floating.includes(panel)))}
   >
     {label.icon}
   </button>
