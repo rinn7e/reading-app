@@ -173,18 +173,22 @@ const remOf = (element: Element) =>
     getComputedStyle(element.ownerDocument.documentElement).fontSize,
   ) || 16
 
-// The divider between two panels shown side by side: dragging it resizes
-// the one of the two that does not take the room left
+// The divider between two panels shown side by side, a thin line with a
+// wider place to grab: dragging it resizes the one of the two panels that
+// does not take the room left
 const dividerView = ({
   dispatch,
   left,
   right,
   growing,
+  active,
 }: {
   dispatch: Dispatcher<LayoutMsg>
   left: NormalPanel
   right: NormalPanel
   growing: NormalPanel | undefined
+  // Being dragged
+  active: boolean
 }) => (
   <div
     role='separator'
@@ -210,8 +214,17 @@ const dividerView = ({
             },
       )
     }}
-    className='bg-theme-line hover:bg-theme-text-muted w-px shrink-0 cursor-col-resize max-md:hidden'
-  />
+    className={clsx(
+      'group relative w-px shrink-0 cursor-col-resize max-md:hidden',
+      active
+        ? 'bg-theme-text-muted'
+        : 'bg-theme-line hover:bg-theme-text-muted',
+    )}
+  >
+    {/* The line is thin; the place to grab it is about 16 px wide, over
+        the edges of the two panels */}
+    <span className='absolute inset-y-0 -right-[0.5rem] -left-[0.5rem] z-10' />
+  </div>
 )
 
 // The normal panels side by side, in their order, with a divider between
@@ -254,7 +267,16 @@ export const panelsView = ({
             </section>
             {shown.includes(panel) &&
               next !== undefined &&
-              dividerView({ dispatch, left: panel, right: next, growing })}
+              dividerView({
+                dispatch,
+                left: panel,
+                right: next,
+                growing,
+                active:
+                  model.resizing !== null &&
+                  (model.resizing.panel === panel ||
+                    model.resizing.panel === next),
+              })}
           </div>
         )
       })}
