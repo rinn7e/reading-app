@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: GPL-3.0-only
  */
-import { IconChevronLeft } from '@tabler/icons-react'
+import { IconChevronLeft, IconLock, IconLockOpen } from '@tabler/icons-react'
 import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
 
@@ -40,7 +40,7 @@ const iconState = (shown: boolean) =>
 
 // The icon of a normal panel: a click shows or hides it, a drag onto
 // another icon moves the panel to its place, and Alt with an arrow key moves
-// it one place
+// it one place, unless the layout is locked
 const normalIconView = ({
   model,
   dispatch,
@@ -52,10 +52,10 @@ const normalIconView = ({
     <button
       key={panel}
       type='button'
-      draggable
+      draggable={!model.locked}
       aria-pressed={shown}
       aria-label={label.label}
-      title={`${shown ? 'Hide' : 'Show'} ${label.label} (drag to move it)`}
+      title={`${shown ? 'Hide' : 'Show'} ${label.label}${model.locked ? '' : ' (drag to move it)'}`}
       onClick={() => dispatch({ _tag: 'TogglePanel', panel })}
       onKeyDown={(event) => {
         if (
@@ -96,6 +96,25 @@ const normalIconView = ({
     </button>
   )
 }
+
+// The lock of the layout: while it is locked (a solid square, like a panel
+// shown) no panel is dragged to another place or resized
+const lockView = ({ model, dispatch }: LayoutProps) => (
+  <button
+    type='button'
+    aria-pressed={model.locked}
+    aria-label='Lock the layout'
+    title={
+      model.locked
+        ? 'The layout is locked: unlock it to move or resize the panels'
+        : 'Lock the layout, so no panel is moved or resized'
+    }
+    onClick={() => dispatch({ _tag: 'ToggleLock' })}
+    className={clsx(ICON, iconState(model.locked))}
+  >
+    {model.locked ? <IconLock size='1rem' /> : <IconLockOpen size='1rem' />}
+  </button>
+)
 
 // The icon of a floating panel of the top bar, and the panel itself, which
 // drops from it, its edge under the edge of the icon. It has no close
@@ -181,6 +200,7 @@ export const topBarView = ({
           {model.order.slice(0, last).map(icon)}
         </div>
         <div className='flex items-center justify-end gap-1'>
+          {lockView({ model, dispatch })}
           {actions}
           {floating}
           {model.order.slice(last).map(icon)}
@@ -225,6 +245,7 @@ const dividerView = ({
   right,
   growing,
   active,
+  locked,
 }: {
   dispatch: Dispatcher<LayoutMsg>
   left: NormalPanel
@@ -232,12 +253,17 @@ const dividerView = ({
   growing: NormalPanel | undefined
   // Being dragged
   active: boolean
+  // A locked layout has a plain line, with nothing to grab
+  locked: boolean
 }) => (
   <div
     role='separator'
     aria-orientation='vertical'
-    aria-label='Resize the panels'
+    aria-label={locked ? undefined : 'Resize the panels'}
     onPointerDown={(event) => {
+      if (locked) {
+        return
+      }
       event.preventDefault()
       dispatch(
         left === growing
@@ -258,47 +284,59 @@ const dividerView = ({
       )
     }}
     className={clsx(
-      'group relative w-px shrink-0 cursor-col-resize max-md:hidden',
-      active
-        ? 'bg-theme-text-muted'
-        : 'bg-theme-line hover:bg-theme-text-muted',
+      'group relative w-px shrink-0 max-md:hidden',
+      locked
+        ? 'bg-theme-line'
+        : active
+          ? 'bg-theme-text-muted cursor-col-resize'
+          : 'bg-theme-line hover:bg-theme-text-muted cursor-col-resize',
     )}
   >
     {/* The line is thin; the place to grab it is about 7 px wide, all on
         the side of the panel on its right: the panel on its left has its
         scrollbar along this edge, which must stay free to drag */}
-    <span className='absolute inset-y-0 -right-[0.375rem] left-0 z-10' />
+    {!locked && (
+      <span className='absolute inset-y-0 -right-[0.375rem] left-0 z-10' />
+    )}
   </div>
 )
 
 // The normal panels side by side, in their order, with a divider between
 // two shown ones. On a phone only the panel of `phoneView` shows, full width
-// What makes the header of a panel the handle that drags it to another place
+// What makes the header of a panel the handle that drags it to another
+// place; a locked layout leaves the header still
 export interface DragHandle {
-  draggable: true
-  title: string
-  onDragStart: (event: React.DragEvent) => void
-  onDragEnd: () => void
+  draggable: boolean
+  title?: string
+  onDragStart?: (event: React.DragEvent) => void
+  onDragEnd?: () => void
 }
 
 const dragHandleOf = (
   dispatch: Dispatcher<LayoutMsg>,
   panel: NormalPanel,
-): DragHandle => ({
-  draggable: true,
-  title: 'Drag to move this panel',
-  onDragStart: (event) => {
-    // A drag that starts on a button of the header is no move
-    if (event.target instanceof Element && event.target.closest('button')) {
-      event.preventDefault()
-      return
-    }
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('text/plain', panel)
-    dispatch({ _tag: 'DragStart', panel })
-  },
-  onDragEnd: () => dispatch({ _tag: 'DragEnd' }),
-})
+  locked: boolean,
+): DragHandle =>
+  locked
+    ? { draggable: false }
+    : {
+        draggable: true,
+        title: 'Drag to move this panel',
+        onDragStart: (event) => {
+          // A drag that starts on a button of the header is no move
+          if (
+            event.target instanceof Element &&
+            event.target.closest('button')
+          ) {
+            event.preventDefault()
+            return
+          }
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData('text/plain', panel)
+          dispatch({ _tag: 'DragStart', panel })
+        },
+        onDragEnd: () => dispatch({ _tag: 'DragEnd' }),
+      }
 
 export const panelsView = ({
   model,
@@ -350,7 +388,7 @@ export const panelsView = ({
                 model.phoneView === panel ? 'max-md:flex-1' : 'max-md:hidden',
               )}
             >
-              {render(panel, dragHandleOf(dispatch, panel))}
+              {render(panel, dragHandleOf(dispatch, panel, model.locked))}
               {model.dragOver === panel && (
                 <div
                   aria-hidden='true'
@@ -365,6 +403,7 @@ export const panelsView = ({
                 left: panel,
                 right: next,
                 growing,
+                locked: model.locked,
                 active:
                   model.resizing !== null &&
                   (model.resizing.panel === panel ||

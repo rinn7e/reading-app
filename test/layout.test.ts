@@ -131,6 +131,46 @@ describe('the normal panels', () => {
   })
 })
 
+describe('the lock', () => {
+  it('keeps the order and the widths, while panels still hide and show', () => {
+    const locked = step(base, { _tag: 'ToggleLock' })
+    expect(locked.locked).toBe(true)
+    const dragged = step(step(locked, { _tag: 'DragStart', panel: 'feeds' }), {
+      _tag: 'DropOn',
+      panel: 'content',
+    })
+    expect(dragged.order).toEqual(base.order)
+    expect(step(locked, { _tag: 'MoveBy', panel: 'feeds', step: 1 })).toBe(
+      locked,
+    )
+    const resized = step(
+      step(locked, {
+        _tag: 'ResizeStart',
+        panel: 'feeds',
+        direction: 1,
+        x: 0,
+        pxPerRem: 16,
+      }),
+      { _tag: 'ResizeMove', x: 160 },
+    )
+    expect(resized.widths).toEqual(base.widths)
+    expect(
+      shownPanels(step(locked, { _tag: 'TogglePanel', panel: 'feeds' })),
+    ).toEqual(['articles', 'content'])
+  })
+
+  it('unlocks, and comes back as kept', () => {
+    const locked = step(base, { _tag: 'ToggleLock' })
+    expect(step(locked, { _tag: 'ToggleLock' }).locked).toBe(false)
+    expect(
+      decodeLayout(
+        JSON.stringify({ order: base.order, hidden: [], locked: true }),
+      )?.locked,
+    ).toBe(true)
+    expect(layoutWith(null).locked).toBe(false)
+  })
+})
+
 describe('the floating panels', () => {
   it('show and hide from the top bar, and Escape closes the one on top', () => {
     const open = step(base, { _tag: 'ToggleFloating', panel: 'transfer' })

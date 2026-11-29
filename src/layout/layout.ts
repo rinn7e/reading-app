@@ -18,7 +18,9 @@ import { Cmd, Task } from 'tea-cup-fp'
 // A short task of a panel (adding a feed) is a dialog instead, opened from
 // the panel.
 // On a phone the layout is fixed: one normal panel at a time, from the
-// feeds to the articles to the content (`phoneView`)
+// feeds to the articles to the content (`phoneView`).
+// A locked layout (`locked`) keeps its order and widths: no panel is
+// dragged to another place or resized until it is unlocked
 
 export const NormalPanelCodec = t.union([
   t.literal('feeds'),
@@ -67,7 +69,7 @@ const StoredLayoutCodec = t.intersection([
     order: t.array(NormalPanelCodec),
     hidden: t.array(NormalPanelCodec),
   }),
-  t.partial({ widths: WidthsCodec }),
+  t.partial({ widths: WidthsCodec, locked: t.boolean }),
 ])
 type StoredLayout = t.TypeOf<typeof StoredLayoutCodec>
 
@@ -80,6 +82,8 @@ export interface LayoutModel {
   // The floating panels shown, the last shown on top
   floating: FloatingPanel[]
   widths: Widths
+  // Whether the order and the widths are locked against changes
+  locked: boolean
   // The panel being dragged, by its header or its icon in the top bar, to
   // move it, and the panel it is over
   dragging: NormalPanel | null
@@ -102,6 +106,7 @@ export interface Resizing {
 
 export type LayoutMsg =
   | { _tag: 'TogglePanel'; panel: NormalPanel }
+  | { _tag: 'ToggleLock' }
   | { _tag: 'ToggleFloating'; panel: FloatingPanel }
   // Escape: the floating panel on top closes
   | { _tag: 'CloseTopFloating' }
@@ -143,9 +148,14 @@ export const decodeLayout = (raw: string | null): StoredLayout | null => {
       order.length === NORMAL_PANELS.length &&
       NORMAL_PANELS.every((panel) => order.includes(panel))
     const shown = order.filter((panel) => !hidden.includes(panel))
-    const widths = decoded.right.widths
+    const { widths, locked } = decoded.right
     return complete && shown.length > 0
-      ? { order, hidden, ...(widths === undefined ? {} : { widths }) }
+      ? {
+          order,
+          hidden,
+          ...(widths === undefined ? {} : { widths }),
+          ...(locked === undefined ? {} : { locked }),
+        }
       : null
   } catch {
     return null
@@ -156,6 +166,7 @@ export const layoutWith = (stored: StoredLayout | null): LayoutModel => ({
   order: stored?.order ?? NORMAL_PANELS,
   hidden: stored?.hidden ?? [],
   widths: stored?.widths ?? DEFAULT_WIDTHS,
+  locked: stored?.locked ?? false,
   floating: [],
   dragging: null,
   dragOver: null,
@@ -201,6 +212,7 @@ const saveCmd = (model: LayoutModel): Cmd<LayoutMsg> =>
           order: model.order,
           hidden: model.hidden,
           widths: model.widths,
+          locked: model.locked,
         }),
       ),
     ),
@@ -216,11 +228,33 @@ const withOrder = (
   return [next, saveCmd(next)]
 }
 
+// What a locked layout refuses: moving a panel and resizing one
+const MOVES_OR_RESIZES: LayoutMsg['_tag'][] = [
+  'DragStart',
+  'DragOver',
+  'DropOn',
+  'MoveBy',
+  'ResizeStart',
+]
+
 export const layoutUpdate = (
   msg: LayoutMsg,
   model: LayoutModel,
 ): [LayoutModel, Cmd<LayoutMsg>] => {
+  if (model.locked && MOVES_OR_RESIZES.includes(msg._tag)) {
+    return [model, Cmd.none()]
+  }
   switch (msg._tag) {
+    case 'ToggleLock': {
+      const next = {
+        ...model,
+        locked: !model.locked,
+        dragging: null,
+        dragOver: null,
+        resizing: null,
+      }
+      return [next, saveCmd(next)]
+    }
     case 'TogglePanel': {
       const hidden = model.hidden.includes(msg.panel)
         ? model.hidden.filter((panel) => panel !== msg.panel)
