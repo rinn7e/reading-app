@@ -8,11 +8,11 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import {
   FLOATING_ANCHOR,
-  FLOATING_PANELS,
   type FloatingPanel,
   type LayoutModel,
   type LayoutMsg,
   type NormalPanel,
+  TOP_BAR_FLOATING,
   growingPanel,
   shownPanels,
 } from './layout'
@@ -135,7 +135,7 @@ export const topBarView = ({
   const middle = model.order.indexOf('content')
   const icon = (panel: NormalPanel) =>
     normalIconView({ model, dispatch, panel, label: labels[panel] })
-  const floating = FLOATING_PANELS.map((panel) =>
+  const floating = TOP_BAR_FLOATING.map((panel) =>
     floatingIconView({ model, dispatch, panel, label: floatingLabels[panel] }),
   )
   return (
@@ -358,20 +358,22 @@ export const floatingView = ({
   labels: Record<FloatingPanel, { label: string }>
   render: (panel: FloatingPanel) => React.ReactNode
 }) =>
-  model.floating.map((panel) => (
-    <section
-      key={panel}
-      aria-label={labels[panel].label}
-      data-floating=''
-      className={clsx(
-        'bg-theme-bg border-theme-line absolute top-3 z-20 flex flex-col gap-3 rounded-xl border p-4 shadow-sm max-md:right-3 max-md:left-3 md:w-80',
-        ANCHOR_CLASS[FLOATING_ANCHOR[panel]],
-      )}
-    >
-      <h2 className='text-sm font-semibold'>{labels[panel].label}</h2>
-      {render(panel)}
-    </section>
-  ))
+  model.floating
+    .filter((panel) => TOP_BAR_FLOATING.includes(panel))
+    .map((panel) => (
+      <section
+        key={panel}
+        aria-label={labels[panel].label}
+        data-floating=''
+        className={clsx(
+          'bg-theme-bg border-theme-line absolute top-3 z-20 flex flex-col gap-3 rounded-xl border p-4 shadow-sm max-md:right-3 max-md:left-3 md:w-80',
+          ANCHOR_CLASS[FLOATING_ANCHOR[panel]],
+        )}
+      >
+        <h2 className='text-sm font-semibold'>{labels[panel].label}</h2>
+        {render(panel)}
+      </section>
+    ))
 
 // A dialog, over everything: a title, a line that says what it is for, what
 // it holds (a form) and its buttons. The backdrop and Escape close it

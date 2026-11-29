@@ -34,6 +34,7 @@ import {
   type FloatingPanel,
   type LayoutMsg,
   type NormalPanel,
+  axisPadding,
 } from './layout/layout'
 import {
   type DragHandle,
@@ -382,23 +383,86 @@ const articlesPanelView = ({
 
 // --- The content panel
 
+// On a desktop what the reader holds is centred on the middle of the
+// window, under its icon in the top bar (`axisPadding`), not on the middle
+// of the panel
+const AXIS_PADDING =
+  'md:pr-[calc(1.5rem+var(--axis-right))] md:pl-[calc(1.5rem+var(--axis-left))]'
+
 const contentPanelView = ({
   model,
+  dispatch,
   handle,
-}: Props & { handle: DragHandle }) => (
-  <>
-    <header {...handle} className={PANEL_HEADER}>
-      <h2 className='text-sm font-semibold'>Reader</h2>
-    </header>
-    {articleView({ model })}
-  </>
-)
+}: Props & { handle: DragHandle }) => {
+  const axis = axisPadding(model.layout, 'content')
+  const readingOpen = model.layout.floating.includes('reading')
+  return (
+    <>
+      <header {...handle} className={PANEL_HEADER}>
+        <h2 className='flex-1 text-sm font-semibold'>Reader</h2>
+        {/* The settings of the reader belong to it: a floating panel it
+            opens itself, closed like the others */}
+        <button
+          type='button'
+          aria-label='Reading settings'
+          title='Reading settings'
+          aria-pressed={readingOpen}
+          data-floating=''
+          onClick={() =>
+            dispatch({
+              _tag: 'Layout',
+              msg: { _tag: 'ToggleFloating', panel: 'reading' },
+            })
+          }
+          className={clsx(
+            'rounded-md p-1.5',
+            readingOpen
+              ? 'bg-theme-accent text-theme-bg'
+              : 'hover:bg-theme-hover',
+          )}
+        >
+          <IconTypography size='0.875rem' />
+        </button>
+      </header>
+      {readingOpen && (
+        <section
+          aria-label='Reading settings'
+          data-floating=''
+          className='bg-theme-bg border-theme-line absolute top-14 right-3 z-20 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-xl border p-4 shadow-sm'
+        >
+          <h2 className='text-sm font-semibold'>Reading</h2>
+          {readingView({ model, dispatch })}
+        </section>
+      )}
+      <div
+        className='flex min-h-0 flex-1 flex-col'
+        style={
+          {
+            '--axis-left': `${axis.left}rem`,
+            '--axis-right': `${axis.right}rem`,
+          } as React.CSSProperties
+        }
+      >
+        {articleView({ model })}
+      </div>
+    </>
+  )
+}
 
 // The article chosen, whole when its feed gives its content
 const articleView = ({ model }: { model: Model }) => {
   const article = model.articles.find((a) => a.id === model.selectedArticle)
   if (article === undefined) {
-    return emptyView('Choose an article to read it here.')
+    return (
+      <p
+        className={clsx(
+          'text-theme-text-muted px-6 py-8 text-center text-sm',
+          AXIS_PADDING,
+        )}
+      >
+        Choose an article to read it here.
+      </p>
+    )
   }
   const feed = feedOf(model, article.feedUrl)
   const content = articleContent(article)
@@ -407,6 +471,7 @@ const articleView = ({ model }: { model: Model }) => {
       <article
         className={clsx(
           'flex justify-center px-6 py-8',
+          AXIS_PADDING,
           model.reading.font === 'serif' && 'reading-serif',
         )}
         style={
@@ -759,10 +824,7 @@ export const appView = ({ model, dispatch }: Props) => {
         {floatingView({
           model: model.layout,
           labels: FLOATING_LABELS,
-          render: (panel) =>
-            panel === 'reading'
-              ? readingView({ model, dispatch })
-              : transferView({ model, dispatch }),
+          render: () => transferView({ model, dispatch }),
         })}
       </div>
       {dialogOf({ model, dispatch })}

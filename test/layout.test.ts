@@ -10,6 +10,7 @@ import {
   type LayoutMsg,
   MAX_WIDTH,
   MIN_WIDTH,
+  axisPadding,
   decodeLayout,
   growingPanel,
   layoutUpdate,
@@ -100,6 +101,30 @@ describe('the normal panels', () => {
       DEFAULT_WIDTHS.articles + 2,
     )
     expect(step(start, { _tag: 'ResizeEnd' }).resizing).toBeNull()
+  })
+
+  it('pad the narrower side of the reader, to centre it on the window', () => {
+    // Feeds (16) | content | articles (26): 10 rem more on the right
+    const contentMiddle = {
+      ...base,
+      order: ['feeds', 'content', 'articles'] as const,
+    }
+    expect(
+      axisPadding(
+        { ...contentMiddle, order: [...contentMiddle.order] },
+        'content',
+      ),
+    ).toEqual({
+      left: 10,
+      right: 0,
+    })
+    // Feeds and articles on the left (42): 42 rem on the right
+    expect(axisPadding(base, 'content')).toEqual({ left: 0, right: 42 })
+    const alone = step(step(base, { _tag: 'TogglePanel', panel: 'feeds' }), {
+      _tag: 'TogglePanel',
+      panel: 'articles',
+    })
+    expect(axisPadding(alone, 'content')).toEqual({ left: 0, right: 0 })
   })
 
   it('come back as kept, and fall back for a layout that is not whole', () => {

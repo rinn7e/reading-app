@@ -12,8 +12,8 @@ import { Cmd, Task } from 'tea-cup-fp'
 //   On a desktop the user shows, hides and reorders them from the top bar,
 //   and the layout is kept on this device.
 // - Floating panels float over the page, anchored left, in the middle or
-//   right, shown and hidden from the top bar (the settings of the reader,
-//   import and export).
+//   right, shown and hidden from the top bar (import and export), or from
+//   the header of the panel they belong to (the settings of the reader).
 // A short task of a panel (adding a feed) is a dialog instead, opened from
 // the panel.
 // On a phone the layout is fixed: one normal panel at a time, from the
@@ -37,6 +37,10 @@ export const FLOATING_ANCHOR: Record<FloatingPanel, Anchor> = {
 }
 
 export const FLOATING_PANELS: FloatingPanel[] = ['reading', 'transfer']
+
+// The floating panels the top bar shows and hides; the others belong to a
+// panel, which opens them from its header (the settings of the reader)
+export const TOP_BAR_FLOATING: FloatingPanel[] = ['transfer']
 
 // The order of the panels on a phone, and their default order on a desktop
 export const NORMAL_PANELS: NormalPanel[] = ['feeds', 'articles', 'content']
@@ -169,6 +173,25 @@ export const growingPanel = (model: LayoutModel): NormalPanel | undefined => {
   return (['content', 'articles', 'feeds'] as const).find((panel) =>
     shown.includes(panel),
   )
+}
+
+// What it takes to centre what a panel holds on the middle of the window,
+// under the middle of the top bar: the panels shown left and right of it
+// make its own middle fall off the axis, so the narrower side gets the
+// difference as padding (rem). From the widths of the panels, so only a
+// window wide enough to give them their widths is exact
+export const axisPadding = (
+  model: LayoutModel,
+  panel: NormalPanel,
+): { left: number; right: number } => {
+  const shown = shownPanels(model)
+  const at = shown.indexOf(panel)
+  const sum = (panels: NormalPanel[]) =>
+    panels.reduce((total, each) => total + model.widths[each], 0)
+  const difference = sum(shown.slice(at + 1)) - sum(shown.slice(0, at))
+  return at < 0
+    ? { left: 0, right: 0 }
+    : { left: Math.max(0, difference), right: Math.max(0, -difference) }
 }
 
 // The order with a panel moved to the place of another: the others shift
