@@ -6,19 +6,23 @@ import { describe, expect, it } from 'vitest'
 
 import { type ParsedItem } from '../src/common/feed/parse'
 import { type Article, type Feed, articleIdOf } from '../src/common/type/feed'
-import { layoutWith } from '../src/layout/layout'
-import { type Model, type Msg } from '../src/type'
+import { floatingSidesOf, layoutWith } from '../src/layout/layout'
+import { type SyncStatus, isSyncing } from '../src/sync/sync'
+import { ADD_FEED_DIALOG, type Model, type Msg } from '../src/type'
 import {
   MAX_ARTICLES_PER_FEED,
   STALE_MS,
+  SYNC_FRESH_MS,
   articleText,
   isStale,
+  libraryOf,
   mergeFetched,
   modelWith,
   unreadCount,
   update,
   visibleArticles,
 } from '../src/update'
+import { keyOf } from './sync-key'
 
 const FEED = 'https://a.example/feed.xml'
 const OTHER = 'https://b.example/feed.xml'
@@ -54,12 +58,62 @@ const article = (feedUrl: string, n: number, read = false): Article => ({
 
 const ready: Model = {
   ...modelWith(layoutWith(null)),
-  load: { _tag: 'Ready' },
-  feeds: [feed(FEED, 'A'), feed(OTHER, 'B')],
-  articles: [article(FEED, 1), article(FEED, 2, true), article(OTHER, 3)],
+  load: {
+    _tag: 'Ready',
+    library: {
+      feeds: [feed(FEED, 'A'), feed(OTHER, 'B')],
+      articles: [article(FEED, 1), article(FEED, 2, true), article(OTHER, 3)],
+      readMarks: {},
+      feedRemovals: {},
+    },
+  },
 }
 
+// The form that adds a feed, open with an address typed
+const typing = (url: string): Model => ({
+  ...ready,
+  dialog: { ...ADD_FEED_DIALOG, url },
+})
+
+const addingOf = (model: Model) =>
+  model.dialog?._tag === 'AddFeed' ? model.dialog.adding : null
+
 const step = (model: Model, msg: Msg) => update(msg, model)[0]
+
+describe('reading the library kept on this device', () => {
+  it('holds it once read, and reads the stale feeds again', () => {
+    const loading: Model = {
+      ...modelWith(layoutWith(null)),
+      // A place of the URL that is not kept here
+      selection: { _tag: 'Feed', url: 'https://gone.example/feed' },
+      selectedArticle: { id: 'gone', copied: false },
+    }
+    const mark = { id: articleIdOf(FEED, 'g1'), read: true, at: 5 }
+    const loaded = step(loading, {
+      _tag: 'Loaded',
+      stored: {
+        feeds: [feed(OTHER, 'B'), { ...feed(FEED, 'A'), lastFetchedAt: null }],
+        articles: [article(FEED, 1, true)],
+        readMarks: [mark],
+        feedRemovals: [{ url: 'https://gone.example/feed', at: 3 }],
+      },
+      at: STALE_MS - 1,
+    })
+    expect(loaded.load).toEqual({
+      _tag: 'Ready',
+      library: {
+        feeds: [{ ...feed(FEED, 'A'), lastFetchedAt: null }, feed(OTHER, 'B')],
+        articles: [article(FEED, 1, true)],
+        readMarks: { [mark.id]: mark },
+        feedRemovals: { 'https://gone.example/feed': 3 },
+      },
+    })
+    // Only the feed never read is stale
+    expect(loaded.fetching).toEqual([FEED])
+    expect(loaded.selection).toEqual({ _tag: 'All' })
+    expect(loaded.selectedArticle).toBeNull()
+  })
+})
 
 describe('merging a feed read from the web', () => {
   it('adds new items unread and keeps what was read', () => {
@@ -119,7 +173,7 @@ describe('reading articles', () => {
   it('marks an opened article read, and toggles it back', () => {
     const id = articleIdOf(FEED, 'g1')
     const opened = step(ready, { _tag: 'SelectArticle', id })
-    expect(opened.selectedArticle).toBe(id)
+    expect(opened.selectedArticle).toEqual({ id, copied: false })
     expect(unreadCount(opened, FEED)).toBe(0)
     expect(unreadCount(step(opened, { _tag: 'ToggleRead', id }), FEED)).toBe(1)
   })
@@ -133,12 +187,39 @@ describe('reading articles', () => {
       _tag: 'Select',
       selection: { _tag: 'Feed', url: FEED },
     })
-    expect(picked.layout.floatingSides).toContain('articles')
+    expect(floatingSidesOf(picked.layout)).toContain('articles')
     const read = step(picked, {
       _tag: 'SelectArticle',
       id: articleIdOf(FEED, 'g1'),
     })
-    expect(read.layout.floatingSides).toEqual([])
+    expect(floatingSidesOf(read.layout)).toEqual([])
+  })
+
+  it('shows a copy only on the article it was made of', () => {
+    const id = articleIdOf(FEED, 'g1')
+    const opened = step(ready, { _tag: 'SelectArticle', id })
+    expect(step(opened, { _tag: 'ArticleCopied', id }).selectedArticle).toEqual(
+      { id, copied: true },
+    )
+    // A copy that ends after another article was opened
+    expect(
+      step(opened, { _tag: 'ArticleCopied', id: articleIdOf(FEED, 'g2') })
+        .selectedArticle,
+    ).toEqual({ id, copied: false })
+  })
+
+  it('keeps the copy of the article shown when the URL lands on it again', () => {
+    const id = articleIdOf(FEED, 'g1')
+    const copied = step(step(ready, { _tag: 'SelectArticle', id }), {
+      _tag: 'ArticleCopied',
+      id,
+    })
+    expect(
+      step(copied, {
+        _tag: 'UrlChanged',
+        appUrl: { selection: { _tag: 'All' }, article: id },
+      }).selectedArticle,
+    ).toEqual({ id, copied: true })
   })
 
   it('marks every article on screen read, and only those', () => {
@@ -154,34 +235,96 @@ describe('reading articles', () => {
 
 describe('following feeds', () => {
   it('refuses an address it cannot read, and a feed followed already', () => {
+    expect(addingOf(step(typing('   '), { _tag: 'AddSubmitted' }))).toEqual({
+      _tag: 'Failed',
+      error: 'Type the address of a feed or a site',
+    })
     expect(
-      step({ ...ready, addUrl: '   ' }, { _tag: 'AddSubmitted' }).adding,
-    ).toEqual({ _tag: 'Failed', error: 'Type the address of a feed or a site' })
-    expect(
-      step({ ...ready, addUrl: 'a.example/feed.xml' }, { _tag: 'AddSubmitted' })
-        .adding,
+      addingOf(step(typing('a.example/feed.xml'), { _tag: 'AddSubmitted' })),
     ).toEqual({ _tag: 'Failed', error: 'You follow this feed already' })
     expect(
-      step({ ...ready, addUrl: 'c.example' }, { _tag: 'AddSubmitted' }).adding,
+      addingOf(step(typing('c.example'), { _tag: 'AddSubmitted' })),
     ).toEqual({ _tag: 'Adding' })
+  })
+
+  it('opens the form empty, and keeps it only while its dialog is open', () => {
+    const typed = step(
+      step(ready, { _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } }),
+      { _tag: 'AddUrlChanged', url: 'c.example' },
+    )
+    expect(typed.dialog).toEqual({ ...ADD_FEED_DIALOG, url: 'c.example' })
+    const closed = step(typed, { _tag: 'CloseDialog' })
+    expect(step(closed, { _tag: 'AddUrlChanged', url: 'x' })).toBe(closed)
+    expect(
+      step(closed, { _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } }).dialog,
+    ).toEqual(ADD_FEED_DIALOG)
+  })
+
+  it('tells the form when the address led to a feed followed already', () => {
+    const adding: Model = {
+      ...ready,
+      dialog: { _tag: 'AddFeed', url: 'a.example', adding: { _tag: 'Adding' } },
+    }
+    const loaded = {
+      url: FEED,
+      feed: { title: 'A', siteUrl: null, items: [] },
+    }
+    expect(
+      addingOf(step(adding, { _tag: 'FeedAdded', loaded, at: 1 })),
+    ).toEqual({ _tag: 'Failed', error: 'You follow this feed already' })
+    expect(
+      addingOf(step(adding, { _tag: 'AddFailed', error: 'answered 404' })),
+    ).toEqual({ _tag: 'Failed', error: 'answered 404' })
+    // A failure that comes once the dialog is closed has no form to tell
+    expect(step(ready, { _tag: 'AddFailed', error: 'answered 404' })).toBe(
+      ready,
+    )
+  })
+
+  it('changes nothing of the library before it is read', () => {
+    const loading = modelWith(layoutWith(null))
+    expect(
+      addingOf(
+        step(
+          { ...loading, dialog: { ...ADD_FEED_DIALOG, url: 'c.example' } },
+          { _tag: 'AddSubmitted' },
+        ),
+      ),
+    ).toEqual({ _tag: 'Failed', error: 'Your feeds are not read yet' })
+    expect(step(loading, { _tag: 'MarkAllRead' })).toBe(loading)
+    expect(
+      step(loading, { _tag: 'OpmlRead', subscriptions: [], at: 1 }).notice,
+    ).toBe('Your feeds are not read yet')
   })
 
   it('adds a feed with its articles and opens it', () => {
     const url = 'https://c.example/rss'
     const added = step(
-      { ...ready, adding: { _tag: 'Adding' }, addUrl: 'c.example' },
+      {
+        ...ready,
+        dialog: {
+          _tag: 'AddFeed',
+          url: 'c.example',
+          adding: { _tag: 'Adding' },
+        },
+      },
       {
         _tag: 'FeedAdded',
         loaded: {
           url,
-          feed: { title: 'C', siteUrl: 'https://c.example/', items: [item(7)] },
+          feed: {
+            title: 'Aa',
+            siteUrl: 'https://c.example/',
+            items: [item(7)],
+          },
         },
         at: 42,
       },
     )
-    expect(added.feeds.map((f) => f.title)).toEqual(['A', 'B', 'C'])
+    // In its place by title, not last
+    expect(libraryOf(added).feeds.map((f) => f.title)).toEqual(['A', 'Aa', 'B'])
     expect(added.selection).toEqual({ _tag: 'Feed', url })
-    expect(added.addUrl).toBe('')
+    expect(added.dialog).toBeNull()
     expect(unreadCount(added, url)).toBe(1)
   })
 
@@ -190,7 +333,7 @@ describe('following feeds', () => {
       { ...ready, fetching: [FEED] },
       { _tag: 'FeedFailed', url: FEED, error: 'answered 500', at: 9 },
     )
-    expect(failed.feeds[0]).toMatchObject({ error: 'answered 500' })
+    expect(libraryOf(failed).feeds[0]).toMatchObject({ error: 'answered 500' })
     expect(failed.fetching).toEqual([])
   })
 
@@ -199,9 +342,24 @@ describe('following feeds', () => {
       { ...ready, selection: { _tag: 'Feed', url: FEED } },
       { _tag: 'RemoveFeed', url: FEED },
     )
-    expect(removed.feeds.map((f) => f.url)).toEqual([OTHER])
-    expect(removed.articles.every((a) => a.feedUrl === OTHER)).toBe(true)
+    expect(libraryOf(removed).feeds.map((f) => f.url)).toEqual([OTHER])
+    expect(libraryOf(removed).articles.every((a) => a.feedUrl === OTHER)).toBe(
+      true,
+    )
     expect(removed.selection).toEqual({ _tag: 'All' })
+  })
+
+  it('closes the article shown when its feed goes, and only then', () => {
+    const shownOf = (id: string) =>
+      step(step(ready, { _tag: 'SelectArticle', id }), {
+        _tag: 'RemoveFeed',
+        url: FEED,
+      }).selectedArticle
+    expect(shownOf(articleIdOf(FEED, 'g1'))).toBeNull()
+    expect(shownOf(articleIdOf(OTHER, 'g3'))).toEqual({
+      id: articleIdOf(OTHER, 'g3'),
+      copied: false,
+    })
   })
 
   it('imports the feeds of an OPML file not followed yet, and reads them', () => {
@@ -213,7 +371,11 @@ describe('following feeds', () => {
       ],
       at: 1,
     })
-    expect(imported.feeds.map((f) => f.title)).toEqual(['A', 'B', 'D'])
+    expect(libraryOf(imported).feeds.map((f) => f.title)).toEqual([
+      'A',
+      'B',
+      'D',
+    ])
     expect(imported.fetching).toEqual(['https://d.example/rss'])
     expect(
       step(ready, {
@@ -250,7 +412,7 @@ describe('copying an article', () => {
 })
 
 describe('syncing with the other devices', () => {
-  const KEY = 'acid-acorn-abacus-agent-alarm-album'
+  const KEY = keyOf('acid-acorn-abacus-agent-alarm-album')
   const syncing: Model = {
     ...ready,
     sync: {
@@ -258,9 +420,8 @@ describe('syncing with the other devices', () => {
       key: KEY,
       showKey: false,
       copied: false,
-      status: { _tag: 'Syncing' },
-      again: false,
-      deleting: false,
+      status: { _tag: 'Syncing', again: false },
+      deletion: { _tag: 'None' },
     },
   }
 
@@ -291,21 +452,40 @@ describe('syncing with the other devices', () => {
         },
       },
     })
-    expect(pulled.feeds.map((f) => f.url).sort()).toEqual(
+    const library = libraryOf(pulled)
+    expect(library.feeds.map((f) => f.url).sort()).toEqual(
       [FEED, 'https://new.example/feed'].sort(),
     )
     expect(pulled.fetching).toContain('https://new.example/feed')
-    expect(pulled.articles.some((a) => a.feedUrl === OTHER)).toBe(false)
+    expect(library.articles.some((a) => a.feedUrl === OTHER)).toBe(false)
     expect(
-      pulled.articles.find((a) => a.id === articleIdOf(FEED, 'g1'))?.read,
+      library.articles.find((a) => a.id === articleIdOf(FEED, 'g1'))?.read,
     ).toBe(true)
-    expect(pulled.feedRemovals[OTHER]).toBe(later - 5)
+    expect(library.feedRemovals[OTHER]).toBe(later - 5)
+  })
+
+  it('runs a queued sync even when a delete from the server failed meanwhile', () => {
+    const queued = step(syncing, { _tag: 'SyncNow' })
+    const refused = step(queued, {
+      _tag: 'Sync',
+      msg: { _tag: 'DeleteFailed', error: 'Cannot reach' },
+    })
+    const pushed = step(refused, {
+      _tag: 'SyncPushed',
+      pushed: { _tag: 'Stored', version: 4 },
+      at: Date.now(),
+    })
+    expect(pushed.sync).toMatchObject({
+      status: { _tag: 'Syncing', again: false },
+    })
   })
 
   it('ends the sync when the server has nothing new, and runs a queued one', () => {
     const now = Date.now()
     const asked = step(syncing, { _tag: 'SyncNow' })
-    expect(asked.sync).toMatchObject({ again: true })
+    expect(asked.sync).toMatchObject({
+      status: { _tag: 'Syncing', again: true },
+    })
     const pushed = step(asked, {
       _tag: 'SyncPushed',
       pushed: { _tag: 'Stored', version: 4 },
@@ -313,8 +493,7 @@ describe('syncing with the other devices', () => {
     })
     // The queued sync starts at once
     expect(pushed.sync).toMatchObject({
-      status: { _tag: 'Syncing' },
-      again: false,
+      status: { _tag: 'Syncing', again: false },
     })
     expect(
       step(syncing, { _tag: 'SyncRunFailed', error: 'Cannot reach' }).sync,
@@ -324,12 +503,43 @@ describe('syncing with the other devices', () => {
   it('starts a sync only after the last change of a burst', () => {
     const idle: Model = {
       ...syncing,
-      sync: { ...syncing.sync, status: { _tag: 'Idle' } } as Model['sync'],
+      sync: {
+        _tag: 'KeyOn',
+        key: KEY,
+        showKey: false,
+        copied: false,
+        status: { _tag: 'Idle' },
+        deletion: { _tag: 'None' },
+      },
       syncSeq: 2,
     }
     expect(step(idle, { _tag: 'SyncDue', seq: 1 })).toBe(idle)
     expect(step(idle, { _tag: 'SyncDue', seq: 2 }).sync).toMatchObject({
       status: { _tag: 'Syncing' },
     })
+  })
+
+  it('syncs now and then, unless one ran a moment ago or runs', () => {
+    const synced = (status: SyncStatus): Model => ({
+      ...syncing,
+      sync: {
+        _tag: 'KeyOn',
+        key: KEY,
+        showKey: false,
+        copied: false,
+        status,
+        deletion: { _tag: 'None' },
+      },
+    })
+    const startsAt = (model: Model, at: number) =>
+      isSyncing(step(model, { _tag: 'SyncTick', at }).sync)
+    const fresh = synced({ _tag: 'Synced', at: 1000 })
+    expect(
+      step(fresh, { _tag: 'SyncTick', at: 1000 + SYNC_FRESH_MS - 1 }),
+    ).toBe(fresh)
+    expect(startsAt(fresh, 1000 + SYNC_FRESH_MS)).toBe(true)
+    expect(step(syncing, { _tag: 'SyncTick', at: 0 })).toBe(syncing)
+    expect(startsAt(synced({ _tag: 'Idle' }), 0)).toBe(true)
+    expect(startsAt(synced({ _tag: 'Failed', error: 'x' }), 0)).toBe(true)
   })
 })

@@ -24,7 +24,9 @@ import {
 import {
   type LayoutModel,
   type LayoutMsg,
+  floatingSidesOf,
   initLayout,
+  isFocused,
   layoutUpdate,
 } from './layout/layout'
 import {
@@ -45,14 +47,32 @@ import {
   sameSnapshot,
   snapshotOf,
 } from './sync/snapshot'
-import { type SyncModel, type SyncMsg, initSync, syncUpdate } from './sync/sync'
+import {
+  type SyncModel,
+  type SyncMsg,
+  initSync,
+  isSyncQueued,
+  isSyncing,
+  lastSyncedAt,
+  syncUpdate,
+} from './sync/sync'
 import {
   DEFAULT_THEME,
   type ThemeModel,
   loadTheme,
   themeUpdate,
 } from './theme/theme'
-import { type Model, type Msg, type Selection } from './type'
+import {
+  ADD_FEED_DIALOG,
+  type AddFeedDialog,
+  type Dialog,
+  type DialogRequest,
+  type Library,
+  type Model,
+  type Msg,
+  type SelectedArticle,
+  type Selection,
+} from './type'
 import {
   type AppUrl,
   type UrlWrite,
@@ -86,18 +106,11 @@ export const modelWith = (
   sync,
   theme,
   load: { _tag: 'Loading' },
-  feeds: [],
-  articles: [],
   selection: { _tag: 'All' },
   selectedArticle: null,
-  copiedArticle: null,
   dialog: null,
-  addUrl: '',
-  adding: { _tag: 'Idle' },
   fetching: [],
   notice: null,
-  readMarks: {},
-  feedRemovals: {},
   syncSeq: 0,
 })
 
@@ -113,16 +126,17 @@ export const init = (): [Model, Cmd<Msg>] => [
 // or an article that is not there falls back to all the articles
 export const showPlace = (model: Model, appUrl: AppUrl): Model => {
   const ready = model.load._tag === 'Ready'
+  const all: Selection = { _tag: 'All' }
   const selection =
     ready &&
     appUrl.selection._tag === 'Feed' &&
     feedOf(model, appUrl.selection.url) === undefined
-      ? ({ _tag: 'All' } as const)
+      ? all
       : appUrl.selection
   const article =
     ready &&
     appUrl.article !== null &&
-    !model.articles.some((each) => each.id === appUrl.article)
+    !libraryOf(model).articles.some((each) => each.id === appUrl.article)
       ? null
       : appUrl.article
   const phonePanel =
@@ -132,7 +146,7 @@ export const showPlace = (model: Model, appUrl: AppUrl): Model => {
         ? 'articles'
         : model.layout.phoneView
   return layoutStep(
-    { ...model, selection, selectedArticle: article },
+    { ...model, selection, selectedArticle: selected(model, article) },
     { _tag: 'ShowOnPhone', panel: phonePanel },
   )
 }
@@ -174,10 +188,13 @@ const urlCmd = (write: UrlWrite): Cmd<Msg> =>
   Task.perform(
     Task.succeed(null).map(() => {
       const url = `${window.location.pathname}${write.search}`
-      if (write._tag === 'PushUrl') {
-        window.history.pushState(null, '', url)
-      } else {
-        window.history.replaceState(null, '', url)
+      switch (write._tag) {
+        case 'PushUrl':
+          window.history.pushState(null, '', url)
+          break
+        case 'ReplaceUrl':
+          window.history.replaceState(null, '', url)
+          break
       }
     }),
     (): Msg => ({ _tag: 'NoOp' }),
@@ -191,6 +208,32 @@ const layoutStep = (model: Model, msg: LayoutMsg): Model => ({
 
 // --- Reading the model
 
+const EMPTY_LIBRARY: Library = {
+  feeds: [],
+  articles: [],
+  readMarks: {},
+  feedRemovals: {},
+}
+
+// The library to show: before it is read there is nothing to show. Only
+// for reading: a step that changes the library starts from `onLibrary`
+export const libraryOf = (model: Model): Library =>
+  model.load._tag === 'Ready' ? model.load.library : EMPTY_LIBRARY
+
+// The article to show: the one shown already keeps whether it was copied
+const selected = (model: Model, id: string | null): SelectedArticle | null =>
+  id === null
+    ? null
+    : model.selectedArticle?.id === id
+      ? model.selectedArticle
+      : { id, copied: false }
+
+// The feed of the article shown, if any
+const selectedFeedUrl = (model: Model): string | undefined =>
+  libraryOf(model).articles.find(
+    (article) => article.id === model.selectedArticle?.id,
+  )?.feedUrl
+
 export const isStale = (feed: Feed, now: number): boolean =>
   feed.lastFetchedAt === null || now - feed.lastFetchedAt > STALE_MS
 
@@ -198,8 +241,8 @@ const newestFirst = (a: Article, b: Article) => articleTime(b) - articleTime(a)
 
 // The articles on screen, newest first
 export const visibleArticles = (model: Model): Article[] =>
-  model.articles
-    .filter((article) => {
+  libraryOf(model)
+    .articles.filter((article) => {
       switch (model.selection._tag) {
         case 'All':
           return true
@@ -212,15 +255,56 @@ export const visibleArticles = (model: Model): Article[] =>
     .sort(newestFirst)
 
 export const unreadCount = (model: Model, feedUrl?: string): number =>
-  model.articles.filter(
+  libraryOf(model).articles.filter(
     (article) =>
       !article.read && (feedUrl === undefined || article.feedUrl === feedUrl),
   ).length
 
 export const feedOf = (model: Model, url: string): Feed | undefined =>
-  model.feeds.find((feed) => feed.url === url)
+  libraryOf(model).feeds.find((feed) => feed.url === url)
 
 // --- Pure sub-updaters
+
+const withLibrary = (model: Model, library: Library): Model => ({
+  ...model,
+  load: { _tag: 'Ready', library },
+})
+
+// A step that changes the library, the one way to the library of `Load`
+// `Ready`: before the library is read there is none to change (no feed is
+// read from the web, no article shown, before), so the step is left out or
+// says why (`notReady`)
+const onLibrary = (
+  model: Model,
+  step: (library: Library) => [Model, Cmd<Msg>],
+  notReady: () => [Model, Cmd<Msg>] = () => [model, Cmd.none()],
+): [Model, Cmd<Msg>] =>
+  model.load._tag === 'Ready' ? step(model.load.library) : notReady()
+
+// A change of the form that adds a feed, while its dialog is open
+const withAddForm = (
+  model: Model,
+  change: (form: AddFeedDialog) => AddFeedDialog,
+): Model =>
+  model.dialog?._tag === 'AddFeed'
+    ? { ...model, dialog: change(model.dialog) }
+    : model
+
+const dialogOf = (request: DialogRequest): Dialog => {
+  switch (request._tag) {
+    case 'AddFeed':
+      return ADD_FEED_DIALOG
+    case 'RemoveFeed':
+    case 'Sync':
+      return request
+  }
+}
+
+const addFailed = (model: Model, error: string): Model =>
+  withAddForm(model, (form) => ({
+    ...form,
+    adding: { _tag: 'Failed', error },
+  }))
 
 // The articles after a feed was read: an item seen before keeps whether it
 // was read and when it was first seen, a new one is unread, and the feed
@@ -283,29 +367,31 @@ export const mergeFetched = (
 }
 
 const withRead = (
-  model: Model,
+  library: Library,
   isTarget: (article: Article) => boolean,
   read: (article: Article) => boolean,
-): [Model, Article[]] => {
-  const changed: Article[] = []
-  const articles = model.articles.map((article) => {
-    if (!isTarget(article) || article.read === read(article)) {
-      return article
-    }
-    const next = { ...article, read: read(article) }
-    changed.push(next)
-    return next
-  })
-  return [{ ...model, articles }, changed]
+): [Library, Article[]] => {
+  const articles = library.articles.map((article) =>
+    isTarget(article) && article.read !== read(article)
+      ? { ...article, read: read(article) }
+      : article,
+  )
+  const changed = articles.filter(
+    (article, index) => article !== library.articles[index],
+  )
+  return [{ ...library, articles }, changed]
 }
 
 // A feed read from the web, new or known: its title and state, and its
 // articles merged
 const applyFetched = (
   model: Model,
+  library: Library,
   feed: Feed,
   loaded: LoadedFeed,
   at: number,
+  // The order of the feeds after it, as they were by default
+  order: (feeds: Feed[]) => Feed[] = (feeds) => feeds,
 ): [Model, Cmd<Msg>] => {
   const nextFeed: Feed = {
     ...feed,
@@ -315,22 +401,26 @@ const applyFetched = (
     error: null,
   }
   const merged = mergeFetched(
-    model.articles,
+    library.articles,
     feed.url,
     loaded.feed.items,
     at,
-    model.readMarks,
+    library.readMarks,
   )
-  const exists = model.feeds.some((known) => known.url === feed.url)
+  const exists = library.feeds.some((known) => known.url === feed.url)
   return [
     {
-      ...model,
-      feeds: exists
-        ? model.feeds.map((known) =>
-            known.url === feed.url ? nextFeed : known,
-          )
-        : [...model.feeds, nextFeed],
-      articles: merged.articles,
+      ...withLibrary(model, {
+        ...library,
+        feeds: order(
+          exists
+            ? library.feeds.map((known) =>
+                known.url === feed.url ? nextFeed : known,
+              )
+            : [...library.feeds, nextFeed],
+        ),
+        articles: merged.articles,
+      }),
       fetching: model.fetching.filter((url) => url !== feed.url),
     },
     saveCmd({
@@ -379,18 +469,18 @@ const startSync = (model: Model): [Model, Cmd<Msg>] => {
   if (model.sync._tag !== 'KeyOn' || model.load._tag !== 'Ready') {
     return [model, Cmd.none()]
   }
-  if (model.sync.status._tag === 'Syncing') {
+  if (isSyncing(model.sync)) {
     return [syncStep(model, { _tag: 'SyncQueued' }), Cmd.none()]
   }
   return [syncStep(model, { _tag: 'SyncStarted' }), pullCmd(model.sync.key)]
 }
 
 // The snapshot of this device
-export const localSnapshot = (model: Model): Snapshot =>
+export const localSnapshot = (library: Library): Snapshot =>
   snapshotOf(
-    model.feeds,
-    Object.entries(model.feedRemovals).map(([url, at]) => ({ url, at })),
-    Object.values(model.readMarks),
+    library.feeds,
+    Object.entries(library.feedRemovals).map(([url, at]) => ({ url, at })),
+    Object.values(library.readMarks),
   )
 
 // A merged snapshot made true on this device: the feeds followed elsewhere
@@ -398,9 +488,10 @@ export const localSnapshot = (model: Model): Snapshot =>
 // the marks applied to the articles here
 export const applySnapshot = (
   model: Model,
+  library: Library,
   snapshot: Snapshot,
 ): [Model, Cmd<Msg>] => {
-  const changes = changesOf(snapshot, model.feeds)
+  const changes = changesOf(snapshot, library.feeds)
   const removedUrls = new Set(changes.removed.map((removal) => removal.url))
   const readMarks = Object.fromEntries(
     changes.marks.map((mark) => [mark.id, mark]),
@@ -408,45 +499,42 @@ export const applySnapshot = (
   const feedRemovals = Object.fromEntries(
     changes.removals.map((removal) => [removal.url, removal.at]),
   )
-  const changedArticles: Article[] = []
-  const articles = model.articles
-    .filter((article) => !removedUrls.has(article.feedUrl))
-    .map((article) => {
-      const mark = readMarks[article.id]
-      if (mark === undefined || mark.read === article.read) {
-        return article
-      }
-      const next = { ...article, read: mark.read }
-      changedArticles.push(next)
-      return next
-    })
+  const kept = library.articles.filter(
+    (article) => !removedUrls.has(article.feedUrl),
+  )
+  const articles = kept.map((article) => {
+    const mark = readMarks[article.id]
+    return mark === undefined || mark.read === article.read
+      ? article
+      : { ...article, read: mark.read }
+  })
+  const changedArticles = articles.filter(
+    (article, index) => article !== kept[index],
+  )
   const newMarks = changes.marks.filter((mark) => {
-    const before = model.readMarks[mark.id]
+    const before = library.readMarks[mark.id]
     return before === undefined || before.at !== mark.at
   })
   const newRemovals = changes.removals.filter(
-    (removal) => model.feedRemovals[removal.url] !== removal.at,
+    (removal) => library.feedRemovals[removal.url] !== removal.at,
   )
   const selectedGone =
     model.selection._tag === 'Feed' && removedUrls.has(model.selection.url)
+  const shownFeed = selectedFeedUrl(model)
   const [fetched, fetchCmd] = startFetching(
     {
-      ...model,
-      feeds: [
-        ...model.feeds.filter((feed) => !removedUrls.has(feed.url)),
-        ...changes.added,
-      ].sort((a, b) => a.title.localeCompare(b.title)),
-      articles,
-      readMarks,
-      feedRemovals,
+      ...withLibrary(model, {
+        feeds: [
+          ...library.feeds.filter((feed) => !removedUrls.has(feed.url)),
+          ...changes.added,
+        ].sort((a, b) => a.title.localeCompare(b.title)),
+        articles,
+        readMarks,
+        feedRemovals,
+      }),
       selection: selectedGone ? { _tag: 'All' } : model.selection,
       selectedArticle:
-        model.articles.find((a) => a.id === model.selectedArticle) !==
-          undefined &&
-        removedUrls.has(
-          model.articles.find((a) => a.id === model.selectedArticle)?.feedUrl ??
-            '',
-        )
+        shownFeed !== undefined && removedUrls.has(shownFeed)
           ? null
           : model.selectedArticle,
     },
@@ -476,7 +564,7 @@ export const applySnapshot = (
 
 // A sync over: another one follows if something changed meanwhile
 const syncFinished = (model: Model, at: number): [Model, Cmd<Msg>] => {
-  const queued = model.sync._tag === 'KeyOn' && model.sync.again
+  const queued = isSyncQueued(model.sync)
   const done = syncStep(model, { _tag: 'SyncSucceeded', at })
   return queued ? startSync(done) : [done, Cmd.none()]
 }
@@ -485,9 +573,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
   switch (msg._tag) {
     case 'Loaded': {
       // The feeds kept here show at once; the stale ones are read again
-      const loaded = {
-        ...model,
-        load: { _tag: 'Ready' as const },
+      const library: Library = {
         feeds: msg.stored.feeds.sort((a, b) => a.title.localeCompare(b.title)),
         articles: msg.stored.articles,
         readMarks: Object.fromEntries(
@@ -498,8 +584,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         ),
       }
       const [fetching, fetchCmd] = startFetching(
-        loaded,
-        loaded.feeds.filter((feed) => isStale(feed, msg.at)).map((f) => f.url),
+        withLibrary(model, library),
+        library.feeds.filter((feed) => isStale(feed, msg.at)).map((f) => f.url),
       )
       // With sync on, the changes of the other devices come in. The place
       // the page opened on is checked against what is kept here
@@ -514,107 +600,114 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         Cmd.none(),
       ]
     case 'AddUrlChanged':
-      return [{ ...model, addUrl: msg.url }, Cmd.none()]
+      return [
+        withAddForm(model, (form) => ({ ...form, url: msg.url })),
+        Cmd.none(),
+      ]
     case 'AddSubmitted': {
-      const url = normalizeAddress(model.addUrl)
+      if (model.dialog?._tag !== 'AddFeed') {
+        return [model, Cmd.none()]
+      }
+      if (model.load._tag !== 'Ready') {
+        return [addFailed(model, 'Your feeds are not read yet'), Cmd.none()]
+      }
+      const url = normalizeAddress(model.dialog.url)
       if (url === null) {
         return [
-          {
-            ...model,
-            adding: {
-              _tag: 'Failed',
-              error: 'Type the address of a feed or a site',
-            },
-          },
+          addFailed(model, 'Type the address of a feed or a site'),
           Cmd.none(),
         ]
       }
       if (feedOf(model, url) !== undefined) {
-        return [
-          {
-            ...model,
-            adding: { _tag: 'Failed', error: 'You follow this feed already' },
-          },
-          Cmd.none(),
-        ]
+        return [addFailed(model, 'You follow this feed already'), Cmd.none()]
       }
-      return [{ ...model, adding: { _tag: 'Adding' } }, addCmd(url)]
-    }
-    case 'FeedAdded': {
-      // The address may have led to a feed followed already
-      if (feedOf(model, msg.loaded.url) !== undefined) {
-        return [
-          {
-            ...model,
-            adding: { _tag: 'Failed', error: 'You follow this feed already' },
-          },
-          Cmd.none(),
-        ]
-      }
-      const feed: Feed = {
-        url: msg.loaded.url,
-        title: msg.loaded.feed.title,
-        siteUrl: msg.loaded.feed.siteUrl,
-        addedAt: msg.at,
-        lastFetchedAt: null,
-        error: null,
-      }
-      const [next, cmd] = applyFetched(model, feed, msg.loaded, msg.at)
-      return syncSoon([
-        {
-          ...next,
-          feeds: [...next.feeds].sort((a, b) => a.title.localeCompare(b.title)),
-          addUrl: '',
-          adding: { _tag: 'Idle' },
-          selection: { _tag: 'Feed', url: feed.url },
-          // The dialog closes on its new feed
-          dialog: null,
-          layout: layoutUpdate(
-            { _tag: 'ShowOnPhone', panel: 'articles' },
-            next.layout,
-          )[0],
-        },
-        cmd,
-      ])
-    }
-    case 'AddFailed':
       return [
-        { ...model, adding: { _tag: 'Failed', error: msg.error } },
-        Cmd.none(),
+        withAddForm(model, (form) => ({ ...form, adding: { _tag: 'Adding' } })),
+        addCmd(url),
       ]
+    }
+    case 'FeedAdded':
+      return onLibrary(model, (library) => {
+        // The address may have led to a feed followed already
+        if (feedOf(model, msg.loaded.url) !== undefined) {
+          return [addFailed(model, 'You follow this feed already'), Cmd.none()]
+        }
+        const feed: Feed = {
+          url: msg.loaded.url,
+          title: msg.loaded.feed.title,
+          siteUrl: msg.loaded.feed.siteUrl,
+          addedAt: msg.at,
+          lastFetchedAt: null,
+          error: null,
+        }
+        const [next, cmd] = applyFetched(
+          model,
+          library,
+          feed,
+          msg.loaded,
+          msg.at,
+          // The new feed takes its place among the others, by title
+          (feeds) => [...feeds].sort((a, b) => a.title.localeCompare(b.title)),
+        )
+        return syncSoon([
+          layoutStep(
+            {
+              ...next,
+              selection: { _tag: 'Feed', url: feed.url },
+              // The dialog closes on its new feed, and its form with it
+              dialog: null,
+            },
+            { _tag: 'ShowOnPhone', panel: 'articles' },
+          ),
+          cmd,
+        ])
+      })
+    case 'AddFailed':
+      return [addFailed(model, msg.error), Cmd.none()]
     case 'RefreshAll':
       return startFetching(
         model,
-        model.feeds.map((feed) => feed.url),
+        libraryOf(model).feeds.map((feed) => feed.url),
       )
-    case 'FeedFetched': {
-      const feed = feedOf(model, msg.url)
-      // A feed removed while it was read is left out
-      return feed === undefined
-        ? [
-            { ...model, fetching: model.fetching.filter((u) => u !== msg.url) },
-            Cmd.none(),
-          ]
-        : applyFetched(model, feed, msg.loaded, msg.at)
-    }
-    case 'FeedFailed': {
-      const feed = feedOf(model, msg.url)
-      const fetching = model.fetching.filter((url) => url !== msg.url)
-      if (feed === undefined) {
-        return [{ ...model, fetching }, Cmd.none()]
-      }
-      const failed: Feed = { ...feed, error: msg.error, lastFetchedAt: msg.at }
-      return [
-        {
-          ...model,
-          fetching,
-          feeds: model.feeds.map((known) =>
-            known.url === msg.url ? failed : known,
-          ),
-        },
-        saveCmd({ feeds: [failed] }),
-      ]
-    }
+    case 'FeedFetched':
+      return onLibrary(model, (library) => {
+        const feed = feedOf(model, msg.url)
+        // A feed removed while it was read is left out
+        return feed === undefined
+          ? [
+              {
+                ...model,
+                fetching: model.fetching.filter((u) => u !== msg.url),
+              },
+              Cmd.none(),
+            ]
+          : applyFetched(model, library, feed, msg.loaded, msg.at)
+      })
+    case 'FeedFailed':
+      return onLibrary(model, (library) => {
+        const feed = feedOf(model, msg.url)
+        const fetching = model.fetching.filter((url) => url !== msg.url)
+        if (feed === undefined) {
+          return [{ ...model, fetching }, Cmd.none()]
+        }
+        const failed: Feed = {
+          ...feed,
+          error: msg.error,
+          lastFetchedAt: msg.at,
+        }
+        return [
+          {
+            ...withLibrary(model, {
+              ...library,
+              feeds: library.feeds.map((known) =>
+                known.url === msg.url ? failed : known,
+              ),
+            }),
+            fetching,
+          },
+          saveCmd({ feeds: [failed] }),
+        ]
+      })
     case 'UrlChanged':
       return [showPlace(model, msg.appUrl), Cmd.none()]
     case 'Select': {
@@ -624,30 +717,35 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       )
       return [
         // In focus the articles of the feed float out, if they do not yet
-        shown.layout.focused && !shown.layout.floatingSides.includes('articles')
+        isFocused(shown.layout) &&
+        !floatingSidesOf(shown.layout).includes('articles')
           ? layoutStep(shown, { _tag: 'TogglePanel', panel: 'articles' })
           : shown,
         Cmd.none(),
       ]
     }
-    case 'SelectArticle': {
-      const [next, changed] = withRead(
-        model,
-        (article) => article.id === msg.id,
-        () => true,
-      )
-      const shown = layoutStep(
-        { ...next, selectedArticle: msg.id, copiedArticle: null },
-        { _tag: 'ShowOnPhone', panel: 'content' },
-      )
-      return [
-        // In focus the floating panels give the reader back to the article
-        shown.layout.focused
-          ? layoutStep(shown, { _tag: 'CloseAllFloating' })
-          : shown,
-        saveReadCmd(changed),
-      ]
-    }
+    case 'SelectArticle':
+      return onLibrary(model, (library) => {
+        const [next, changed] = withRead(
+          library,
+          (article) => article.id === msg.id,
+          () => true,
+        )
+        const shown = layoutStep(
+          {
+            ...withLibrary(model, next),
+            selectedArticle: { id: msg.id, copied: false },
+          },
+          { _tag: 'ShowOnPhone', panel: 'content' },
+        )
+        return [
+          // In focus the floating panels give the reader back to the article
+          isFocused(shown.layout)
+            ? layoutStep(shown, { _tag: 'CloseAllFloating' })
+            : shown,
+          saveReadCmd(changed),
+        ]
+      })
     case 'Layout': {
       const [layout, cmd] = layoutUpdate(msg.msg, model.layout)
       return [
@@ -684,7 +782,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [{ ...model, sync }, childCmd]
     }
     case 'CopyArticle': {
-      const article = model.articles.find((a) => a.id === msg.id)
+      const article = libraryOf(model).articles.find((a) => a.id === msg.id)
       return [
         model,
         article === undefined
@@ -696,126 +794,136 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     }
     case 'ArticleCopied':
-      return [{ ...model, copiedArticle: msg.id }, Cmd.none()]
-    case 'OpenDialog':
-      // The form of a new feed opens empty
       return [
-        msg.dialog._tag === 'AddFeed'
-          ? {
-              ...model,
-              dialog: msg.dialog,
-              addUrl: '',
-              adding: { _tag: 'Idle' },
-            }
-          : { ...model, dialog: msg.dialog },
+        model.selectedArticle?.id === msg.id
+          ? { ...model, selectedArticle: { id: msg.id, copied: true } }
+          : model,
         Cmd.none(),
       ]
+    case 'OpenDialog':
+      return [{ ...model, dialog: dialogOf(msg.dialog) }, Cmd.none()]
     case 'CloseDialog':
       return [{ ...model, dialog: null }, Cmd.none()]
-    case 'ToggleRead': {
-      const [next, changed] = withRead(
-        model,
-        (article) => article.id === msg.id,
-        (article) => !article.read,
-      )
-      return [next, saveReadCmd(changed)]
-    }
-    case 'MarkAllRead': {
-      const ids = new Set(visibleArticles(model).map((article) => article.id))
-      const [next, changed] = withRead(
-        model,
-        (article) => ids.has(article.id),
-        () => true,
-      )
-      return [next, saveReadCmd(changed)]
-    }
+    case 'ToggleRead':
+      return onLibrary(model, (library) => {
+        const [next, changed] = withRead(
+          library,
+          (article) => article.id === msg.id,
+          (article) => !article.read,
+        )
+        return [withLibrary(model, next), saveReadCmd(changed)]
+      })
+    case 'MarkAllRead':
+      return onLibrary(model, (library) => {
+        const ids = new Set(visibleArticles(model).map((article) => article.id))
+        const [next, changed] = withRead(
+          library,
+          (article) => ids.has(article.id),
+          () => true,
+        )
+        return [withLibrary(model, next), saveReadCmd(changed)]
+      })
     case 'RemoveFeed':
-      return [
+      return onLibrary(model, (library) => [
         {
-          ...model,
-          feeds: model.feeds.filter((feed) => feed.url !== msg.url),
-          articles: model.articles.filter(
-            (article) => article.feedUrl !== msg.url,
-          ),
+          ...withLibrary(model, {
+            ...library,
+            feeds: library.feeds.filter((feed) => feed.url !== msg.url),
+            articles: library.articles.filter(
+              (article) => article.feedUrl !== msg.url,
+            ),
+          }),
           selection:
             model.selection._tag === 'Feed' && model.selection.url === msg.url
               ? { _tag: 'All' }
               : model.selection,
           selectedArticle:
-            model.articles.find((a) => a.id === model.selectedArticle)
-              ?.feedUrl === msg.url
-              ? null
-              : model.selectedArticle,
+            selectedFeedUrl(model) === msg.url ? null : model.selectedArticle,
           dialog: null,
         },
         removeAndStampCmd(msg.url),
-      ]
+      ])
     case 'ImportOpml':
       return [model, readOpmlCmd(msg.file)]
-    case 'OpmlRead': {
-      // The feeds not followed yet, each read from the web right away
-      const added: Feed[] = msg.subscriptions
-        .filter((subscription) => feedOf(model, subscription.url) === undefined)
-        .map((subscription) => ({
-          url: subscription.url,
-          title: subscription.title,
-          siteUrl: null,
-          addedAt: msg.at,
-          lastFetchedAt: null,
-          error: null,
-        }))
-      const [next, fetchCmd] = startFetching(
-        {
-          ...model,
-          feeds: [...model.feeds, ...added].sort((a, b) =>
-            a.title.localeCompare(b.title),
-          ),
-          notice:
-            added.length === 0
-              ? 'Every feed of this file is followed already'
-              : null,
+    case 'OpmlRead':
+      return onLibrary(
+        model,
+        (library) => {
+          // The feeds not followed yet, each read from the web right away
+          const added: Feed[] = msg.subscriptions
+            .filter(
+              (subscription) => feedOf(model, subscription.url) === undefined,
+            )
+            .map((subscription) => ({
+              url: subscription.url,
+              title: subscription.title,
+              siteUrl: null,
+              addedAt: msg.at,
+              lastFetchedAt: null,
+              error: null,
+            }))
+          const [next, fetchCmd] = startFetching(
+            {
+              ...withLibrary(model, {
+                ...library,
+                feeds: [...library.feeds, ...added].sort((a, b) =>
+                  a.title.localeCompare(b.title),
+                ),
+              }),
+              notice:
+                added.length === 0
+                  ? 'Every feed of this file is followed already'
+                  : null,
+            },
+            added.map((feed) => feed.url),
+          )
+          return syncSoon([
+            next,
+            Cmd.batch([saveCmd({ feeds: added }), fetchCmd]),
+          ])
         },
-        added.map((feed) => feed.url),
+        () => [{ ...model, notice: 'Your feeds are not read yet' }, Cmd.none()],
       )
-      return syncSoon([next, Cmd.batch([saveCmd({ feeds: added }), fetchCmd])])
-    }
     case 'ExportOpml':
-      return [model, exportCmd(model.feeds)]
+      return [model, exportCmd(libraryOf(model).feeds)]
     case 'Failed':
       return [{ ...model, notice: msg.error }, Cmd.none()]
     case 'CloseNotice':
       return [{ ...model, notice: null }, Cmd.none()]
     case 'ReadStamped':
-      return syncSoon([
-        {
-          ...model,
-          readMarks: {
-            ...model.readMarks,
-            ...Object.fromEntries(msg.marks.map((mark) => [mark.id, mark])),
-          },
-        },
-        Cmd.none(),
-      ])
+      return onLibrary(model, (library) =>
+        syncSoon([
+          withLibrary(model, {
+            ...library,
+            readMarks: {
+              ...library.readMarks,
+              ...Object.fromEntries(msg.marks.map((mark) => [mark.id, mark])),
+            },
+          }),
+          Cmd.none(),
+        ]),
+      )
     case 'FeedRemovalStamped':
-      return syncSoon([
-        {
-          ...model,
-          feedRemovals: {
-            ...model.feedRemovals,
-            [msg.removal.url]: msg.removal.at,
-          },
-        },
-        Cmd.none(),
-      ])
+      return onLibrary(model, (library) =>
+        syncSoon([
+          withLibrary(model, {
+            ...library,
+            feedRemovals: {
+              ...library.feedRemovals,
+              [msg.removal.url]: msg.removal.at,
+            },
+          }),
+          Cmd.none(),
+        ]),
+      )
     case 'SyncDue':
       return msg.seq === model.syncSeq ? startSync(model) : [model, Cmd.none()]
     case 'SyncNow':
       return startSync(model)
     case 'SyncTick': {
-      const status = model.sync._tag === 'KeyOn' ? model.sync.status : null
-      const fresh =
-        status?._tag === 'Synced' && msg.at - status.at < SYNC_FRESH_MS
-      return fresh || status?._tag === 'Syncing'
+      const syncedAt = lastSyncedAt(model.sync)
+      const fresh = syncedAt !== null && msg.at - syncedAt < SYNC_FRESH_MS
+      return fresh || isSyncing(model.sync)
         ? [model, Cmd.none()]
         : startSync(model)
     }
@@ -823,25 +931,26 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       if (model.sync._tag !== 'KeyOn') {
         return [model, Cmd.none()]
       }
-      const remote = msg.pulled.snapshot
-      const merged = mergeSnapshots(
-        localSnapshot(model),
-        remote ?? EMPTY_SNAPSHOT,
-        msg.at,
-      )
-      const [applied, applyCmd] = applySnapshot(model, merged)
-      // Nothing new for the server: the sync is over
-      if (remote !== null && sameSnapshot(merged, remote)) {
-        const [finished, finishCmd] = syncFinished(applied, msg.at)
-        return [finished, Cmd.batch([applyCmd, finishCmd])]
-      }
-      return [
-        applied,
-        Cmd.batch([
-          applyCmd,
-          pushCmd(model.sync.key, merged, msg.pulled.version),
-        ]),
-      ]
+      const key = model.sync.key
+      // A sync starts only with the library read (`startSync`)
+      return onLibrary(model, (library) => {
+        const remote = msg.pulled.snapshot
+        const merged = mergeSnapshots(
+          localSnapshot(library),
+          remote ?? EMPTY_SNAPSHOT,
+          msg.at,
+        )
+        const [applied, applyCmd] = applySnapshot(model, library, merged)
+        // Nothing new for the server: the sync is over
+        if (remote !== null && sameSnapshot(merged, remote)) {
+          const [finished, finishCmd] = syncFinished(applied, msg.at)
+          return [finished, Cmd.batch([applyCmd, finishCmd])]
+        }
+        return [
+          applied,
+          Cmd.batch([applyCmd, pushCmd(key, merged, msg.pulled.version)]),
+        ]
+      })
     }
     case 'SyncPushed':
       if (model.sync._tag !== 'KeyOn') {
