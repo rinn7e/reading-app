@@ -53,6 +53,14 @@ import {
   themeUpdate,
 } from './theme/theme'
 import { type Model, type Msg, type Selection } from './type'
+import {
+  type AppUrl,
+  type UrlWrite,
+  appUrlOf,
+  decodeAppUrl,
+  encodeAppUrl,
+  urlWriteOf,
+} from './url'
 
 // A feed is read again from the web when the page opens, once it is older
 // than this
@@ -97,6 +105,83 @@ export const init = (): [Model, Cmd<Msg>] => [
   modelWith(initLayout(), initReading(), initSync(), loadTheme()),
   loadCmd(),
 ]
+
+// --- The URL (`src/url.ts`)
+
+// The reader moved to a place: the articles on screen and the article open,
+// and on a phone the panel that shows it. Once the feeds are loaded, a feed
+// or an article that is not there falls back to all the articles
+export const showPlace = (model: Model, appUrl: AppUrl): Model => {
+  const ready = model.load._tag === 'Ready'
+  const selection =
+    ready &&
+    appUrl.selection._tag === 'Feed' &&
+    feedOf(model, appUrl.selection.url) === undefined
+      ? ({ _tag: 'All' } as const)
+      : appUrl.selection
+  const article =
+    ready &&
+    appUrl.article !== null &&
+    !model.articles.some((each) => each.id === appUrl.article)
+      ? null
+      : appUrl.article
+  const phonePanel =
+    article !== null
+      ? 'content'
+      : model.layout.phoneView === 'content'
+        ? 'articles'
+        : model.layout.phoneView
+  return layoutStep(
+    { ...model, selection, selectedArticle: article },
+    { _tag: 'ShowOnPhone', panel: phonePanel },
+  )
+}
+
+// The page opens on the place of its URL, and the URL is corrected to how
+// that place is spelled
+export const initWrapper = (): [Model, Cmd<Msg>] => {
+  const [model, cmd] = init()
+  const shown = showPlace(model, decodeAppUrl(window.location.search))
+  return [
+    shown,
+    Cmd.batch([
+      urlCmd({ _tag: 'ReplaceUrl', search: encodeAppUrl(appUrlOf(shown)) }),
+      cmd,
+    ]),
+  ]
+}
+
+// The one wrapper around `update`: after every step the URL follows the
+// model (`urlWriteOf`). Its command answers only `NoOp`, so it never writes
+// twice
+export const withUrl = (
+  msg: Msg,
+  before: Model,
+  [model, cmd]: [Model, Cmd<Msg>],
+): [Model, Cmd<Msg>] => {
+  const write = urlWriteOf(msg, before, model)
+  return write === null
+    ? [model, cmd]
+    : [model, Cmd.batch([urlCmd(write), cmd])]
+}
+
+export const updateWrapper = (msg: Msg, model: Model): [Model, Cmd<Msg>] =>
+  withUrl(msg, model, update(msg, model))
+
+// Pushes or replaces the entry of the history (no popstate fires for it),
+// on the path the page is served from
+const urlCmd = (write: UrlWrite): Cmd<Msg> =>
+  Task.perform(
+    Task.succeed(null).map(() => {
+      const url = `${window.location.pathname}${write.search}`
+      if (write._tag === 'PushUrl') {
+        window.history.pushState(null, '', url)
+      } else {
+        window.history.replaceState(null, '', url)
+      }
+    }),
+    (): Msg => ({ _tag: 'NoOp' }),
+  )
 
 // A step of the layout, from the page itself
 const layoutStep = (model: Model, msg: LayoutMsg): Model => ({
@@ -416,8 +501,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         loaded,
         loaded.feeds.filter((feed) => isStale(feed, msg.at)).map((f) => f.url),
       )
-      // With sync on, the changes of the other devices come in
-      const [synced, syncCmd] = startSync(fetching)
+      // With sync on, the changes of the other devices come in. The place
+      // the page opened on is checked against what is kept here
+      const [synced, syncCmd] = startSync(
+        showPlace(fetching, appUrlOf(fetching)),
+      )
       return [synced, Cmd.batch([fetchCmd, syncCmd])]
     }
     case 'LoadFailed':
@@ -527,6 +615,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         saveCmd({ feeds: [failed] }),
       ]
     }
+    case 'UrlChanged':
+      return [showPlace(model, msg.appUrl), Cmd.none()]
     case 'Select': {
       const shown = layoutStep(
         { ...model, selection: msg.selection },

@@ -14,6 +14,7 @@ A free RSS reader that runs in your browser. Your feeds and what you have read s
 - **Move your feeds**: import an OPML file from another reader (NetNewsWire: File, Export Subscriptions) and export yours.
 - **Safe with feeds written by strangers**: titles and summaries are shown as plain text, the content of an article only through DOMPurify, and only http and https links are kept.
 
+- **Links to where you are**: the address of the page follows what is on screen (`?feed=...`, `?unread`, `&article=...`), so the back and forward of the browser move between feeds and articles (and on a phone, back from an article to its list), and a reload or a bookmark opens the same place.
 - **Sync, with no account**: the Sync button of the top bar makes a sync key of 6 words (from the word list of the EFF). Type it on another device to share your feeds and what you have read. Everything is encrypted on the device with the key before it leaves, so the sync server only keeps a sealed box it cannot open, and nobody can recover a lost key. Syncing runs a moment after each change, every few minutes, and when the page comes back. Google Drive, the other way to sync, is not set up yet.
 
 ## How sync works

@@ -7,6 +7,7 @@ import { Sub, Time } from 'tea-cup-fp'
 
 import { type Model, type Msg } from './type'
 import { SYNC_EVERY_MS } from './update'
+import { decodeAppUrl } from './url'
 
 const documentEvents = new DocumentEvents<Msg>()
 const windowEvents = new WindowEvents<Msg>()
@@ -17,6 +18,12 @@ const windowEvents = new WindowEvents<Msg>()
 // come in now and then, and when the page comes back
 export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
+    // The back and forward of the browser (the writes of the page itself
+    // fire no popstate)
+    windowEvents.on('popstate', (): Msg => ({
+      _tag: 'UrlChanged',
+      appUrl: decodeAppUrl(window.location.search),
+    })),
     model.sync._tag === 'KeyOn' && model.load._tag === 'Ready'
       ? Sub.batch([
           Time.every(SYNC_EVERY_MS, (): Msg => ({

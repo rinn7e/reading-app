@@ -12,6 +12,7 @@ import { type Pulled, type Pushed } from './sync/remote'
 import { type FeedRemoval, type ReadMark } from './sync/snapshot'
 import { type SyncModel, type SyncMsg } from './sync/sync'
 import { type ThemeModel, type ThemeMsg } from './theme/theme'
+import { type AppUrl } from './url'
 
 // Which articles are on screen
 export type Selection =
@@ -74,6 +75,8 @@ export type Msg =
   | { _tag: 'FeedFetched'; url: string; loaded: LoadedFeed; at: number }
   | { _tag: 'FeedFailed'; url: string; error: string; at: number }
   | { _tag: 'Select'; selection: Selection }
+  // The back or forward of the browser landed on a place (`src/url.ts`)
+  | { _tag: 'UrlChanged'; appUrl: AppUrl }
   | { _tag: 'Layout'; msg: LayoutMsg }
   | { _tag: 'Reading'; msg: ReadingMsg }
   | { _tag: 'Sync'; msg: SyncMsg }

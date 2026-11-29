@@ -7,6 +7,7 @@ The rules every change to RSS Reader follows, for humans and agents.
 - The page is a tree of TEA components, each with its own `Model`, `Msg` and `update`, talking only to its direct children. For now it is one program: `src/type.ts`, `src/update.ts`, `src/view.tsx`.
 - Side effects (fetching, saving, downloading) are `Cmd`s. State changes go through small pure sub-updaters (`mergeFetched`, `withRead`), so they can be tested without a browser.
 - The model is immutable: every update returns a new `[Model, Cmd<Msg>]`.
+- Nothing wraps `update` to run a step after every message, with one exception: the URL. `withUrl` wraps the root update and writes the URL from the model (`appUrlOf`), the way the view is drawn from it. Never store where the reader is a second time, and never write the URL from a branch of `update`: a step that moves the reader only changes the model, and the URL follows.
 
 ## 2. Views
 
