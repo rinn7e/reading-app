@@ -376,10 +376,10 @@ const focusedClassOf = (model: LayoutModel, panel: NormalPanel) =>
     ? 'md:min-w-0 md:flex-1'
     : model.floatingSides.includes(panel)
       ? clsx(
-          'bg-theme-bg border-theme-line md:absolute md:inset-y-0 md:z-20 md:w-[var(--panel-width)] md:max-w-[calc(100%-1.5rem)] md:shadow-sm',
-          sideOf(model, panel) === 'left'
-            ? 'md:left-0 md:border-r'
-            : 'md:right-0 md:border-l',
+          // The card of the other floating panels: it drops from its
+          // icon, its edge under the edge of the icon
+          'bg-theme-bg border-theme-line md:absolute md:top-1.5 md:bottom-2 md:z-30 md:w-[var(--panel-width)] md:max-w-[calc(100%-1rem)] md:overflow-hidden md:rounded-xl md:border md:shadow-sm',
+          sideOf(model, panel) === 'left' ? 'md:left-2' : 'md:right-2',
         )
       : 'md:hidden'
 

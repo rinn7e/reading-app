@@ -295,6 +295,12 @@ export const layoutUpdate = (
         return [
           {
             ...model,
+            // One floating panel of the top bar at a time
+            floating: model.floatingSides.includes(msg.panel)
+              ? model.floating
+              : model.floating.filter(
+                  (panel) => !TOP_BAR_FLOATING.includes(panel),
+                ),
             floatingSides: model.floatingSides.includes(msg.panel)
               ? model.floatingSides.filter((panel) => panel !== msg.panel)
               : [
@@ -338,6 +344,11 @@ export const layoutUpdate = (
             ),
             msg.panel,
           ],
+          // A panel of the top bar takes the place of a panel floating in
+          // focus
+          floatingSides: TOP_BAR_FLOATING.includes(msg.panel)
+            ? []
+            : model.floatingSides,
         },
         Cmd.none(),
       ]

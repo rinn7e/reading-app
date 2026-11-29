@@ -194,6 +194,19 @@ describe('focus', () => {
     )
   })
 
+  it('shows one floating panel of the top bar at a time', () => {
+    const feeds = step(step(base, { _tag: 'ToggleFocus' }), {
+      _tag: 'TogglePanel',
+      panel: 'feeds',
+    })
+    const theme = step(feeds, { _tag: 'ToggleFloating', panel: 'theme' })
+    expect(theme.floatingSides).toEqual([])
+    expect(theme.floating).toEqual(['theme'])
+    const back = step(theme, { _tag: 'TogglePanel', panel: 'feeds' })
+    expect(back.floating).toEqual([])
+    expect(back.floatingSides).toEqual(['feeds'])
+  })
+
   it('leaves the layout as it was', () => {
     const focused = step(base, { _tag: 'ToggleFocus' })
     expect(step(focused, { _tag: 'MoveBy', panel: 'feeds', step: 1 })).toBe(
