@@ -171,6 +171,27 @@ describe('the lock', () => {
   })
 })
 
+describe('focus', () => {
+  it('keeps every panel in place, and leaves as it came', () => {
+    const themed = step(base, { _tag: 'ToggleFloating', panel: 'theme' })
+    const focused = step(themed, { _tag: 'ToggleFocus' })
+    expect(focused.focused).toBe(true)
+    expect(focused.floating).toEqual([])
+    expect(focused.order).toEqual(base.order)
+    expect(focused.widths).toEqual(base.widths)
+    expect(step(focused, { _tag: 'TogglePanel', panel: 'feeds' })).toBe(focused)
+    expect(step(focused, { _tag: 'MoveBy', panel: 'feeds', step: 1 })).toBe(
+      focused,
+    )
+    expect(step(focused, { _tag: 'ToggleFocus' }).focused).toBe(false)
+  })
+
+  it('needs the reader shown', () => {
+    const noReader = step(base, { _tag: 'TogglePanel', panel: 'content' })
+    expect(step(noReader, { _tag: 'ToggleFocus' })).toBe(noReader)
+  })
+})
+
 describe('the floating panels', () => {
   it('show and hide from the top bar, and Escape closes the one on top', () => {
     const open = step(base, { _tag: 'ToggleFloating', panel: 'transfer' })

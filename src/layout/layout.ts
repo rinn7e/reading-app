@@ -20,7 +20,9 @@ import { Cmd, Task } from 'tea-cup-fp'
 // On a phone the layout is fixed: one normal panel at a time, from the
 // feeds to the articles to the content (`phoneView`).
 // A locked layout (`locked`) keeps its order and widths: no panel is
-// dragged to another place or resized until it is unlocked
+// dragged to another place or resized until it is unlocked.
+// Focus (`focused`) hides everything but the reader, in place: the other
+// panels keep their room, so the reader neither moves nor changes size
 
 export const NormalPanelCodec = t.union([
   t.literal('feeds'),
@@ -84,6 +86,8 @@ export interface LayoutModel {
   widths: Widths
   // Whether the order and the widths are locked against changes
   locked: boolean
+  // Whether only the reader shows; not kept, a visit starts unfocused
+  focused: boolean
   // The panel being dragged, by its header or its icon in the top bar, to
   // move it, and the panel it is over
   dragging: NormalPanel | null
@@ -107,6 +111,7 @@ export interface Resizing {
 export type LayoutMsg =
   | { _tag: 'TogglePanel'; panel: NormalPanel }
   | { _tag: 'ToggleLock' }
+  | { _tag: 'ToggleFocus' }
   | { _tag: 'ToggleFloating'; panel: FloatingPanel }
   // Escape: the floating panel on top closes
   | { _tag: 'CloseTopFloating' }
@@ -167,6 +172,7 @@ export const layoutWith = (stored: StoredLayout | null): LayoutModel => ({
   hidden: stored?.hidden ?? [],
   widths: stored?.widths ?? DEFAULT_WIDTHS,
   locked: stored?.locked ?? false,
+  focused: false,
   floating: [],
   dragging: null,
   dragOver: null,
@@ -241,10 +247,32 @@ export const layoutUpdate = (
   msg: LayoutMsg,
   model: LayoutModel,
 ): [LayoutModel, Cmd<LayoutMsg>] => {
-  if (model.locked && MOVES_OR_RESIZES.includes(msg._tag)) {
+  // Focus keeps the layout still too, with every panel where it was
+  if (
+    ((model.locked || model.focused) && MOVES_OR_RESIZES.includes(msg._tag)) ||
+    (model.focused && msg._tag === 'TogglePanel')
+  ) {
     return [model, Cmd.none()]
   }
   switch (msg._tag) {
+    case 'ToggleFocus':
+      // Only a reader that shows can be focused on
+      return !model.focused && model.hidden.includes('content')
+        ? [model, Cmd.none()]
+        : [
+            {
+              ...model,
+              focused: !model.focused,
+              // The floating panels of the top bar go with its icons
+              floating: model.floating.filter(
+                (panel) => !TOP_BAR_FLOATING.includes(panel),
+              ),
+              dragging: null,
+              dragOver: null,
+              resizing: null,
+            },
+            Cmd.none(),
+          ]
     case 'ToggleLock': {
       const next = {
         ...model,

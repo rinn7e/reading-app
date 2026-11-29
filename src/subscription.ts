@@ -9,18 +9,23 @@ import { type Model, type Msg } from './type'
 
 const documentEvents = new DocumentEvents<Msg>()
 
-// Escape closes the dialog, else the floating panel on top, and a press
+// Escape closes the dialog, else the floating panel on top, else leaves
+// focus, and a press
 // outside the floating panels closes them; while a divider is dragged, the
 // pointer resizes its panel
 export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
-    model.dialog !== null || model.layout.floating.length > 0
+    model.dialog !== null ||
+    model.layout.floating.length > 0 ||
+    model.layout.focused
       ? documentEvents.on('keydown', (event): Msg =>
           event.key !== 'Escape'
             ? { _tag: 'NoOp' }
             : model.dialog !== null
               ? { _tag: 'CloseDialog' }
-              : { _tag: 'Layout', msg: { _tag: 'CloseTopFloating' } },
+              : model.layout.floating.length > 0
+                ? { _tag: 'Layout', msg: { _tag: 'CloseTopFloating' } }
+                : { _tag: 'Layout', msg: { _tag: 'ToggleFocus' } },
         )
       : Sub.none(),
     // A press outside the floating panels (and their icons) closes them
