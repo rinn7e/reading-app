@@ -79,6 +79,8 @@ describe('reading a feed', () => {
       title: 'First post',
       link: 'https://example.com/posts/1',
       summary: 'Hello alert(1)world',
+      // Kept as the feed gave it: it is shown only once sanitized
+      content: '<p>Hello <script>alert(1)</script>world</p>',
       published: Date.parse('2026-11-10T08:00:00Z'),
     })
     // A `javascript:` link is dropped
@@ -112,9 +114,34 @@ describe('reading a feed', () => {
         title: 'JSON item',
         link: 'https://json.example/a',
         summary: 'Body',
+        content: '<p>Body</p>',
         published: Date.parse('2026-09-01T00:00:00Z'),
       },
     ])
+  })
+
+  it('keeps the content of Atom as HTML, inline XHTML or text', () => {
+    const atom = (content: string) =>
+      parseFeed(
+        `<feed xmlns="http://www.w3.org/2005/Atom"><title>T</title><entry><id>1</id><title>E</title>${content}</entry></feed>`,
+        'https://x.example/feed',
+      )
+    const contentOf = (content: string) => {
+      const feed = atom(content)
+      if (typeof feed === 'string') throw new Error(feed)
+      return feed.items[0]?.content
+    }
+    expect(
+      contentOf('<content type="html">&lt;b&gt;bold&lt;/b&gt;</content>'),
+    ).toBe('<b>bold</b>')
+    expect(
+      contentOf(
+        '<content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Inline</p></div></content>',
+      ),
+    ).toContain('<p>Inline</p>')
+    expect(contentOf('<content type="text">a &lt; b\n\nnext</content>')).toBe(
+      '<p>a &lt; b</p><p>next</p>',
+    )
   })
 
   it('says when a text is not a feed', () => {

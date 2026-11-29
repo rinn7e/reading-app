@@ -98,6 +98,7 @@ export const mergeFetched = (
       title: item.title,
       link: item.link,
       summary: item.summary,
+      content: item.content,
       published: item.published,
       fetchedAt: before?.fetchedAt ?? now,
       read: before?.read ?? false,
@@ -114,6 +115,7 @@ export const mergeFetched = (
         before.title !== article.title ||
         before.link !== article.link ||
         before.summary !== article.summary ||
+        before.content !== article.content ||
         before.published !== article.published)
     )
   })

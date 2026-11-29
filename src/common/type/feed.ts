@@ -18,8 +18,9 @@ export const FeedCodec = t.type({
 })
 export type Feed = t.TypeOf<typeof FeedCodec>
 
-// One item of a feed
-export const ArticleCodec = t.type({
+// One item of a feed. Its content came later: an article stored before has
+// none (`articleContent`)
+const ArticleFieldsCodec = t.type({
   // The feed and the item within it (`articleIdOf`)
   id: t.string,
   feedUrl: t.string,
@@ -31,7 +32,16 @@ export const ArticleCodec = t.type({
   fetchedAt: t.number,
   read: t.boolean,
 })
+export const ArticleCodec = t.intersection([
+  ArticleFieldsCodec,
+  // The whole text the feed gives, as untrusted HTML (`sanitizeHtml`)
+  t.partial({ content: t.string }),
+])
 export type Article = t.TypeOf<typeof ArticleCodec>
+
+// The content of an article, empty when the feed gave none
+export const articleContent = (article: Article): string =>
+  article.content ?? ''
 
 export const articleIdOf = (feedUrl: string, guid: string): string =>
   `${feedUrl}\n${guid}`

@@ -15,6 +15,9 @@ export interface ParsedItem {
   link: string | null
   // Plain text, short
   summary: string
+  // The whole text the feed gives, as HTML written by strangers: it is
+  // shown only once sanitized (`sanitizeHtml`), never as it is
+  content: string
   // Milliseconds since the epoch, when the feed says
   published: number | null
 }
@@ -26,6 +29,20 @@ export interface ParsedFeed {
 }
 
 const SUMMARY_LENGTH = 280
+// The most content kept for one item, in characters
+const CONTENT_LENGTH = 200_000
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+// Plain text as HTML, one paragraph per blank line
+const textToHtml = (text: string) =>
+  text
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph !== '')
+    .map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`)
+    .join('')
 
 // The plain text of a piece of HTML (or of plain text), on one line
 export const htmlToText = (html: string): string => {
@@ -77,6 +94,26 @@ const childText = (parent: Element, ...names: string[]): string | null => {
   return null
 }
 
+// The content of an item as HTML: `content:encoded`, else Atom `content`
+// (inline XHTML, HTML or text), else its description or summary
+const contentOf = (element: Element): string => {
+  const atom = childrenNamed(element, 'content')[0]
+  const html =
+    childText(element, 'encoded') ??
+    (atom === undefined
+      ? null
+      : atom.getAttribute('type') === 'xhtml'
+        ? Array.from(atom.children)
+            .map((child) => new XMLSerializer().serializeToString(child))
+            .join('')
+        : atom.getAttribute('type') === 'text'
+          ? textToHtml(atom.textContent ?? '')
+          : (atom.textContent ?? null)) ??
+    childText(element, 'description', 'summary') ??
+    ''
+  return html.slice(0, CONTENT_LENGTH)
+}
+
 const itemOf = (element: Element, link: string | null): ParsedItem => {
   const title = htmlToText(childText(element, 'title') ?? '')
   const summary = shorten(
@@ -90,6 +127,7 @@ const itemOf = (element: Element, link: string | null): ParsedItem => {
     title: title === '' ? (link ?? 'Untitled') : title,
     link,
     summary,
+    content: contentOf(element),
     published: dateOf(
       childText(element, 'pubDate', 'published', 'updated', 'date'),
     ),
@@ -186,6 +224,10 @@ const parseJsonFeed = (text: string, feedUrl: string): ParsedFeed | string => {
             ),
             SUMMARY_LENGTH,
           ),
+          content: (
+            stringOf(item.content_html) ??
+            textToHtml(stringOf(item.content_text) ?? '')
+          ).slice(0, CONTENT_LENGTH),
           published: dateOf(stringOf(item.date_published)),
         },
       ]

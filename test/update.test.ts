@@ -26,6 +26,7 @@ const item = (n: number, published: number | null = n * 1000): ParsedItem => ({
   title: `Item ${n}`,
   link: `https://a.example/${n}`,
   summary: '',
+  content: '',
   published,
 })
 
