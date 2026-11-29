@@ -32,7 +32,11 @@ const ReadingFieldsCodec = t.type({
 // settings kept before them have none, and get the defaults
 const ReadingCodec = t.intersection([
   ReadingFieldsCodec,
-  t.partial({ sentenceLines: t.boolean, position: t.number }),
+  t.partial({
+    sentenceLines: t.boolean,
+    position: t.number,
+    focusPosition: t.number,
+  }),
 ])
 export type Reading = t.TypeOf<typeof ReadingFieldsCodec> & {
   sentenceLines: boolean
@@ -40,6 +44,8 @@ export type Reading = t.TypeOf<typeof ReadingFieldsCodec> & {
   // middle (0.5) to its right edge (1), for a screen that is not straight
   // ahead of the reader
   position: number
+  // The same in focus mode, kept apart, so moving one leaves the other
+  focusPosition: number
 }
 
 export const DEFAULT_READING: Reading = {
@@ -49,6 +55,7 @@ export const DEFAULT_READING: Reading = {
   font: 'sans',
   sentenceLines: true,
   position: 0.5,
+  focusPosition: 0.5,
 }
 
 export const POSITION = { min: 0, max: 1, step: 0.05 }
@@ -77,6 +84,8 @@ export const decodeReading = (raw: string | null): Reading => {
           ...decoded.right,
           sentenceLines: decoded.right.sentenceLines ?? true,
           position: decoded.right.position ?? DEFAULT_READING.position,
+          focusPosition:
+            decoded.right.focusPosition ?? DEFAULT_READING.focusPosition,
         })
       : DEFAULT_READING
   } catch {
@@ -100,6 +109,7 @@ const clampReading = (reading: Reading): Reading => ({
   fontSize: clamp(round(reading.fontSize, FONT_SIZE.step), FONT_SIZE),
   lineHeight: clamp(round(reading.lineHeight, LINE_HEIGHT.step), LINE_HEIGHT),
   position: clamp(round(reading.position, POSITION.step), POSITION),
+  focusPosition: clamp(round(reading.focusPosition, POSITION.step), POSITION),
 })
 
 export type ReadingMsg =
@@ -109,7 +119,8 @@ export type ReadingMsg =
   | { _tag: 'SetWidth'; width: ReadingWidth }
   | { _tag: 'SetFont'; font: ReadingFont }
   | { _tag: 'SetSentenceLines'; on: boolean }
-  | { _tag: 'SetPosition'; position: number }
+  // The position of normal mode, or of focus mode
+  | { _tag: 'SetPosition'; position: number; focus: boolean }
   | { _tag: 'Reset' }
   | { _tag: 'Saved' }
 
@@ -149,7 +160,11 @@ export const readingUpdate = (
     case 'SetSentenceLines':
       return changed({ ...model, sentenceLines: msg.on })
     case 'SetPosition':
-      return changed({ ...model, position: msg.position })
+      return changed(
+        msg.focus
+          ? { ...model, focusPosition: msg.position }
+          : { ...model, position: msg.position },
+      )
     case 'Reset':
       return changed(DEFAULT_READING)
     case 'Saved':

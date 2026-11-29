@@ -57,10 +57,32 @@ describe('the settings of the reader', () => {
 
   it('move the column between the edges, in the middle by default', () => {
     expect(DEFAULT_READING.position).toBe(0.5)
-    const left = step(DEFAULT_READING, { _tag: 'SetPosition', position: 0.2 })
+    const left = step(DEFAULT_READING, {
+      _tag: 'SetPosition',
+      position: 0.2,
+      focus: false,
+    })
     expect(left.position).toBe(0.2)
-    expect(step(left, { _tag: 'SetPosition', position: 3 }).position).toBe(1)
+    expect(
+      step(left, { _tag: 'SetPosition', position: 3, focus: false }).position,
+    ).toBe(1)
     expect(step(left, { _tag: 'Reset' }).position).toBe(0.5)
+  })
+
+  it('keep the position of focus mode apart from the other', () => {
+    const normal = step(DEFAULT_READING, {
+      _tag: 'SetPosition',
+      position: 0.2,
+      focus: false,
+    })
+    const focus = step(normal, {
+      _tag: 'SetPosition',
+      position: 0.8,
+      focus: true,
+    })
+    expect(focus.position).toBe(0.2)
+    expect(focus.focusPosition).toBe(0.8)
+    expect(step(focus, { _tag: 'Reset' }).focusPosition).toBe(0.5)
   })
 
   it('come back as kept, and fall back for settings that cannot be read', () => {
@@ -76,6 +98,7 @@ describe('the settings of the reader', () => {
       ...kept,
       sentenceLines: true,
       position: 0.5,
+      focusPosition: 0.5,
     })
     expect(
       decodeReading(JSON.stringify({ ...kept, sentenceLines: false }))

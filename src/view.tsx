@@ -493,7 +493,8 @@ const articleView = ({ model }: { model: Model }) => {
             maxWidth: `${READING_WIDTH[model.reading.width]}rem`,
             // The room the column leaves, shared out by its position: all
             // on the right at 0, half on each side at 0.5
-            marginLeft: `calc((100% - min(100%, ${READING_WIDTH[model.reading.width]}rem)) * ${model.reading.position})`,
+            // (each mode has its own position)
+            marginLeft: `calc((100% - min(100%, ${READING_WIDTH[model.reading.width]}rem)) * ${model.layout.focused ? model.reading.focusPosition : model.reading.position})`,
           }}
         >
           <header className='flex flex-col gap-2'>
@@ -616,15 +617,17 @@ const choiceView = <A extends string>({
 // Where the column sits, as a slider from the left edge to the right one;
 // a double click puts it back in the middle
 const positionView = ({
+  label,
   position,
   onChange,
 }: {
+  label: string
   position: number
   onChange: (position: number) => void
 }) => (
   <div className='flex items-center gap-2'>
     <label htmlFor='reading-position' className='flex-1 text-xs'>
-      Position
+      {label}
     </label>
     <span aria-hidden='true' className='text-theme-text-muted text-xs'>
       Left
@@ -683,9 +686,18 @@ const readingView = ({ model, dispatch }: Props) => {
         value: reading.width,
         onChoose: (width) => send({ _tag: 'SetWidth', width }),
       })}
+      {/* Each mode has its own position: the one of the mode on screen */}
       {positionView({
-        position: reading.position,
-        onChange: (position) => send({ _tag: 'SetPosition', position }),
+        label: model.layout.focused ? 'Position (focus)' : 'Position',
+        position: model.layout.focused
+          ? reading.focusPosition
+          : reading.position,
+        onChange: (position) =>
+          send({
+            _tag: 'SetPosition',
+            position,
+            focus: model.layout.focused,
+          }),
       })}
       {choiceView<ReadingFont>({
         label: 'Font',
