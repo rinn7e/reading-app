@@ -38,7 +38,7 @@ export const DEFAULT_READING: Reading = {
 }
 
 export const FONT_SIZE = { min: 0.75, max: 1.75, step: 0.0625 }
-export const LINE_HEIGHT = { min: 1.2, max: 2.4, step: 0.1 }
+export const LINE_HEIGHT = { min: 1.2, max: 3, step: 0.1 }
 
 // The width of the column of each choice, in rem
 export const READING_WIDTH: Record<ReadingWidth, number> = {
