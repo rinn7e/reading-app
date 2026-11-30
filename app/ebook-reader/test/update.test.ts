@@ -4,9 +4,17 @@
  */
 import { describe, expect, it } from 'vitest'
 
+import { type Epub } from '../src/renderer/epub/epub'
 import { START } from '../src/renderer/library'
 import { type Model, type Msg } from '../src/renderer/type'
-import { modelWith, update } from '../src/renderer/update'
+import { modelWith, showPlace, update } from '../src/renderer/update'
+import {
+  type UrlWrite,
+  appUrlOf,
+  decodeAppUrl,
+  encodeAppUrl,
+  urlWriteOf,
+} from '../src/renderer/url'
 import { type LibraryState } from '../src/shared/api'
 
 const step = (model: Model, msg: Msg): Model => update(msg, model)[0]
@@ -77,5 +85,333 @@ describe('the library', () => {
     expect(removed.books.map((b) => b.id)).toEqual(['b'])
     // Its answer is the one taken next
     expect(removed.scanSeq).toBe(1)
+  })
+})
+
+describe('the URL', () => {
+  const epub = (chapters: number): Epub => ({
+    title: 'A',
+    author: null,
+    chapters: Array.from({ length: chapters }, (_, i) => `c${i}.xhtml`),
+    toc: [],
+    files: {},
+    mediaTypes: {},
+  })
+
+  // A step, and how the history of the window follows it
+  const stepUrl = (model: Model, msg: Msg): [Model, UrlWrite | null] => {
+    const after = step(model, msg)
+    return [after, urlWriteOf(msg, model, after)]
+  }
+
+  const scanned = (books: string[], files: string[]): Model => {
+    const asked = step(modelWith(books.map(book)), { _tag: 'Rescan' })
+    return step(asked, {
+      _tag: 'Scanned',
+      state: state(files),
+      seq: asked.scanSeq,
+    })
+  }
+
+  const opened = (model: Model, id: string): Model =>
+    step(step(model, { _tag: 'OpenBook', id }), {
+      _tag: 'BookOpened',
+      id,
+      epub: epub(5),
+    })
+
+  const placeOf = (model: Model) => encodeAppUrl(appUrlOf(model))
+
+  it('pushes an entry for each move of the reader', () => {
+    const library = scanned(['a', 'b'], ['a', 'b'])
+    const [opening, open] = stepUrl(library, { _tag: 'OpenBook', id: 'a' })
+    expect(open).toEqual({
+      _tag: 'PushUrl',
+      left: '',
+      place: '?book=a&chapter=0',
+    })
+    const [book, read] = stepUrl(opening, {
+      _tag: 'BookOpened',
+      id: 'a',
+      epub: epub(5),
+    })
+    // Opened where the URL already says
+    expect(read).toBeNull()
+    const [next, shown] = stepUrl(book, {
+      _tag: 'ShowChapter',
+      chapter: 1,
+      target: { _tag: 'Top' },
+    })
+    expect(shown).toEqual({
+      _tag: 'PushUrl',
+      left: '?book=a&chapter=0',
+      place: '?book=a&chapter=1',
+    })
+    const [, linked] = stepUrl(next, {
+      _tag: 'GoTo',
+      path: 'c3.xhtml',
+      fragment: 'note',
+    })
+    expect(linked).toEqual({
+      _tag: 'PushUrl',
+      left: '?book=a&chapter=1',
+      place: '?book=a&chapter=3#note',
+    })
+    // A move to where the reader already is adds no entry
+    expect(
+      stepUrl(next, {
+        _tag: 'ShowChapter',
+        chapter: 1,
+        target: { _tag: 'Top' },
+      })[1],
+    ).toBeNull()
+    // Another book is a move too
+    expect(stepUrl(next, { _tag: 'OpenBook', id: 'b' })[1]).toEqual({
+      _tag: 'PushUrl',
+      left: '?book=a&chapter=1',
+      place: '?book=b&chapter=0',
+    })
+  })
+
+  it('writes a scroll once it stops, replacing the entry', () => {
+    const book = opened(scanned(['a'], ['a']), 'a')
+    const [scrolled, during] = stepUrl(book, {
+      _tag: 'Scrolled',
+      progress: 0.25,
+    })
+    expect(during).toBeNull()
+    const [later] = stepUrl(scrolled, { _tag: 'Scrolled', progress: 0.5 })
+    // The first scroll of the burst is not the last
+    expect(
+      stepUrl(later, { _tag: 'PositionDue', seq: scrolled.positionSeq })[1],
+    ).toBeNull()
+    expect(
+      stepUrl(later, { _tag: 'PositionDue', seq: later.positionSeq })[1],
+    ).toEqual({ _tag: 'ReplaceUrl', place: '?book=a&chapter=0&at=0.5' })
+    // A link followed before the scroll was written keeps the place left
+    expect(
+      stepUrl(later, { _tag: 'GoTo', path: 'c2.xhtml', fragment: null })[1],
+    ).toEqual({
+      _tag: 'PushUrl',
+      left: '?book=a&chapter=0&at=0.5',
+      place: '?book=a&chapter=2',
+    })
+  })
+
+  it('keeps the place a link went to until the reader scrolls', () => {
+    const book = opened(scanned(['a'], ['a']), 'a')
+    const linked = step(book, {
+      _tag: 'GoTo',
+      path: 'c2.xhtml',
+      fragment: 'note',
+    })
+    // The jump of the move scrolls the chapter itself
+    const [placed, during] = stepUrl(linked, { _tag: 'Placed', progress: 0.4 })
+    expect(during).toBeNull()
+    expect(placed.books[0]?.position).toEqual({ chapter: 2, progress: 0.4 })
+    expect(
+      stepUrl(placed, { _tag: 'PositionDue', seq: placed.positionSeq })[1],
+    ).toEqual({ _tag: 'ReplaceUrl', place: '?book=a&chapter=2#note' })
+    // The same link again is no new entry
+    expect(
+      stepUrl(placed, { _tag: 'GoTo', path: 'c2.xhtml', fragment: 'note' })[1],
+    ).toBeNull()
+    // A scroll of the reader leaves it
+    const scrolled = step(placed, { _tag: 'Scrolled', progress: 0.6 })
+    expect(placeOf(scrolled)).toBe('?book=a&chapter=2&at=0.6')
+  })
+
+  it('replaces the entry for a change that is not a move', () => {
+    const book = opened(scanned(['a', 'b'], ['a', 'b']), 'a')
+    expect(stepUrl(book, { _tag: 'RemoveBook', id: 'a' })[1]).toEqual({
+      _tag: 'ReplaceUrl',
+      place: '',
+    })
+    const failing = step(scanned(['a'], ['a']), { _tag: 'OpenBook', id: 'a' })
+    expect(stepUrl(failing, { _tag: 'Failed', error: 'x' })[1]).toEqual({
+      _tag: 'ReplaceUrl',
+      place: '',
+    })
+    // Nothing of the place changes
+    expect(stepUrl(book, { _tag: 'CloseNotice' })[1]).toBeNull()
+  })
+
+  it('goes back to the chapter and the place left', () => {
+    const book = opened(scanned(['a'], ['a']), 'a')
+    const read = step(
+      step(book, { _tag: 'ShowChapter', chapter: 1, target: { _tag: 'Top' } }),
+      { _tag: 'Scrolled', progress: 0.5 },
+    )
+    const [linked, push] = stepUrl(read, {
+      _tag: 'GoTo',
+      path: 'c3.xhtml',
+      fragment: 'note',
+    })
+    if (push?._tag !== 'PushUrl') {
+      throw new Error('a link is a move')
+    }
+    const back: Msg = { _tag: 'UrlChanged', appUrl: decodeAppUrl(push.left) }
+    const [returned, write] = stepUrl(linked, back)
+    const open = returned.opening._tag === 'Open' ? returned.opening.book : null
+    expect(open?.chapter).toBe(1)
+    expect(open?.target).toEqual({ _tag: 'Progress', progress: 0.5 })
+    // The reader goes to it again
+    expect(open?.moveSeq).toBeGreaterThan(
+      linked.opening._tag === 'Open' ? linked.opening.book.moveSeq : 0,
+    )
+    // The entry landed on is written again with the place shown
+    expect(write).toEqual({ _tag: 'ReplaceUrl', place: push.left })
+    // And forward again
+    const forward: Msg = {
+      _tag: 'UrlChanged',
+      appUrl: decodeAppUrl(push.place),
+    }
+    expect(placeOf(step(returned, forward))).toBe('?book=a&chapter=3#note')
+  })
+
+  it('opens another book named by back or forward', () => {
+    const book = opened(scanned(['a', 'b'], ['a', 'b']), 'a')
+    const [opening, write] = stepUrl(book, {
+      _tag: 'UrlChanged',
+      appUrl: decodeAppUrl('?book=b&chapter=2&at=0.75'),
+    })
+    expect(write).toEqual({
+      _tag: 'ReplaceUrl',
+      place: '?book=b&chapter=2&at=0.75',
+    })
+    const open = step(opening, { _tag: 'BookOpened', id: 'b', epub: epub(5) })
+    expect(placeOf(open)).toBe('?book=b&chapter=2&at=0.75')
+    // It is kept as the place reached in it
+    expect(open.books.find((each) => each.id === 'b')?.position).toEqual({
+      chapter: 2,
+      progress: 0.75,
+    })
+    // Back to no book open closes it
+    expect(
+      step(open, { _tag: 'UrlChanged', appUrl: { book: null } }).opening._tag,
+    ).toBe('None')
+  })
+
+  it('follows back and forward while a book is still being opened', () => {
+    const book = opened(scanned(['a', 'b'], ['a', 'b']), 'a')
+    const opening = step(book, { _tag: 'OpenBook', id: 'b' })
+    // Back and forward again before b is read: b opens at the place named
+    const named = step(opening, {
+      _tag: 'UrlChanged',
+      appUrl: decodeAppUrl('?book=b&chapter=3'),
+    })
+    expect(named.opening).toEqual({
+      _tag: 'Opening',
+      id: 'b',
+      at: { chapter: 3, target: { _tag: 'Top' } },
+    })
+    const open = step(named, { _tag: 'BookOpened', id: 'b', epub: epub(5) })
+    expect(placeOf(open)).toBe('?book=b&chapter=3')
+  })
+
+  it('leaves the book open where it is for a URL with no place in it', () => {
+    const book = step(opened(scanned(['a'], ['a']), 'a'), {
+      _tag: 'ShowChapter',
+      chapter: 2,
+      target: { _tag: 'Top' },
+    })
+    const [shown, write] = stepUrl(book, {
+      _tag: 'UrlChanged',
+      appUrl: decodeAppUrl('?book=a'),
+    })
+    expect(shown.opening).toBe(book.opening)
+    expect(write).toEqual({ _tag: 'ReplaceUrl', place: '?book=a&chapter=2' })
+    // And nothing changes for no book with none open
+    const none = scanned(['a'], ['a'])
+    expect(showPlace(none, { book: null })[0]).toBe(none)
+  })
+
+  it('shows the library at once for a book just moved to the Trash', () => {
+    const book = opened(scanned(['a', 'b'], ['a', 'b']), 'a')
+    const removed = step(step(book, { _tag: 'OpenBook', id: 'b' }), {
+      _tag: 'RemoveBook',
+      id: 'a',
+    })
+    // Back to it before the next scan answers
+    const back = step(removed, {
+      _tag: 'UrlChanged',
+      appUrl: decodeAppUrl('?book=a&chapter=0'),
+    })
+    expect(back.opening._tag).toBe('None')
+  })
+
+  it('shows the library for a book that is gone, with no error', () => {
+    const book = opened(scanned(['a', 'gone'], ['a']), 'a')
+    const [shown, write] = stepUrl(book, {
+      _tag: 'UrlChanged',
+      appUrl: decodeAppUrl('?book=gone&chapter=1'),
+    })
+    expect(shown.opening._tag).toBe('None')
+    expect(shown.notice).toBeNull()
+    expect(shown.layout.phoneView).toBe('books')
+    expect(write).toEqual({ _tag: 'ReplaceUrl', place: '' })
+    // A book that cannot be read, too
+    const locked = step(scanned(['a'], ['a', 'locked']), {
+      _tag: 'BookUnreadable',
+      id: 'locked',
+      error: 'DRM',
+    })
+    expect(
+      step(locked, {
+        _tag: 'UrlChanged',
+        appUrl: decodeAppUrl('?book=locked&chapter=0'),
+      }).opening._tag,
+    ).toBe('None')
+  })
+
+  it('waits for the first scan to open the book of the URL', () => {
+    const start = modelWith([book('a')])
+    const [wanted] = showPlace(start, decodeAppUrl('?book=a&chapter=2#x'))
+    expect(wanted.opening).toEqual({
+      _tag: 'Wanted',
+      id: 'a',
+      at: { chapter: 2, target: { _tag: 'Fragment', id: 'x' } },
+    })
+    // The URL already says where it is
+    expect(placeOf(wanted)).toBe('?book=a&chapter=2#x')
+    const asked = step(wanted, { _tag: 'Rescan' })
+    const found = (files: string[]) =>
+      stepUrl(asked, {
+        _tag: 'Scanned',
+        state: state(files),
+        seq: asked.scanSeq,
+      })
+    const [opening, write] = found(['a'])
+    expect(opening.opening._tag).toBe('Opening')
+    expect(write).toBeNull()
+    const open = step(opening, { _tag: 'BookOpened', id: 'a', epub: epub(5) })
+    expect(placeOf(open)).toBe('?book=a&chapter=2#x')
+    // Another place before the scan answers waits instead
+    expect(
+      showPlace(wanted, decodeAppUrl('?book=b&chapter=1'))[0].opening,
+    ).toEqual({
+      _tag: 'Wanted',
+      id: 'b',
+      at: { chapter: 1, target: { _tag: 'Top' } },
+    })
+    // A scan that fails gives up the book
+    expect(
+      step(asked, { _tag: 'Failed', error: 'Could not change the library' })
+        .opening._tag,
+    ).toBe('None')
+    // Not found: the library, and the URL says so
+    const [gone, corrected] = found(['b'])
+    expect(gone.opening._tag).toBe('None')
+    expect(corrected).toEqual({ _tag: 'ReplaceUrl', place: '' })
+  })
+
+  it('keeps a chapter the book does not have within it', () => {
+    const book = opened(scanned(['a'], ['a']), 'a')
+    const [shown, write] = stepUrl(book, {
+      _tag: 'UrlChanged',
+      appUrl: decodeAppUrl('?book=a&chapter=99'),
+    })
+    expect(placeOf(shown)).toBe('?book=a&chapter=4')
+    expect(write).toEqual({ _tag: 'ReplaceUrl', place: '?book=a&chapter=4' })
   })
 })

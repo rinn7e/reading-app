@@ -23,7 +23,21 @@ import {
   loadLibrary,
   saveLibrary,
 } from './library'
-import { type Model, type Msg, type OpenBook, type Target } from './type'
+import {
+  type Model,
+  type Msg,
+  type OpenBook,
+  type Place,
+  type Target,
+} from './type'
+import {
+  type AppUrl,
+  type UrlWrite,
+  appUrlOf,
+  decodeAppUrl,
+  encodeAppUrl,
+  urlWriteOf,
+} from './url'
 
 // The ebook reader: the library on the left, the book open in the middle,
 // its contents on the right. Side effects are `Cmd`s
@@ -194,6 +208,34 @@ const freeImages = (model: Model) =>
     (): Msg => ({ _tag: 'NoOp' }),
   )
 
+// A book the main process can read: found by the last scan, and not
+// locked to another app
+const isReadable = (model: Model, id: string): boolean =>
+  model.library !== null &&
+  model.library.files.some((file) => file.id === id) &&
+  !(id in model.unreadable)
+
+// Opens a book, at a place or where it was left
+const startOpening = (
+  model: Model,
+  id: string,
+  at: Place | null,
+): [Model, Cmd<Msg>] => [
+  { ...model, opening: { _tag: 'Opening', id, at } },
+  Cmd.batch([freeImages(model), openBookCmd(id)]),
+]
+
+// No book open: the library shows, also on a phone
+const closeBook = (model: Model): [Model, Cmd<Msg>] => {
+  const [layout] = layoutUpdate(
+    { _tag: 'ShowOnPhone', panel: 'books' },
+    model.layout,
+    LAYOUT,
+    STORE,
+  )
+  return [{ ...model, opening: { _tag: 'None' }, layout }, freeImages(model)]
+}
+
 export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
   switch (msg._tag) {
     case 'NoOp':
@@ -250,14 +292,20 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         (file) => !known.has(file.id) && !(file.id in model.unreadable),
       )
       const at = Date.now()
-      return [
-        {
-          ...model,
-          library: msg.state,
-          readingTitles: model.readingTitles + fresh.length,
-        },
-        Cmd.batch(fresh.map((file) => readBookCmd(file, at))),
-      ]
+      const scanned: Model = {
+        ...model,
+        library: msg.state,
+        readingTitles: model.readingTitles + fresh.length,
+      }
+      const readCmd = Cmd.batch(fresh.map((file) => readBookCmd(file, at)))
+      // The book the URL named on start opens once it is found
+      if (model.opening._tag !== 'Wanted') {
+        return [scanned, readCmd]
+      }
+      const [placed, placeCmd] = isReadable(scanned, model.opening.id)
+        ? startOpening(scanned, model.opening.id, model.opening.at)
+        : closeBook(scanned)
+      return [placed, Cmd.batch([readCmd, placeCmd])]
     }
     case 'BookRead': {
       const books = [
@@ -290,10 +338,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           Cmd.none(),
         ]
       }
-      return [
-        { ...model, opening: { _tag: 'Opening', id: msg.id } },
-        Cmd.batch([freeImages(model), openBookCmd(msg.id)]),
-      ]
+      return startOpening(model, msg.id, null)
     }
     case 'BookOpened': {
       // Another book was picked meanwhile
@@ -302,6 +347,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       }
       const position =
         model.books.find((book) => book.id === msg.id)?.position ?? START
+      const at: Place = model.opening.at ?? {
+        chapter: position.chapter,
+        target: { _tag: 'Progress', progress: position.progress },
+      }
       const book: OpenBook = {
         id: msg.id,
         epub: msg.epub,
@@ -311,10 +360,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         target: { _tag: 'Top' },
         moveSeq: 0,
       }
-      return moveTo(model, book, position.chapter, {
-        _tag: 'Progress',
-        progress: position.progress,
-      })
+      return moveTo(model, book, at.chapter, at.target)
     }
     case 'ShowChapter': {
       const book = openBookOf(model)
@@ -352,18 +398,26 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         Cmd.none(),
       ]
     }
-    case 'Scrolled': {
+    case 'Scrolled':
+    case 'Placed': {
       const book = openBookOf(model)
       if (book === null) {
         return [model, Cmd.none()]
       }
       const seq = model.positionSeq + 1
+      // A scroll of the reader moves the place in the chapter; the scroll
+      // of a move leaves its target
+      const target: Target =
+        msg._tag === 'Scrolled'
+          ? { _tag: 'Progress', progress: msg.progress }
+          : book.target
       return [
         {
           ...withPosition(model, book.id, {
             chapter: book.chapter,
             progress: msg.progress,
           }),
+          opening: { _tag: 'Open', book: { ...book, target } },
           positionSeq: seq,
         },
         Task.perform(Time.in(POSITION_DELAY_MS), (): Msg => ({
@@ -392,6 +446,16 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         {
           ...model,
           books,
+          // Gone from the library at once, so back to it shows the library
+          library:
+            model.library === null
+              ? null
+              : {
+                  ...model.library,
+                  files: model.library.files.filter(
+                    (file) => file.id !== msg.id,
+                  ),
+                },
           dialog: null,
           opening: closing ? { _tag: 'None' } : model.opening,
         },
@@ -411,8 +475,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         {
           ...model,
           notice: msg.error,
+          // A book being opened, or waiting for a scan that failed, is given up
           opening:
-            model.opening._tag === 'Opening' ? { _tag: 'None' } : model.opening,
+            model.opening._tag === 'Opening' || model.opening._tag === 'Wanted'
+              ? { _tag: 'None' }
+              : model.opening,
         },
         Cmd.none(),
       ]
@@ -428,8 +495,105 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           (): Msg => ({ _tag: 'NoOp' }),
         ),
       ]
+    case 'UrlChanged':
+      return showPlace(model, msg.appUrl)
+    case 'MoveInHistory':
+      return [
+        model,
+        Task.attempt(
+          Task.fromLambda(() => window.history.go(msg.by)),
+          (): Msg => ({ _tag: 'NoOp' }),
+        ),
+      ]
   }
 }
+
+// --- The URL (`src/url.ts`)
+
+// The reader moved to a place: the book and the place in it. A book that
+// is not in the library any more falls back to the library; before the
+// first scan, the book waits for it (`Wanted`)
+export const showPlace = (model: Model, appUrl: AppUrl): [Model, Cmd<Msg>] => {
+  if (appUrl.book === null) {
+    return model.opening._tag === 'None'
+      ? [model, Cmd.none()]
+      : closeBook(model)
+  }
+  const { id, at } = appUrl.book
+  const open = openBookOf(model)
+  // The book open stays where it is for a URL that names no place in it
+  if (open?.id === id) {
+    return at === null
+      ? [model, Cmd.none()]
+      : moveTo(model, open, at.chapter, at.target)
+  }
+  if (model.opening._tag === 'Opening' && model.opening.id === id) {
+    return [{ ...model, opening: { ...model.opening, at } }, Cmd.none()]
+  }
+  if (model.library === null) {
+    return [
+      { ...model, opening: { _tag: 'Wanted', id, at } },
+      freeImages(model),
+    ]
+  }
+  return isReadable(model, id) ? startOpening(model, id, at) : closeBook(model)
+}
+
+// The window opens on the place of its URL, and the URL is corrected to
+// how that place is spelled
+export const initWrapper = (): [Model, Cmd<Msg>] => {
+  const [model, cmd] = init()
+  const [shown, placeCmd] = showPlace(
+    model,
+    decodeAppUrl(`${window.location.search}${window.location.hash}`),
+  )
+  return [
+    shown,
+    Cmd.batch([
+      urlCmd({ _tag: 'ReplaceUrl', place: encodeAppUrl(appUrlOf(shown)) }),
+      cmd,
+      placeCmd,
+    ]),
+  ]
+}
+
+// The one wrapper around `update`: after every step the URL follows the
+// model (`urlWriteOf`). Its command answers only `NoOp`, so it never writes
+// twice
+export const withUrl = (
+  msg: Msg,
+  before: Model,
+  [model, cmd]: [Model, Cmd<Msg>],
+): [Model, Cmd<Msg>] => {
+  const write = urlWriteOf(msg, before, model)
+  return write === null
+    ? [model, cmd]
+    : [model, Cmd.batch([urlCmd(write), cmd])]
+}
+
+export const updateWrapper = (msg: Msg, model: Model): [Model, Cmd<Msg>] =>
+  withUrl(msg, model, update(msg, model))
+
+// Pushes or replaces the entry of the history (no popstate fires for it),
+// on the path the window loaded: the file of the app, or the dev server.
+// The place is also the state of the entry, which back and forward read
+// (`UrlChanged`)
+const urlCmd = (write: UrlWrite): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromLambda(() => {
+      const urlOf = (place: string) => `${window.location.pathname}${place}`
+      switch (write._tag) {
+        case 'PushUrl':
+          window.history.replaceState(write.left, '', urlOf(write.left))
+          window.history.pushState(write.place, '', urlOf(write.place))
+          break
+        case 'ReplaceUrl':
+          window.history.replaceState(write.place, '', urlOf(write.place))
+          break
+      }
+    }),
+    (): Msg => ({ _tag: 'NoOp' }),
+  )
 
 // The epub of the book open, for the views
 export const openEpubOf = (model: Model): Epub | null =>

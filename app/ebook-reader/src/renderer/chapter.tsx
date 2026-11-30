@@ -23,6 +23,7 @@ export const ChapterMemo = memo(
     sentenceLines,
     frame,
     onScrolled,
+    onPlaced,
     onGoTo,
   }: {
     content: ChapterContent
@@ -32,10 +33,15 @@ export const ChapterMemo = memo(
     // The reading column around the text, with what comes before it (the
     // title) and after it (the way on)
     frame: (text: React.ReactNode) => React.ReactNode
+    // A scroll of the reader, and the scroll of the jump to a target
     onScrolled: (progress: number) => void
+    onPlaced: (progress: number) => void
     onGoTo: (path: string, fragment: string | null) => void
   }) => {
     const area = useRef<HTMLDivElement>(null)
+    // Where the last jump left the area, until the next scroll: the scroll
+    // event that lands there is the one of the jump, not of the reader
+    const jumpedTo = useRef<number | null>(null)
     // The place to go to, once the content of a move is in the page and
     // before it paints, so the reader never shows the wrong place first
     useLayoutEffect(() => {
@@ -43,25 +49,31 @@ export const ChapterMemo = memo(
       if (element === null) {
         return
       }
+      const jumpTo = (top: number) => {
+        element.scrollTop = top
+        jumpedTo.current = element.scrollTop
+      }
       switch (target._tag) {
         case 'Top':
-          element.scrollTop = 0
+          jumpTo(0)
           return
         case 'Progress':
-          element.scrollTop =
-            target.progress * (element.scrollHeight - element.clientHeight)
+          jumpTo(
+            target.progress * (element.scrollHeight - element.clientHeight),
+          )
           return
         case 'Fragment': {
           // The sanitizer prefixes the ids of a book
           const place = element.querySelector(
             `[id="user-content-${CSS.escape(target.id)}"]`,
           )
-          element.scrollTop =
+          jumpTo(
             place === null
               ? 0
               : place.getBoundingClientRect().top -
-                element.getBoundingClientRect().top +
-                element.scrollTop
+                  element.getBoundingClientRect().top +
+                  element.scrollTop,
+          )
         }
       }
       // Once per move: a scroll changes the target nothing
@@ -74,7 +86,14 @@ export const ChapterMemo = memo(
         onScroll={(event) => {
           const element = event.currentTarget
           const room = element.scrollHeight - element.clientHeight
-          onScrolled(room <= 0 ? 0 : element.scrollTop / room)
+          const progress = room <= 0 ? 0 : element.scrollTop / room
+          const jumped = jumpedTo.current === element.scrollTop
+          jumpedTo.current = null
+          if (jumped) {
+            onPlaced(progress)
+          } else {
+            onScrolled(progress)
+          }
         }}
         onClick={(event) => {
           const link =
