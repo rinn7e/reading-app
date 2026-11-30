@@ -4,10 +4,11 @@
  */
 import { DocumentEvents, WindowEvents } from 'react-tea-cup'
 import { floatingSidesOf } from 'reader-ui/layout/layout'
-import { Sub } from 'tea-cup-fp'
+import { Sub, Time } from 'tea-cup-fp'
 
 import { CURRENT_SCHEMA_VERSION, STORAGE_PREFIX } from './storage/schema'
 import { type Model, type Msg } from './type'
+import { SYNC_EVERY_MS } from './update'
 import { decodeAppUrl, readEntryState } from './url'
 
 const documentEvents = new DocumentEvents<Msg>()
@@ -76,6 +77,20 @@ export const subscriptions = (model: Model): Sub<Msg> =>
     documentEvents.on('mouseup', (event) => historyButton(event.button)),
     // Books put in a library folder outside the app show when it comes back
     windowEvents.on('focus', (): Msg => ({ _tag: 'Rescan' })),
+    // With sync on, now and then and when the window comes back, the
+    // changes of the other devices come in
+    model.sync._tag === 'KeyOn'
+      ? Sub.batch([
+          Time.every(SYNC_EVERY_MS, (): Msg => ({
+            _tag: 'SyncTick',
+            at: Date.now(),
+          })),
+          windowEvents.on('focus', (): Msg => ({
+            _tag: 'SyncTick',
+            at: Date.now(),
+          })),
+        ])
+      : Sub.none(),
     // A file dragged over the window would otherwise open in it
     documentEvents.on('dragover', (event): Msg => {
       event.preventDefault()

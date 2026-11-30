@@ -2,7 +2,15 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { defineConfig } from 'vite'
+import { handleSync, memoryStore } from 'rss-reader-worker/sync'
+import { type Plugin, defineConfig } from 'vite'
+
+import {
+  connectSources,
+  readTauriConf,
+  syncBlockedBy,
+  syncUrlOf,
+} from './script/sync-url'
 
 // The release of this build (`package.json`) and its commit, shown in the
 // About tab of the settings
@@ -19,14 +27,64 @@ const commitOf = (): string | null => {
   }
 }
 
+// While developing, the dev server is the sync server too, under `/sync/`,
+// with the handler of the Worker and its boxes kept in memory (gone on a
+// restart), as the dev server of the RSS reader does: every window loaded
+// from it (two data folders, `EBOOK_READER_DATA_DIR`) syncs through it.
+// Local only
+const devSync = (): Plugin => ({
+  name: 'dev-sync',
+  configureServer(server) {
+    const store = memoryStore()
+    server.middlewares.use('/sync', async (req, res) => {
+      const chunks: Buffer[] = []
+      for await (const chunk of req) {
+        chunks.push(chunk as Buffer)
+      }
+      const headers = new Headers()
+      for (const [name, value] of Object.entries(req.headers)) {
+        if (typeof value === 'string') {
+          headers.set(name, value)
+        }
+      }
+      const request = new Request(`http://localhost/sync${req.url ?? ''}`, {
+        method: req.method ?? 'GET',
+        headers,
+        ...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
+      })
+      const response = await handleSync(
+        request,
+        new URL(request.url).pathname.replace(/^\/sync\//, ''),
+        store,
+        Date.now(),
+      )
+      res.statusCode = response.status
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(await response.text())
+    })
+  },
+})
+
+// The sync server of the window, which its content security policy must
+// allow (`script/sync-url.ts`): a build for a server it does not stops here
+const syncUrlChecked = (command: 'build' | 'serve'): string => {
+  const url = syncUrlOf(command, process.env['VITE_SYNC_URL'])
+  const blocked = syncBlockedBy(url, connectSources(readTauriConf()))
+  if (blocked !== null) {
+    throw new Error(blocked)
+  }
+  return url
+}
+
 // The window of the app (`src/renderer/`), which Tauri loads from the dev
 // server while developing (`devUrl` of `src-tauri/tauri.conf.json`, the same
 // port, or `EBOOK_READER_PORT` as `script/dev.ts` passes it) and from `out/`
 // once built
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   root: 'src/renderer',
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), devSync()],
   define: {
+    'import.meta.env.VITE_SYNC_URL': JSON.stringify(syncUrlChecked(command)),
     __APP_VERSION__: JSON.stringify(APP_VERSION),
     __APP_COMMIT__: JSON.stringify(commitOf()),
     __BUILD_DATE__: JSON.stringify(new Date().toISOString()),
@@ -45,4 +103,4 @@ export default defineConfig({
     // The webview of macOS 13 and later
     target: 'safari16',
   },
-})
+}))

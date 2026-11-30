@@ -4,6 +4,16 @@
  */
 import { initLayout, layoutUpdate } from 'reader-ui/layout/layout'
 import { initReading, readingUpdate } from 'reader-ui/reading/reading'
+import { pullSnapshot, pushSnapshot } from 'reader-ui/sync/remote'
+import {
+  type SyncModel,
+  type SyncMsg,
+  initSync,
+  isSyncQueued,
+  isSyncing,
+  lastSyncedAt,
+  syncUpdate,
+} from 'reader-ui/sync/sync'
 import { loadTheme, themeUpdate } from 'reader-ui/theme/theme'
 import { Cmd, Task, Time } from 'tea-cup-fp'
 
@@ -32,6 +42,16 @@ import {
 } from './library'
 import { referenceKey, referenceText } from './reference'
 import {
+  EMPTY_SNAPSHOT,
+  type Snapshot,
+  booksOf,
+  isSyncedId,
+  mergeSnapshots,
+  sameSnapshot,
+  snapshotOf,
+} from './sync/snapshot'
+import { SYNC_ENV, SYNC_SERVER } from './sync/sync'
+import {
   type Model,
   type Msg,
   type OpenBook,
@@ -58,8 +78,25 @@ import {
 
 // The place reached in a book is kept once the scrolling stops for this long
 export const POSITION_DELAY_MS = 1000
+// A sync starts this long after the last change, so a burst of changes
+// (reading one chapter after another) makes one sync
+export const SYNC_DELAY_MS = 15 * 1000
+// Now and then, and when the window comes back, a sync brings the changes
+// of the other devices, unless one ran this recently
+export const SYNC_EVERY_MS = 5 * 60 * 1000
+export const SYNC_FRESH_MS = 60 * 1000
 
-export const modelWith = (books: Book[] = []): Model => ({
+const SYNC_OFF: SyncModel = {
+  _tag: 'Off',
+  joinKey: '',
+  joinError: null,
+  confirmReplace: false,
+}
+
+export const modelWith = (
+  books: Book[] = [],
+  sync: SyncModel = SYNC_OFF,
+): Model => ({
   layout: initLayout(LAYOUT, STORE),
   reading: initReading(STORE),
   theme: loadTheme(STORE),
@@ -75,10 +112,20 @@ export const modelWith = (books: Book[] = []): Model => ({
   positionSeq: 0,
   outdated: false,
   history: FIRST_ENTRY,
+  sync,
+  syncSeq: 0,
 })
 
-export const init = (): [Model, Cmd<Msg>] =>
-  toLibrary(modelWith(loadLibrary(STORE)), () => window.books.library())
+// With sync on, the window starts with a sync, which brings the changes the
+// other devices made meanwhile
+export const init = (): [Model, Cmd<Msg>] => {
+  const [model, cmd] = toLibrary(
+    modelWith(loadLibrary(STORE), initSync(SYNC_ENV)),
+    () => window.books.library(),
+  )
+  const [synced, syncCmd] = startSync(model)
+  return [synced, Cmd.batch([cmd, syncCmd])]
+}
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
@@ -256,13 +303,13 @@ const moveTo = (
     },
     Date.now(),
   )
-  return [
+  return syncSoonFor(book.id, model, [
     placed,
     Cmd.batch([
       sameChapter ? Cmd.none() : chapterCmd(moved, index),
       saveLibraryCmd(placed.books),
     ]),
-  ]
+  ])
 }
 
 const freeImages = (model: Model) =>
@@ -441,14 +488,14 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         ...model.books.filter((book) => book.id !== msg.book.id),
         read,
       ]
-      return [
+      return syncSoonFor(msg.book.id, model, [
         {
           ...model,
           books,
           readingTitles: Math.max(0, model.readingTitles - 1),
         },
         saveLibraryCmd(books),
-      ]
+      ])
     }
     case 'BookUnreadable':
       return [
@@ -594,10 +641,15 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         })),
       ]
     }
-    case 'PositionDue':
+    case 'PositionDue': {
+      const book = openBookOf(model)
       return msg.seq === model.positionSeq
-        ? [model, saveLibraryCmd(model.books)]
+        ? syncSoonFor(book?.id ?? null, null, [
+            model,
+            saveLibraryCmd(model.books),
+          ])
         : [model, Cmd.none()]
+    }
     case 'ShownWhole': {
       const book = openBookOf(model)
       if (book === null) {
@@ -608,7 +660,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         return [model, Cmd.none()]
       }
       const read = withChapterOnScreenRead(model, book, Date.now())
-      return [read, saveLibraryCmd(read.books)]
+      return syncSoonFor(book.id, model, [read, saveLibraryCmd(read.books)])
     }
     case 'MarkChapter': {
       const book = openBookOf(model)
@@ -618,7 +670,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       const marked = withBook(model, book.id, (each) =>
         withChapterRead(each, msg.chapter, msg.read, Date.now()),
       )
-      return [marked, saveLibraryCmd(marked.books)]
+      return syncSoonFor(book.id, model, [marked, saveLibraryCmd(marked.books)])
     }
     case 'CopyReference': {
       const book = openBookOf(model)
@@ -634,7 +686,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       const marked = withBook(model, book.id, (each) =>
         withBookRead(each, book.epub.chapters.length, msg.read, Date.now()),
       )
-      return [marked, saveLibraryCmd(marked.books)]
+      return syncSoonFor(book.id, model, [marked, saveLibraryCmd(marked.books)])
     }
     case 'OpenDialog':
       return [{ ...model, dialog: msg.dialog }, Cmd.none()]
@@ -714,8 +766,190 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           (): Msg => ({ _tag: 'NoOp' }),
         ),
       ]
+    case 'Sync': {
+      const [sync, cmd] = syncUpdate(msg.msg, model.sync, SYNC_ENV)
+      const childCmd = cmd.map((syncMsg): Msg => ({
+        _tag: 'Sync',
+        msg: syncMsg,
+      }))
+      // A key just turned on or joined: the first sync merges this device
+      // with what the key holds (or replaces it)
+      if (model.sync._tag === 'Off' && sync._tag === 'KeyOn') {
+        const [started, syncCmd] = startSync({ ...model, sync })
+        return [started, Cmd.batch([childCmd, syncCmd])]
+      }
+      return [{ ...model, sync }, childCmd]
+    }
+    case 'SyncDue':
+      return msg.seq === model.syncSeq ? startSync(model) : [model, Cmd.none()]
+    case 'SyncNow':
+      return startSync(model)
+    case 'SyncTick': {
+      const syncedAt = lastSyncedAt(model.sync)
+      const fresh = syncedAt !== null && msg.at - syncedAt < SYNC_FRESH_MS
+      return fresh || isSyncing(model.sync)
+        ? [model, Cmd.none()]
+        : startSync(model)
+    }
+    case 'SyncPulled':
+      return syncPulled(model, msg.pulled.snapshot, msg.pulled.version, msg.at)
+    case 'SyncPushed':
+      if (model.sync._tag !== 'KeyOn') {
+        return [model, Cmd.none()]
+      }
+      // Another device wrote first: merge with what it wrote, and try again
+      return msg.pushed._tag === 'Conflict'
+        ? [model, pullCmd(model.sync.key)]
+        : syncFinished(model, msg.at)
+    case 'SyncRunFailed':
+      return [
+        syncStep(model, { _tag: 'SyncFailed', error: msg.error }),
+        Cmd.none(),
+      ]
   }
 }
+
+// --- Sync (`reader-ui/sync`, `src/renderer/sync/`)
+
+const syncStep = (model: Model, msg: SyncMsg): Model => ({
+  ...model,
+  sync: syncUpdate(msg, model.sync, SYNC_ENV)[0],
+})
+
+// A change of a book to sync (one of Google Drive): the sync starts once no
+// other change came for a while. A step that left the book as it was
+// (`before`, none for a place kept once the scrolling stopped) is none
+const syncSoonFor = (
+  id: string | null,
+  before: Model | null,
+  [model, cmd]: [Model, Cmd<Msg>],
+): [Model, Cmd<Msg>] => {
+  const bookOf = (each: Model) => each.books.find((book) => book.id === id)
+  if (
+    model.sync._tag !== 'KeyOn' ||
+    id === null ||
+    !isSyncedId(id) ||
+    (before !== null && bookOf(before) === bookOf(model))
+  ) {
+    return [model, cmd]
+  }
+  const seq = model.syncSeq + 1
+  return [
+    { ...model, syncSeq: seq },
+    Cmd.batch([
+      cmd,
+      Task.perform(Time.in(SYNC_DELAY_MS), (): Msg => ({
+        _tag: 'SyncDue',
+        seq,
+      })),
+    ]),
+  ]
+}
+
+// Starts a sync, or asks for one more after the one running
+const startSync = (model: Model): [Model, Cmd<Msg>] => {
+  if (model.sync._tag !== 'KeyOn') {
+    return [model, Cmd.none()]
+  }
+  if (isSyncing(model.sync)) {
+    return [syncStep(model, { _tag: 'SyncQueued' }), Cmd.none()]
+  }
+  return [syncStep(model, { _tag: 'SyncStarted' }), pullCmd(model.sync.key)]
+}
+
+// A sync over: another one follows if something changed meanwhile
+const syncFinished = (model: Model, at: number): [Model, Cmd<Msg>] => {
+  const queued = isSyncQueued(model.sync)
+  const done = syncStep(model, { _tag: 'SyncSucceeded', at })
+  return queued ? startSync(done) : [done, Cmd.none()]
+}
+
+// What the key holds, merged with this device and made true here, then sent
+// back when the merge changed it
+const syncPulled = (
+  model: Model,
+  remote: Snapshot | null,
+  version: number | null,
+  at: number,
+): [Model, Cmd<Msg>] => {
+  if (model.sync._tag !== 'KeyOn') {
+    return [model, Cmd.none()]
+  }
+  const { key, replacing } = model.sync
+  // Joined with Replace: this device takes the synced data alone; with
+  // nothing synced yet there is nothing to replace with, and it merges
+  const replace = replacing && remote !== null
+  const merged = mergeSnapshots(
+    replace ? EMPTY_SNAPSHOT : snapshotOf(model.books),
+    remote ?? EMPTY_SNAPSHOT,
+  )
+  const books = booksOf(merged, model.books)
+  const taken: Model = replacing
+    ? syncStep({ ...model, books }, { _tag: 'Replaced' })
+    : { ...model, books }
+  const [applied, applyCmd] = followOpenBook(taken)
+  const saved = Cmd.batch([applyCmd, saveLibraryCmd(applied.books)])
+  // Nothing new for the server: the sync is over
+  if (remote !== null && sameSnapshot(merged, remote)) {
+    const [finished, finishCmd] = syncFinished(applied, at)
+    return [finished, Cmd.batch([saved, finishCmd])]
+  }
+  return [applied, Cmd.batch([saved, pushCmd(key, merged, version)])]
+}
+
+// The book open, read further on another device since: the reader goes to
+// the place reached there
+const followOpenBook = (model: Model): [Model, Cmd<Msg>] => {
+  const open = openBookOf(model)
+  const position = model.books.find((book) => book.id === open?.id)?.position
+  if (
+    open === null ||
+    position === undefined ||
+    (position.chapter === open.chapter &&
+      open.target._tag === 'Progress' &&
+      open.target.progress === position.progress)
+  ) {
+    return [model, Cmd.none()]
+  }
+  return moveTo(model, open, position.chapter, {
+    _tag: 'Progress',
+    progress: position.progress,
+  })
+}
+
+// A failed sync in words: a fetch that could not reach the server says so
+const syncError = (error: unknown): string =>
+  error instanceof TypeError ? 'Cannot reach the sync server' : errorText(error)
+
+const pullCmd = (key: string): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(() => pullSnapshot(SYNC_SERVER, key)),
+    (result) =>
+      result.match<Msg>(
+        (pulled) => ({ _tag: 'SyncPulled', pulled, at: Date.now() }),
+        (error: unknown) => ({
+          _tag: 'SyncRunFailed',
+          error: syncError(error),
+        }),
+      ),
+  )
+
+const pushCmd = (
+  key: string,
+  snapshot: Snapshot,
+  version: number | null,
+): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(() => pushSnapshot(SYNC_SERVER, key, snapshot, version)),
+    (result) =>
+      result.match<Msg>(
+        (pushed) => ({ _tag: 'SyncPushed', pushed, at: Date.now() }),
+        (error: unknown) => ({
+          _tag: 'SyncRunFailed',
+          error: syncError(error),
+        }),
+      ),
+  )
 
 // --- The URL (`src/url.ts`)
 

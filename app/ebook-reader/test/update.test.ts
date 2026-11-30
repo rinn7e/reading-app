@@ -2,11 +2,13 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { type SyncModel, readKey } from 'reader-ui/sync/sync'
 import { Cmd } from 'tea-cup-fp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { type Epub } from '../src/renderer/epub/epub'
-import { START } from '../src/renderer/library'
+import { type Book, START } from '../src/renderer/library'
+import { type Snapshot, snapshotOf } from '../src/renderer/sync/snapshot'
 import { type Model, type Msg } from '../src/renderer/type'
 import {
   modelWith,
@@ -37,7 +39,7 @@ const state = (ids: string[]): LibraryState => ({
   })),
 })
 
-const book = (id: string) => ({
+const book = (id: string): Book => ({
   id,
   title: `Title ${id}`,
   author: null,
@@ -775,5 +777,131 @@ describe('the chapters read', () => {
     expect(read.books).toEqual([
       { ...kept, title: 'New title', chapters: [0, 1, 2] },
     ])
+  })
+})
+
+describe('sync', () => {
+  const KEY = readKey('acid acorn abacus agent alarm album')
+  if (typeof KEY !== 'string') {
+    throw new Error('not a key')
+  }
+  const keyOn = (replacing = false): SyncModel => ({
+    _tag: 'KeyOn',
+    key: KEY,
+    showKey: false,
+    copied: false,
+    status: { _tag: 'Syncing', again: false },
+    deletion: { _tag: 'None' },
+    replacing,
+  })
+  const drive = (change: Partial<Book> = {}): Book => ({
+    ...book('drive:abc'),
+    ...change,
+  })
+  const epub = (chapters: number): Epub => ({
+    title: 'A',
+    author: null,
+    chapters: Array.from({ length: chapters }, (_, i) => `c${i}.xhtml`),
+    toc: [],
+    files: {},
+    mediaTypes: {},
+  })
+  const opened = (model: Model, id: string): Model => {
+    const asked = step(model, { _tag: 'Rescan' })
+    const scanned = step(asked, {
+      _tag: 'Scanned',
+      state: state([id]),
+      seq: asked.scanSeq,
+    })
+    return step(step(scanned, { _tag: 'OpenBook', id }), {
+      _tag: 'BookOpened',
+      id,
+      epub: epub(5),
+    })
+  }
+  const pulled = (model: Model, snapshot: Snapshot | null) =>
+    step(model, {
+      _tag: 'SyncPulled',
+      pulled: { snapshot, version: snapshot === null ? null : 3 },
+      at: 1000,
+    })
+
+  it('merges what the key holds and sends the merge back when it changed', () => {
+    const model = modelWith(
+      [drive({ position: { chapter: 1, progress: 0.5, at: 10 } })],
+      keyOn(),
+    )
+    const there = snapshotOf([
+      drive({ read: [0], marks: { 0: 20 } }),
+      drive({ id: 'drive:other', title: 'Other' }),
+    ])
+    const merged = pulled(model, there)
+    expect(merged.books.map((each) => each.id).sort()).toEqual([
+      'drive:abc',
+      'drive:other',
+    ])
+    expect(merged.books.find((each) => each.id === 'drive:abc')).toMatchObject({
+      position: { chapter: 1, progress: 0.5, at: 10 },
+      read: [0],
+    })
+    // The merge is new to the server: it is sent, the sync not over yet
+    expect(merged.sync).toMatchObject({ status: { _tag: 'Syncing' } })
+    // Nothing new: the sync is over
+    expect(pulled(merged, snapshotOf(merged.books)).sync).toMatchObject({
+      status: { _tag: 'Synced', at: 1000 },
+    })
+  })
+
+  it('takes the place reached on another device in the book open', () => {
+    const open = opened(modelWith([drive()], keyOn()), 'drive:abc')
+    const there = snapshotOf([
+      drive({ position: { chapter: 3, progress: 0.25, at: 50 } }),
+    ])
+    const moved = pulled(open, there)
+    expect(moved.opening).toMatchObject({
+      _tag: 'Open',
+      book: {
+        chapter: 3,
+        target: { _tag: 'Progress', progress: 0.25 },
+      },
+    })
+    expect(moved.books[0]?.position).toEqual({
+      chapter: 3,
+      progress: 0.25,
+      at: 50,
+    })
+  })
+
+  it('replaces what this device keeps of synced books, once joined with Replace', () => {
+    const model = modelWith(
+      [drive({ read: [1, 2], marks: { 1: 5, 2: 5 } }), book('local')],
+      keyOn(true),
+    )
+    const replaced = pulled(model, snapshotOf([drive({ read: [4] })]))
+    expect(
+      replaced.books.find((each) => each.id === 'drive:abc')?.read,
+    ).toEqual([4])
+    expect(replaced.books.find((each) => each.id === 'local')).toEqual(
+      book('local'),
+    )
+    expect(replaced.sync).toMatchObject({ replacing: false })
+    // With nothing synced yet there is nothing to replace with: it merges
+    const first = pulled(model, null)
+    expect(first.books.find((each) => each.id === 'drive:abc')?.read).toEqual([
+      1, 2,
+    ])
+  })
+
+  it('asks for a sync after a change of a synced book only', () => {
+    const open = opened(modelWith([drive(), book('a')], keyOn()), 'drive:abc')
+    const marked = step(open, { _tag: 'MarkChapter', chapter: 1, read: true })
+    expect(marked.syncSeq).toBe(open.syncSeq + 1)
+    expect(
+      step(marked, { _tag: 'MarkChapter', chapter: 1, read: true }).syncSeq,
+    ).toBe(marked.syncSeq)
+    const local = opened(modelWith([book('a')], keyOn()), 'a')
+    expect(
+      step(local, { _tag: 'MarkChapter', chapter: 1, read: true }).syncSeq,
+    ).toBe(local.syncSeq)
   })
 })

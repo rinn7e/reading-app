@@ -42,6 +42,7 @@ import {
 } from 'reader-ui/settings/view'
 import { formatText } from 'reader-ui/storage/schema'
 import { SCROLLBAR } from 'reader-ui/style'
+import { syncKeyView } from 'reader-ui/sync/view'
 import {
   UNREAD_TITLE,
   markIconView,
@@ -59,6 +60,8 @@ import { type Book, isEntryUnread, unreadCount } from './library'
 import { logoView } from './logo'
 import { referenceKey } from './reference'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
+import { SNAPSHOT_VERSION } from './sync/snapshot'
+import { SYNC_TEXTS } from './sync/sync'
 import { type Model, type Msg, type OpenBook, type SettingsTab } from './type'
 import { canGoBack, canGoForward } from './url'
 import { APP_COMMIT, APP_VERSION, BUILD_DATE, versionText } from './version'
@@ -76,6 +79,7 @@ const PANEL_LABELS: Record<Panel, PanelLabel> = {
 
 const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
   { tab: 'library', label: 'Library' },
+  { tab: 'sync', label: 'Sync' },
   { tab: 'customize', label: 'Customize' },
   { tab: 'about', label: 'About' },
 ]
@@ -670,6 +674,7 @@ const aboutView = () => (
       `${versionText(APP_VERSION, APP_COMMIT)}, built ${new Date(BUILD_DATE).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`,
     )}
     {aboutRowView('App data format', formatText(CURRENT_SCHEMA_VERSION))}
+    {aboutRowView('Sync data format', formatText(SNAPSHOT_VERSION))}
   </div>
 )
 
@@ -764,6 +769,23 @@ const libraryView = ({ model, dispatch }: Props) => {
   })
 }
 
+// The sync key, which is the account: no login, everything it carries
+// encrypted on this device (`doc/account-model.md`)
+const syncView = ({ model, dispatch }: Props) =>
+  settingsSectionView({
+    title: 'Sync',
+    children: (
+      <div className='flex flex-col gap-3'>
+        {syncKeyView({
+          model: model.sync,
+          dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
+          onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
+          texts: SYNC_TEXTS,
+        })}
+      </div>
+    ),
+  })
+
 const settingsTabView = ({
   model,
   dispatch,
@@ -772,6 +794,8 @@ const settingsTabView = ({
   switch (tab) {
     case 'library':
       return libraryView({ model, dispatch })
+    case 'sync':
+      return syncView({ model, dispatch })
     case 'customize':
       return themeView({
         theme: model.theme,

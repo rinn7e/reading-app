@@ -1,0 +1,246 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import * as t from 'io-ts'
+import {
+  type SnapshotFormat,
+  type SnapshotRead as SnapshotReadOf,
+  type SnapshotStep,
+} from 'reader-ui/sync/snapshot'
+
+import { type Book, type Position, START } from '../library'
+
+// What the devices of a sync key share in the ebook reader: for each book
+// named the same on every device (a book of Google Drive, `isSyncedId`),
+// what was read from it, the place reached in it and the chapters marked
+// read or not read. Books of a library folder have an id made from their
+// path on this computer, so they stay on it. Two snapshots merge with no
+// conflict to settle: the later place wins, and for each chapter the later
+// mark
+
+// A book named by an id every device shares: its Google Drive file
+export const isSyncedId = (id: string): boolean => id.startsWith('drive:')
+
+const PositionEntryCodec = t.type({
+  chapter: t.number,
+  progress: t.number,
+  at: t.number,
+})
+
+const BookEntryCodec = t.type({
+  title: t.string,
+  author: t.union([t.string, t.null]),
+  addedAt: t.number,
+  chapters: t.union([t.array(t.number), t.null]),
+  position: PositionEntryCodec,
+  // A chapter by its index in the spine: read (1) or not read (0), and
+  // when it was marked (0: read before marks had a time)
+  read: t.record(
+    t.string,
+    t.tuple([t.union([t.literal(0), t.literal(1)]), t.number]),
+  ),
+})
+type BookEntry = t.TypeOf<typeof BookEntryCodec>
+
+export const SnapshotCodec = t.type({
+  v: t.literal(1),
+  books: t.record(t.string, BookEntryCodec),
+})
+export type Snapshot = t.TypeOf<typeof SnapshotCodec>
+
+export const EMPTY_SNAPSHOT: Snapshot = { v: 1, books: {} }
+
+// The format of the snapshot, its `v`, apart from the one of the RSS
+// reader: bump it with each step, and `v` of `SnapshotCodec` with it;
+// never edit a step that has shipped
+export const SNAPSHOT_VERSION = 1
+
+// Every step, in order; the last goes to `SNAPSHOT_VERSION`
+export const SNAPSHOT_STEPS: SnapshotStep[] = []
+
+export const SNAPSHOT_FORMAT: SnapshotFormat<Snapshot> = {
+  codec: SnapshotCodec,
+  version: SNAPSHOT_VERSION,
+  steps: SNAPSHOT_STEPS,
+}
+
+export type SnapshotRead = SnapshotReadOf<Snapshot>
+
+// The chapters of a book as the snapshot keeps them: every chapter read,
+// and every one marked not read since it was
+const readOf = (book: Book): BookEntry['read'] => {
+  const read: BookEntry['read'] = {}
+  for (const chapter of book.read) {
+    read[chapter] = [1, book.marks[chapter] ?? 0]
+  }
+  for (const [chapter, at] of Object.entries(book.marks)) {
+    read[chapter] ??= [0, at]
+  }
+  return read
+}
+
+// The snapshot of this device: its books named the same everywhere
+export const snapshotOf = (books: Book[]): Snapshot => ({
+  v: 1,
+  books: Object.fromEntries(
+    books
+      .filter((book) => isSyncedId(book.id))
+      .map((book): [string, BookEntry] => [
+        book.id,
+        {
+          title: book.title,
+          author: book.author,
+          addedAt: book.addedAt,
+          chapters: book.chapters,
+          position: book.position,
+          read: readOf(book),
+        },
+      ]),
+  ),
+})
+
+// The later of two places; on a tie the same one whichever device merges
+const laterPosition = (a: Position, b: Position): Position =>
+  a.at !== b.at
+    ? a.at > b.at
+      ? a
+      : b
+    : a.chapter !== b.chapter
+      ? a.chapter > b.chapter
+        ? a
+        : b
+      : a.progress >= b.progress
+        ? a
+        : b
+
+// What was read from a book, the same whichever device merges: the one
+// that counted its chapters, then the larger, so two devices never send
+// each other their own in turn
+const metaOf = (a: BookEntry, b: BookEntry): BookEntry => {
+  const key = (entry: BookEntry) =>
+    `${entry.chapters === null ? 0 : 1}${JSON.stringify([
+      entry.title,
+      entry.author,
+      entry.chapters,
+    ])}`
+  return key(a) >= key(b) ? a : b
+}
+
+const mergeEntries = (a: BookEntry, b: BookEntry): BookEntry => {
+  const read: BookEntry['read'] = {}
+  for (const chapter of new Set([
+    ...Object.keys(a.read),
+    ...Object.keys(b.read),
+  ])) {
+    const x = a.read[chapter]
+    const y = b.read[chapter]
+    // The later mark; on a tie, read
+    const later =
+      x === undefined
+        ? y
+        : y === undefined
+          ? x
+          : x[1] !== y[1]
+            ? x[1] > y[1]
+              ? x
+              : y
+            : x[0] >= y[0]
+              ? x
+              : y
+    if (later !== undefined) {
+      read[chapter] = later
+    }
+  }
+  const meta = metaOf(a, b)
+  return {
+    title: meta.title,
+    author: meta.author,
+    chapters: meta.chapters,
+    addedAt: Math.min(a.addedAt, b.addedAt),
+    position: laterPosition(a.position, b.position),
+    read,
+  }
+}
+
+// Two snapshots as one, the same whichever device merges
+export const mergeSnapshots = (a: Snapshot, b: Snapshot): Snapshot => {
+  const books: Snapshot['books'] = {}
+  for (const id of new Set([
+    ...Object.keys(a.books),
+    ...Object.keys(b.books),
+  ])) {
+    const x = a.books[id]
+    const y = b.books[id]
+    const merged =
+      x === undefined ? y : y === undefined ? x : mergeEntries(x, y)
+    if (merged !== undefined) {
+      books[id] = merged
+    }
+  }
+  return { v: 1, books }
+}
+
+const sortedObject = <A>(record: Record<string, A>): [string, A][] =>
+  Object.entries(record).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+
+// Every field in one order, whatever the order its object was made in
+const canonical = (snapshot: Snapshot): string =>
+  JSON.stringify(
+    sortedObject(snapshot.books).map(([id, entry]) => [
+      id,
+      entry.title,
+      entry.author,
+      entry.addedAt,
+      entry.chapters,
+      [entry.position.chapter, entry.position.progress, entry.position.at],
+      sortedObject(entry.read),
+    ]),
+  )
+
+// The same snapshot, whatever the order of its keys: whether a merge
+// changed anything worth sending
+export const sameSnapshot = (a: Snapshot, b: Snapshot): boolean =>
+  canonical(a) === canonical(b)
+
+// A book as a merged snapshot has it. A book of this device that the
+// snapshot does not have (a join with Replace) starts again
+const bookOf = (id: string, entry: BookEntry, kept: Book | undefined): Book => {
+  const read = Object.entries(entry.read)
+  return {
+    id,
+    title: entry.title,
+    author: entry.author,
+    addedAt: kept?.addedAt ?? entry.addedAt,
+    // Counted here from the file itself when it was read here
+    chapters: kept?.chapters ?? entry.chapters,
+    position: entry.position,
+    read: read
+      .filter(([, [mark]]) => mark === 1)
+      .map(([chapter]) => Number(chapter))
+      .sort((x, y) => x - y),
+    marks: Object.fromEntries(
+      read
+        .filter(([, [, at]]) => at > 0)
+        .map(([chapter, [, at]]) => [chapter, at]),
+    ),
+  }
+}
+
+// The books of this device once a merged snapshot is taken: each synced
+// book as the snapshot has it, a synced book only here started again (a
+// join with Replace), the books of the library folders left as they are
+export const booksOf = (snapshot: Snapshot, books: Book[]): Book[] => {
+  const kept = new Map(books.map((book) => [book.id, book]))
+  const synced = Object.entries(snapshot.books).map(([id, entry]) =>
+    bookOf(id, entry, kept.get(id)),
+  )
+  const others = books
+    .filter((book) => !(book.id in snapshot.books))
+    .map((book) =>
+      isSyncedId(book.id)
+        ? { ...book, position: START, read: [], marks: {} }
+        : book,
+    )
+  return [...others, ...synced]
+}

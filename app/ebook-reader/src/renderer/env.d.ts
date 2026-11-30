@@ -13,4 +13,8 @@ declare global {
   const __APP_VERSION__: string
   const __APP_COMMIT__: string | null
   const __BUILD_DATE__: string
+  interface ImportMetaEnv {
+    // The routes of the sync server, `<origin>/sync` (`vite.config.ts`)
+    readonly VITE_SYNC_URL: string
+  }
 }

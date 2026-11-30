@@ -114,6 +114,9 @@ importers:
       jsdom:
         specifier: ^26.0.0
         version: 26.1.0
+      rss-reader-worker:
+        specifier: workspace:*
+        version: link:../rss-reader-worker
       tailwind-scrollbar:
         specifier: ^4.0.2
         version: 4.0.2(react@19.3.1)(tailwindcss@4.3.5)
