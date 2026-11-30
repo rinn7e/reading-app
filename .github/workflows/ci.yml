@@ -1,4 +1,5 @@
-# Checks every package of the workspace on each push and pull request
+# Checks every package of the workspace on each push and pull request, and
+# the Rust side of the ebook reader
 name: CI
 
 on:
@@ -22,3 +23,21 @@ jobs:
       - run: pnpm run format:check
       - run: pnpm test
       - run: pnpm run build
+
+  # The Rust side of the ebook reader (Tauri), on macOS like the app it builds
+  ebook-reader-rust:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: app/ebook-reader/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/ebook-reader/src-tauri
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
