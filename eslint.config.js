@@ -10,7 +10,7 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config([
-  globalIgnores(['**/dist', '.claude', '**/.wrangler']),
+  globalIgnores(['**/dist', '**/out', '.claude', '**/.wrangler']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

@@ -38,3 +38,29 @@ describe('showing the content of an article', () => {
     expect(clean).toContain('href="mailto:a@b.example"')
   })
 })
+
+describe('the chapter of a book', () => {
+  const base = 'https://book.invalid/OEBPS/c1.xhtml'
+
+  it('keeps its images from the book and the anchors of its contents', () => {
+    const clean = sanitizeHtml(
+      '<h2 id="part-2">Part 2</h2><img src="blob:file:///abc">',
+      base,
+      { book: true },
+    )
+    expect(clean).toContain('id="user-content-part-2"')
+    expect(clean).toContain('src="blob:file:///abc"')
+  })
+
+  it('resolves its links to other chapters inside the book', () => {
+    expect(
+      sanitizeHtml('<a href="c2.xhtml#x">next</a>', base, { book: true }),
+    ).toContain('href="https://book.invalid/OEBPS/c2.xhtml#x"')
+  })
+
+  it('stays as strict as ever for a feed', () => {
+    const clean = sanitizeHtml('<h2 id="a">A</h2><img src="blob:x">', base)
+    expect(clean).not.toContain('id=')
+    expect(clean).not.toContain('blob:')
+  })
+})

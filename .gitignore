@@ -3,6 +3,8 @@ node_modules/
 
 # Production builds
 dist/
+# The build of the ebook reader (electron-vite)
+out/
 
 # Logs and caches
 *.log

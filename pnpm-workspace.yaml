@@ -2,8 +2,11 @@
 packages:
   - 'app/*'
   - 'package/*'
-# The install scripts of the tools of wrangler (the Worker deploy), which
-# check their binary for the platform
+# Install scripts that may run: the binaries of the tools of wrangler (the
+# Worker deploy) and of Electron (the ebook reader). The Windows installer
+# of electron-builder is not needed to build for macOS
 allowBuilds:
   esbuild: true
   workerd: true
+  electron: true
+  electron-winstaller: false

@@ -1,0 +1,15 @@
+# Packages the reader as a macOS app: pnpm run package
+appId: technology.rinn7e.ebook-reader
+productName: Ebook Reader
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+mac:
+  target: dir
+  category: public.app-category.books
+  # Built to run on this Mac only: Electron's own ad hoc signature is enough
+  # to run it here
+  identity: null

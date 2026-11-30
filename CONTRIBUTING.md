@@ -8,7 +8,7 @@ A pnpm workspace: apps that deploy on their own in `app/`, packages they share i
 app/
   rss-reader-web/          the RSS reader, a web app (Vite, React, react-tea-cup)
   rss-reader-worker/       its feed proxy and sync server, a Cloudflare Worker
-  ebook-reader/            the ebook reader, a desktop app (planned, empty)
+  ebook-reader/            the ebook reader, a desktop app (Electron)
   reader-mode-extension/   the reader mode browser extension (planned, empty)
   landing-page/            the landing page of reader.rinn7e.com (static files)
 package/                   shared packages

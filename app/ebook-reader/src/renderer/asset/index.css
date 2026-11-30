@@ -1,0 +1,17 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+
+@import 'tailwindcss';
+/* The shared reader is a package: its classes are found in its source */
+@source '../../../../../package/reader-ui/src';
+
+/* `pseudoelements`: style the bar with `::-webkit-scrollbar` only, so
+   Chromium does not draw its full-size bar */
+@plugin 'tailwind-scrollbar' {
+  nocompatible: true;
+  preferredstrategy: pseudoelements;
+}
+
+@import 'reader-ui/reader.css';

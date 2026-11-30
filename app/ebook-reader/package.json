@@ -1,0 +1,44 @@
+{
+  "name": "ebook-reader",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The ebook reader: a desktop app that reads your EPUB books in the shared reader.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "pnpm run check && electron-vite build",
+    "start": "electron-vite preview",
+    "package": "pnpm run build && electron-builder --mac",
+    "check": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tabler/icons-react": "^3.35.0",
+    "clsx": "^2.1.1",
+    "fflate": "^0.8.2",
+    "fp-ts": "^2.16.0",
+    "io-ts": "^2.2.21",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-tea-cup": "5.1.3",
+    "reader-ui": "workspace:*",
+    "tea-cup-fp": "1.1.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.18",
+    "@types/node": "^24.19.0",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^6.0.2",
+    "electron": "^45.2.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "jsdom": "^26.0.0",
+    "tailwind-scrollbar": "^4.0.2",
+    "tailwindcss": "^4.1.18",
+    "vite": "^8.3.3"
+  }
+}

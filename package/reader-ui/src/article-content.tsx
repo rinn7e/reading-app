@@ -4,7 +4,7 @@
  */
 import { memo, useMemo } from 'react'
 
-import { sanitizeHtml } from './html/sanitize'
+import { type SanitizeOptions, sanitizeHtml } from './html/sanitize'
 import { breakSentences } from './html/sentences'
 
 // The content of an article, sanitized once for each article (`sanitizeHtml`
@@ -15,15 +15,18 @@ export const ArticleContentMemo = memo(
     html,
     base,
     sentenceLines,
+    options,
   }: {
     html: string
     base: string
     sentenceLines: boolean
+    options?: SanitizeOptions
   }) => {
+    const book = options?.book === true
     const clean = useMemo(() => {
-      const safe = sanitizeHtml(html, base)
+      const safe = sanitizeHtml(html, base, { book })
       return sentenceLines ? breakSentences(safe) : safe
-    }, [html, base, sentenceLines])
+    }, [html, base, sentenceLines, book])
     return (
       <div
         className={

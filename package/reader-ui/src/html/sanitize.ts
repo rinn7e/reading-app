@@ -9,13 +9,26 @@ import DOMPurify from 'dompurify'
 // code and tables, and drops scripts, styles, frames, forms and every event
 // handler. Links and images are made absolute from the address of the
 // article (`base`), links open in a new tab with no opener, and only http,
-// https and mailto addresses stay
+// https and mailto addresses stay. A book (`book`) also keeps its images
+// as `blob:` addresses, made by the app from the bytes of the book, and the
+// ids its table of contents points at, prefixed (`user-content-`) so they
+// cannot clash with the page
 
 const SAFE_URL = /^(https?:|mailto:)/i
 
-let currentBase = 'https://invalid/'
+export interface SanitizeOptions {
+  book?: boolean
+}
 
-const absolute = (raw: string): string | null => {
+let currentBase = 'https://invalid/'
+let currentOptions: SanitizeOptions = {}
+
+const absolute = (raw: string, attribute: 'href' | 'src'): string | null => {
+  if (currentOptions.book === true && attribute === 'src') {
+    if (raw.startsWith('blob:')) {
+      return raw
+    }
+  }
   try {
     const url = new URL(raw, currentBase)
     return SAFE_URL.test(url.protocol) ? url.href : null
@@ -28,7 +41,7 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   for (const attribute of ['href', 'src'] as const) {
     const raw = node.getAttribute(attribute)
     if (raw !== null) {
-      const url = absolute(raw)
+      const url = absolute(raw, attribute)
       if (url === null) {
         node.removeAttribute(attribute)
       } else {
@@ -46,9 +59,23 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 })
 
-export const sanitizeHtml = (html: string, base: string): string => {
+export const sanitizeHtml = (
+  html: string,
+  base: string,
+  options: SanitizeOptions = {},
+): string => {
   currentBase = base
+  currentOptions = options
   return DOMPurify.sanitize(html, {
+    ...(options.book === true
+      ? {
+          SANITIZE_NAMED_PROPS: true,
+          // The schemes DOMPurify lets through, and `blob:`; the hook above
+          // keeps it on images only
+          ALLOWED_URI_REGEXP:
+            /^(?:(?:https?|mailto|blob):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
+        }
+      : {}),
     FORBID_TAGS: [
       'style',
       'form',
@@ -62,6 +89,11 @@ export const sanitizeHtml = (html: string, base: string): string => {
       'svg',
       'math',
     ],
-    FORBID_ATTR: ['style', 'srcset', 'class', 'id'],
+    FORBID_ATTR: [
+      'style',
+      'srcset',
+      'class',
+      ...(options.book === true ? [] : ['id']),
+    ],
   })
 }
