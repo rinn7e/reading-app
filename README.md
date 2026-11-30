@@ -14,12 +14,19 @@ Every reading app has its own reader, its own settings and its own place where y
 
 ## Apps
 
-| App                                         | What it does                    | State                                    |
-| :------------------------------------------ | :------------------------------ | :--------------------------------------- |
-| [RSS Reader](app/rss-reader-web/)           | Read your feeds in the browser  | [Try it](https://reader.rinn7e.com/rss/) |
-| [RSS Reader Worker](app/rss-reader-worker/) | Its feed proxy and sync server  | Live at `reader-api.rinn7e.com`          |
-| [Ebook Reader](app/ebook-reader/)           | Read EPUB books on your desktop | In development, run from source          |
-| Reader Mode (`app/reader-mode-extension/`)  | Open any web page in the reader | Planned                                  |
+| App                                        | What it does                    | State                                    |
+| :----------------------------------------- | :------------------------------ | :--------------------------------------- |
+| [RSS Reader](app/rss-reader-web/)          | Read your feeds in the browser  | [Try it](https://reader.rinn7e.com/rss/) |
+| [Ebook Reader](app/ebook-reader/)          | Read EPUB books on your desktop | In development, run from source          |
+| Reader Mode (`app/reader-mode-extension/`) | Open any web page in the reader | Planned                                  |
+
+### Supporting Services
+
+Services that run behind an app, which you never open yourself.
+
+| Service                                     | Supports   | What it does                                                         | State                           |
+| :------------------------------------------ | :--------- | :------------------------------------------------------------------- | :------------------------------ |
+| [RSS Reader Worker](app/rss-reader-worker/) | RSS Reader | Reads the feeds that block other sites, and keeps the encrypted sync | Live at `reader-api.rinn7e.com` |
 
 ## Screenshots
 
