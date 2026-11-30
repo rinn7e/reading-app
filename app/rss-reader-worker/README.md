@@ -26,7 +26,11 @@ While developing, the dev server of the reader runs the same sync handler (`src/
 
 From this folder:
 
-1. Create the sync database: `pnpm dlx wrangler d1 create rss-reader-sync`, put its id in the `[[d1_databases]]` part of `wrangler.toml` (and uncomment it), then create its table with `pnpm dlx wrangler d1 execute rss-reader-sync --remote --file schema.sql`. Without it the proxy still works, and sync answers that it is not set up.
-2. Deploy with `pnpm run deploy`, with the sites of the reader in `ALLOWED_ORIGINS` (`wrangler.toml`).
-3. Add a rate limiting rule for the Worker in the Cloudflare dashboard.
+The Worker runs at `https://reader-api.rinn7e.com`, a custom domain in the zone of `rinn7e.com` (`wrangler.toml`). To deploy a change, log in once with `pnpm dlx wrangler login`, then run `pnpm run deploy`.
+
+To set it up on another account:
+
+1. Create the sync database: `pnpm dlx wrangler d1 create rss-reader-sync`, put its id in the `[[d1_databases]]` part of `wrangler.toml`, then create its table with `pnpm dlx wrangler d1 execute rss-reader-sync --remote --file schema.sql`. Without it the proxy still works, and sync answers that it is not set up.
+2. Set `routes` in `wrangler.toml` to a domain of your own, and the sites of the reader in `ALLOWED_ORIGINS`, then deploy with `pnpm run deploy`.
+3. Add a rate limiting rule for that domain in the Cloudflare dashboard.
 4. Build the reader with the address of the Worker in `VITE_PROXY_URL` (see its [environment variables](../rss-reader-web/README.md#environment-variables)).

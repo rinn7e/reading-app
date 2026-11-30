@@ -1,19 +1,23 @@
 # The feed proxy and sync server of the reader, a Cloudflare Worker (free
-# plan). Deploy from this folder with `pnpm run deploy` (`wrangler deploy`),
-# then build the reader with `VITE_PROXY_URL=https://<name>.<account>.workers.dev`
+# plan). Deploy from this folder with `pnpm run deploy` (`wrangler deploy`).
+# The reader is built with `VITE_PROXY_URL=https://reader-api.rinn7e.com`
 # (sync then goes to `<that>/sync`)
 name = "rss-reader-proxy"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
 
+# Served only on its own address in the zone of `rinn7e.com`, where the rate
+# limiting rule of the zone covers it; no `workers.dev` address around it
+workers_dev = false
+routes = [{ pattern = "reader-api.rinn7e.com", custom_domain = true }]
+
 [vars]
 # The sites of the reader allowed to use the proxy, comma separated
 ALLOWED_ORIGINS = "https://reader.rinn7e.com,http://localhost:5310"
 
-# The sync boxes. Create the database once with
-# `pnpm dlx wrangler d1 create rss-reader-sync`, put its id below, then
-# create its table (`schema.sql`). Until then sync answers 503
-# [[d1_databases]]
-# binding = "SYNC_DB"
-# database_name = "rss-reader-sync"
-# database_id = "<the id that wrangler d1 create prints>"
+# The sync boxes, created with `pnpm dlx wrangler d1 create rss-reader-sync`,
+# their table with `schema.sql`. Without it sync answers 503
+[[d1_databases]]
+binding = "SYNC_DB"
+database_name = "rss-reader-sync"
+database_id = "7120a0dc-0a29-4f43-a577-38674afd25c3"

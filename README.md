@@ -17,7 +17,7 @@ Every reading app has its own reader, its own settings and its own place where y
 | App                                         | What it does                    | State                                    |
 | :------------------------------------------ | :------------------------------ | :--------------------------------------- |
 | [RSS Reader](app/rss-reader-web/)           | Read your feeds in the browser  | [Try it](https://reader.rinn7e.com/rss/) |
-| [RSS Reader Worker](app/rss-reader-worker/) | Its feed proxy and sync server  | Ready, not deployed                      |
+| [RSS Reader Worker](app/rss-reader-worker/) | Its feed proxy and sync server  | Live at `reader-api.rinn7e.com`          |
 | Ebook Reader (`app/ebook-reader/`)          | Read books on your desktop      | Planned                                  |
 | Reader Mode (`app/reader-mode-extension/`)  | Open any web page in the reader | Planned                                  |
 
