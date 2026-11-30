@@ -25,6 +25,12 @@ Every reading app has its own reader, its own settings and its own place where y
 | Ebook Reader (`app/ebook-reader/`)          | Read books on your desktop      | Planned             |
 | Reader Mode (`app/reader-mode-extension/`)  | Open any web page in the reader | Planned             |
 
+## Screenshot
+
+The RSS Reader, with its feeds, articles and reader side by side:
+
+![RSS Reader screenshot](app/rss-reader-web/doc/images/readme-screenshot.png)
+
 ---
 
 ## Development
