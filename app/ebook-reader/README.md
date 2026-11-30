@@ -30,7 +30,7 @@ The books of a library folder, the reader and the table of contents side by side
 - **Read Your Way**: The Aa button sets the size of the text, the space between lines, the width of the column, its position, a sans or serif font, and one sentence per line.
 - **Your Layout**: Show, hide, move and resize the panels (books, reader, table of contents), lock them in place, or focus on the reader with the others floating over it.
 - **Customize**: Plain, Solarized or One, each light, dark or following your system, and the font size of the app.
-- **Safe With Any Book**: A book is HTML written by anyone, so it shows only through DOMPurify (no scripts, styles or frames), in a sandboxed window.
+- **Safe With Any Book**: A book is HTML written by anyone, so it shows only through DOMPurify (no scripts, styles or frames), in a window that can call only the few commands the app allows it.
 
 ### From Apple Books
 
@@ -42,24 +42,31 @@ Removing a book moves its file to the Trash, where you can take it back from; in
 
 ## Development
 
-Built with **Electron**, **React**, **Vite** (electron-vite), **TypeScript**, **Tailwind CSS**, **react-tea-cup**, **fp-ts** and **io-ts**, on the shared reader of [`package/reader-ui`](../../package/reader-ui/). See [CONTRIBUTING.md](../../CONTRIBUTING.md) for the checks to run before opening a pull request.
+Built with **Tauri 2** (Rust), **React**, **Vite**, **TypeScript**, **Tailwind CSS**, **react-tea-cup**, **fp-ts** and **io-ts**, on the shared reader of [`package/reader-ui`](../../package/reader-ui/). See [CONTRIBUTING.md](../../CONTRIBUTING.md) for the checks to run before opening a pull request.
 
 ### Build from Source
 
-You need [Node.js](https://nodejs.org/) 24+ and [pnpm](https://pnpm.io/). From the root of the repository:
+You need [Node.js](https://nodejs.org/) 24+, [pnpm](https://pnpm.io/), [Rust](https://www.rust-lang.org/tools/install) (stable, through rustup) and, on macOS, the Xcode command line tools (`xcode-select --install`; Xcode 26 to compile the Icon Composer icon, otherwise the app keeps `icon.icns`). From the root of the repository:
 
 ```bash
 pnpm install
 pnpm --filter ebook-reader dev
 ```
 
-| Command            | Output                                                                    |
-| :----------------- | :------------------------------------------------------------------------ |
-| `pnpm dev`         | The app with hot reload (run in this folder).                             |
-| `pnpm run build`   | The app built into `out/`.                                                |
-| `pnpm run package` | A macOS app in `dist/`, for this Mac (signed ad hoc, not for other Macs). |
-| `pnpm test`        | The tests of the EPUB reader, the library folders and the update.         |
+| Command            | Output                                                                                 |
+| :----------------- | :------------------------------------------------------------------------------------- |
+| `pnpm dev`         | The app with hot reload (run in this folder); the first run compiles the Rust side.    |
+| `pnpm run build`   | The window built into `out/` (the type check, then Vite).                              |
+| `pnpm run package` | A macOS app in `src-tauri/target/release/bundle/macos/`, for this Mac (not signed).    |
+| `pnpm test`        | The tests of the EPUB reader, the URL, the update, the drop and the calls to the app.  |
+| `cargo test`       | The tests of the library folders, the ids, the copy and the settings (in `src-tauri`). |
+
+The dev server listens on port 5180; set `EBOOK_READER_PORT` to use another one (another checkout already on it). To try the app with sample books and leave your own library alone, point a debug build at another data folder, and write its `library.json` first with your sample folder (`{"folders": ["/tmp/ebook-books"], "addTo": "/tmp/ebook-books"}`): a folder with none starts with `~/Books`. The localStorage of the window is kept apart too (macOS 14 and later).
+
+```bash
+EBOOK_READER_DATA_DIR=/tmp/ebook-try pnpm dev
+```
 
 ### How It Works
 
-The main process (`src/main/library.ts`) keeps the library folders (`library.json` of the data folder of the app) and reads the books in them where they are. Each book is named by an id made from its path, and the main process keeps the path of each id from the last scan, so the window can never name a path of its own. The window (`src/renderer/`) reads a book itself: an EPUB is a zip, read with fflate, whose package file lists its chapters and whose table of contents is a nav page (EPUB 3) or an NCX file (EPUB 2). Each chapter goes through the sanitizer of the shared reader in its book mode, which keeps the images of the book (as `blob:` addresses of their bytes) and the anchors of its table of contents. What was read from each book (its title and author) and the place reached in it are kept in localStorage by its id (`ebook-reader:library:v1`), with the storage migration of the shared reader. The URL of the window follows where the reader is, as in the RSS Reader (`src/renderer/url.ts`): `?book=<id>&chapter=<n>`, then `&at=<progress>` for how far down the chapter, or `#<id>` for a place a link or the table of contents went to. It is read from the model after every step, never stored: following a link, picking a chapter or opening a book adds an entry to the history, and the rest (a scroll, once it stops) corrects the entry shown. On start and on back or forward the window goes to the place of its URL, and a book that is no longer in the library shows the library.
+The app (`src-tauri/`, Rust) keeps the library folders (`library.json` of the data folder of the app) and reads the books in them where they are. Each book is named by an id made from its path, and the app keeps the path of each id from the last scan, so the window can never name a path of its own. The window reaches the app only through a few commands (`src/renderer/books.ts`), each allowed in `src-tauri/capabilities/default.json`; a book dropped on the window is read by the page and sent as its bytes (a book kept as a folder zipped into one file first), never its path, and links of a book never open inside the window. The window (`src/renderer/`) reads a book itself: an EPUB is a zip, read with fflate, whose package file lists its chapters and whose table of contents is a nav page (EPUB 3) or an NCX file (EPUB 2). Each chapter goes through the sanitizer of the shared reader in its book mode, which keeps the images of the book (as `blob:` addresses of their bytes) and the anchors of its table of contents. What was read from each book (its title and author) and the place reached in it are kept in localStorage by its id (`ebook-reader:library:v1`), with the storage migration of the shared reader. The URL of the window follows where the reader is, as in the RSS Reader (`src/renderer/url.ts`): `?book=<id>&chapter=<n>`, then `&at=<progress>` for how far down the chapter, or `#<id>` for a place a link or the table of contents went to. It is read from the model after every step, never stored: following a link, picking a chapter or opening a book adds an entry to the history, and the rest (a scroll, once it stops) corrects the entry shown. On start, on Reload (Command R) and on back or forward the window goes to the place of its URL, and a book that is no longer in the library shows the library.

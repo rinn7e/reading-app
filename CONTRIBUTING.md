@@ -8,7 +8,7 @@ A pnpm workspace: apps that deploy on their own in `app/`, packages they share i
 app/
   rss-reader-web/          the RSS reader, a web app (Vite, React, react-tea-cup)
   rss-reader-worker/       its feed proxy and sync server, a Cloudflare Worker
-  ebook-reader/            the ebook reader, a desktop app (Electron)
+  ebook-reader/            the ebook reader, a desktop app (Tauri)
   reader-mode-extension/   the reader mode browser extension (planned, empty)
   landing-page/            the landing page of reader.rinn7e.com (static files)
 package/                   shared packages
@@ -26,6 +26,14 @@ pnpm run check
 pnpm run lint
 pnpm run format:check
 pnpm test
+```
+
+The ebook reader has a Rust side too (`app/ebook-reader/src-tauri`), which needs [Rust](https://www.rust-lang.org/tools/install) (stable, through rustup) and, on macOS, the Xcode command line tools. From that folder (CI runs them on macOS):
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
 ## Picking up an issue
