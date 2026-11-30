@@ -36,7 +36,13 @@ const devSync = (): Plugin => ({
   name: 'dev-sync',
   configureServer(server) {
     const store = memoryStore()
-    server.middlewares.use('/sync', async (req, res) => {
+    server.middlewares.use('/sync', async (req, res, next) => {
+      // Only the address of a box: the modules of the window under
+      // `src/renderer/sync/` are served from `/sync/` too
+      if (!/^\/[0-9a-f]{64}(\?.*)?$/.test(req.url ?? '')) {
+        next()
+        return
+      }
       const chunks: Buffer[] = []
       for await (const chunk of req) {
         chunks.push(chunk as Buffer)
