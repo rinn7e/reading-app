@@ -80,7 +80,44 @@ button:disabled {
 /* One sentence per line: each sentence of a paragraph behind a dot that
    hangs in the margin, so a long sentence wraps under its own words; a
    paragraph gets a wide gap, so a new paragraph stays plain to see */
-.article-content.sentence-lines > * + * {
+.article-content.sentence-lines > * + *,
+.article-content.sentence-lines
+  :is(
+    p,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    ul,
+    ol,
+    blockquote,
+    pre,
+    figure,
+    table,
+    hr,
+    div,
+    section
+  )
+  + :is(
+    p,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    ul,
+    ol,
+    blockquote,
+    pre,
+    figure,
+    table,
+    hr,
+    div,
+    section
+  ) {
   margin-top: 2.25em;
 }
 
@@ -109,7 +146,46 @@ button:disabled {
     'Times New Roman', serif;
 }
 
-.article-content > * + * {
+/* A gap between blocks that follow each other, also inside the wrappers a
+   book puts its text in (the `div`s of most EPUB chapters) */
+.article-content > * + *,
+.article-content
+  :is(
+    p,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    ul,
+    ol,
+    blockquote,
+    pre,
+    figure,
+    table,
+    hr,
+    div,
+    section
+  )
+  + :is(
+    p,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    ul,
+    ol,
+    blockquote,
+    pre,
+    figure,
+    table,
+    hr,
+    div,
+    section
+  ) {
   margin-top: 1em;
 }
 
