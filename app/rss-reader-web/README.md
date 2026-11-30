@@ -15,6 +15,10 @@
 
 Most RSS readers want an account, a subscription, or a server of theirs holding your feeds. This one runs entirely in your browser: your feeds and what you have read stay on your device, and an optional sync between your devices is encrypted before it leaves, so nobody else can read it. The reader itself is built for long reading: panels you arrange, text you size and place, and one sentence per line if it helps you follow.
 
+## Try It
+
+Open [rinn7e.com/reading-app](https://rinn7e.com/reading-app/) in your browser: there is nothing to install. Until its [Worker](../rss-reader-worker/) is deployed, the published site reads only the feeds that allow other sites (no proxy) and has no sync.
+
 ## Screenshot
 
 ![RSS Reader screenshot](doc/images/readme-screenshot.png)
@@ -47,15 +51,15 @@ pnpm install
 pnpm dev
 ```
 
-| Command          | Output                                                                                                                        |
-| :--------------- | :---------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`       | Vite dev server, which also plays the feed proxy (`/proxy?url=`) and the sync server (`/sync/`), so everything works locally. |
-| `pnpm run build` | The site in `app/rss-reader-web/dist/`, with relative paths so it works under any path, such as a GitHub Pages subpath.       |
-| `pnpm test`      | The tests of every package.                                                                                                   |
+| Command          | Output                                                                                                                                                                      |
+| :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`       | Vite dev server, which also plays the feed proxy (`/proxy?url=`) and the sync server (`/sync/`), so everything works locally.                                               |
+| `pnpm run build` | The site in `app/rss-reader-web/dist/`, with relative paths so it works under any path. Each push to `master` publishes it on GitHub Pages (`.github/workflows/pages.yml`). |
+| `pnpm test`      | The tests of every package.                                                                                                                                                 |
 
 ### Environment Variables
 
-Set at build time, so the published site finds the deployed [Worker](../rss-reader-worker/).
+Set at build time, so the published site finds the deployed [Worker](../rss-reader-worker/). The Pages workflow takes `VITE_PROXY_URL` from the repository variable of the same name.
 
 | Variable         | Description                                                       | Default                             |
 | :--------------- | :---------------------------------------------------------------- | :---------------------------------- |
