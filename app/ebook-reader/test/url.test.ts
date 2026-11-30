@@ -85,6 +85,8 @@ describe('the URL of a place', () => {
           author: null,
           addedAt: 0,
           position: { chapter: 4, progress: 0.5 },
+          read: [],
+          chapters: [0, 1, 2, 3, 4],
         },
       ]),
       opening: { _tag: 'Wanted' as const, id: 'a', at: null },

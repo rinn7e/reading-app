@@ -129,7 +129,7 @@ export type UrlWrite =
 // gets an entry in the history, so back returns to the place before. Any
 // other step that changes the place (a book opened once read, a scroll, a
 // book moved to the Trash) only corrects the entry shown
-const MOVES: Msg['_tag'][] = ['OpenBook', 'ShowChapter', 'GoTo']
+const MOVES: Msg['_tag'][] = ['OpenBook', 'ShowChapter', 'NextChapter', 'GoTo']
 
 // The write after a step, from the place before and after it
 export const urlWriteOf = (
