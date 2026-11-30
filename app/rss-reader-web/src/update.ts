@@ -28,6 +28,15 @@ import {
   readingUpdate,
 } from 'reader-ui/reading/reading'
 import {
+  type RunStep,
+  SYNC_DELAY_MS,
+  finishRun,
+  isTickDue,
+  pushedRun,
+  runErrorText,
+  startRun,
+} from 'reader-ui/sync/run'
+import {
   DEFAULT_THEME,
   type ThemeModel,
   loadTheme,
@@ -66,12 +75,10 @@ import {
   snapshotOf,
 } from './sync/snapshot'
 import {
+  SYNC_ENV,
   type SyncModel,
   type SyncMsg,
   initSync,
-  isSyncQueued,
-  isSyncing,
-  lastSyncedAt,
   syncUpdate,
 } from './sync/sync'
 import {
@@ -104,13 +111,8 @@ import { fetchWorkerVersion } from './version'
 export const STALE_MS = 15 * 60 * 1000
 // The articles kept per feed, the newest; older ones are dropped
 export const MAX_ARTICLES_PER_FEED = 200
-// A sync starts this long after the last change, so a burst of changes
-// (reading one article after another) makes one sync
-export const SYNC_DELAY_MS = 15 * 1000
-// Now and then, and when the page comes back, a sync brings the changes of
-// the other devices, unless one ran this recently
-export const SYNC_EVERY_MS = 5 * 60 * 1000
-export const SYNC_FRESH_MS = 60 * 1000
+// When a sync runs: shared with the ebook reader (`reader-ui/sync/run`)
+export { SYNC_DELAY_MS, SYNC_EVERY_MS, SYNC_FRESH_MS } from 'reader-ui/sync/run'
 
 export const modelWith = (
   layout: LayoutModel<NormalPanel>,
@@ -643,16 +645,19 @@ const syncSoon = ([model, cmd]: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] => {
   ]
 }
 
-// Starts a sync, or asks for one more after the one running
-const startSync = (model: Model): [Model, Cmd<Msg>] => {
-  if (model.sync._tag !== 'KeyOn' || model.load._tag !== 'Ready') {
-    return [model, Cmd.none()]
-  }
-  if (isSyncing(model.sync)) {
-    return [syncStep(model, { _tag: 'SyncQueued' }), Cmd.none()]
-  }
-  return [syncStep(model, { _tag: 'SyncStarted' }), pullCmd(model.sync.key)]
-}
+// A step of the sync run (`reader-ui/sync/run`) made true: its sync model,
+// and the pull it asks for
+const runStep = (model: Model, step: RunStep): [Model, Cmd<Msg>] => [
+  { ...model, sync: step.sync },
+  step.pull === null ? Cmd.none() : pullCmd(step.pull),
+]
+
+// Starts a sync, or asks for one more after the one running, once the
+// library is read
+const startSync = (model: Model): [Model, Cmd<Msg>] =>
+  model.load._tag !== 'Ready'
+    ? [model, Cmd.none()]
+    : runStep(model, startRun(model.sync, SYNC_ENV))
 
 // The snapshot of this device
 export const localSnapshot = (
@@ -904,11 +909,8 @@ const menuGone = (
 }
 
 // A sync over: another one follows if something changed meanwhile
-const syncFinished = (model: Model, at: number): [Model, Cmd<Msg>] => {
-  const queued = isSyncQueued(model.sync)
-  const done = syncStep(model, { _tag: 'SyncSucceeded', at })
-  return queued ? startSync(done) : [done, Cmd.none()]
-}
+const syncFinished = (model: Model, at: number): [Model, Cmd<Msg>] =>
+  runStep(model, finishRun(model.sync, at, SYNC_ENV))
 
 export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
   switch (msg._tag) {
@@ -1483,13 +1485,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return msg.seq === model.syncSeq ? startSync(model) : [model, Cmd.none()]
     case 'SyncNow':
       return startSync(model)
-    case 'SyncTick': {
-      const syncedAt = lastSyncedAt(model.sync)
-      const fresh = syncedAt !== null && msg.at - syncedAt < SYNC_FRESH_MS
-      return fresh || isSyncing(model.sync)
-        ? [model, Cmd.none()]
-        : startSync(model)
-    }
+    case 'SyncTick':
+      return isTickDue(model.sync, msg.at)
+        ? startSync(model)
+        : [model, Cmd.none()]
     case 'SyncPulled': {
       if (model.sync._tag !== 'KeyOn') {
         return [model, Cmd.none()]
@@ -1554,13 +1553,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       })
     }
     case 'SyncPushed':
-      if (model.sync._tag !== 'KeyOn') {
-        return [model, Cmd.none()]
-      }
       // Another device wrote first: merge with what it wrote, and try again
-      return msg.pushed._tag === 'Conflict'
-        ? [model, pullCmd(model.sync.key)]
-        : syncFinished(model, msg.at)
+      return runStep(model, pushedRun(model.sync, msg.pushed, msg.at, SYNC_ENV))
     case 'SyncRunFailed':
       return [
         syncStep(model, { _tag: 'SyncFailed', error: msg.error }),
@@ -1709,7 +1703,7 @@ const pullCmd = (key: string): Cmd<Msg> =>
         (pulled) => ({ _tag: 'SyncPulled', pulled, at: Date.now() }),
         (error: unknown) => ({
           _tag: 'SyncRunFailed',
-          error: syncError(error),
+          error: runErrorText(error),
         }),
       ),
   )
@@ -1726,14 +1720,10 @@ const pushCmd = (
         (pushed) => ({ _tag: 'SyncPushed', pushed, at: Date.now() }),
         (error: unknown) => ({
           _tag: 'SyncRunFailed',
-          error: syncError(error),
+          error: runErrorText(error),
         }),
       ),
   )
-
-// A failed sync in words: a fetch that could not reach the server says so
-const syncError = (error: unknown): string =>
-  error instanceof TypeError ? 'Cannot reach the sync server' : errorText(error)
 
 const readOpmlCmd = (file: Blob): Cmd<Msg> =>
   Task.attempt(

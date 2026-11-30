@@ -2,8 +2,12 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
+import {
+  type SnapshotRead as SnapshotReadOf,
+  type SnapshotStep,
+  readSnapshotOf,
+} from 'reader-ui/sync/snapshot'
 
 import { type Feed, type FeedFolder, type Folder } from '../common/type/feed'
 
@@ -95,12 +99,8 @@ export const EMPTY_SNAPSHOT: Snapshot = {
 // with it; never edit a step that has shipped (`doc/storage-migration.md`)
 export const SNAPSHOT_VERSION = 3
 
-// One step of the format of the snapshot, from `to - 1` to `to`, on the
-// parsed JSON
-export interface SnapshotStep {
-  to: number
-  migrate: (snapshot: Record<string, unknown>) => Record<string, unknown>
-}
+export { type SnapshotStep } from 'reader-ui/sync/snapshot'
+export type SnapshotRead = SnapshotReadOf<Snapshot>
 
 // A box of format 2 as format 3: no folders, every feed in none, never
 // placed. A feed entry it cannot read is left for the decoder to refuse
@@ -133,48 +133,14 @@ export const SNAPSHOT_STEPS: SnapshotStep[] = [
   { to: 3, migrate: withNoFolders },
 ]
 
-export type SnapshotRead =
-  | { _tag: 'Read'; snapshot: Snapshot }
-  // Written by a newer release, which this one cannot read
-  | { _tag: 'Newer'; version: number }
-  | { _tag: 'Broken' }
-
 export const readSnapshot = (
   text: string,
   steps: SnapshotStep[] = SNAPSHOT_STEPS,
-): SnapshotRead => {
-  const target = steps[steps.length - 1]?.to ?? SNAPSHOT_VERSION
-  let raw: unknown
-  try {
-    raw = JSON.parse(text)
-  } catch {
-    return { _tag: 'Broken' }
-  }
-  if (typeof raw !== 'object' || raw === null || !('v' in raw)) {
-    return { _tag: 'Broken' }
-  }
-  const version = (raw as { v: unknown }).v
-  if (typeof version !== 'number' || !Number.isInteger(version)) {
-    return { _tag: 'Broken' }
-  }
-  if (version > target) {
-    return { _tag: 'Newer', version }
-  }
-  try {
-    const migrated = steps
-      .filter((step) => step.to > version)
-      .reduce(
-        (snapshot, step) => ({ ...step.migrate(snapshot), v: step.to }),
-        raw as Record<string, unknown>,
-      )
-    const decoded = SnapshotCodec.decode(migrated)
-    return isRight(decoded)
-      ? { _tag: 'Read', snapshot: decoded.right }
-      : { _tag: 'Broken' }
-  } catch {
-    return { _tag: 'Broken' }
-  }
-}
+): SnapshotRead =>
+  readSnapshotOf(
+    { codec: SnapshotCodec, version: SNAPSHOT_VERSION, steps },
+    text,
+  )
 
 // Marks and removals are forgotten after a while, so the snapshot does not
 // grow for ever: a device away longer than this may bring back a feed

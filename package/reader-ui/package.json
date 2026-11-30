@@ -23,7 +23,14 @@
     "./settings/view": "./src/settings/view.tsx",
     "./storage/schema": "./src/storage/schema.ts",
     "./storage/boot-screen": "./src/storage/boot-screen.tsx",
-    "./unread": "./src/unread.tsx"
+    "./unread": "./src/unread.tsx",
+    "./sync/words": "./src/sync/words.ts",
+    "./sync/crypto": "./src/sync/crypto.ts",
+    "./sync/snapshot": "./src/sync/snapshot.ts",
+    "./sync/remote": "./src/sync/remote.ts",
+    "./sync/sync": "./src/sync/sync.ts",
+    "./sync/view": "./src/sync/view.tsx",
+    "./sync/run": "./src/sync/run.ts"
   },
   "scripts": {
     "check": "tsc --noEmit",
