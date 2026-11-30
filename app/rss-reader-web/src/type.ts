@@ -6,6 +6,7 @@ import { type LoadedFeed } from './common/feed/fetch'
 import { type Subscription } from './common/feed/opml'
 import { type Article, type Feed } from './common/type/feed'
 import { type LayoutModel, type LayoutMsg } from './layout/layout'
+import { type ProfileModel, type ProfileMsg } from './profile/profile'
 import { type Reading, type ReadingMsg } from './reading/reading'
 import { type Stored } from './storage/db'
 import { type Pulled, type Pushed } from './sync/remote'
@@ -82,6 +83,8 @@ export interface Model {
   sync: SyncModel
   // The colors of the page
   theme: ThemeModel
+  // The name and picture of this reader
+  profile: ProfileModel
   load: Load
   selection: Selection
   selectedArticle: SelectedArticle | null
@@ -113,6 +116,7 @@ export type Msg =
   | { _tag: 'Reading'; msg: ReadingMsg }
   | { _tag: 'Sync'; msg: SyncMsg }
   | { _tag: 'Theme'; msg: ThemeMsg }
+  | { _tag: 'Profile'; msg: ProfileMsg }
   // An article shown in the content panel: it is read
   | { _tag: 'SelectArticle'; id: string }
   // The whole article to the clipboard

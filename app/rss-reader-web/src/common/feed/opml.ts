@@ -45,11 +45,14 @@ const escapeXml = (text: string) =>
     .replace(/"/g, '&quot;')
 
 // An OPML file of the feeds, which any reader can import
-export const toOpml = (subscriptions: Subscription[]): string =>
+export const toOpml = (
+  subscriptions: Subscription[],
+  title = 'RSS Reader subscriptions',
+): string =>
   [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<opml version="2.0">',
-    '  <head><title>RSS Reader subscriptions</title></head>',
+    `  <head><title>${escapeXml(title)}</title></head>`,
     '  <body>',
     ...subscriptions.map(
       ({ url, title }) =>

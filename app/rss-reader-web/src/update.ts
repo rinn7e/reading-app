@@ -30,6 +30,14 @@ import {
   layoutUpdate,
 } from './layout/layout'
 import {
+  DEFAULT_PROFILE,
+  type ProfileModel,
+  displayName,
+  exportFileName,
+  loadProfile,
+  profileUpdate,
+} from './profile/profile'
+import {
   DEFAULT_READING,
   type Reading,
   initReading,
@@ -100,11 +108,13 @@ export const modelWith = (
   reading: Reading = DEFAULT_READING,
   sync: SyncModel = { _tag: 'Off', joinKey: '', joinError: null },
   theme: ThemeModel = DEFAULT_THEME,
+  profile: ProfileModel = DEFAULT_PROFILE,
 ): Model => ({
   layout,
   reading,
   sync,
   theme,
+  profile,
   load: { _tag: 'Loading' },
   selection: { _tag: 'All' },
   selectedArticle: null,
@@ -115,7 +125,13 @@ export const modelWith = (
 })
 
 export const init = (): [Model, Cmd<Msg>] => [
-  modelWith(initLayout(), initReading(), initSync(), loadTheme()),
+  modelWith(
+    initLayout(),
+    initReading(),
+    initSync(),
+    loadTheme(),
+    loadProfile(),
+  ),
   loadCmd(),
 ]
 
@@ -767,6 +783,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         cmd.map((themeMsg): Msg => ({ _tag: 'Theme', msg: themeMsg })),
       ]
     }
+    case 'Profile': {
+      const [profile, cmd] = profileUpdate(msg.msg, model.profile)
+      return [
+        { ...model, profile },
+        cmd.map((profileMsg): Msg => ({ _tag: 'Profile', msg: profileMsg })),
+      ]
+    }
     case 'Sync': {
       const [sync, cmd] = syncUpdate(msg.msg, model.sync)
       const childCmd = cmd.map((syncMsg): Msg => ({
@@ -889,7 +912,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         () => [{ ...model, notice: 'Your feeds are not read yet' }, Cmd.none()],
       )
     case 'ExportOpml':
-      return [model, exportCmd(libraryOf(model).feeds)]
+      return [model, exportCmd(libraryOf(model).feeds, model.profile)]
     case 'Failed':
       return [{ ...model, notice: msg.error }, Cmd.none()]
     case 'CloseNotice':
@@ -1173,16 +1196,21 @@ const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 // Downloads the feeds as an OPML file
-const exportCmd = (feeds: Feed[]): Cmd<Msg> =>
+const exportCmd = (feeds: Feed[], profile: ProfileModel): Cmd<Msg> =>
   Task.attempt(
     Task.fromLambda(() => {
       const blob = new Blob(
-        [toOpml(feeds.map(({ url, title }) => ({ url, title })))],
+        [
+          toOpml(
+            feeds.map(({ url, title }) => ({ url, title })),
+            `${displayName(profile)} feeds`,
+          ),
+        ],
         { type: 'text/x-opml' },
       )
       const link = document.createElement('a')
       link.href = URL.createObjectURL(blob)
-      link.download = 'rss-reader-subscriptions.opml'
+      link.download = exportFileName(profile)
       link.click()
       URL.revokeObjectURL(link.href)
     }),

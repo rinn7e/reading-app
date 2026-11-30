@@ -45,6 +45,7 @@ import {
   panelsView,
   topBarView,
 } from './layout/view'
+import { profileContentView } from './profile/view'
 import {
   FONT_SIZE,
   LINE_HEIGHT,
@@ -91,8 +92,8 @@ const PANEL_LABELS: Record<NormalPanel, PanelLabel> = {
 
 // The tabs of the settings dialog, in order
 const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
-  { tab: 'theme', label: 'Theme' },
   { tab: 'profile', label: 'Profile' },
+  { tab: 'theme', label: 'Theme' },
 ]
 
 const isSelected = (model: Model, selection: Selection) =>
@@ -865,9 +866,17 @@ const settingsSectionView = ({
   </section>
 )
 
-// What is yours and goes with you: your feeds as a file, and sync
+// What is yours and goes with you: who this reader is, your feeds as a
+// file, and sync
 const profileView = ({ model, dispatch }: Props) => (
   <div className='flex flex-col gap-6'>
+    {settingsSectionView({
+      title: 'Profile',
+      children: profileContentView({
+        model: model.profile,
+        dispatch: (msg) => dispatch({ _tag: 'Profile', msg }),
+      }),
+    })}
     {settingsSectionView({
       title: 'Import and export',
       children: transferView({ model, dispatch }),
@@ -1028,8 +1037,8 @@ const settingsTabView = ({
   }
 }
 
-// The settings of the app: the theme, and the profile (import and export,
-// and sync), a tab each
+// The settings of the app: the profile (who this reader is, import and
+// export, and sync) and the theme, a tab each
 const settingsDialogView = ({
   model,
   dispatch,
@@ -1116,11 +1125,11 @@ export const appView = ({ model, dispatch }: Props) => {
           <button
             type='button'
             aria-label='Settings'
-            title='Settings: theme, sync, import and export'
+            title='Settings: profile, import and export, sync, theme'
             onClick={() =>
               dispatch({
                 _tag: 'OpenDialog',
-                dialog: { _tag: 'Settings', tab: 'theme' },
+                dialog: { _tag: 'Settings', tab: 'profile' },
               })
             }
             className={clsx(
