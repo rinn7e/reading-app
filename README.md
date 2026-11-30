@@ -1,11 +1,7 @@
-<p align="center">
-  <img src="app/rss-reader-web/public/logo/variant-2.svg" alt="Reading App logo" width="128" height="128">
-</p>
-
 <h1 align="center">Reading App</h1>
 
 <p align="center">
-  A monorepo of apps for reading: RSS feeds, ebooks and any web page, in one calm reader.
+  A monorepo of apps for reading: RSS feeds, ebooks and any web page.
 </p>
 
 <p align="center">
