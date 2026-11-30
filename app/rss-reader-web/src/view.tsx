@@ -548,7 +548,7 @@ const articleView = ({ model }: { model: Model }) => {
           model.reading.font === 'serif' && 'reading-serif',
         )}
         style={{
-          '--reading-size': `${model.reading.fontSize * READING_BASE_PX}px`,
+          '--reading-size': `${model.reading.fontSize}px`,
           '--reading-leading': model.reading.lineHeight,
         }}
       >
@@ -738,7 +738,7 @@ const readingView = ({ model, dispatch }: Props) => {
     <div className='flex flex-col gap-3'>
       {stepperView({
         label: 'Text size',
-        value: `${Math.round(reading.fontSize * 100)}%`,
+        value: `${reading.fontSize}px`,
         onLess: () => send({ _tag: 'FontSizeBy', step: -1 }),
         onMore: () => send({ _tag: 'FontSizeBy', step: 1 }),
         canLess: canShrink(reading.fontSize, FONT_SIZE),

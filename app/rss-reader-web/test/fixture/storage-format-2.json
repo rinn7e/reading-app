@@ -1,0 +1,8 @@
+{
+  "rss-reader:layout:v1": "{\"order\":[\"feeds\",\"articles\",\"content\"],\"hidden\":[],\"widths\":{\"feeds\":16,\"articles\":26,\"content\":40},\"locked\":true}",
+  "rss-reader:profile:v1": "{\"name\":\"Personal\",\"seed\":1394592504,\"introduced\":true,\"changedAt\":1796009277713}",
+  "rss-reader:reading:v1": "{\"fontSize\":1.125,\"lineHeight\":1.7,\"width\":\"wide\",\"font\":\"serif\",\"sentenceLines\":true,\"position\":0.5,\"focusPosition\":0.5}",
+  "rss-reader:schema": "2",
+  "rss-reader:sync:v1": "{\"key\":\"makeshift-brim-device-handprint-glacier-defeat\"}",
+  "rss-reader:theme:v1": "{\"theme\":\"cream\",\"scheme\":\"auto\",\"fontSize\":17}"
+}

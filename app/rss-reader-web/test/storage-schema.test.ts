@@ -23,6 +23,7 @@ import {
 import { decodeSync } from '../src/sync/sync'
 import { decodeTheme } from '../src/theme/theme'
 import format1 from './fixture/storage-format-1.json'
+import format2 from './fixture/storage-format-2.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -203,9 +204,10 @@ describe('the stored data of format 1', () => {
       from: 1,
       to: CURRENT_SCHEMA_VERSION,
     })
-    // Format 2 changed the database only: every value is as it was
+    // Format 2 changed the database only, format 3 the text size of the
+    // reader: every other value is as it was
     for (const [key, value] of Object.entries(stored)) {
-      if (key !== SCHEMA_KEY) {
+      if (key !== SCHEMA_KEY && key !== 'rss-reader:reading:v1') {
         expect(storage.getItem(key)).toBe(value)
       }
     }
@@ -219,7 +221,7 @@ describe('the stored data of format 1', () => {
     )
     expect(
       decodeReading(storage.getItem('rss-reader:reading:v1')),
-    ).toMatchObject({ font: 'serif', width: 'wide' })
+    ).toMatchObject({ font: 'serif', width: 'wide', fontSize: 16 })
     expect(decodeProfile(storage.getItem('rss-reader:profile:v1'))).toEqual({
       name: 'Tidy Finch',
       seed: 1394592504,
@@ -227,5 +229,39 @@ describe('the stored data of format 1', () => {
       changedAt: 0,
     })
     expect(decodeSync(storage.getItem('rss-reader:sync:v1'))._tag).toBe('KeyOn')
+  })
+})
+
+describe('the stored data of format 2', () => {
+  const stored = format2 as Record<string, string>
+
+  it('gets the text size of the reader in pixels, nothing else changed', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage)).toEqual({
+      _tag: 'Migrated',
+      from: 2,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    // 1.125 of the base of 16 pixels
+    expect(
+      decodeReading(storage.getItem('rss-reader:reading:v1')),
+    ).toMatchObject({ fontSize: 18, font: 'serif', width: 'wide' })
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== SCHEMA_KEY && key !== 'rss-reader:reading:v1') {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+    expect(decodeTheme(storage.getItem('rss-reader:theme:v1')).fontSize).toBe(
+      17,
+    )
+  })
+
+  it('leaves reading settings it cannot read for the decoder', () => {
+    const storage = storageWith({
+      [SCHEMA_KEY]: '2',
+      'rss-reader:reading:v1': '{"fontSize":"big"}',
+    })
+    expect(prepareStorage(storage)._tag).toBe('Migrated')
+    expect(storage.getItem('rss-reader:reading:v1')).toBe('{"fontSize":"big"}')
   })
 })

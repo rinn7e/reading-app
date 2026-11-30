@@ -21,7 +21,7 @@ const step = (model: Reading, msg: ReadingMsg) => readingUpdate(msg, model)[0]
 describe('the settings of the reader', () => {
   it('make the text bigger and smaller by steps, within limits', () => {
     const bigger = step(DEFAULT_READING, { _tag: 'FontSizeBy', step: 1 })
-    expect(bigger.fontSize).toBe(1 + FONT_SIZE.step)
+    expect(bigger.fontSize).toBe(17)
     let model = DEFAULT_READING
     for (let i = 0; i < 40; i++) {
       model = step(model, { _tag: 'FontSizeBy', step: 1 })
@@ -87,7 +87,7 @@ describe('the settings of the reader', () => {
 
   it('come back as kept, and fall back for settings that cannot be read', () => {
     const kept = {
-      fontSize: 1.25,
+      fontSize: 20,
       lineHeight: 2,
       width: 'narrow',
       font: 'serif',
@@ -108,11 +108,12 @@ describe('the settings of the reader', () => {
       DEFAULT_READING,
     )
     expect(decodeReading(null)).toEqual(DEFAULT_READING)
-    // A new reader gets flowing text
+    // A new reader gets flowing text, in a serif
     expect(DEFAULT_READING.sentenceLines).toBe(false)
+    expect(DEFAULT_READING.font).toBe('serif')
     // A value out of its limits is brought back into them
     expect(
-      decodeReading(JSON.stringify({ ...kept, fontSize: 9 })).fontSize,
+      decodeReading(JSON.stringify({ ...kept, fontSize: 90 })).fontSize,
     ).toBe(FONT_SIZE.max)
   })
 })

@@ -65,7 +65,8 @@ Devices on different releases share the snapshot the Worker keeps, so it carries
 | App data format | Written by       | What changed                                                                                                            |
 | --------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | 1               | The first format | The first format (the database was at its own version 2).                                                               |
-| 2               | v0.1.0 and later | The database joins the app data format, which takes its version, 2; nothing changes in localStorage or in the database. |
+| 2               | v0.1.0           | The database joins the app data format, which takes its version, 2; nothing changes in localStorage or in the database. |
+| 3               | v0.1.0 and later | The text size of the reader in pixels (`16`), not a multiple of its 16 pixel base (`1`).                                |
 
 ## Rules
 

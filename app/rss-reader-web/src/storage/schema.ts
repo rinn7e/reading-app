@@ -19,7 +19,7 @@ export const STORAGE_PREFIX = 'rss-reader:'
 // The format this build reads and writes, shown as `f<version>` in the
 // settings. Bump it with each step of `MIGRATION_STEPS`, also for a change
 // of the database only (its `upgrade` block then does the work)
-export const CURRENT_SCHEMA_VERSION = 2
+export const CURRENT_SCHEMA_VERSION = 3
 
 // Every stored value by its key (without the schema version), as parsed
 // JSON; a value that is not JSON stays its raw text
@@ -34,12 +34,35 @@ export interface MigrationStep {
   migrate: (stored: StoredData) => StoredData
 }
 
+const READING_KEY = 'rss-reader:reading:v1'
+
+const readingSizeInPixels = (stored: StoredData): StoredData => {
+  const reading = stored[READING_KEY]
+  if (
+    typeof reading !== 'object' ||
+    reading === null ||
+    !('fontSize' in reading) ||
+    typeof reading.fontSize !== 'number'
+  ) {
+    // Nothing kept, or nothing this step can read: left as it is, and the
+    // decoder falls back to the default
+    return stored
+  }
+  return {
+    ...stored,
+    [READING_KEY]: { ...reading, fontSize: Math.round(reading.fontSize * 16) },
+  }
+}
+
 // Every step, in order; the last goes to `CURRENT_SCHEMA_VERSION`
 export const MIGRATION_STEPS: MigrationStep[] = [
   // Format 2: the database joins the one number (it was already at version
   // 2, and a version of IndexedDB never goes down); localStorage is
   // unchanged
   { to: 2, migrate: (stored) => stored },
+  // Format 3: the text size of the reader in pixels, not as a multiple of
+  // its base of 16 pixels (`1.125` becomes `18`)
+  { to: 3, migrate: readingSizeInPixels },
 ]
 
 // `f2`: a format, as the settings show it, next to the `v` of a release

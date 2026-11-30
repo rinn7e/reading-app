@@ -23,7 +23,8 @@ export const ReadingFontCodec = t.union([t.literal('sans'), t.literal('serif')])
 export type ReadingFont = t.TypeOf<typeof ReadingFontCodec>
 
 const ReadingFieldsCodec = t.type({
-  // The size of the text, in rem
+  // The size of the text, in pixels (a multiple of `READING_BASE_PX`
+  // before data format 3)
   fontSize: t.number,
   // The height of a line, as a multiple of the size of the text
   lineHeight: t.number,
@@ -51,10 +52,11 @@ export type Reading = t.TypeOf<typeof ReadingFieldsCodec> & {
 }
 
 export const DEFAULT_READING: Reading = {
-  fontSize: 1,
+  fontSize: 16,
   lineHeight: 1.7,
   width: 'medium',
-  font: 'sans',
+  // A serif for a new reader, made for long reading
+  font: 'serif',
   // Flowing text for a new reader; one sentence per line is a choice
   sentenceLines: false,
   position: 0.5,
@@ -63,13 +65,13 @@ export const DEFAULT_READING: Reading = {
 
 export const POSITION = { min: 0, max: 1, step: 0.05 }
 
-export const FONT_SIZE = { min: 0.75, max: 1.75, step: 0.0625 }
+export const FONT_SIZE = { min: 12, max: 28, step: 1 }
 export const LINE_HEIGHT = { min: 1.2, max: 3, step: 0.1 }
 
 // The reader measures from a base of its own, not from the font size of
 // the app (the root size, `fontSize` of the theme), so only its own
-// settings change it: its text size and widths are counted in this many
-// pixels per unit
+// settings change it: its text size is in pixels, and its widths are
+// counted in this many pixels per unit
 export const READING_BASE_PX = 16
 
 // The width of the column of each choice, in units of `READING_BASE_PX`
