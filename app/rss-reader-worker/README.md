@@ -24,13 +24,37 @@ While developing, the dev server of the reader runs the same sync handler (`src/
 
 ### Deploy
 
-From this folder:
+[Wrangler](https://developers.cloudflare.com/workers/wrangler/) is the command line tool of Cloudflare for Workers: it uploads the code, creates the D1 database and runs SQL on it. From this folder, log in once with `pnpm dlx wrangler login` (it opens Cloudflare in the browser to approve it), then deploy a change with `pnpm run deploy`. Only these scopes are needed, so the login can be limited to them:
 
-The Worker runs at `https://reader-api.rinn7e.com`, a custom domain in the zone of `rinn7e.com` (`wrangler.toml`). To deploy a change, log in once with `pnpm dlx wrangler login`, then run `pnpm run deploy`.
+```bash
+pnpm dlx wrangler login --scopes account:read user:read workers:write workers_scripts:write workers_routes:write workers_tail:read d1:write zone:read ssl_certs:write
+```
 
 To set it up on another account:
 
 1. Create the sync database: `pnpm dlx wrangler d1 create rss-reader-sync`, put its id in the `[[d1_databases]]` part of `wrangler.toml`, then create its table with `pnpm dlx wrangler d1 execute rss-reader-sync --remote --file schema.sql`. Without it the proxy still works, and sync answers that it is not set up.
 2. Set `routes` in `wrangler.toml` to a domain of your own, and the sites of the reader in `ALLOWED_ORIGINS`, then deploy with `pnpm run deploy`.
-3. Add a rate limiting rule for that domain in the Cloudflare dashboard.
+3. Add a rate limiting rule for that domain in the Cloudflare dashboard (Security, Security rules).
 4. Build the reader with the address of the Worker in `VITE_PROXY_URL` (see its [environment variables](../rss-reader-web/README.md#environment-variables)).
+
+## Hosting
+
+What runs where, for the published reader:
+
+| Part                                     | Where                                                                                                        |
+| :--------------------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| The site (`reader.rinn7e.com`)           | GitHub Pages, published by `.github/workflows/pages.yml`                                                     |
+| The Worker `rss-reader-proxy`            | `https://reader-api.rinn7e.com`, a custom domain of the Worker, no `workers.dev` address                     |
+| The D1 database `rss-reader-sync`        | Cloudflare D1, region APAC, table `boxes` (`schema.sql`)                                                     |
+| The rate limiting rule                   | Zone `rinn7e.com`: 50 requests per 10 seconds per IP to `reader-api.rinn7e.com`, then blocked for 10 seconds |
+| The address of the Worker, for the build | The repository variable `VITE_PROXY_URL`                                                                     |
+
+### Costs
+
+Everything runs on free plans, and none of them can bill:
+
+- The Cloudflare account is on the Workers Free plan, with no card needed for it. Past its limits (100,000 requests a day for Workers, and the daily row limits and 5 GB of D1), requests fail until the next day instead of being charged.
+- The rate limiting rule is the one rule the Free plan of a zone includes. It also keeps a single visitor from using up the daily limit for everyone.
+- GitHub Pages is free for a public repository.
+
+Moving the account to the Workers Paid plan would turn on billing by usage, so keep it on Free unless the reader outgrows it.
