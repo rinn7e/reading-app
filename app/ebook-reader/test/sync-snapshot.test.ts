@@ -58,9 +58,9 @@ describe('the snapshot of the ebook reader', () => {
       _tag: 'Read',
       snapshot,
     })
-    expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":2,"books":{}}')).toEqual({
+    expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":3,"books":{}}')).toEqual({
       _tag: 'Newer',
-      version: 2,
+      version: 3,
     })
     expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":1}')._tag).toBe('Broken')
   })
@@ -216,5 +216,45 @@ describe('the connection of Google Drive in the box', () => {
     const other = snapshotOf([], { token: 'refresh-2', at: 100 })
     expect(mergeSnapshots(here, other)).toEqual(mergeSnapshots(other, here))
     expect(sameSnapshot(here, other)).toBe(false)
+  })
+})
+
+describe('the profile in the box', () => {
+  const chosen = { name: 'Quiet Owl', seed: 7, at: 300 }
+  const random = { name: 'Rapid Yak', seed: 9, at: 0 }
+
+  it('travels with the books, none when this device sends none', () => {
+    expect(snapshotOf([], undefined, chosen).profile).toEqual(chosen)
+    expect(snapshotOf([]).profile).toBeNull()
+    expect(EMPTY_SNAPSHOT.profile).toBeNull()
+  })
+
+  it('takes the name and picture chosen later, the same on every device', () => {
+    const here = snapshotOf([], undefined, chosen)
+    const there = snapshotOf([], undefined, random)
+    expect(mergeSnapshots(here, there).profile).toEqual(chosen)
+    expect(mergeSnapshots(there, here).profile).toEqual(chosen)
+    // A box with none takes the one of this device
+    expect(mergeSnapshots(EMPTY_SNAPSHOT, there).profile).toEqual(random)
+    // Two random ones: one of them, whichever device merges
+    const other = snapshotOf([], undefined, {
+      name: 'Calm Fox',
+      seed: 2,
+      at: 0,
+    })
+    expect(mergeSnapshots(there, other)).toEqual(mergeSnapshots(other, there))
+    expect(sameSnapshot(here, there)).toBe(false)
+  })
+
+  it('reads a box of format 1 with no profile', () => {
+    const box = JSON.stringify({
+      v: 1,
+      drive: { token: null, at: 0 },
+      books: {},
+    })
+    expect(readSnapshotOf(SNAPSHOT_FORMAT, box)).toEqual({
+      _tag: 'Read',
+      snapshot: { ...EMPTY_SNAPSHOT },
+    })
   })
 })

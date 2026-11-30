@@ -3,7 +3,19 @@
  * SPDX-License-Identifier: MIT
  */
 import { initLayout, layoutUpdate } from 'reader-ui/layout/layout'
+import {
+  DEFAULT_PROFILE,
+  type ProfileModel,
+  loadProfile,
+  profileUpdate,
+} from 'reader-ui/profile/profile'
+import { profileEntryOf, syncedProfileMsg } from 'reader-ui/profile/sync'
 import { initReading, readingUpdate } from 'reader-ui/reading/reading'
+import {
+  isWorkerVersionDue,
+  workerVersionCmd,
+  workerVersionOf,
+} from 'reader-ui/settings/version'
 import { pullSnapshot, pushSnapshot } from 'reader-ui/sync/remote'
 import {
   type RunStep,
@@ -24,7 +36,7 @@ import { loadTheme, themeUpdate } from 'reader-ui/theme/theme'
 import { Cmd, Task, Time } from 'tea-cup-fp'
 
 import { type LibraryFile, type LibraryState } from '../shared/api'
-import { LAYOUT, STORE } from './app'
+import { LAYOUT, PROFILE_ENV, STORE } from './app'
 import {
   type DriveConnection,
   NO_DRIVE,
@@ -85,6 +97,7 @@ import {
   historyOnLoad,
   urlWriteOf,
 } from './url'
+import { deployedWorkerVersion } from './version'
 
 // The ebook reader: the library on the left, the book open in the middle,
 // its contents on the right. Side effects are `Cmd`s
@@ -105,10 +118,12 @@ export const modelWith = (
   books: Book[] = [],
   sync: SyncModel = SYNC_OFF,
   drive: DriveConnection = NO_DRIVE,
+  profile: ProfileModel = DEFAULT_PROFILE,
 ): Model => ({
   layout: initLayout(LAYOUT, STORE),
   reading: initReading(STORE),
   theme: loadTheme(STORE),
+  profile,
   library: null,
   books,
   unreadable: {},
@@ -125,6 +140,7 @@ export const modelWith = (
   syncSeq: 0,
   drive,
   driveBusy: false,
+  workerVersion: { _tag: 'Unknown' },
 })
 
 // With sync on, the window starts with a sync, which brings the changes the
@@ -132,7 +148,12 @@ export const modelWith = (
 export const init = (): [Model, Cmd<Msg>] => {
   const drive = loadDrive(STORE)
   const [model, cmd] = toLibrary(
-    modelWith(loadLibrary(STORE), initSync(SYNC_ENV), drive),
+    modelWith(
+      loadLibrary(STORE),
+      initSync(SYNC_ENV),
+      drive,
+      loadProfile(PROFILE_ENV),
+    ),
     // The app reaches Drive with the token of this device
     () => withDrive(drive.token),
   )
@@ -433,6 +454,15 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         { ...model, theme },
         cmd.map((themeMsg): Msg => ({ _tag: 'Theme', msg: themeMsg })),
       ]
+    }
+    case 'Profile': {
+      const [profile, cmd] = profileUpdate(msg.msg, model.profile, PROFILE_ENV)
+      const next: [Model, Cmd<Msg>] = [
+        { ...model, profile },
+        cmd.map((profileMsg): Msg => ({ _tag: 'Profile', msg: profileMsg })),
+      ]
+      // A name or picture chosen here goes to the other devices
+      return msg.msg._tag === 'Stamped' ? syncSoon(next) : next
     }
     case 'AddBooks':
       return toLibrary(model, () =>
@@ -737,8 +767,36 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       )
       return syncSoonFor(book.id, model, [marked, saveLibraryCmd(marked.books)])
     }
-    case 'OpenDialog':
-      return [{ ...model, dialog: msg.dialog }, Cmd.none()]
+    case 'OpenDialog': {
+      const opened = { ...model, dialog: msg.dialog }
+      // The first time the settings open, the top bar starts showing the
+      // picture and name of the profile instead of "Settings"
+      if (msg.dialog._tag !== 'Settings') {
+        return [opened, Cmd.none()]
+      }
+      const [introduced, profileCmd] = update(
+        { _tag: 'Profile', msg: { _tag: 'SettingsOpened' } },
+        opened,
+      )
+      // The release of the Worker, asked again until it answers
+      return isWorkerVersionDue(introduced.workerVersion)
+        ? [
+            { ...introduced, workerVersion: { _tag: 'Loading' } },
+            Cmd.batch([
+              profileCmd,
+              workerVersionCmd(deployedWorkerVersion, (deployed): Msg => ({
+                _tag: 'WorkerVersionLoaded',
+                deployed,
+              })),
+            ]),
+          ]
+        : [introduced, profileCmd]
+    }
+    case 'WorkerVersionLoaded':
+      return [
+        { ...model, workerVersion: workerVersionOf(msg.deployed) },
+        Cmd.none(),
+      ]
     case 'CloseDialog':
       return [{ ...model, dialog: null }, Cmd.none()]
     case 'ShowSettingsTab':
@@ -996,11 +1054,14 @@ const syncPulled = (
     return [model, Cmd.none()]
   }
   const { key, replacing } = model.sync
-  // Joined with Replace: this device takes the synced data alone; with
-  // nothing synced yet there is nothing to replace with, and it merges
+  // Joined with Replace: this device takes the synced data alone, its
+  // profile included; with nothing synced yet there is nothing to replace
+  // with, and it merges
   const replace = replacing && remote !== null
   const merged = mergeSnapshots(
-    replace ? EMPTY_SNAPSHOT : snapshotOf(model.books, model.drive),
+    replace
+      ? EMPTY_SNAPSHOT
+      : snapshotOf(model.books, model.drive, profileEntryOf(model.profile)),
     remote ?? EMPTY_SNAPSHOT,
   )
   const books = booksOf(merged, model.books)
@@ -1009,10 +1070,23 @@ const syncPulled = (
     : { ...model, books }
   const [followed, followCmd] = followOpenBook(model, taken)
   // Drive connected or disconnected on another device: the app takes it
-  const [applied, driveCmd] = sameDrive(merged.drive, model.drive)
+  const [connected, driveCmd] = sameDrive(merged.drive, model.drive)
     ? [followed, Cmd.none<Msg>()]
     : withDriveConnection(followed, merged.drive)
-  const saved = Cmd.batch([followCmd, driveCmd, saveLibraryCmd(applied.books)])
+  // The name and picture chosen last, on every device
+  const [applied, profileCmd] =
+    merged.profile === null
+      ? [connected, Cmd.none<Msg>()]
+      : update(
+          { _tag: 'Profile', msg: syncedProfileMsg(merged.profile) },
+          connected,
+        )
+  const saved = Cmd.batch([
+    followCmd,
+    driveCmd,
+    profileCmd,
+    saveLibraryCmd(applied.books),
+  ])
   // Nothing new for the server: the sync is over
   if (remote !== null && sameSnapshot(merged, remote)) {
     const [finished, finishCmd] = syncFinished(applied, at)
@@ -1032,7 +1106,8 @@ const withDriveConnection = (
   return [listed, Cmd.batch([saveDriveCmd(drive), cmd])]
 }
 
-// A change of the connection of Drive to sync
+// A change to sync soon: the connection of Drive, a book moved to it, or
+// the name and picture of the profile
 const syncSoon = ([model, cmd]: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] => {
   if (model.sync._tag !== 'KeyOn') {
     return [model, cmd]

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { createRoot } from 'react-dom/client'
+import { loadProfile, pageTitle } from 'reader-ui/profile/profile'
 import { bootScreenView } from 'reader-ui/storage/boot-screen'
 import { prepareStorage, storedAsJson } from 'reader-ui/storage/schema'
 import {
@@ -11,7 +12,7 @@ import {
   loadTheme,
 } from 'reader-ui/theme/theme'
 
-import { STORE } from './app'
+import { APP_NAME, PROFILE_ENV, STORE } from './app'
 import './asset/index.css'
 import { books } from './books'
 import { AppProgram } from './program'
@@ -31,15 +32,18 @@ followSystemScheme(STORE)
 const container = document.getElementById('root')
 if (container) {
   const root = createRoot(container)
-  root.render(
-    check._tag === 'Newer' || check._tag === 'Failed' ? (
+  if (check._tag === 'Newer' || check._tag === 'Failed') {
+    root.render(
       bootScreenView(check, {
         storedJson: () => storedAsJson(localStorage, EBOOK_SCHEMA),
         fileName: 'ebook-reader-settings.json',
         reportUrl: 'https://github.com/rinn7e/reading-app/issues/new',
-      })
-    ) : (
-      <AppProgram />
-    ),
-  )
+      }),
+    )
+  } else {
+    // The name of this reader in the title of the window, which follows
+    // the title of the page (`on_document_title_changed`)
+    document.title = pageTitle(loadProfile(PROFILE_ENV), APP_NAME)
+    root.render(<AppProgram />)
+  }
 }

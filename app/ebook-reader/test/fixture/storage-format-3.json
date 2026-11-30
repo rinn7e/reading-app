@@ -1,0 +1,9 @@
+{
+  "ebook-reader:drive:v1": "{\"token\":null,\"at\":0}",
+  "ebook-reader:layout:v1": "{\"order\":[\"books\",\"content\",\"toc\"],\"hidden\":[],\"widths\":{\"books\":16,\"content\":40,\"toc\":16},\"locked\":false}",
+  "ebook-reader:library:v1": "{\"books\":[{\"id\":\"drive:1AbC-dEf_2\",\"title\":\"A Sample Book\",\"author\":\"Ann Author\",\"addedAt\":1764460800000,\"position\":{\"chapter\":3,\"progress\":0.42,\"at\":1764633600000},\"read\":[0,1,2],\"marks\":{\"2\":1764633600000},\"chapters\":[0,1,2,3,4]},{\"id\":\"9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e\",\"title\":\"Short Stories\",\"author\":null,\"addedAt\":1764547200000,\"position\":{\"chapter\":0,\"progress\":0,\"at\":0},\"read\":[],\"marks\":{},\"chapters\":null}]}",
+  "ebook-reader:reading:v1": "{\"fontSize\":18,\"lineHeight\":1.7,\"width\":\"medium\",\"font\":\"serif\",\"sentenceLines\":false,\"position\":0.5,\"focusPosition\":0.5}",
+  "ebook-reader:schema": "3",
+  "ebook-reader:sync:v1": "{\"key\":\"acid-acorn-abacus-agent-alarm-album\"}",
+  "ebook-reader:theme:v1": "{\"theme\":\"cream\",\"scheme\":\"auto\",\"fontSize\":16}"
+}

@@ -2,6 +2,8 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { type ProfileModel } from 'reader-ui/profile/profile'
+import { profileEntryOf } from 'reader-ui/profile/sync'
 import { type SyncModel, readKey } from 'reader-ui/sync/sync'
 import { Cmd } from 'tea-cup-fp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -854,7 +856,12 @@ describe('sync', () => {
     // The merge is new to the server: it is sent, the sync not over yet
     expect(merged.sync).toMatchObject({ status: { _tag: 'Syncing' } })
     // Nothing new: the sync is over
-    expect(pulled(merged, snapshotOf(merged.books)).sync).toMatchObject({
+    expect(
+      pulled(
+        merged,
+        snapshotOf(merged.books, merged.drive, profileEntryOf(merged.profile)),
+      ).sync,
+    ).toMatchObject({
       status: { _tag: 'Synced', at: 1000 },
     })
   })
@@ -906,6 +913,102 @@ describe('sync', () => {
     expect(first.books.find((each) => each.id === 'drive:abc')?.read).toEqual([
       1, 2,
     ])
+  })
+
+  const profile = (change: Partial<ProfileModel> = {}): ProfileModel => ({
+    name: 'Quiet Owl',
+    seed: 7,
+    introduced: true,
+    changedAt: 0,
+    ...change,
+  })
+  const withProfile = (
+    sync: SyncModel,
+    change: Partial<ProfileModel> = {},
+  ): Model => modelWith([], sync, undefined, profile(change))
+
+  it('takes the name and picture chosen later on another device', () => {
+    const model = withProfile(keyOn(), { changedAt: 10 })
+    const there = snapshotOf([], undefined, {
+      name: 'Swift Heron',
+      seed: 3,
+      at: 20,
+    })
+    const taken = pulled(model, there)
+    expect(taken.profile).toEqual(
+      profile({ name: 'Swift Heron', seed: 3, changedAt: 20 }),
+    )
+    // The merge holds what the server has: the sync is over
+    expect(taken.sync).toMatchObject({ status: { _tag: 'Synced' } })
+  })
+
+  it('keeps the name and picture chosen here later, and sends them', () => {
+    const model = withProfile(keyOn(), { changedAt: 30 })
+    const there = snapshotOf([], undefined, {
+      name: 'Swift Heron',
+      seed: 3,
+      at: 20,
+    })
+    const kept = pulled(model, there)
+    expect(kept.profile).toEqual(model.profile)
+    expect(kept.sync).toMatchObject({ status: { _tag: 'Syncing' } })
+  })
+
+  it('never sends the random name of a first visit over a chosen one', () => {
+    const model = withProfile(keyOn(), { name: 'Rapid Yak', changedAt: 0 })
+    const there = snapshotOf([], undefined, {
+      name: 'Swift Heron',
+      seed: 3,
+      at: 1,
+    })
+    expect(pulled(model, there).profile).toMatchObject({
+      name: 'Swift Heron',
+      seed: 3,
+      changedAt: 1,
+    })
+  })
+
+  it('takes the synced name and picture, once joined with Replace', () => {
+    // Chosen here later, but Replace takes the box as it is
+    const model = withProfile(keyOn(true), { changedAt: 50 })
+    const there = snapshotOf([], undefined, {
+      name: 'Swift Heron',
+      seed: 3,
+      at: 20,
+    })
+    expect(pulled(model, there).profile).toEqual(
+      profile({ name: 'Swift Heron', seed: 3, changedAt: 20 }),
+    )
+    // A box from before the profile synced has none: this one stays
+    const older = pulled(model, snapshotOf([]))
+    expect(older.profile).toEqual(model.profile)
+  })
+
+  it('syncs a name or picture once chosen here', () => {
+    const model = withProfile(keyOn())
+    const chosen = step(model, {
+      _tag: 'Profile',
+      msg: { _tag: 'Stamped', at: 40 },
+    })
+    expect(chosen.profile.changedAt).toBe(40)
+    expect(chosen.syncSeq).toBe(model.syncSeq + 1)
+    // Typing alone waits for its stamp
+    const typed = step(model, {
+      _tag: 'Profile',
+      msg: { _tag: 'SetName', name: 'Tidy Fox' },
+    })
+    expect(typed.profile.name).toBe('Tidy Fox')
+    expect(typed.syncSeq).toBe(model.syncSeq)
+    // With sync off nothing is due
+    const off = withProfile({
+      _tag: 'Off',
+      joinKey: '',
+      joinError: null,
+      confirmReplace: false,
+    })
+    expect(
+      step(off, { _tag: 'Profile', msg: { _tag: 'Stamped', at: 40 } }).syncSeq,
+    ).toBe(off.syncSeq)
   })
 
   it('pulls again when another device wrote first', () => {
@@ -1108,5 +1211,55 @@ describe('Google Drive', () => {
     expect(after.books).toEqual([{ ...kept, id: 'drive:new' }])
     expect(moved.library?.files.map((file) => file.id)).toEqual(['drive:new'])
     expect(moved.driveBusy).toBe(false)
+  })
+})
+
+describe('the settings', () => {
+  const settings = (model: Model) =>
+    step(model, {
+      _tag: 'OpenDialog',
+      dialog: { _tag: 'Settings', tab: 'profile' },
+    })
+
+  it('open on the profile, which the top bar then shows', () => {
+    const model = modelWith()
+    expect(model.profile.introduced).toBe(false)
+    const opened = settings(model)
+    expect(opened.dialog).toEqual({ _tag: 'Settings', tab: 'profile' })
+    expect(opened.profile.introduced).toBe(true)
+    // Another dialog leaves the profile as it was
+    expect(
+      step(model, {
+        _tag: 'OpenDialog',
+        dialog: { _tag: 'RemoveBook', id: 'a' },
+      }).profile.introduced,
+    ).toBe(false)
+  })
+
+  it('ask the Worker its release until it answers', () => {
+    const opened = settings(modelWith())
+    expect(opened.workerVersion).toEqual({ _tag: 'Loading' })
+    const unreachable = step(opened, {
+      _tag: 'WorkerVersionLoaded',
+      deployed: null,
+    })
+    expect(unreachable.workerVersion).toEqual({ _tag: 'Unreachable' })
+    // Asked again the next time the settings open
+    const again = settings(step(unreachable, { _tag: 'CloseDialog' }))
+    expect(again.workerVersion).toEqual({ _tag: 'Loading' })
+    const known = step(again, {
+      _tag: 'WorkerVersionLoaded',
+      deployed: { version: '0.2.0', commit: 'abc1234' },
+    })
+    expect(known.workerVersion).toEqual({
+      _tag: 'Known',
+      deployed: { version: '0.2.0', commit: 'abc1234' },
+    })
+    // Not asked again once known
+    const reopened = update(
+      { _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'library' } },
+      step(known, { _tag: 'CloseDialog' }),
+    )
+    expect(reopened[0].workerVersion).toEqual(known.workerVersion)
   })
 })

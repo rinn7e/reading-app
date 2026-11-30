@@ -11,7 +11,8 @@ import {
 
 // The app data format of the ebook reader: one number for everything it
 // keeps in localStorage (the layout, the reading settings, the theme, the
-// library and the place reached in each book), as `ebook-reader:<key>`. The
+// library and the place reached in each book, the sync key, the connection
+// of Google Drive and the profile), as `ebook-reader:<key>`. The
 // runner is shared (`reader-ui/storage/schema`); this module holds the
 // steps of the ebook reader. The files of the books are kept by the main
 // process, apart from it. See `doc/storage-migration.md` of the RSS reader
@@ -87,6 +88,9 @@ const stampedPlaces = (stored: StoredData): StoredData => {
 export const MIGRATION_STEPS: MigrationStep[] = [
   { to: 2, migrate: chaptersRead },
   { to: 3, migrate: stampedPlaces },
+  // Format 4: the profile of the reader (`profile:v1`), made at random on
+  // the first start of this format; what was kept before is unchanged
+  { to: 4, migrate: (stored) => stored },
 ]
 
 export const EBOOK_SCHEMA: Schema = {

@@ -4,6 +4,11 @@
  */
 import * as t from 'io-ts'
 import {
+  type ProfileEntry,
+  ProfileEntryCodec,
+  laterProfile,
+} from 'reader-ui/profile/sync'
+import {
   type SnapshotFormat,
   type SnapshotRead as SnapshotReadOf,
   type SnapshotStep,
@@ -17,15 +22,15 @@ import {
 } from '../drive'
 import { type Book, type Position, START } from '../library'
 
-// What the devices of a sync key share in the ebook reader: the connection
-// of Google Drive, its refresh token included (sealed in the box, so only
-// the devices of the key read it), and for each book named the same on
-// every device (a book of Google Drive, `isSyncedId`), what was read from
+// What the devices of a sync key share in the ebook reader: the name and
+// picture of the reader, the connection of Google Drive, its refresh token
+// included (sealed in the box, so only the devices of the key read it),
+// and for each book named the same on every device (a book of Google Drive, `isSyncedId`), what was read from
 // it, the place reached in it and the chapters marked read or not read.
 // Books of a library folder have an id made from their path on this
 // computer, so they stay on it. Two snapshots merge with no conflict to
-// settle: the later connection wins, the later place, and for each chapter
-// the later mark
+// settle: the profile chosen later wins, the later connection, the later
+// place, and for each chapter the later mark
 
 // A book named by an id every device shares: its Google Drive file
 export const isSyncedId = (id: string): boolean => id.startsWith('drive:')
@@ -52,21 +57,33 @@ const BookEntryCodec = t.type({
 type BookEntry = t.TypeOf<typeof BookEntryCodec>
 
 export const SnapshotCodec = t.type({
-  v: t.literal(1),
+  v: t.literal(2),
   drive: DriveConnectionCodec,
   books: t.record(t.string, BookEntryCodec),
+  // The name and picture of the reader, and when they were chosen
+  // (`reader-ui/profile/sync`); none in a box from before format 2, until
+  // a device of format 2 syncs
+  profile: t.union([ProfileEntryCodec, t.null]),
 })
 export type Snapshot = t.TypeOf<typeof SnapshotCodec>
 
-export const EMPTY_SNAPSHOT: Snapshot = { v: 1, drive: NO_DRIVE, books: {} }
+export const EMPTY_SNAPSHOT: Snapshot = {
+  v: 2,
+  drive: NO_DRIVE,
+  books: {},
+  profile: null,
+}
 
 // The format of the snapshot, its `v`, apart from the one of the RSS
 // reader: bump it with each step, and `v` of `SnapshotCodec` with it;
 // never edit a step that has shipped
-export const SNAPSHOT_VERSION = 1
+export const SNAPSHOT_VERSION = 2
 
 // Every step, in order; the last goes to `SNAPSHOT_VERSION`
-export const SNAPSHOT_STEPS: SnapshotStep[] = []
+export const SNAPSHOT_STEPS: SnapshotStep[] = [
+  // Format 2: the name and picture of the reader sync too
+  { to: 2, migrate: (snapshot) => ({ ...snapshot, profile: null }) },
+]
 
 export const SNAPSHOT_FORMAT: SnapshotFormat<Snapshot> = {
   codec: SnapshotCodec,
@@ -89,13 +106,16 @@ const readOf = (book: Book): BookEntry['read'] => {
   return read
 }
 
-// The snapshot of this device: its connection of Drive, and its books named
-// the same everywhere
+// The snapshot of this device: its profile (none: this device sends none,
+// a join with Replace taking the synced one), its connection of Drive, and
+// its books named the same everywhere
 export const snapshotOf = (
   books: Book[],
   drive: DriveConnection = NO_DRIVE,
+  profile: ProfileEntry | null = null,
 ): Snapshot => ({
-  v: 1,
+  v: 2,
+  profile,
   drive,
   books: Object.fromEntries(
     books
@@ -192,7 +212,12 @@ export const mergeSnapshots = (a: Snapshot, b: Snapshot): Snapshot => {
       books[id] = merged
     }
   }
-  return { v: 1, drive: laterDrive(a.drive, b.drive), books }
+  return {
+    v: 2,
+    drive: laterDrive(a.drive, b.drive),
+    books,
+    profile: laterProfile(a.profile, b.profile),
+  }
 }
 
 const sortedObject = <A>(record: Record<string, A>): [string, A][] =>
@@ -201,6 +226,9 @@ const sortedObject = <A>(record: Record<string, A>): [string, A][] =>
 // Every field in one order, whatever the order its object was made in
 const canonical = (snapshot: Snapshot): string =>
   JSON.stringify([
+    snapshot.profile === null
+      ? null
+      : [snapshot.profile.name, snapshot.profile.seed, snapshot.profile.at],
     [snapshot.drive.token, snapshot.drive.at],
     sortedObject(snapshot.books).map(([id, entry]) => [
       id,

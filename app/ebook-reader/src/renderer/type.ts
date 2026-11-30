@@ -3,7 +3,12 @@
  * SPDX-License-Identifier: MIT
  */
 import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
+import { type ProfileModel, type ProfileMsg } from 'reader-ui/profile/profile'
 import { type Reading, type ReadingMsg } from 'reader-ui/reading/reading'
+import {
+  type DeployedVersion,
+  type WorkerVersion,
+} from 'reader-ui/settings/version'
 import { type Pulled, type Pushed } from 'reader-ui/sync/remote'
 import { type SyncModel, type SyncMsg } from 'reader-ui/sync/sync'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
@@ -63,7 +68,8 @@ export type Opening =
   | { _tag: 'Opening'; id: string; at: Place | null }
   | { _tag: 'Open'; book: OpenBook }
 
-export type SettingsTab = 'library' | 'sync' | 'customize' | 'about'
+// Profile first: who this reader is, sync and Google Drive, and About
+export type SettingsTab = 'profile' | 'library' | 'customize'
 
 export type Dialog =
   | { _tag: 'Settings'; tab: SettingsTab }
@@ -74,6 +80,9 @@ export interface Model {
   layout: LayoutModel<Panel>
   reading: Reading
   theme: ThemeModel
+  // Who this reader is: a name and a picture, synced with the sync key
+  // (`reader-ui/profile/profile`)
+  profile: ProfileModel
   // The library folders and the books found in them and in Google Drive,
   // none before the first scan
   library: LibraryState | null
@@ -112,6 +121,9 @@ export interface Model {
   drive: DriveConnection
   // Google Drive is being connected in the browser, or a book moved to it
   driveBusy: boolean
+  // The release of the Worker, the sync server, asked when the settings
+  // open, for the About section
+  workerVersion: WorkerVersion
 }
 
 export type Msg =
@@ -119,6 +131,7 @@ export type Msg =
   | { _tag: 'Layout'; msg: LayoutMsg<Panel> }
   | { _tag: 'Reading'; msg: ReadingMsg }
   | { _tag: 'Theme'; msg: ThemeMsg }
+  | { _tag: 'Profile'; msg: ProfileMsg }
   // From the dialog of the system, opened in the folder of Apple Books
   // for an import from it
   | { _tag: 'AddBooks'; from: 'file' | 'apple-books' }
@@ -175,6 +188,7 @@ export type Msg =
   | { _tag: 'OpenDialog'; dialog: Dialog }
   | { _tag: 'CloseDialog' }
   | { _tag: 'ShowSettingsTab'; tab: SettingsTab }
+  | { _tag: 'WorkerVersionLoaded'; deployed: DeployedVersion | null }
   | { _tag: 'RemoveBook'; id: string }
   | { _tag: 'Failed'; error: string }
   | { _tag: 'CloseNotice' }
