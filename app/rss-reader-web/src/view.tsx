@@ -1089,7 +1089,7 @@ const settingsDialogView = ({
           // As wide as the dialog, so the line under the tabs and the lines
           // between the parts of a tab run from edge to edge
           className={clsx(
-            'border-theme-line -mx-5 -mb-5 h-[min(36rem,70dvh)] border-t px-5 pb-5',
+            'border-theme-line -mx-5 -mb-5 h-[min(46rem,78dvh)] border-t px-5 pb-5',
             SCROLLBAR_SMALL,
           )}
         >

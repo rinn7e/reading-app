@@ -475,7 +475,7 @@ export const dialogView = ({
       // A dialog taller than the window scrolls inside itself
       className={clsx(
         'bg-theme-bg border-theme-line relative flex max-h-full flex-col gap-4 rounded-xl border p-5 shadow-sm',
-        wide ? 'w-[min(36rem,100%)]' : 'w-[min(26rem,100%)]',
+        wide ? 'w-[min(46rem,100%)]' : 'w-[min(26rem,100%)]',
         SCROLLBAR_SMALL,
       )}
     >
