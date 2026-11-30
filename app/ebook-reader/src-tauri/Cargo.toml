@@ -34,3 +34,10 @@ percent-encoding = "2"
 
 [dev-dependencies]
 tempfile = "3"
+
+# Build scripts and proc macros are left unstripped: on recent Xcode
+# toolchains, the strip that Cargo runs on them by default in a release
+# build leaves macro libraries that macOS cannot load ("mis-aligned
+# LINKEDIT string pool"), and the release build fails
+[profile.release.build-override]
+strip = "none"
