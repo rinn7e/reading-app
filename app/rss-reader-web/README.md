@@ -26,12 +26,13 @@ Open [reader.rinn7e.com/rss](https://reader.rinn7e.com/rss/) in your browser: th
 ## Features
 
 - **Follow Feeds**: Paste the address of a feed (RSS 2.0, RSS 1.0, Atom or JSON Feed) or of a site, which is followed to the feed its page points to.
-- **Read**: All articles, the unread ones or one feed, newest first, and the whole article in the reader when the feed gives it, with a link to the original. Reading an article marks it read.
+- **Folders**: Keep feeds in folders, one level as in NetNewsWire: make, rename and delete a folder (its feeds stay), and move a feed in or out by dragging it onto a folder or from its menu. A folder shows the articles of all its feeds, with their unread count, and opens and closes to show them.
+- **Read**: All articles, the unread ones, a folder or one feed, newest first, and the whole article in the reader when the feed gives it, with a link to the original. Reading an article marks it read.
 - **Read Your Way**: The Aa button sets the size of the text, the space between lines, the width of the column, its position (for a screen that is not straight ahead of you), a sans or serif font, and one sentence per line.
 - **Your Layout**: On a desktop, show, hide, move and resize the panels (feeds, articles, reader), lock them in place, or focus on the reader with the others floating over it. On a phone, one panel at a time.
 - **Themes**: Plain, Solarized or One, each light, dark or following your system.
 - **Sync, With No Account**: A sync key of 6 words shares your feeds and what you have read between your devices. Everything is encrypted on the device first, so the sync server only keeps a sealed box it cannot open.
-- **Move Your Feeds**: Import an OPML file from another reader (NetNewsWire: File, Export Subscriptions) and export yours.
+- **Move Your Feeds**: Import an OPML file from another reader (NetNewsWire: File, Export Subscriptions) and export yours, folders included: each feed comes in its folder (a folder nested deeper goes into the one at the top), and a feed you follow already keeps its own.
 - **Copy an Article**: Copy the whole article, its title, link and text, to paste anywhere.
 - **Links to Where You Are**: The address follows what is on screen, so back, forward, reload and bookmarks all work.
 - **Safe With Strangers**: Feeds are written by anyone, so their content shows only through DOMPurify (no scripts, styles or frames), and only http and https links are kept.
@@ -73,7 +74,7 @@ Set at build time, so the published site finds the deployed [Worker](../rss-read
 
 The words of the key go through PBKDF2 on the device to give three things: the key that encrypts what is synced (AES-GCM, after gzip), a write token, and the address of the box on the server, which is the SHA-256 of the token. So the server can check that a writer has the key without keeping anything secret, and never sees the key itself.
 
-What is synced is a snapshot: the feeds followed and removed, and when each article was marked read or unread (not the articles: each device reads the feeds from the web). Two snapshots merge with nothing to settle, the later change winning; a write that lost a race to another device is refused by version, merged with the other one, and sent again. Syncing runs a moment after each change, every few minutes, and when the page comes back.
+What is synced is a snapshot: the feeds followed and removed, the folders and the folder of each feed, and when each article was marked read or unread (not the articles: each device reads the feeds from the web). Two snapshots merge with nothing to settle, the later change winning; a write that lost a race to another device is refused by version, merged with the other one, and sent again. Syncing runs a moment after each change, every few minutes, and when the page comes back.
 
 ### Project Docs
 

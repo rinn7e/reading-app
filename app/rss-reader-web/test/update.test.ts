@@ -3,11 +3,18 @@
  * SPDX-License-Identifier: MIT
  */
 import { floatingSidesOf, layoutWith } from 'reader-ui/layout/layout'
+import { type Cmd } from 'tea-cup-fp'
 import { describe, expect, it } from 'vitest'
 
 import { LAYOUT } from '../src/app'
+import { parseOpml, toOpml } from '../src/common/feed/opml'
 import { type ParsedItem } from '../src/common/feed/parse'
-import { type Article, type Feed, articleIdOf } from '../src/common/type/feed'
+import {
+  type Article,
+  type Feed,
+  type Folder,
+  articleIdOf,
+} from '../src/common/type/feed'
 import { type SyncStatus, isSyncing } from '../src/sync/sync'
 import { ADD_FEED_DIALOG, type Model, type Msg } from '../src/type'
 import {
@@ -15,6 +22,11 @@ import {
   STALE_MS,
   SYNC_FRESH_MS,
   articleText,
+  decodeClosedFolders,
+  exportedFeeds,
+  feedDragOf,
+  feedsIn,
+  folderUnreadCount,
   isStale,
   libraryOf,
   mergeFetched,
@@ -66,6 +78,8 @@ const ready: Model = {
       articles: [article(FEED, 1), article(FEED, 2, true), article(OTHER, 3)],
       readMarks: {},
       feedRemovals: {},
+      folders: [],
+      folderRemovals: {},
     },
   },
 }
@@ -80,6 +94,14 @@ const addingOf = (model: Model) =>
   model.dialog?._tag === 'AddFeed' ? model.dialog.adding : null
 
 const step = (model: Model, msg: Msg) => update(msg, model)[0]
+
+// The messages a command sends back, once its tasks have run
+const messagesOf = async (cmd: Cmd<Msg>): Promise<Msg[]> => {
+  const sent: Msg[] = []
+  cmd.execute((msg) => sent.push(msg))
+  await new Promise((done) => setTimeout(done, 0))
+  return sent
+}
 
 describe('reading the library kept on this device', () => {
   it('holds it once read, and reads the stale feeds again', () => {
@@ -97,6 +119,8 @@ describe('reading the library kept on this device', () => {
         articles: [article(FEED, 1, true)],
         readMarks: [mark],
         feedRemovals: [{ url: 'https://gone.example/feed', at: 3 }],
+        folders: [],
+        folderRemovals: [],
       },
       at: STALE_MS - 1,
     })
@@ -107,6 +131,8 @@ describe('reading the library kept on this device', () => {
         articles: [article(FEED, 1, true)],
         readMarks: { [mark.id]: mark },
         feedRemovals: { 'https://gone.example/feed': 3 },
+        folders: [],
+        folderRemovals: {},
       },
     })
     // Only the feed never read is stale
@@ -294,7 +320,12 @@ describe('following feeds', () => {
     ).toEqual({ _tag: 'Failed', error: 'Your feeds are not read yet' })
     expect(step(loading, { _tag: 'MarkAllRead' })).toBe(loading)
     expect(
-      step(loading, { _tag: 'OpmlRead', subscriptions: [], at: 1 }).notice,
+      step(loading, {
+        _tag: 'OpmlRead',
+        subscriptions: [],
+        folderIds: {},
+        at: 1,
+      }).notice,
     ).toBe('Your feeds are not read yet')
   })
 
@@ -367,9 +398,10 @@ describe('following feeds', () => {
     const imported = step(ready, {
       _tag: 'OpmlRead',
       subscriptions: [
-        { url: FEED, title: 'A again' },
-        { url: 'https://d.example/rss', title: 'D' },
+        { url: FEED, title: 'A again', folder: null },
+        { url: 'https://d.example/rss', title: 'D', folder: null },
       ],
+      folderIds: {},
       at: 1,
     })
     expect(libraryOf(imported).feeds.map((f) => f.title)).toEqual([
@@ -381,7 +413,8 @@ describe('following feeds', () => {
     expect(
       step(ready, {
         _tag: 'OpmlRead',
-        subscriptions: [{ url: FEED, title: 'A' }],
+        subscriptions: [{ url: FEED, title: 'A', folder: null }],
+        folderIds: {},
         at: 1,
       }).notice,
     ).toBe('Every feed of this file is followed already')
@@ -439,17 +472,20 @@ describe('syncing with the other devices', () => {
       pulled: {
         version: 1,
         snapshot: {
-          v: 2,
+          v: 3,
           feeds: {
             'https://new.example/feed': {
               title: 'New',
               siteUrl: null,
               addedAt: later - 10,
               removedAt: null,
+              folder: null,
+              folderAt: 0,
             },
           },
           read: {},
           profile: { name: 'Work', seed: 9, at: 5 },
+          folders: {},
         },
       },
     })
@@ -475,10 +511,11 @@ describe('syncing with the other devices', () => {
       pulled: {
         version: 1,
         snapshot: {
-          v: 2,
+          v: 3,
           feeds: {},
           read: {},
           profile: { name: 'Gentle Tiger', seed: 4, at: 0 },
+          folders: {},
         },
       },
     })
@@ -507,23 +544,28 @@ describe('syncing with the other devices', () => {
       pulled: {
         version: 3,
         snapshot: {
-          v: 2,
+          v: 3,
           feeds: {
             'https://new.example/feed': {
               title: 'New',
               siteUrl: null,
               addedAt: later - 10,
               removedAt: null,
+              folder: null,
+              folderAt: 0,
             },
             [OTHER]: {
               title: 'B',
               siteUrl: null,
               addedAt: 0,
               removedAt: later - 5,
+              folder: null,
+              folderAt: 0,
             },
           },
           read: { [articleIdOf(FEED, 'g1')]: [1, later - 1] },
           profile: { name: 'Work', seed: 9, at: later - 2 },
+          folders: {},
         },
       },
     })
@@ -653,5 +695,388 @@ describe('the settings dialog', () => {
     ).toEqual({ _tag: 'Settings', tab: 'profile' })
     // With no settings open, a tab opens nothing
     expect(step(ready, { _tag: 'ShowSettingsTab', tab: 'profile' })).toBe(ready)
+  })
+})
+
+describe('folders', () => {
+  const news: Folder = { id: 'f-news', name: 'News', at: 1 }
+  const tech: Folder = { id: 'f-tech', name: 'Tech', at: 1 }
+  const library = libraryOf(ready)
+  // FEED in News, OTHER in none
+  const filed: Model = {
+    ...ready,
+    load: {
+      _tag: 'Ready',
+      library: {
+        ...library,
+        feeds: library.feeds.map((each) =>
+          each.url === FEED
+            ? { ...each, folder: { id: news.id, at: 2 } }
+            : each,
+        ),
+        folders: [news, tech],
+      },
+    },
+  }
+  const naming = (model: Model, id: string | null, name: string): Model => ({
+    ...model,
+    dialog: { _tag: 'NameFolder', id, name, error: null },
+  })
+  const errorOf = (model: Model) =>
+    model.dialog?._tag === 'NameFolder' ? model.dialog.error : undefined
+
+  it('takes a name that is typed and not taken, whatever its case', () => {
+    expect(
+      errorOf(step(naming(filed, null, '  '), { _tag: 'FolderSubmitted' })),
+    ).toBe('Type a name for the folder')
+    expect(
+      errorOf(step(naming(filed, null, 'news'), { _tag: 'FolderSubmitted' })),
+    ).toBe('There is a folder of this name already')
+    // Its own name, renamed in another case
+    expect(
+      step(naming(filed, news.id, 'NEWS'), { _tag: 'FolderSubmitted' }).dialog,
+    ).toBeNull()
+    // The name typed clears the error
+    const fixed = step(
+      {
+        ...naming(filed, null, 'news'),
+        dialog: { _tag: 'NameFolder', id: null, name: 'news', error: 'x' },
+      },
+      { _tag: 'FolderNameChanged', name: 'Music' },
+    )
+    expect(fixed.dialog).toEqual({
+      _tag: 'NameFolder',
+      id: null,
+      name: 'Music',
+      error: null,
+    })
+  })
+
+  it('drops the rename of a folder removed meanwhile', () => {
+    const [closed, cmd] = update(
+      { _tag: 'FolderSubmitted' },
+      naming(filed, 'gone', 'Back'),
+    )
+    expect(closed.dialog).toBeNull()
+    expect(cmd).toEqual(update({ _tag: 'NoOp' }, filed)[1])
+  })
+
+  it('makes and renames a folder, kept by name', () => {
+    const made = step(filed, {
+      _tag: 'FolderNamed',
+      folder: { id: 'f-art', name: 'Art', at: 5 },
+    })
+    expect(libraryOf(made).folders.map((f) => f.name)).toEqual([
+      'Art',
+      'News',
+      'Tech',
+    ])
+    const renamed = step(made, {
+      _tag: 'FolderNamed',
+      folder: { ...news, name: 'World', at: 6 },
+    })
+    expect(libraryOf(renamed).folders.map((f) => f.id)).toEqual([
+      'f-art',
+      'f-tech',
+      'f-news',
+    ])
+    // Its feeds stay in it
+    expect(feedsIn(libraryOf(renamed), news.id).map((f) => f.url)).toEqual([
+      FEED,
+    ])
+  })
+
+  it('opens the dialog of a rename with the name of the folder', () => {
+    expect(
+      step(filed, {
+        _tag: 'OpenDialog',
+        dialog: { _tag: 'RenameFolder', id: news.id },
+      }).dialog,
+    ).toEqual({ _tag: 'NameFolder', id: news.id, name: 'News', error: null })
+  })
+
+  it('lists the articles of all the feeds of a folder, with its unread count', () => {
+    const selected = step(filed, {
+      _tag: 'Select',
+      selection: { _tag: 'Folder', id: news.id },
+    })
+    expect(visibleArticles(selected).map((a) => a.feedUrl)).toEqual([
+      FEED,
+      FEED,
+    ])
+    expect(folderUnreadCount(filed, news.id)).toBe(1)
+    expect(folderUnreadCount(filed, tech.id)).toBe(0)
+  })
+
+  it('moves a feed into a folder and out of any', () => {
+    const into = step(filed, {
+      _tag: 'FeedMoved',
+      url: OTHER,
+      folder: { id: tech.id, at: 3 },
+    })
+    expect(feedsIn(libraryOf(into), tech.id).map((f) => f.url)).toEqual([OTHER])
+    const out = step(into, {
+      _tag: 'FeedMoved',
+      url: FEED,
+      folder: { id: null, at: 4 },
+    })
+    expect(feedsIn(libraryOf(out), null).map((f) => f.url)).toEqual([FEED])
+  })
+
+  it('takes a feed whose folder is gone as in none', () => {
+    const orphan = step(filed, {
+      _tag: 'FeedMoved',
+      url: OTHER,
+      folder: { id: 'gone', at: 3 },
+    })
+    expect(feedsIn(libraryOf(orphan), null).map((f) => f.url)).toEqual([OTHER])
+  })
+
+  it('drags a feed onto a folder, unless the layout is locked', async () => {
+    // A drag ends the menu open
+    const dragging = step(
+      {
+        ...filed,
+        feedsPanel: { _tag: 'Menu', menu: { _tag: 'Feed', url: OTHER } },
+      },
+      { _tag: 'FeedDragStart', url: OTHER },
+    )
+    expect(feedDragOf(dragging)).toEqual({ url: OTHER, over: null })
+    const over = step(dragging, {
+      _tag: 'FeedDragOver',
+      over: { folderId: tech.id },
+    })
+    expect(feedDragOf(over)?.over).toEqual({ folderId: tech.id })
+    const [dropped, cmd] = update(
+      { _tag: 'FeedDropped', target: { folderId: tech.id } },
+      over,
+    )
+    expect(dropped.feedsPanel).toEqual({ _tag: 'Idle' })
+    expect(await messagesOf(cmd)).toEqual([
+      {
+        _tag: 'FeedMoved',
+        url: OTHER,
+        folder: { id: tech.id, at: expect.any(Number) },
+      },
+    ])
+    // Dropped on the folder it is in: nothing to do
+    const same = update(
+      { _tag: 'FeedDropped', target: { folderId: news.id } },
+      step(filed, { _tag: 'FeedDragStart', url: FEED }),
+    )
+    expect(same[0].feedsPanel).toEqual({ _tag: 'Idle' })
+    expect(same[1]).toEqual(update({ _tag: 'NoOp' }, filed)[1])
+    const locked: Model = {
+      ...filed,
+      layout: { ...filed.layout, locked: true },
+    }
+    expect(
+      feedDragOf(step(locked, { _tag: 'FeedDragStart', url: OTHER })),
+    ).toBeNull()
+    const lockedMidDrag = {
+      ...dragging,
+      layout: { ...dragging.layout, locked: true },
+    }
+    const [refused, refusedCmd] = update(
+      { _tag: 'FeedDropped', target: { folderId: tech.id } },
+      lockedMidDrag,
+    )
+    expect(refused.feedsPanel).toEqual({ _tag: 'Idle' })
+    expect(refusedCmd).toEqual(update({ _tag: 'NoOp' }, filed)[1])
+  })
+
+  it('removes a folder and keeps its feeds, out of any folder', () => {
+    const shown = {
+      ...step(filed, {
+        _tag: 'Select',
+        selection: { _tag: 'Folder', id: news.id },
+      }),
+      closedFolders: [news.id, tech.id],
+    }
+    const removed = step(shown, {
+      _tag: 'FolderRemoved',
+      removal: { id: news.id, at: 9 },
+    })
+    const after = libraryOf(removed)
+    expect(after.folders).toEqual([tech])
+    expect(after.feeds.find((f) => f.url === FEED)?.folder).toEqual({
+      id: null,
+      at: 9,
+    })
+    expect(after.folderRemovals).toEqual({ [news.id]: 9 })
+    expect(removed.selection).toEqual({ _tag: 'All' })
+    expect(removed.closedFolders).toEqual([tech.id])
+  })
+
+  it('opens and closes a folder', () => {
+    const closed = step(filed, { _tag: 'ToggleFolder', id: news.id })
+    expect(closed.closedFolders).toEqual([news.id])
+    expect(
+      step(closed, { _tag: 'ToggleFolder', id: news.id }).closedFolders,
+    ).toEqual([])
+  })
+
+  it('imports the feeds of a file in their folders', () => {
+    const imported = step(filed, {
+      _tag: 'OpmlRead',
+      subscriptions: [
+        // Followed already, in News: it stays there
+        { url: FEED, title: 'A', folder: 'Tech' },
+        // A folder here, named in another case
+        { url: 'https://c.example/rss', title: 'C', folder: 'NEWS' },
+        // A folder not here yet, named twice
+        { url: 'https://d.example/rss', title: 'D', folder: 'Music' },
+        { url: 'https://e.example/rss', title: 'E', folder: 'music' },
+        { url: 'https://f.example/rss', title: 'F', folder: null },
+      ],
+      folderIds: {
+        Music: 'f-music',
+        music: 'f-music-2',
+        Tech: 'unused',
+        NEWS: 'unused',
+      },
+      at: 7,
+    })
+    const after = libraryOf(imported)
+    expect(after.folders.map((f) => [f.id, f.name])).toEqual([
+      ['f-music', 'Music'],
+      ['f-news', 'News'],
+      ['f-tech', 'Tech'],
+    ])
+    expect(feedsIn(after, news.id).map((f) => f.url)).toEqual([
+      FEED,
+      'https://c.example/rss',
+    ])
+    expect(feedsIn(after, 'f-music').map((f) => f.url)).toEqual([
+      'https://d.example/rss',
+      'https://e.example/rss',
+    ])
+    expect(feedsIn(after, null).map((f) => f.url)).toEqual([
+      OTHER,
+      'https://f.example/rss',
+    ])
+  })
+
+  it('exports the feeds of each folder, then the ones in none', () => {
+    expect(exportedFeeds(libraryOf(filed))).toEqual([
+      { url: FEED, title: 'A', folder: 'News' },
+      { url: OTHER, title: 'B', folder: null },
+    ])
+  })
+
+  it('imports an export into an empty reader with the same folders', () => {
+    const file = parseOpml(toOpml(exportedFeeds(libraryOf(filed))))
+    const empty: Model = {
+      ...ready,
+      load: {
+        _tag: 'Ready',
+        library: { ...libraryOf(ready), feeds: [], articles: [], folders: [] },
+      },
+    }
+    const imported = step(empty, {
+      _tag: 'OpmlRead',
+      subscriptions: typeof file === 'string' ? [] : file,
+      folderIds: { News: 'f-new-news' },
+      at: 1,
+    })
+    const after = libraryOf(imported)
+    expect(after.folders.map((f) => f.name)).toEqual(['News'])
+    expect(feedsIn(after, 'f-new-news').map((f) => f.url)).toEqual([FEED])
+    expect(feedsIn(after, null).map((f) => f.url)).toEqual([OTHER])
+  })
+
+  it('falls back to all the articles for a folder that is not here', () => {
+    const [shown] = update(
+      {
+        _tag: 'UrlChanged',
+        appUrl: { selection: { _tag: 'Folder', id: 'gone' }, article: null },
+      },
+      filed,
+    )
+    expect(shown.selection).toEqual({ _tag: 'All' })
+    const [kept] = update(
+      {
+        _tag: 'UrlChanged',
+        appUrl: { selection: { _tag: 'Folder', id: news.id }, article: null },
+      },
+      filed,
+    )
+    expect(kept.selection).toEqual({ _tag: 'Folder', id: news.id })
+  })
+
+  it('takes the folders of the other devices from a sync', () => {
+    const syncing: Model = {
+      ...filed,
+      selection: { _tag: 'Folder', id: tech.id },
+      closedFolders: [news.id, tech.id],
+      feedsPanel: { _tag: 'Menu', menu: { _tag: 'Folder', id: tech.id } },
+      sync: {
+        _tag: 'KeyOn',
+        key: keyOf('acid-acorn-acre-acts-afar-affix'),
+        showKey: false,
+        copied: false,
+        status: { _tag: 'Syncing', again: false },
+        deletion: { _tag: 'None' },
+        replacing: false,
+      },
+    }
+    const later = Date.now() + 1000
+    const pulled = step(syncing, {
+      _tag: 'SyncPulled',
+      at: later,
+      pulled: {
+        version: 2,
+        snapshot: {
+          v: 3,
+          feeds: {
+            // Moved out of News on another device
+            [FEED]: {
+              title: 'A',
+              siteUrl: null,
+              addedAt: 0,
+              removedAt: null,
+              folder: null,
+              folderAt: later - 10,
+            },
+            'https://new.example/feed': {
+              title: 'New',
+              siteUrl: null,
+              addedAt: later - 10,
+              removedAt: null,
+              folder: 'f-music',
+              folderAt: later - 10,
+            },
+          },
+          read: {},
+          profile: null,
+          folders: {
+            'f-music': { name: 'Music', at: later - 20, removedAt: null },
+            // Removed on another device, while it is shown here
+            [tech.id]: { name: '', at: 0, removedAt: later - 5 },
+          },
+        },
+      },
+    })
+    const after = libraryOf(pulled)
+    expect(after.folders.map((f) => f.name)).toEqual(['Music', 'News'])
+    expect(feedsIn(after, null).map((f) => f.url)).toEqual([FEED, OTHER])
+    expect(feedsIn(after, 'f-music').map((f) => f.url)).toEqual([
+      'https://new.example/feed',
+    ])
+    expect(after.folderRemovals).toEqual({ [tech.id]: later - 5 })
+    // Its menu, open here, closes with it
+    expect(pulled.feedsPanel).toEqual({ _tag: 'Idle' })
+    expect(pulled.selection).toEqual({ _tag: 'All' })
+    // No longer kept closed
+    expect(pulled.closedFolders).toEqual([news.id])
+  })
+})
+
+describe('the folders closed in the Feeds panel', () => {
+  it('reads what was kept, and opens every folder otherwise', () => {
+    expect(decodeClosedFolders('{"closed":["a"]}')).toEqual(['a'])
+    expect(decodeClosedFolders(null)).toEqual([])
+    expect(decodeClosedFolders('{"closed":3}')).toEqual([])
+    expect(decodeClosedFolders('not json')).toEqual([])
   })
 })

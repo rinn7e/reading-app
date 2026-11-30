@@ -23,7 +23,7 @@ How to get to one source:
 
 - **Let the state that already exists carry it.** What a dialog shows is the payload of its case of `Dialog`: the form that adds a feed is `{ _tag: 'AddFeed'; url; adding }`, and goes when the dialog closes. The message that opens a dialog names only which one (`OpenDialog` with a `DialogRequest`), so no caller can open the form half filled: `update` opens it empty (`ADD_FEED_DIALOG`).
 - **Put a fact where it is true.** Whether an article was just copied belongs to the article shown: `selectedArticle` is `{ id, copied }`, so a copy of one article cannot show on another.
-- **Encode the states as a sum type** (`{ _tag: 'A'; ... } | { _tag: 'B'; ... }`), and put the data of a state in its case. The library of the device (`Library`: feeds, articles, read marks, removals) exists only in `Load` `Ready`, so no step can change feeds that are not read yet. A step that changes it starts from `onLibrary`, which hands it the library of `Ready` (and runs `notReady` before), `Loaded` alone makes the first one, and views read it with `libraryOf`.
+- **Encode the states as a sum type** (`{ _tag: 'A'; ... } | { _tag: 'B'; ... }`), and put the data of a state in its case. The library of the device (`Library`: feeds, articles, folders, read marks, removals) exists only in `Load` `Ready`, so no step can change feeds that are not read yet. A step that changes it starts from `onLibrary`, which hands it the library of `Ready` (and runs `notReady` before), `Loaded` alone makes the first one, and views read it with `libraryOf`.
 - **Reading a default is fine.** `libraryOf` gives an empty library to a view while the feeds load: that is how nothing is shown, not a second state.
 
 ```ts

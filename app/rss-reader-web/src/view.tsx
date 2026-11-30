@@ -6,11 +6,18 @@ import {
   IconAlertCircle,
   IconArticle,
   IconCheck,
+  IconChevronDown,
+  IconChevronRight,
   IconCircle,
   IconCircleFilled,
   IconCopy,
+  IconDots,
   IconDownload,
+  IconEdit,
   IconExternalLink,
+  IconFolder,
+  IconFolderOpen,
+  IconFolderPlus,
   IconInbox,
   IconList,
   IconListDetails,
@@ -51,6 +58,7 @@ import { APP_NAME, LAYOUT, type NormalPanel } from './app'
 import {
   type Article,
   type Feed,
+  type Folder,
   articleContent,
   articleTime,
 } from './common/type/feed'
@@ -60,14 +68,22 @@ import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { syncDialogContentView } from './sync/view'
 import {
   type AddFeedDialog,
+  type FolderTarget,
   type Model,
   type Msg,
+  type NameFolderDialog,
   type Selection,
   type SettingsTab,
 } from './type'
 import {
+  feedDragOf,
   feedOf,
+  feedsIn,
+  folderOf,
+  folderOfFeed,
+  folderUnreadCount,
   libraryOf,
+  menuOf,
   selectionTitle,
   unreadCount,
   visibleArticles,
@@ -97,13 +113,30 @@ const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
   { tab: 'customize', label: 'Customize' },
 ]
 
-const isSelected = (model: Model, selection: Selection) =>
-  model.selection._tag === selection._tag &&
-  (selection._tag !== 'Feed' ||
-    (model.selection._tag === 'Feed' && model.selection.url === selection.url))
+const isSelected = (model: Model, selection: Selection): boolean => {
+  switch (selection._tag) {
+    case 'All':
+    case 'Unread':
+      return model.selection._tag === selection._tag
+    case 'Feed':
+      return (
+        model.selection._tag === 'Feed' && model.selection.url === selection.url
+      )
+    case 'Folder':
+      return (
+        model.selection._tag === 'Folder' && model.selection.id === selection.id
+      )
+  }
+}
 
 const SIDE_ROW =
   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-theme-hover'
+// The button that opens the menu of a row, over the end of the row: shown on
+// hover, while its menu is open, and always on a phone (no hover there)
+const ROW_MENU_BUTTON =
+  'text-theme-text-muted hover:text-theme-text-main bg-theme-hover absolute top-1/2 right-1 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100'
+const MENU_ITEM =
+  'hover:bg-theme-hover flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs'
 const BUTTON =
   'border-theme-line hover:bg-theme-hover flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
 // The header of a panel, also the handle that drags the panel elsewhere
@@ -143,12 +176,14 @@ const sideRowView = ({
   label,
   count,
   detail,
+  className,
 }: Props & {
   selection: Selection
   icon: React.ReactNode
   label: string
   count: number
   detail?: React.ReactNode
+  className?: string
 }) => (
   <button
     type='button'
@@ -157,6 +192,7 @@ const sideRowView = ({
     className={clsx(
       SIDE_ROW,
       isSelected(model, selection) && 'bg-theme-hover font-medium',
+      className,
     )}
   >
     {icon}
@@ -166,101 +202,420 @@ const sideRowView = ({
   </button>
 )
 
+// What a feed dragged over a place would be dropped into: the handlers of
+// a drop place, for a feed dragged in this panel only
+const dropTargetProps = ({ model, dispatch }: Props, target: FolderTarget) => ({
+  onDragOver: (event: React.DragEvent) => {
+    const drag = feedDragOf(model)
+    if (drag === null) {
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    if (drag.over?.folderId !== target.folderId) {
+      dispatch({ _tag: 'FeedDragOver', over: target })
+    }
+  },
+  onDrop: (event: React.DragEvent) => {
+    if (feedDragOf(model) === null) {
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    dispatch({ _tag: 'FeedDropped', target })
+  },
+})
+
+// While a feed of a folder is dragged, a place to drop it out of any folder
+// that is always there, even when every feed is in a folder and the list
+// fills the panel
+const noFolderDropView = (model: Model) => {
+  const drag = feedDragOf(model)
+  const dragged = drag === null ? undefined : feedOf(model, drag.url)
+  return (
+    dragged !== undefined &&
+    folderOfFeed(libraryOf(model), dragged) !== null && (
+      <p
+        className={clsx(
+          // Kept in sight at the bottom of a long list
+          'text-theme-text-muted border-theme-line sticky bottom-0 flex items-center gap-2 rounded-md border border-dashed px-2 py-1.5 text-sm',
+          isDropTarget(model, null) ? 'bg-theme-hover' : 'bg-theme-bg',
+        )}
+      >
+        <IconRss size='0.875rem' className='shrink-0' />
+        No folder
+      </p>
+    )
+  )
+}
+
+const isDropTarget = (model: Model, folderId: string | null) =>
+  feedDragOf(model)?.over?.folderId === folderId
+
+// The menu of a row of the Feeds panel, under its button
+const rowMenuView = ({
+  label,
+  open,
+  onToggle,
+  children,
+}: {
+  label: string
+  open: boolean
+  onToggle: () => void
+  children: React.ReactNode
+}) => (
+  <div data-menu='' className='contents'>
+    <button
+      type='button'
+      aria-label={label}
+      title={label}
+      aria-haspopup='menu'
+      aria-expanded={open}
+      onClick={onToggle}
+      className={clsx(ROW_MENU_BUTTON, open ? 'opacity-100' : 'opacity-0')}
+    >
+      <IconDots size='0.875rem' />
+    </button>
+    {open && (
+      <div
+        role='menu'
+        aria-label={label}
+        className='bg-theme-bg border-theme-line absolute top-full right-1 z-30 flex w-52 flex-col gap-0.5 rounded-lg border p-1 shadow-sm'
+      >
+        {children}
+      </div>
+    )}
+  </div>
+)
+
+const feedMenuView = ({ model, dispatch, feed }: Props & { feed: Feed }) => {
+  const library = libraryOf(model)
+  const current = folderOfFeed(library, feed)
+  const moveItem = (folderId: string | null, label: string) => (
+    <button
+      key={folderId ?? ''}
+      type='button'
+      role='menuitemradio'
+      aria-checked={current === folderId}
+      disabled={current === folderId}
+      onClick={() => dispatch({ _tag: 'MoveFeed', url: feed.url, folderId })}
+      className={clsx(MENU_ITEM, 'disabled:text-theme-text-muted')}
+    >
+      {current === folderId ? (
+        <IconCheck size='0.875rem' className='shrink-0' />
+      ) : folderId === null ? (
+        <IconRss size='0.875rem' className='shrink-0' />
+      ) : (
+        <IconFolder size='0.875rem' className='shrink-0' />
+      )}
+      <span className='min-w-0 flex-1 truncate'>{label}</span>
+    </button>
+  )
+  return (
+    <>
+      <p className='text-theme-text-muted px-2 pt-1 pb-0.5 text-xs'>Move to</p>
+      {library.folders.map((folder) => moveItem(folder.id, folder.name))}
+      {moveItem(null, 'No folder')}
+      <div className='bg-theme-line h-px shrink-0' role='separator' />
+      <button
+        type='button'
+        role='menuitem'
+        onClick={() =>
+          dispatch({
+            _tag: 'OpenDialog',
+            dialog: { _tag: 'RemoveFeed', url: feed.url },
+          })
+        }
+        className={clsx(MENU_ITEM, 'text-theme-danger')}
+      >
+        <IconTrash size='0.875rem' className='shrink-0' />
+        Stop following
+      </button>
+    </>
+  )
+}
+
+const folderMenuView = ({ dispatch, folder }: Props & { folder: Folder }) => (
+  <>
+    <button
+      type='button'
+      role='menuitem'
+      onClick={() =>
+        dispatch({
+          _tag: 'OpenDialog',
+          dialog: { _tag: 'RenameFolder', id: folder.id },
+        })
+      }
+      className={MENU_ITEM}
+    >
+      <IconEdit size='0.875rem' className='shrink-0' />
+      Rename
+    </button>
+    <button
+      type='button'
+      role='menuitem'
+      onClick={() =>
+        dispatch({
+          _tag: 'OpenDialog',
+          dialog: { _tag: 'RemoveFolder', id: folder.id },
+        })
+      }
+      className={clsx(MENU_ITEM, 'text-theme-danger')}
+    >
+      <IconTrash size='0.875rem' className='shrink-0' />
+      Delete
+    </button>
+  </>
+)
+
+// A feed in the Feeds panel: dragged onto a folder (unless the layout is
+// locked), with its menu at its end
+const feedRowView = ({
+  model,
+  dispatch,
+  feed,
+  inFolder,
+}: Props & { feed: Feed; inFolder: boolean }) => {
+  const menu = menuOf(model)
+  const menuOpen = menu?._tag === 'Feed' && menu.url === feed.url
+  return (
+    <div
+      className={clsx(
+        'group relative',
+        feedDragOf(model)?.url === feed.url && 'opacity-50',
+      )}
+      draggable={!model.layout.locked}
+      onDragStart={(event) => {
+        event.stopPropagation()
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData('text/plain', feed.title)
+        dispatch({ _tag: 'FeedDragStart', url: feed.url })
+      }}
+      onDragEnd={() => dispatch({ _tag: 'FeedDragEnd' })}
+    >
+      {sideRowView({
+        model,
+        dispatch,
+        selection: { _tag: 'Feed', url: feed.url },
+        icon: model.fetching.includes(feed.url) ? (
+          <IconLoader2
+            size='0.875rem'
+            aria-label='Reading'
+            className='text-theme-text-muted shrink-0'
+          />
+        ) : (
+          <IconRss size='0.875rem' className='text-theme-text-muted shrink-0' />
+        ),
+        label: feed.title,
+        count: unreadCount(model, feed.url),
+        detail: feed.error !== null && (
+          <span title={feed.error} className='text-theme-danger shrink-0'>
+            <IconAlertCircle size='0.875rem' aria-label={feed.error} />
+          </span>
+        ),
+        className: inFolder ? 'pl-7' : undefined,
+      })}
+      {rowMenuView({
+        label: `Menu of ${feed.title}`,
+        open: menuOpen,
+        onToggle: () =>
+          dispatch(
+            menuOpen
+              ? { _tag: 'CloseMenu' }
+              : { _tag: 'OpenMenu', menu: { _tag: 'Feed', url: feed.url } },
+          ),
+        children: feedMenuView({ model, dispatch, feed }),
+      })}
+    </div>
+  )
+}
+
+// A folder: its row opens and closes it and selects it, a feed dragged onto
+// it goes in, and its feeds follow when it is open
+const folderView = ({
+  model,
+  dispatch,
+  folder,
+}: Props & { folder: Folder }) => {
+  const open = !model.closedFolders.includes(folder.id)
+  const menu = menuOf(model)
+  const menuOpen = menu?._tag === 'Folder' && menu.id === folder.id
+  const feeds = feedsIn(libraryOf(model), folder.id)
+  return (
+    <div
+      role='group'
+      aria-label={folder.name}
+      className='flex flex-col gap-0.5'
+      {...dropTargetProps({ model, dispatch }, { folderId: folder.id })}
+    >
+      <div
+        className={clsx(
+          'group relative flex items-center rounded-md',
+          isDropTarget(model, folder.id) &&
+            'bg-theme-hover outline-theme-text-muted outline-1 outline-dashed',
+        )}
+      >
+        <button
+          type='button'
+          aria-label={open ? `Close ${folder.name}` : `Open ${folder.name}`}
+          title={open ? 'Close the folder' : 'Open the folder'}
+          aria-expanded={open}
+          onClick={() => dispatch({ _tag: 'ToggleFolder', id: folder.id })}
+          className='text-theme-text-muted hover:bg-theme-hover hover:text-theme-text-main shrink-0 rounded-md p-1'
+        >
+          {open ? (
+            <IconChevronDown size='0.875rem' />
+          ) : (
+            <IconChevronRight size='0.875rem' />
+          )}
+        </button>
+        {sideRowView({
+          model,
+          dispatch,
+          selection: { _tag: 'Folder', id: folder.id },
+          icon: open ? (
+            <IconFolderOpen
+              size='0.875rem'
+              className='text-theme-text-muted shrink-0'
+            />
+          ) : (
+            <IconFolder
+              size='0.875rem'
+              className='text-theme-text-muted shrink-0'
+            />
+          ),
+          label: folder.name,
+          count: folderUnreadCount(model, folder.id),
+          className: 'pl-1',
+        })}
+        {rowMenuView({
+          label: `Menu of the folder ${folder.name}`,
+          open: menuOpen,
+          onToggle: () =>
+            dispatch(
+              menuOpen
+                ? { _tag: 'CloseMenu' }
+                : {
+                    _tag: 'OpenMenu',
+                    menu: { _tag: 'Folder', id: folder.id },
+                  },
+            ),
+          children: folderMenuView({ model, dispatch, folder }),
+        })}
+      </div>
+      {open &&
+        feeds.map((feed) => (
+          <span key={feed.url} className='contents'>
+            {feedRowView({ model, dispatch, feed, inFolder: true })}
+          </span>
+        ))}
+      {open && feeds.length === 0 && (
+        <p className='text-theme-text-muted py-1 pl-7 text-xs'>
+          Drag a feed here, or move one from its menu.
+        </p>
+      )}
+    </div>
+  )
+}
+
 const feedsPanelView = ({
   model,
   dispatch,
   handle,
-}: Props & { handle: DragHandle }) => (
-  <>
-    <header {...handle} className={PANEL_HEADER}>
-      <h2 className='flex-1 text-sm font-semibold'>Feeds</h2>
-      <button
-        type='button'
-        aria-label='Add a feed'
-        title='Add a feed'
-        onClick={() =>
-          dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } })
-        }
-        className='hover:bg-theme-hover rounded-md p-1.5'
+}: Props & { handle: DragHandle }) => {
+  const library = libraryOf(model)
+  return (
+    <>
+      <header {...handle} className={PANEL_HEADER}>
+        <h2 className='flex-1 text-sm font-semibold'>Feeds</h2>
+        <button
+          type='button'
+          aria-label='Add a feed'
+          title='Add a feed'
+          onClick={() =>
+            dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } })
+          }
+          className='hover:bg-theme-hover rounded-md p-1.5'
+        >
+          <IconPlus size='0.875rem' />
+        </button>
+        <button
+          type='button'
+          aria-label='New folder'
+          title='New folder'
+          onClick={() =>
+            dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'NewFolder' } })
+          }
+          className='hover:bg-theme-hover rounded-md p-1.5'
+        >
+          <IconFolderPlus size='0.875rem' />
+        </button>
+        <button
+          type='button'
+          aria-label='Refresh every feed'
+          title='Refresh every feed'
+          onClick={() => dispatch({ _tag: 'RefreshAll' })}
+          disabled={library.feeds.length === 0}
+          className='hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-50'
+        >
+          <IconRefresh size='0.875rem' />
+        </button>
+      </header>
+      {/* A feed dropped anywhere here outside a folder goes out of its
+          folder */}
+      <div
+        className={clsx('flex min-h-0 flex-1 flex-col gap-3 p-2', SCROLLBAR)}
+        {...dropTargetProps({ model, dispatch }, { folderId: null })}
       >
-        <IconPlus size='0.875rem' />
-      </button>
-      <button
-        type='button'
-        aria-label='Refresh every feed'
-        title='Refresh every feed'
-        onClick={() => dispatch({ _tag: 'RefreshAll' })}
-        disabled={libraryOf(model).feeds.length === 0}
-        className='hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-50'
-      >
-        <IconRefresh size='0.875rem' />
-      </button>
-    </header>
-    <div className={clsx('flex min-h-0 flex-1 flex-col gap-3 p-2', SCROLLBAR)}>
-      <nav aria-label='Articles' className='flex flex-col gap-0.5'>
-        {sideRowView({
-          model,
-          dispatch,
-          selection: { _tag: 'All' },
-          icon: <IconList size='0.875rem' className='shrink-0' />,
-          label: 'All articles',
-          count: 0,
-        })}
-        {sideRowView({
-          model,
-          dispatch,
-          selection: { _tag: 'Unread' },
-          icon: <IconInbox size='0.875rem' className='shrink-0' />,
-          label: 'Unread',
-          count: unreadCount(model),
-        })}
-      </nav>
-      <nav aria-label='Feeds' className='flex flex-col gap-0.5'>
-        {model.load._tag === 'Ready' &&
-          model.load.library.feeds.length === 0 && (
-            <button
-              type='button'
-              onClick={() =>
-                dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } })
-              }
-              className={clsx(SIDE_ROW, 'text-theme-text-muted')}
-            >
-              <IconPlus size='0.875rem' />
-              Add your first feed
-            </button>
-          )}
-        {libraryOf(model).feeds.map((feed) => (
-          <span key={feed.url} className='contents'>
-            {sideRowView({
-              model,
-              dispatch,
-              selection: { _tag: 'Feed', url: feed.url },
-              icon: model.fetching.includes(feed.url) ? (
-                <IconLoader2
-                  size='0.875rem'
-                  aria-label='Reading'
-                  className='text-theme-text-muted shrink-0'
-                />
-              ) : (
-                <IconRss
-                  size='0.875rem'
-                  className='text-theme-text-muted shrink-0'
-                />
-              ),
-              label: feed.title,
-              count: unreadCount(model, feed.url),
-              detail: feed.error !== null && (
-                <span title={feed.error} className='text-theme-danger shrink-0'>
-                  <IconAlertCircle size='0.875rem' aria-label={feed.error} />
-                </span>
-              ),
-            })}
-          </span>
-        ))}
-      </nav>
-    </div>
-  </>
-)
+        <nav aria-label='Articles' className='flex flex-col gap-0.5'>
+          {sideRowView({
+            model,
+            dispatch,
+            selection: { _tag: 'All' },
+            icon: <IconList size='0.875rem' className='shrink-0' />,
+            label: 'All articles',
+            count: 0,
+          })}
+          {sideRowView({
+            model,
+            dispatch,
+            selection: { _tag: 'Unread' },
+            icon: <IconInbox size='0.875rem' className='shrink-0' />,
+            label: 'Unread',
+            count: unreadCount(model),
+          })}
+        </nav>
+        {/* The folders first, then the feeds in none */}
+        <nav aria-label='Feeds' className='flex flex-col gap-0.5'>
+          {model.load._tag === 'Ready' &&
+            model.load.library.feeds.length === 0 && (
+              <button
+                type='button'
+                onClick={() =>
+                  dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } })
+                }
+                className={clsx(SIDE_ROW, 'text-theme-text-muted')}
+              >
+                <IconPlus size='0.875rem' />
+                Add your first feed
+              </button>
+            )}
+          {library.folders.map((folder) => (
+            <span key={folder.id} className='contents'>
+              {folderView({ model, dispatch, folder })}
+            </span>
+          ))}
+          {feedsIn(library, null).map((feed) => (
+            <span key={feed.url} className='contents'>
+              {feedRowView({ model, dispatch, feed, inFolder: false })}
+            </span>
+          ))}
+          {noFolderDropView(model)}
+        </nav>
+      </div>
+    </>
+  )
+}
 
 // --- The articles panel
 
@@ -780,6 +1135,92 @@ const removeFeedDialogView = ({
   })
 }
 
+// The name of a new folder, or of one renamed, in its dialog
+const nameFolderDialogView = ({
+  dispatch,
+  form,
+}: Pick<Props, 'dispatch'> & { form: NameFolderDialog }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogView({
+    title: form.id === null ? 'New folder' : 'Rename the folder',
+    description:
+      form.id === null
+        ? 'Drag feeds into it, or move them from their menu.'
+        : 'Its feeds stay in it.',
+    onClose: close,
+    children: (
+      <form
+        className='flex flex-col gap-3'
+        onSubmit={(event) => {
+          event.preventDefault()
+          dispatch({ _tag: 'FolderSubmitted' })
+        }}
+      >
+        <input
+          type='text'
+          autoComplete='off'
+          // The dialog opens to type in it
+          autoFocus
+          aria-label='The name of the folder'
+          placeholder='News'
+          value={form.name}
+          onChange={(event) =>
+            dispatch({ _tag: 'FolderNameChanged', name: event.target.value })
+          }
+          className='border-theme-line focus:border-theme-text-muted rounded-md border bg-transparent px-3 py-2 text-sm outline-none'
+        />
+        {form.error !== null && (
+          <p className='text-theme-danger text-center text-xs'>{form.error}</p>
+        )}
+        <div className='flex justify-center gap-2'>
+          <button type='button' onClick={close} className={BUTTON}>
+            Cancel
+          </button>
+          <button type='submit' className={BUTTON}>
+            {form.id === null ? (
+              <IconFolderPlus size='0.875rem' />
+            ) : (
+              <IconEdit size='0.875rem' />
+            )}
+            {form.id === null ? 'Create' : 'Rename'}
+          </button>
+        </div>
+      </form>
+    ),
+  })
+}
+
+const removeFolderDialogView = ({
+  model,
+  dispatch,
+  id,
+}: Props & { id: string }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogView({
+    title: 'Delete this folder?',
+    description: `${folderOf(model, id)?.name ?? 'This folder'} goes; its feeds stay, out of any folder.`,
+    onClose: close,
+    actions: (
+      <>
+        <button type='button' onClick={close} className={BUTTON}>
+          Keep it
+        </button>
+        <button
+          type='button'
+          // The answer that changes something waits for a choice, so the
+          // dialog opens on it
+          autoFocus
+          onClick={() => dispatch({ _tag: 'RemoveFolder', id })}
+          className={clsx(BUTTON, 'text-theme-danger')}
+        >
+          <IconTrash size='0.875rem' />
+          Delete
+        </button>
+      </>
+    ),
+  })
+}
+
 // What a tab of the settings holds
 const settingsTabView = ({
   model,
@@ -822,6 +1263,10 @@ const dialogOf = ({ model, dispatch }: Props) => {
       return addFeedDialogView({ dispatch, form: model.dialog })
     case 'RemoveFeed':
       return removeFeedDialogView({ model, dispatch, url: model.dialog.url })
+    case 'NameFolder':
+      return nameFolderDialogView({ dispatch, form: model.dialog })
+    case 'RemoveFolder':
+      return removeFolderDialogView({ model, dispatch, id: model.dialog.id })
   }
 }
 

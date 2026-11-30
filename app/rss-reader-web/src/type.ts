@@ -10,17 +10,29 @@ import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
 import { type NormalPanel } from './app'
 import { type LoadedFeed } from './common/feed/fetch'
 import { type Subscription } from './common/feed/opml'
-import { type Article, type Feed } from './common/type/feed'
+import {
+  type Article,
+  type Feed,
+  type FeedFolder,
+  type Folder,
+} from './common/type/feed'
 import { type Stored } from './storage/db'
 import { type Pulled, type Pushed } from './sync/remote'
-import { type FeedRemoval, type ReadMark } from './sync/snapshot'
+import {
+  type FeedRemoval,
+  type FolderRemoval,
+  type ReadMark,
+} from './sync/snapshot'
 import { type SyncModel, type SyncMsg } from './sync/sync'
 import { type AppUrl } from './url'
 import { type DeployedVersion, type WorkerVersion } from './version'
 
-// Which articles are on screen
+// Which articles are on screen: a folder shows the articles of all its feeds
 export type Selection =
-  { _tag: 'All' } | { _tag: 'Unread' } | { _tag: 'Feed'; url: string }
+  | { _tag: 'All' }
+  | { _tag: 'Unread' }
+  | { _tag: 'Folder'; id: string }
+  | { _tag: 'Feed'; url: string }
 
 // How adding a feed goes
 export type AddState =
@@ -37,6 +49,10 @@ export interface Library {
   // read from the web here yet
   readMarks: Record<string, ReadMark>
   feedRemovals: Record<string, number>
+  // The folders, by name, and when each removed one was removed, by id (the
+  // folder of a feed is on the feed, `Feed.folder`)
+  folders: Folder[]
+  folderRemovals: Record<string, number>
 }
 
 // Reading the library kept on this device: there is none before it is read,
@@ -51,18 +67,56 @@ export type Load =
 export type Dialog =
   | { _tag: 'AddFeed'; url: string; adding: AddState }
   | { _tag: 'RemoveFeed'; url: string }
+  // Naming a folder: a new one (`id` null) or one there is, with the name
+  // typed and why it cannot be taken
+  | {
+      _tag: 'NameFolder'
+      id: string | null
+      name: string
+      error: string | null
+    }
+  | { _tag: 'RemoveFolder'; id: string }
   | { _tag: 'Settings'; tab: SettingsTab }
 
 // The parts of the settings of the app, one tab each in its dialog
 export type SettingsTab = 'profile' | 'customize'
 
 export type AddFeedDialog = Extract<Dialog, { _tag: 'AddFeed' }>
+export type NameFolderDialog = Extract<Dialog, { _tag: 'NameFolder' }>
 
-// Which dialog to open: `update` opens it, the form of a new feed empty
+// Which dialog to open: `update` opens it, the form of a new feed or folder
+// empty, and the one of a folder renamed with its name
 export type DialogRequest =
   | { _tag: 'AddFeed' }
   | { _tag: 'RemoveFeed'; url: string }
+  | { _tag: 'NewFolder' }
+  | { _tag: 'RenameFolder'; id: string }
+  | { _tag: 'RemoveFolder'; id: string }
   | { _tag: 'Settings'; tab: SettingsTab }
+
+// The menu open in the Feeds panel, of a feed or of a folder. It closes on a
+// choice, a press outside it or Escape
+export type Menu =
+  { _tag: 'Feed'; url: string } | { _tag: 'Folder'; id: string }
+
+// Where a feed dragged in the Feeds panel would go: into a folder, or out of
+// any (`null`)
+export type FolderTarget = { folderId: string | null }
+
+// A feed dragged in the Feeds panel, and where it is over, for the highlight
+export interface FeedDrag {
+  url: string
+  over: FolderTarget | null
+}
+
+// What the Feeds panel is doing: a menu open or a feed dragged, never both,
+// so opening one ends the other
+export type FeedsPanel =
+  | { _tag: 'Idle' }
+  | { _tag: 'Menu'; menu: Menu }
+  | { _tag: 'Dragging'; drag: FeedDrag }
+
+export const FEEDS_PANEL_IDLE: FeedsPanel = { _tag: 'Idle' }
 
 export const ADD_FEED_DIALOG: AddFeedDialog = {
   _tag: 'AddFeed',
@@ -92,6 +146,10 @@ export interface Model {
   selection: Selection
   selectedArticle: SelectedArticle | null
   dialog: Dialog | null
+  feedsPanel: FeedsPanel
+  // The folders shown closed in the Feeds panel, kept on this device only
+  // (`rss-reader:folders:v1`): the others show their feeds
+  closedFolders: string[]
   // The feeds being read from the web
   fetching: string[]
   // The last problem to tell (a save or an import that failed), until the
@@ -139,7 +197,14 @@ export type Msg =
   | { _tag: 'MarkAllRead' }
   | { _tag: 'RemoveFeed'; url: string }
   | { _tag: 'ImportOpml'; file: Blob }
-  | { _tag: 'OpmlRead'; subscriptions: Subscription[]; at: number }
+  // The feeds of a file, with an id made for each folder it names, used for
+  // the ones not here yet
+  | {
+      _tag: 'OpmlRead'
+      subscriptions: Subscription[]
+      folderIds: Record<string, string>
+      at: number
+    }
   | { _tag: 'ExportOpml' }
   | { _tag: 'Failed'; error: string }
   | { _tag: 'CloseNotice' }
@@ -150,6 +215,24 @@ export type Msg =
   // saved), and a feed removed here
   | { _tag: 'ReadStamped'; marks: ReadMark[] }
   | { _tag: 'FeedRemovalStamped'; removal: FeedRemoval }
+  // Folders: opened and closed in the Feeds panel, named (made or renamed,
+  // `FolderNamed` once stamped), removed with their feeds kept out of any
+  // folder (`FolderRemoved` once stamped), and a feed moved into one or out
+  // (`FeedMoved` once stamped), from its menu or by dragging it
+  | { _tag: 'ToggleFolder'; id: string }
+  | { _tag: 'FolderNameChanged'; name: string }
+  | { _tag: 'FolderSubmitted' }
+  | { _tag: 'FolderNamed'; folder: Folder }
+  | { _tag: 'RemoveFolder'; id: string }
+  | { _tag: 'FolderRemoved'; removal: FolderRemoval }
+  | { _tag: 'MoveFeed'; url: string; folderId: string | null }
+  | { _tag: 'FeedMoved'; url: string; folder: FeedFolder }
+  | { _tag: 'OpenMenu'; menu: Menu }
+  | { _tag: 'CloseMenu' }
+  | { _tag: 'FeedDragStart'; url: string }
+  | { _tag: 'FeedDragOver'; over: FolderTarget }
+  | { _tag: 'FeedDropped'; target: FolderTarget }
+  | { _tag: 'FeedDragEnd' }
   // Syncing: a while after the last change (`syncSeq`), from the Sync
   // dialog, now and then and when the page comes back (`SyncTick`)
   | { _tag: 'SyncDue'; seq: number }
