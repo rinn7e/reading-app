@@ -23,10 +23,11 @@ export const ArticleContentMemo = memo(
     options?: SanitizeOptions
   }) => {
     const book = options?.book === true
+    const allowLocal = options?.allowLocal
     const clean = useMemo(() => {
-      const safe = sanitizeHtml(html, base, { book })
+      const safe = sanitizeHtml(html, base, { book, allowLocal })
       return sentenceLines ? breakSentences(safe) : safe
-    }, [html, base, sentenceLines, book])
+    }, [html, base, sentenceLines, book, allowLocal])
     return (
       <div
         className={
