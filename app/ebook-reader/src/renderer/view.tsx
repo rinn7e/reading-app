@@ -68,6 +68,8 @@ const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
 
 const SIDE_ROW =
   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-theme-hover'
+const TOC_ROW =
+  'flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-theme-hover'
 const BUTTON =
   'border-theme-line hover:bg-theme-hover flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
 // One height for every panel header, so their bottom lines meet across the
@@ -274,16 +276,23 @@ const tocView = ({
     {entries.map((entry, index) => {
       const current =
         entry.path !== null && book.epub.chapters[book.chapter] === entry.path
-      const indent = { paddingLeft: `${0.5 + depth * 0.875}rem` }
+      const indent = { paddingLeft: `${0.5 + depth * 1.25}rem` }
+      // Numbered within its level, as the contents page of a book is
+      const number = (
+        <span className='text-theme-text-muted min-w-[1.5em] shrink-0 text-right tabular-nums'>
+          {index + 1}.
+        </span>
+      )
       return (
         <li key={`${entry.path ?? 'heading'}#${entry.fragment ?? ''}-${index}`}>
           {entry.path === null ? (
             // A heading that only groups the entries under it
             <span
               style={indent}
-              className='text-theme-text-muted block px-2 pt-2 pb-1 text-xs font-semibold'
+              className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-xs font-semibold'
             >
-              {entry.label}
+              {number}
+              <span className='min-w-0 flex-1'>{entry.label}</span>
             </span>
           ) : (
             <button
@@ -298,11 +307,10 @@ const tocView = ({
                 })
               }
               style={indent}
-              className={clsx(
-                SIDE_ROW,
-                current && 'bg-theme-hover font-medium',
-              )}
+              // The number on the first line of a long title
+              className={clsx(TOC_ROW, current && 'bg-theme-hover font-medium')}
             >
+              {number}
               <span className='min-w-0 flex-1'>{entry.label}</span>
             </button>
           )}
