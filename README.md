@@ -1,6 +1,6 @@
 # Reading App
 
-Free reading apps that share one reader. Your data stays on your device, with no account.
+A monorepo of apps for reading: RSS feeds, ebooks and any web page. They share one design philosophy: a calm, customizable reader, your data kept on your device, no account, and free for everyone.
 
 | App                                         | What                           | State               |
 | ------------------------------------------- | ------------------------------ | ------------------- |
