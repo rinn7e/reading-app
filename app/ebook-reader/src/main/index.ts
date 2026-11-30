@@ -3,14 +3,102 @@
  * SPDX-License-Identifier: MIT
  */
 import { BrowserWindow, app, dialog, ipcMain, shell } from 'electron'
-import { access } from 'node:fs/promises'
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { CHANNEL } from '../shared/api'
-import { addBookFiles, readBookFile, removeBookFile } from './books'
+import { CHANNEL, type LibrarySettings, type LibraryState } from '../shared/api'
+import {
+  copyInto,
+  decodeSettings,
+  defaultSettings,
+  isLibraryId,
+  readBook,
+  scanLibrary,
+  withFolder,
+  withoutFolder,
+} from './library'
 
 // The ebook reader: one window with the shared reader (the renderer), and
-// this process, which only keeps the files of the books
+// this process, which keeps the library folders and reads the books in them
+
+const settingsPath = () => join(app.getPath('userData'), 'library.json')
+
+const loadSettings = async (): Promise<LibrarySettings> => {
+  let raw: string | null = null
+  try {
+    raw = await readFile(settingsPath(), 'utf8')
+  } catch {
+    raw = null
+  }
+  return decodeSettings(raw, app.getPath('home'))
+}
+
+const saveSettings = (settings: LibrarySettings) =>
+  writeFile(settingsPath(), JSON.stringify(settings, null, 2))
+
+// The path of each book of the last scan, by its id: the only books the
+// window can read or move to the Trash
+let paths = new Map<string, string>()
+
+const scan = async (): Promise<LibraryState> => {
+  const settings = await loadSettings()
+  // The folder new books go to is made when missing (`~/Books` at first)
+  if (settings.addTo !== '') {
+    await mkdir(settings.addTo, { recursive: true }).catch(() => undefined)
+  }
+  const found = await scanLibrary(settings)
+  paths = new Map(found.map((book) => [book.id, book.path]))
+  return {
+    settings,
+    files: found.map(({ path: _path, ...file }) => file),
+  }
+}
+
+const changeSettings = async (
+  change: (settings: LibrarySettings) => LibrarySettings,
+): Promise<LibraryState> => {
+  await saveSettings(change(await loadSettings()))
+  return scan()
+}
+
+const pathOf = (id: unknown): string => {
+  const path = isLibraryId(id) ? paths.get(id) : undefined
+  if (path === undefined) {
+    throw new Error('This book is not in the library')
+  }
+  return path
+}
+
+// Where Apple Books keeps the books added to it: with Books in iCloud on,
+// then on this Mac alone
+const appleBooksFolder = async (): Promise<string | undefined> => {
+  const home = app.getPath('home')
+  for (const folder of [
+    join(home, 'Library/Mobile Documents/iCloud~com~apple~iBooks/Documents'),
+    join(
+      home,
+      'Library/Containers/com.apple.BKAgentService/Data/Documents/iBooks/Books',
+    ),
+  ]) {
+    try {
+      await access(folder)
+      return folder
+    } catch {
+      // Not there, or not shown to this app: the next one
+    }
+  }
+  return undefined
+}
+
+const showOpen = async (
+  sender: Electron.WebContents,
+  options: Electron.OpenDialogOptions,
+) => {
+  const window = BrowserWindow.fromWebContents(sender)
+  return window === null
+    ? dialog.showOpenDialog(options)
+    : dialog.showOpenDialog(window, options)
+}
 
 const createWindow = (): void => {
   const window = new BrowserWindow({
@@ -42,59 +130,69 @@ const createWindow = (): void => {
   }
 }
 
-// Where Apple Books keeps the books added to it: with Books in iCloud on,
-// then on this Mac alone
-const appleBooksFolder = async (): Promise<string | undefined> => {
-  const home = app.getPath('home')
-  for (const folder of [
-    join(home, 'Library/Mobile Documents/iCloud~com~apple~iBooks/Documents'),
-    join(
-      home,
-      'Library/Containers/com.apple.BKAgentService/Data/Documents/iBooks/Books',
-    ),
-  ]) {
-    try {
-      await access(folder)
-      return folder
-    } catch {
-      // Not there, or not shown to this app: the next one
-    }
-  }
-  return undefined
-}
+ipcMain.handle(CHANNEL.library, () => scan())
 
 ipcMain.handle(CHANNEL.addBooks, async (event, from: unknown) => {
-  const window = BrowserWindow.fromWebContents(event.sender)
   const defaultPath =
     from === 'apple-books' ? await appleBooksFolder() : undefined
-  const options: Electron.OpenDialogOptions = {
+  const picked = await showOpen(event.sender, {
     title: from === 'apple-books' ? 'Import from Apple Books' : 'Add books',
-    ...(defaultPath === undefined ? {} : { defaultPath }),
     buttonLabel: 'Add',
+    ...(defaultPath === undefined ? {} : { defaultPath }),
     properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'EPUB books', extensions: ['epub'] }],
+  })
+  const settings = await loadSettings()
+  if (!picked.canceled && settings.addTo !== '') {
+    await copyInto(settings.addTo, picked.filePaths)
   }
-  const picked =
-    window === null
-      ? await dialog.showOpenDialog(options)
-      : await dialog.showOpenDialog(window, options)
-  return picked.canceled ? [] : addBookFiles(picked.filePaths)
+  return scan()
 })
 
-ipcMain.handle(CHANNEL.addPaths, (_event, paths: unknown) => {
-  if (!Array.isArray(paths) || !paths.every((p) => typeof p === 'string')) {
+ipcMain.handle(CHANNEL.addPaths, async (_event, given: unknown) => {
+  if (!Array.isArray(given) || !given.every((p) => typeof p === 'string')) {
     throw new Error('not a list of paths')
   }
-  return addBookFiles(paths)
+  const settings = await loadSettings()
+  if (settings.addTo !== '') {
+    await copyInto(settings.addTo, given)
+  }
+  return scan()
 })
 
-ipcMain.handle(CHANNEL.readBook, (_event, id: unknown) =>
-  readBookFile(String(id)),
+ipcMain.handle(CHANNEL.addFolder, async (event, from: unknown) => {
+  const defaultPath =
+    from === 'apple-books' ? await appleBooksFolder() : undefined
+  const picked = await showOpen(event.sender, {
+    title: 'Add a library folder',
+    buttonLabel: 'Add folder',
+    ...(defaultPath === undefined ? {} : { defaultPath }),
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  const folder = picked.filePaths[0]
+  return picked.canceled || folder === undefined
+    ? scan()
+    : changeSettings((settings) => withFolder(settings, folder))
+})
+
+ipcMain.handle(CHANNEL.removeFolder, (_event, folder: unknown) =>
+  changeSettings((settings) => withoutFolder(settings, String(folder))),
 )
 
-ipcMain.handle(CHANNEL.removeBook, (_event, id: unknown) =>
-  removeBookFile(String(id)),
+ipcMain.handle(CHANNEL.setAddTo, (_event, folder: unknown) =>
+  changeSettings((settings) =>
+    settings.folders.includes(String(folder))
+      ? { ...settings, addTo: String(folder) }
+      : settings,
+  ),
 )
+
+ipcMain.handle(CHANNEL.readBook, (_event, id: unknown) => readBook(pathOf(id)))
+
+ipcMain.handle(CHANNEL.trashBook, async (_event, id: unknown) => {
+  await shell.trashItem(pathOf(id))
+  return scan()
+})
 
 // Only web links: the renderer must not open files or other schemes
 ipcMain.handle(CHANNEL.openUrl, async (_event, url: unknown) => {
@@ -104,7 +202,13 @@ ipcMain.handle(CHANNEL.openUrl, async (_event, url: unknown) => {
   await shell.openExternal(url)
 })
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
+  // The first run starts with `~/Books`, kept so it shows in the settings
+  try {
+    await access(settingsPath())
+  } catch {
+    await saveSettings(defaultSettings(app.getPath('home')))
+  }
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

@@ -7,7 +7,7 @@ import { initReading, readingUpdate } from 'reader-ui/reading/reading'
 import { loadTheme, themeUpdate } from 'reader-ui/theme/theme'
 import { Cmd, Task, Time } from 'tea-cup-fp'
 
-import { type AddedFile } from '../shared/api'
+import { type LibraryFile, type LibraryState } from '../shared/api'
 import { LAYOUT, STORE } from './app'
 import {
   type Epub,
@@ -35,19 +35,20 @@ export const modelWith = (books: Book[] = []): Model => ({
   layout: initLayout(LAYOUT, STORE),
   reading: initReading(STORE),
   theme: loadTheme(STORE),
+  library: null,
   books,
+  unreadable: {},
   opening: { _tag: 'None' },
   dialog: null,
-  adding: 0,
+  readingTitles: 0,
+  scanSeq: 0,
   notice: null,
   positionSeq: 0,
   outdated: false,
 })
 
-export const init = (): [Model, Cmd<Msg>] => [
-  modelWith(loadLibrary(STORE)),
-  Cmd.none(),
-]
+export const init = (): [Model, Cmd<Msg>] =>
+  toLibrary(modelWith(loadLibrary(STORE)), () => window.books.library())
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error)
@@ -70,33 +71,40 @@ const saveLibraryCmd = (books: Book[]): Cmd<Msg> =>
     doneOrFailed('Could not keep the library'),
   )
 
-// Copies in the books the user picks, through the main process
-const addBooksCmd = (pick: () => Promise<AddedFile[]>): Cmd<Msg> =>
-  Task.attempt(Task.fromPromise(pick), (result) =>
+// A change of the library, through the main process: it answers the
+// library as it is after it
+const libraryCmd = (
+  seq: number,
+  change: () => Promise<LibraryState>,
+): Cmd<Msg> =>
+  Task.attempt(Task.fromPromise(change), (result) =>
     result.match<Msg>(
-      (files) => ({ _tag: 'FilesAdded', files }),
-      failed('Could not add the books'),
+      (state) => ({ _tag: 'Scanned', state, seq }),
+      failed('Could not change the library'),
     ),
   )
 
-// Reads the title and the author of a file just copied in; a file that is
-// not a book is removed again
-const readBookCmd = (file: AddedFile, at: number): Cmd<Msg> =>
+// A request to the library, numbered: only the answer to the last one is
+// taken
+const toLibrary = (
+  model: Model,
+  change: () => Promise<LibraryState>,
+): [Model, Cmd<Msg>] => {
+  const seq = model.scanSeq + 1
+  return [{ ...model, scanSeq: seq }, libraryCmd(seq, change)]
+}
+
+// Reads the title and the author of a book found in the library
+const readBookCmd = (file: LibraryFile, at: number): Cmd<Msg> =>
   Task.attempt(
     Task.fromPromise(async (): Promise<Book> => {
-      const bytes = await window.books.read(file.id)
-      try {
-        const epub = openEpub(bytes)
-        return {
-          id: file.id,
-          title: epub.title,
-          author: epub.author,
-          addedAt: at,
-          position: START,
-        }
-      } catch (error) {
-        await window.books.remove(file.id)
-        throw error
+      const epub = openEpub(await window.books.read(file.id))
+      return {
+        id: file.id,
+        title: epub.title,
+        author: epub.author,
+        addedAt: at,
+        position: START,
       }
     }),
     (result) =>
@@ -104,7 +112,7 @@ const readBookCmd = (file: AddedFile, at: number): Cmd<Msg> =>
         (book) => ({ _tag: 'BookRead', book }),
         (error) => ({
           _tag: 'BookUnreadable',
-          fileName: file.fileName,
+          id: file.id,
           error: errorText(error),
         }),
       ),
@@ -129,12 +137,6 @@ const chapterCmd = (book: OpenBook, chapter: number): Cmd<Msg> =>
         (content) => ({ _tag: 'ChapterLoaded', id: book.id, chapter, content }),
         failed('Could not read the chapter'),
       ),
-  )
-
-const removeFileCmd = (id: string): Cmd<Msg> =>
-  Task.attempt(
-    Task.fromPromise(() => window.books.remove(id)),
-    doneOrFailed('Could not remove the file of the book'),
   )
 
 const withPosition = (model: Model, id: string, position: Position): Model => ({
@@ -218,27 +220,56 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     }
     case 'AddBooks':
-      return [
-        model,
-        addBooksCmd(() =>
-          window.books.add(
-            msg.from === 'apple-books' ? 'apple-books' : undefined,
-          ),
+      return toLibrary(model, () =>
+        window.books.add(
+          msg.from === 'apple-books' ? 'apple-books' : undefined,
         ),
-      ]
+      )
     case 'FilesDropped':
-      return [model, addBooksCmd(() => window.books.addFiles(msg.files))]
-    case 'FilesAdded': {
+      return toLibrary(model, () => window.books.addFiles(msg.files))
+    case 'AddFolder':
+      return toLibrary(model, () =>
+        window.books.addFolder(
+          msg.from === 'apple-books' ? 'apple-books' : undefined,
+        ),
+      )
+    case 'RemoveFolder':
+      return toLibrary(model, () => window.books.removeFolder(msg.folder))
+    case 'SetAddTo':
+      return toLibrary(model, () => window.books.setAddTo(msg.folder))
+    case 'Rescan':
+      return toLibrary(model, () => window.books.library())
+    case 'Scanned': {
+      // An answer older than the last request is not the library any more
+      if (msg.seq !== model.scanSeq) {
+        return [model, Cmd.none()]
+      }
+      // The books found that were never read for their title, and can be
+      const known = new Set(model.books.map((book) => book.id))
+      const fresh = msg.state.files.filter(
+        (file) => !known.has(file.id) && !(file.id in model.unreadable),
+      )
       const at = Date.now()
       return [
-        { ...model, adding: model.adding + msg.files.length },
-        Cmd.batch(msg.files.map((file) => readBookCmd(file, at))),
+        {
+          ...model,
+          library: msg.state,
+          readingTitles: model.readingTitles + fresh.length,
+        },
+        Cmd.batch(fresh.map((file) => readBookCmd(file, at))),
       ]
     }
     case 'BookRead': {
-      const books = [...model.books, msg.book]
+      const books = [
+        ...model.books.filter((book) => book.id !== msg.book.id),
+        msg.book,
+      ]
       return [
-        { ...model, books, adding: Math.max(0, model.adding - 1) },
+        {
+          ...model,
+          books,
+          readingTitles: Math.max(0, model.readingTitles - 1),
+        },
         saveLibraryCmd(books),
       ]
     }
@@ -246,8 +277,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [
         {
           ...model,
-          adding: Math.max(0, model.adding - 1),
-          notice: `${msg.fileName} could not be read: ${msg.error}`,
+          unreadable: { ...model.unreadable, [msg.id]: msg.error },
+          readingTitles: Math.max(0, model.readingTitles - 1),
         },
         Cmd.none(),
       ]
@@ -354,19 +385,24 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         ? [{ ...model, dialog: { _tag: 'Settings', tab: msg.tab } }, Cmd.none()]
         : [model, Cmd.none()]
     case 'RemoveBook': {
+      // The file goes to the Trash; the place reached in it is forgotten
       const books = model.books.filter((book) => book.id !== msg.id)
       const closing = openBookOf(model)?.id === msg.id
-      return [
+      const [asked, trashCmd] = toLibrary(
         {
           ...model,
           books,
           dialog: null,
           opening: closing ? { _tag: 'None' } : model.opening,
         },
+        () => window.books.trash(msg.id),
+      )
+      return [
+        asked,
         Cmd.batch([
           closing ? freeImages(model) : Cmd.none(),
           saveLibraryCmd(books),
-          removeFileCmd(msg.id),
+          trashCmd,
         ]),
       ]
     }

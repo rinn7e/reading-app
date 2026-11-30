@@ -13,7 +13,7 @@ Most ebook apps lock your books to their store, or show them their own way with 
 
 ## Features
 
-- **Your Library**: Add EPUB books with the +, drop them on the window, or import them from Apple Books. Each one is copied into the folder of the app, so the original can move or go.
+- **Library Folders**: Like the library folders of a game store: your books are the EPUB files in the folders you pick (Settings, Library), in their subfolders too, read where they are, with no hidden copies. `~/Books` is the first one. Books added with the + or dropped on the window are copied into the folder marked for new books, and a book put in a library folder with Finder shows when you come back to the app.
 - **Read**: Chapter by chapter, with the table of contents beside the book, and links inside a book that go to their chapter. Images of the book show too.
 - **Where You Left Off**: Each book opens at the place you reached in it.
 - **Read Your Way**: The Aa button sets the size of the text, the space between lines, the width of the column, its position, a sans or serif font, and one sentence per line.
@@ -23,7 +23,9 @@ Most ebook apps lock your books to their store, or show them their own way with 
 
 ### From Apple Books
 
-Import from Apple Books opens the dialog in the folder where Apple Books keeps the books you added to it: select them there (Command A for all). Apple Books keeps each book as a folder, which the app turns back into one EPUB file. Books bought in the Apple Books store are protected by Apple (FairPlay DRM), so only Apple Books can open them.
+Add the Apple Books folder (in the Books panel, or Settings, Library) opens the dialog in the folder where Apple Books keeps the books you added to it (`~/Library/Mobile Documents/iCloud~com~apple~iBooks/Documents` with Books in iCloud): pick it, and its books show where they are, the new ones too. Apple Books keeps each book as a folder, which the app reads as one book. Books bought in the Apple Books store are protected by Apple (FairPlay DRM), so only Apple Books can open them: they show greyed.
+
+Removing a book moves its file to the Trash, where you can take it back from; in the folder of Apple Books it leaves Apple Books too. Removing a folder from the library leaves its files where they are.
 
 ---
 
@@ -45,8 +47,8 @@ pnpm --filter ebook-reader dev
 | `pnpm dev`         | The app with hot reload (run in this folder).                             |
 | `pnpm run build`   | The app built into `out/`.                                                |
 | `pnpm run package` | A macOS app in `dist/`, for this Mac (signed ad hoc, not for other Macs). |
-| `pnpm test`        | The tests of the EPUB reader and of the book files.                       |
+| `pnpm test`        | The tests of the EPUB reader, the library folders and the update.         |
 
 ### How It Works
 
-The main process (`src/main/`) only keeps the files of the books, in the `books/` folder of the data folder of the app, each named by an id it makes, so the window can never name a path of its own. The window (`src/renderer/`) reads a book itself: an EPUB is a zip, read with fflate, whose package file lists its chapters and whose table of contents is a nav page (EPUB 3) or an NCX file (EPUB 2). Each chapter goes through the sanitizer of the shared reader in its book mode, which keeps the images of the book (as `blob:` addresses of their bytes) and the anchors of its table of contents. The library and the place reached in each book are kept in localStorage (`ebook-reader:library:v1`), with the storage migration of the shared reader.
+The main process (`src/main/library.ts`) keeps the library folders (`library.json` of the data folder of the app) and reads the books in them where they are. Each book is named by an id made from its path, and the main process keeps the path of each id from the last scan, so the window can never name a path of its own. The window (`src/renderer/`) reads a book itself: an EPUB is a zip, read with fflate, whose package file lists its chapters and whose table of contents is a nav page (EPUB 3) or an NCX file (EPUB 2). Each chapter goes through the sanitizer of the shared reader in its book mode, which keeps the images of the book (as `blob:` addresses of their bytes) and the anchors of its table of contents. What was read from each book (its title and author) and the place reached in it are kept in localStorage by its id (`ebook-reader:library:v1`), with the storage migration of the shared reader.

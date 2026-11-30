@@ -14,7 +14,8 @@ const windowEvents = new WindowEvents<Msg>()
 
 // Escape closes the dialog, else the floating panel on top, and a press
 // outside the floating panels closes them; while a divider is dragged, the
-// pointer resizes its panel. Books dropped on the window are added
+// pointer resizes its panel. Books dropped on the window are added, and
+// the library is looked at again when the window comes back
 export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
     // A newer release in another window migrated the stored settings
@@ -27,6 +28,8 @@ export const subscriptions = (model: Model): Sub<Msg> =>
             ? { _tag: 'PageOutdated' }
             : { _tag: 'NoOp' },
         ),
+    // Books put in a library folder outside the app show when it comes back
+    windowEvents.on('focus', (): Msg => ({ _tag: 'Rescan' })),
     // A file dragged over the window would otherwise open in it
     documentEvents.on('dragover', (event): Msg => {
       event.preventDefault()

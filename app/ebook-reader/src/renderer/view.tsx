@@ -9,9 +9,11 @@ import {
   IconBook,
   IconBooks,
   IconBrandApple,
+  IconFolderPlus,
   IconList,
   IconLoader2,
   IconPlus,
+  IconRefresh,
   IconSettings,
   IconTrash,
   IconTypography,
@@ -38,10 +40,11 @@ import { formatText } from 'reader-ui/storage/schema'
 import { SCROLLBAR } from 'reader-ui/style'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import { type LibraryFile } from '../shared/api'
 import { APP_NAME, LAYOUT, type Panel } from './app'
 import { ChapterMemo } from './chapter'
 import { type TocEntry } from './epub/epub'
-import { type Book, sortedBooks } from './library'
+import { type Book } from './library'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { type Model, type Msg, type OpenBook, type SettingsTab } from './type'
 import { APP_COMMIT, APP_VERSION, BUILD_DATE, versionText } from './version'
@@ -58,6 +61,7 @@ const PANEL_LABELS: Record<Panel, PanelLabel> = {
 }
 
 const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
+  { tab: 'library', label: 'Library' },
   { tab: 'customize', label: 'Customize' },
   { tab: 'about', label: 'About' },
 ]
@@ -92,38 +96,74 @@ const emptyView = (text: string) => (
 
 // --- The books panel
 
-const bookRowView = ({ model, dispatch, book }: Props & { book: Book }) => {
-  const current = openIdOf(model) === book.id
+// A book of the library: what was read from it, or its file name while it
+// is read, or why it cannot be (a book bought in Apple Books)
+interface ShelfEntry {
+  file: LibraryFile
+  book: Book | null
+  error: string | null
+}
+
+const shelfOf = (model: Model): ShelfEntry[] =>
+  (model.library?.files ?? [])
+    .map((file) => ({
+      file,
+      book: model.books.find((book) => book.id === file.id) ?? null,
+      error: model.unreadable[file.id] ?? null,
+    }))
+    .sort((a, b) =>
+      (a.book?.title ?? a.file.fileName).localeCompare(
+        b.book?.title ?? b.file.fileName,
+      ),
+    )
+
+// The folder of Apple Books: a book removed there leaves Apple Books too
+const inAppleBooks = (folder: string) =>
+  folder.includes('iCloud~com~apple~iBooks') ||
+  folder.includes('com.apple.BKAgentService')
+
+const bookRowView = ({
+  model,
+  dispatch,
+  entry,
+}: Props & { entry: ShelfEntry }) => {
+  const { file, book, error } = entry
+  const current = openIdOf(model) === file.id
+  const readable = book !== null
   return (
-    <li className='group relative'>
+    <li key={file.id} className='group relative'>
       <button
         type='button'
         aria-current={current ? 'page' : undefined}
-        onClick={() => dispatch({ _tag: 'OpenBook', id: book.id })}
+        disabled={!readable}
+        title={error ?? undefined}
+        onClick={() => dispatch({ _tag: 'OpenBook', id: file.id })}
         className={clsx(
           SIDE_ROW,
-          'items-start pr-9',
+          'items-start pr-9 disabled:cursor-default disabled:opacity-60',
           current && 'bg-theme-hover font-medium',
         )}
       >
         <IconBook size='0.875rem' className='mt-0.5 shrink-0' />
         <span className='flex min-w-0 flex-1 flex-col'>
-          <span className='truncate'>{book.title}</span>
-          {book.author !== null && (
-            <span className='text-theme-text-muted truncate text-xs font-normal'>
-              {book.author}
-            </span>
-          )}
+          <span className='truncate'>{book?.title ?? file.fileName}</span>
+          <span className='text-theme-text-muted truncate text-xs font-normal'>
+            {error !== null
+              ? 'Cannot be opened (locked to Apple Books?)'
+              : book === null
+                ? 'Reading…'
+                : (book.author ?? '')}
+          </span>
         </span>
       </button>
       <button
         type='button'
-        aria-label={`Remove ${book.title}`}
-        title='Remove the book'
+        aria-label={`Remove ${book?.title ?? file.fileName}`}
+        title='Move the book to the Trash'
         onClick={() =>
           dispatch({
             _tag: 'OpenDialog',
-            dialog: { _tag: 'RemoveBook', id: book.id },
+            dialog: { _tag: 'RemoveBook', id: file.id },
           })
         }
         className={clsx(
@@ -145,7 +185,7 @@ const booksPanelView = ({
   <>
     <header {...handle} className={PANEL_HEADER}>
       <h2 className='flex-1 text-sm font-semibold'>Books</h2>
-      {model.adding > 0 && (
+      {model.readingTitles > 0 && (
         <IconLoader2
           size='0.875rem'
           aria-label='Adding books'
@@ -155,7 +195,7 @@ const booksPanelView = ({
       <button
         type='button'
         aria-label='Add books'
-        title='Add EPUB books'
+        title='Add EPUB books: copied into the folder new books go to'
         onClick={() => dispatch({ _tag: 'AddBooks', from: 'file' })}
         className={ICON_BUTTON}
       >
@@ -163,45 +203,55 @@ const booksPanelView = ({
       </button>
       <button
         type='button'
-        aria-label='Import from Apple Books'
-        title='Import from Apple Books: the books you added to it (not the ones bought in its store, which only Apple Books can open)'
-        onClick={() => dispatch({ _tag: 'AddBooks', from: 'apple-books' })}
+        aria-label='Look for new books'
+        title='Look for new books in the library folders'
+        onClick={() => dispatch({ _tag: 'Rescan' })}
+        className={ICON_BUTTON}
+      >
+        <IconRefresh size='0.875rem' />
+      </button>
+      <button
+        type='button'
+        aria-label='Add the Apple Books folder'
+        title='Add the folder of Apple Books to the library: its books are read where they are (not the ones bought in its store, which only Apple Books can open)'
+        onClick={() => dispatch({ _tag: 'AddFolder', from: 'apple-books' })}
         className={ICON_BUTTON}
       >
         <IconBrandApple size='0.875rem' />
       </button>
     </header>
     <div className={clsx('flex min-h-0 flex-1 flex-col p-2', SCROLLBAR)}>
-      {model.books.length === 0 ? (
-        <button
-          type='button'
-          onClick={() => dispatch({ _tag: 'AddBooks', from: 'file' })}
-          className={clsx(SIDE_ROW, 'text-theme-text-muted')}
-        >
-          <IconPlus size='0.875rem' />
-          Add your first book
-        </button>
-      ) : null}
-      {model.books.length === 0 ? (
-        <button
-          type='button'
-          onClick={() => dispatch({ _tag: 'AddBooks', from: 'apple-books' })}
-          className={clsx(SIDE_ROW, 'text-theme-text-muted')}
-        >
-          <IconBrandApple size='0.875rem' />
-          Import from Apple Books
-        </button>
+      {model.library === null ? (
+        emptyView('Looking for your books…')
+      ) : model.library.files.length === 0 ? (
+        <>
+          <button
+            type='button'
+            onClick={() => dispatch({ _tag: 'AddBooks', from: 'file' })}
+            className={clsx(SIDE_ROW, 'text-theme-text-muted')}
+          >
+            <IconPlus size='0.875rem' />
+            Add your first book
+          </button>
+          <button
+            type='button'
+            onClick={() => dispatch({ _tag: 'AddFolder', from: 'apple-books' })}
+            className={clsx(SIDE_ROW, 'text-theme-text-muted')}
+          >
+            <IconBrandApple size='0.875rem' />
+            Add the Apple Books folder
+          </button>
+          {emptyView(
+            'Your books are the EPUB files in your library folders (Settings, Library). Add books with the +, drop them on the window, or add the folder of Apple Books.',
+          )}
+        </>
       ) : (
         <ul aria-label='Books' className='flex flex-col gap-0.5'>
-          {sortedBooks(model.books).map((book) =>
-            bookRowView({ model, dispatch, book }),
+          {shelfOf(model).map((entry) =>
+            bookRowView({ model, dispatch, entry }),
           )}
         </ul>
       )}
-      {model.books.length === 0 &&
-        emptyView(
-          'Add EPUB books with the +, or drop them on the window. Books bought in the Apple Books store are locked to it.',
-        )}
     </div>
   </>
 )
@@ -449,12 +499,105 @@ const aboutView = () => (
   </div>
 )
 
+// A folder for people: the home folder as `~`
+const folderText = (folder: string) => folder.replace(/^\/Users\/[^/]+/, '~')
+
+// The library folders, like the library folders of a game store: their
+// books are read where they are, and one of them takes the books added
+const libraryView = ({ model, dispatch }: Props) => {
+  const settings = model.library?.settings
+  return settingsSectionView({
+    title: 'Library folders',
+    children: (
+      <>
+        <p className='text-theme-text-muted text-xs'>
+          Your books are the EPUB files in these folders, and in their
+          subfolders, read where they are. Books you add with the + are copied
+          into the one marked for new books.
+        </p>
+        <ul className='border-theme-line divide-theme-line flex flex-col divide-y rounded-lg border'>
+          {(settings?.folders ?? []).map((folder) => {
+            const count =
+              model.library?.files.filter((file) => file.folder === folder)
+                .length ?? 0
+            return (
+              <li key={folder} className='flex items-center gap-2 px-3 py-2'>
+                <span className='flex min-w-0 flex-1 flex-col'>
+                  <span className='truncate text-sm' title={folder}>
+                    {folderText(folder)}
+                  </span>
+                  <span className='text-theme-text-muted text-xs'>
+                    {count === 1 ? '1 book' : `${count} books`}
+                    {inAppleBooks(folder) && ' · Apple Books'}
+                  </span>
+                </span>
+                {settings?.addTo === folder ? (
+                  <span className='bg-theme-panel text-theme-text-muted rounded-full px-2.5 py-0.5 text-xs font-medium'>
+                    New books go here
+                  </span>
+                ) : (
+                  <button
+                    type='button'
+                    onClick={() => dispatch({ _tag: 'SetAddTo', folder })}
+                    className={BUTTON}
+                  >
+                    Put new books here
+                  </button>
+                )}
+                <button
+                  type='button'
+                  aria-label={`Remove ${folderText(folder)} from the library`}
+                  title='Remove from the library (its files stay where they are)'
+                  onClick={() => dispatch({ _tag: 'RemoveFolder', folder })}
+                  className={ICON_BUTTON}
+                >
+                  <IconX size='0.875rem' />
+                </button>
+              </li>
+            )
+          })}
+          {(settings?.folders.length ?? 0) === 0 && (
+            <li className='text-theme-text-muted px-3 py-2 text-xs'>
+              No library folder: add one to see your books.
+            </li>
+          )}
+        </ul>
+        <div className='flex flex-wrap gap-2'>
+          <button
+            type='button'
+            onClick={() => dispatch({ _tag: 'AddFolder', from: 'folder' })}
+            className={BUTTON}
+          >
+            <IconFolderPlus size='0.875rem' />
+            Add a folder
+          </button>
+          <button
+            type='button'
+            onClick={() => dispatch({ _tag: 'AddFolder', from: 'apple-books' })}
+            className={BUTTON}
+          >
+            <IconBrandApple size='0.875rem' />
+            Add the Apple Books folder
+          </button>
+        </div>
+        <p className='text-theme-text-muted text-xs'>
+          Removing a folder from the library leaves its files where they are.
+          Books bought in the Apple Books store are locked to it, and cannot be
+          opened here.
+        </p>
+      </>
+    ),
+  })
+}
+
 const settingsTabView = ({
   model,
   dispatch,
   tab,
 }: Props & { tab: SettingsTab }) => {
   switch (tab) {
+    case 'library':
+      return libraryView({ model, dispatch })
     case 'customize':
       return themeView({
         theme: model.theme,
@@ -471,10 +614,13 @@ const removeBookDialogView = ({
   id,
 }: Props & { id: string }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
-  const title = model.books.find((book) => book.id === id)?.title
+  const file = model.library?.files.find((each) => each.id === id)
+  const title =
+    model.books.find((book) => book.id === id)?.title ?? file?.fileName
+  const apple = file !== undefined && inAppleBooks(file.folder)
   return dialogView({
-    title: 'Remove this book?',
-    description: `${title ?? 'This book'} and the place you reached in it will be removed from this computer.`,
+    title: 'Move this book to the Trash?',
+    description: `${title ?? 'This book'} goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
     onClose: close,
     actions: (
       <>
@@ -489,7 +635,7 @@ const removeBookDialogView = ({
           className={clsx(BUTTON, 'text-theme-danger')}
         >
           <IconTrash size='0.875rem' />
-          Remove
+          Move to the Trash
         </button>
       </>
     ),
@@ -535,11 +681,11 @@ export const appView = ({ model, dispatch }: Props) => {
           <button
             type='button'
             aria-label='Settings'
-            title='Settings: customize the look, and about'
+            title='Settings: library folders, customize the look, and about'
             onClick={() =>
               dispatch({
                 _tag: 'OpenDialog',
-                dialog: { _tag: 'Settings', tab: 'customize' },
+                dialog: { _tag: 'Settings', tab: 'library' },
               })
             }
             className={clsx(
