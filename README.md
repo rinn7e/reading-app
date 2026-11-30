@@ -18,16 +18,16 @@ Every reading app has its own reader, its own settings and its own place where y
 
 ## Apps
 
-| App                                         | What it does                    | State                                     |
-| :------------------------------------------ | :------------------------------ | :---------------------------------------- |
-| [RSS Reader](app/rss-reader-web/)           | Read your feeds in the browser  | [Try it](https://rinn7e.com/reading-app/) |
-| [RSS Reader Worker](app/rss-reader-worker/) | Its feed proxy and sync server  | Ready, not deployed                       |
-| Ebook Reader (`app/ebook-reader/`)          | Read books on your desktop      | Planned                                   |
-| Reader Mode (`app/reader-mode-extension/`)  | Open any web page in the reader | Planned                                   |
+| App                                         | What it does                    | State                                    |
+| :------------------------------------------ | :------------------------------ | :--------------------------------------- |
+| [RSS Reader](app/rss-reader-web/)           | Read your feeds in the browser  | [Try it](https://reader.rinn7e.com/rss/) |
+| [RSS Reader Worker](app/rss-reader-worker/) | Its feed proxy and sync server  | Ready, not deployed                      |
+| Ebook Reader (`app/ebook-reader/`)          | Read books on your desktop      | Planned                                  |
+| Reader Mode (`app/reader-mode-extension/`)  | Open any web page in the reader | Planned                                  |
 
 ## Screenshot
 
-The RSS Reader, with its feeds, articles and reader side by side. [Try it in your browser](https://rinn7e.com/reading-app/).
+The RSS Reader, with its feeds, articles and reader side by side. [Try it in your browser](https://reader.rinn7e.com/rss/), or see all the apps at [reader.rinn7e.com](https://reader.rinn7e.com/).
 
 ![RSS Reader screenshot](app/rss-reader-web/doc/images/readme-screenshot.png)
 

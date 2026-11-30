@@ -17,7 +17,7 @@ Most RSS readers want an account, a subscription, or a server of theirs holding 
 
 ## Try It
 
-Open [rinn7e.com/reading-app](https://rinn7e.com/reading-app/) in your browser: there is nothing to install. Until its [Worker](../rss-reader-worker/) is deployed, the published site reads only the feeds that allow other sites (no proxy) and has no sync.
+Open [reader.rinn7e.com/rss](https://reader.rinn7e.com/rss/) in your browser: there is nothing to install. Until its [Worker](../rss-reader-worker/) is deployed, the published site reads only the feeds that allow other sites (no proxy) and has no sync.
 
 ## Screenshot
 
