@@ -862,7 +862,7 @@ const settingsSectionView = ({
   title: string
   children: React.ReactNode
 }) => (
-  <section className='flex flex-col gap-2 py-5 first:pt-0 last:pb-0'>
+  <section className='-mx-5 flex flex-col gap-2 px-5 py-5 first:pt-0 last:pb-0'>
     <h3 className='text-sm font-semibold'>{title}</h3>
     {children}
   </section>
@@ -1085,7 +1085,9 @@ const settingsDialogView = ({
         <div
           role='tabpanel'
           aria-label={tab}
-          className={clsx('h-[min(34rem,65dvh)]', SCROLLBAR)}
+          // As wide as the dialog, so the lines between the parts of a tab run
+          // from edge to edge
+          className={clsx('-mx-5 h-[min(34rem,65dvh)] px-5', SCROLLBAR)}
         >
           {settingsTabView({ model, dispatch, tab })}
         </div>
