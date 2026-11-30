@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "The RSS reader: a web app that keeps your feeds on your device.",
-  "license": "GPL-3.0-only",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

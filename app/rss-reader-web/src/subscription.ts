@@ -1,6 +1,6 @@
 /*
  * Copyright (C) 2026 Moremi Vannak
- * SPDX-License-Identifier: GPL-3.0-only
+ * SPDX-License-Identifier: MIT
  */
 import { DocumentEvents, WindowEvents } from 'react-tea-cup'
 import { Sub, Time } from 'tea-cup-fp'

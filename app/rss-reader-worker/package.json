@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "The feed proxy and sync server of the reader, a Cloudflare Worker.",
-  "license": "GPL-3.0-only",
+  "license": "MIT",
   "type": "module",
   "exports": {
     "./sync": "./src/sync.ts"

@@ -76,4 +76,4 @@ GitHub Pages serves a private repository only on a paid plan, and every project 
 
 ## License
 
-[GPL-3.0](LICENSE). The words of the sync key are the large word list of the [Electronic Frontier Foundation](https://www.eff.org/dice), under CC BY 3.0 US.
+[MIT](LICENSE): use, change and share the code however you like. The words of the sync key are the large word list of the [Electronic Frontier Foundation](https://www.eff.org/dice), under CC BY 3.0 US.

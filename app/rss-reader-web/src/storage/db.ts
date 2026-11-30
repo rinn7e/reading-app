@@ -1,6 +1,6 @@
 /*
  * Copyright (C) 2026 Moremi Vannak
- * SPDX-License-Identifier: GPL-3.0-only
+ * SPDX-License-Identifier: MIT
  */
 import { isRight } from 'fp-ts/Either'
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb'

@@ -1,6 +1,6 @@
 /*
  * Copyright (C) 2026 Moremi Vannak
- * SPDX-License-Identifier: GPL-3.0-only
+ * SPDX-License-Identifier: MIT
  */
 
 // Reading a feed: RSS 2.0, RSS 1.0 (RDF), Atom and JSON Feed, with the XML
