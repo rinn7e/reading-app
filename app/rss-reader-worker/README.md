@@ -24,7 +24,35 @@ While developing, the dev server of the reader runs the same sync handler (`src/
 
 ### Deploy
 
-Each push to `master` that changes this folder deploys the Worker (`.github/workflows/worker.yml`): after its checks and tests pass, it creates the sync table if missing and runs `wrangler deploy`. It signs in with the repository secret `RSS_READER_WORKER_DEPLOY_TOKEN`, an API token of Cloudflare made from the template "Edit Cloudflare Workers" plus the permission D1 Edit, and the repository variable `CLOUDFLARE_ACCOUNT_ID`.
+Each push to `master` that changes this folder deploys the Worker (`.github/workflows/worker.yml`): after its checks and tests pass, it creates the sync table if missing and runs `wrangler deploy`. It can also be run by hand from the Actions tab (Worker, Run workflow). It signs in with two settings of the repository:
+
+| Setting                          | Kind     | Value                                               |
+| :------------------------------- | :------- | :-------------------------------------------------- |
+| `RSS_READER_WORKER_DEPLOY_TOKEN` | Secret   | An API token of Cloudflare, made as described below |
+| `CLOUDFLARE_ACCOUNT_ID`          | Variable | The id of the Cloudflare account (not a secret)     |
+
+The workflow hands the token to wrangler as `CLOUDFLARE_API_TOKEN`, the name wrangler reads.
+
+#### Set Up the Deploy Token
+
+The token expires after a year (30 Nov 2027 for the current one). When it does, the Worker workflow fails to sign in: make a new one the same way, or use Roll on the token page of Cloudflare and save the new value.
+
+1. In the Cloudflare dashboard, open My Profile, API Tokens, then Create Token, and give it a name such as `reading-app GitHub deploy`.
+2. Pick the template "Edit Cloudflare Workers".
+3. Edit its account policy: keep the account, and add the permission D1 Edit (for the sync table).
+4. Edit its zone policy: set the zone to `rinn7e.com` only, and add the permission Zone Read next to Workers Routes Edit (for the custom domain).
+5. Set the expiration to 1 year, leave IP filtering empty (the runners of GitHub change address), then Continue to summary. It should list Workers Scripts Edit and D1 Edit for the account, and Workers Routes Edit and Zone Read for `rinn7e.com`.
+6. Create Token and copy it: Cloudflare shows it only once.
+7. Save it as the secret of the repository, from the clipboard so it never shows (or on GitHub: Settings, Secrets and variables, Actions, New repository secret):
+
+   ```bash
+   pbpaste | gh secret set RSS_READER_WORKER_DEPLOY_TOKEN --repo rinn7e/reading-app
+   ```
+
+8. The account id, once: `gh variable set CLOUDFLARE_ACCOUNT_ID --repo rinn7e/reading-app --body <account id>` (the id is in the URL of the dashboard, or in `pnpm exec wrangler whoami`).
+9. Check it: run the Worker workflow from the Actions tab, and look for `reader-api.rinn7e.com (custom domain)` in its deploy step.
+
+#### Deploy by Hand
 
 [Wrangler](https://developers.cloudflare.com/workers/wrangler/) is the command line tool of Cloudflare for Workers: it uploads the code, creates the D1 database and runs SQL on it. To deploy by hand, from this folder, log in once with `pnpm exec wrangler login` (it opens Cloudflare in the browser to approve it), then run `pnpm run deploy`. Only these scopes are needed, so the login can be limited to them:
 
