@@ -1,49 +1,77 @@
-# RSS Reader
+<p align="center">
+  <img src="public/logo/variant-2.svg" alt="RSS Reader logo" width="128" height="128">
+</p>
 
-A free RSS reader that runs in your browser. Your feeds and what you have read stay on your device, with no account.
+<h1 align="center">RSS Reader</h1>
 
-## Run it
+<p align="center">
+  A free RSS reader that runs in your browser, with your feeds kept on your device.
+</p>
 
-From the root of the repository:
+<p align="center">
+  <a href="https://github.com/rinn7e/reading-app/actions/workflows/ci.yml"><img src="https://github.com/rinn7e/reading-app/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+</p>
+
+Most RSS readers want an account, a subscription, or a server of theirs holding your feeds. This one runs entirely in your browser: your feeds and what you have read stay on your device, and an optional sync between your devices is encrypted before it leaves, so nobody else can read it. The reader itself is built for long reading: panels you arrange, text you size and place, and one sentence per line if it helps you follow.
+
+## Screenshot
+
+![RSS Reader screenshot](doc/images/readme-screenshot.png)
+
+## Features
+
+- **Follow Feeds**: Paste the address of a feed (RSS 2.0, RSS 1.0, Atom or JSON Feed) or of a site, which is followed to the feed its page points to.
+- **Read**: All articles, the unread ones or one feed, newest first, and the whole article in the reader when the feed gives it, with a link to the original. Reading an article marks it read.
+- **Read Your Way**: The Aa button sets the size of the text, the space between lines, the width of the column, its position (for a screen that is not straight ahead of you), a sans or serif font, and one sentence per line.
+- **Your Layout**: On a desktop, show, hide, move and resize the panels (feeds, articles, reader), lock them in place, or focus on the reader with the others floating over it. On a phone, one panel at a time.
+- **Themes**: Plain, Solarized or One, each light, dark or following your system.
+- **Sync, With No Account**: A sync key of 6 words shares your feeds and what you have read between your devices. Everything is encrypted on the device first, so the sync server only keeps a sealed box it cannot open.
+- **Move Your Feeds**: Import an OPML file from another reader (NetNewsWire: File, Export Subscriptions) and export yours.
+- **Copy an Article**: Copy the whole article, its title, link and text, to paste anywhere.
+- **Links to Where You Are**: The address follows what is on screen, so back, forward, reload and bookmarks all work.
+- **Safe With Strangers**: Feeds are written by anyone, so their content shows only through DOMPurify (no scripts, styles or frames), and only http and https links are kept.
+
+---
+
+## Development
+
+Built with **React**, **Vite**, **TypeScript**, **Tailwind CSS**, **react-tea-cup**, **fp-ts** and **io-ts**, with IndexedDB for storage. See [CONTRIBUTING.md](../../CONTRIBUTING.md) for the checks to run before opening a pull request.
+
+### Build from Source
+
+You need [Node.js](https://nodejs.org/) 24+ and [pnpm](https://pnpm.io/). From the root of the repository:
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-The dev server also plays the feed proxy (`/proxy?url=`) and the sync server (`/sync/`), so everything works locally. `pnpm run build` writes the site to `dist/`, with relative paths so it works under any path, such as a GitHub Pages subpath.
+| Command          | Output                                                                                                                        |
+| :--------------- | :---------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`       | Vite dev server, which also plays the feed proxy (`/proxy?url=`) and the sync server (`/sync/`), so everything works locally. |
+| `pnpm run build` | The site in `app/rss-reader-web/dist/`, with relative paths so it works under any path, such as a GitHub Pages subpath.       |
+| `pnpm test`      | The tests of every package.                                                                                                   |
 
-## Features
+### Environment Variables
 
-- **Follow feeds**: paste the address of a feed (RSS 2.0, RSS 1.0, Atom or JSON Feed) or of a site, which is followed to the feed its page points to.
-- **Read**: all articles, the unread ones or one feed, newest first, and the whole article in the reader when the feed gives it (sanitized: no scripts, styles or frames), with a link to the original. Reading an article marks it read; mark one or all on screen read or unread.
-- **Copy an article**: the copy button of the reader copies the whole article, its title, link and text in paragraphs (and the formatted article where the clipboard takes it).
-- **Themes**: the Theme tab of the settings (the gear of the top bar) picks a color theme for the whole page, Plain (white or black), Solarized (Solarized Light and Dark) or One (One Light and One Dark Pro), each light, dark or following the system.
-- **Read your way**: the Aa button of the reader sets the size of the text, the space between lines, the width of the column, its position (a slider from the left edge to the right one, for a screen that is not straight ahead of you; focus mode keeps its own), a sans or serif font, and one sentence per line (each sentence of a paragraph on a line of its own behind a dot, to see at a glance where a sentence starts and ends), kept on this device.
-- **Your layout, on a desktop**: the page is made of panels (feeds, articles, reader). The icons of the top bar show and hide them; drag a panel by its header (or its icon) onto another to move it, and the line between two panels to resize them. The lock of the top bar keeps the layout as it is. Focus gives the whole page to the reader, and the other panels float over it from their icons until you leave focus. On a phone the layout is fixed: feeds, then articles, then the reader, with a Back button.
-- **Kept on your device**: feeds and articles live in IndexedDB in your browser. A feed is read again when the page opens, once it is older than 15 minutes, or with Refresh.
-- **Move your feeds**: import an OPML file from another reader (NetNewsWire: File, Export Subscriptions) and export yours, from the settings.
-- **Safe with feeds written by strangers**: titles and summaries are shown as plain text, the content of an article only through DOMPurify, and only http and https links are kept.
-- **Links to where you are**: the address of the page follows what is on screen (`?feed=...`, `?unread`, `&article=...`), so the back and forward of the browser move between feeds and articles, and a reload or a bookmark opens the same place.
-- **Sync, with no account**: the Sync tab of the settings makes a sync key of 6 words. Type it on another device to share your feeds and what you have read. Everything is encrypted on the device with the key before it leaves, so the sync server only keeps a sealed box it cannot open, and nobody can recover a lost key. Google Drive, the other way to sync, is not set up yet.
+Set at build time, so the published site finds the deployed [Worker](../rss-reader-worker/).
 
-## How sync works
+| Variable         | Description                                                       | Default                             |
+| :--------------- | :---------------------------------------------------------------- | :---------------------------------- |
+| `VITE_PROXY_URL` | The feed proxy, for the feeds a page cannot read directly (CORS). | `/proxy` (the dev server)           |
+| `VITE_SYNC_URL`  | The sync server.                                                  | `<VITE_PROXY_URL>/sync`, or `/sync` |
 
-The words of the key (from the large word list of the EFF) go through PBKDF2 on the device to give three things: the key that encrypts what is synced (AES-GCM, after gzip), a write token, and the address of the box on the server, which is the SHA-256 of the token. So the server can check that a writer has the key without keeping anything secret, and never sees the key itself.
+### How Sync Works
+
+The words of the key go through PBKDF2 on the device to give three things: the key that encrypts what is synced (AES-GCM, after gzip), a write token, and the address of the box on the server, which is the SHA-256 of the token. So the server can check that a writer has the key without keeping anything secret, and never sees the key itself.
 
 What is synced is a snapshot: the feeds followed and removed, and when each article was marked read or unread (not the articles: each device reads the feeds from the web). Two snapshots merge with nothing to settle, the later change winning; a write that lost a race to another device is refused by version, merged with the other one, and sent again. Syncing runs a moment after each change, every few minutes, and when the page comes back.
 
-The server is the Cloudflare Worker of [`app/rss-reader-worker`](../rss-reader-worker/), which is also the feed proxy.
+### Project Docs
 
-## Publish it
-
-Build with the address of the deployed Worker, so the published site has its proxy and sync server:
-
-```bash
-VITE_PROXY_URL=https://<worker>.<account>.workers.dev pnpm run build
-```
-
-Sync then goes to `<that>/sync` (or set `VITE_SYNC_URL`). Publish `dist/` on any static host, such as GitHub Pages.
+- [Code Convention](../../doc/code-convention.md): design principles and style rules.
+- [Agent Notes](../../AGENTS.md): a map of the code, for people and agents alike.
 
 ## Credits
 

@@ -1,23 +1,47 @@
-# Reading App
+<p align="center">
+  <img src="app/rss-reader-web/public/logo/variant-2.svg" alt="Reading App logo" width="128" height="128">
+</p>
 
-A monorepo of apps for reading: RSS feeds, ebooks and any web page. They share one design philosophy: a calm, customizable reader, your data kept on your device, no account, and free for everyone.
+<h1 align="center">Reading App</h1>
 
-| App                                         | What                           | State               |
-| ------------------------------------------- | ------------------------------ | ------------------- |
-| [RSS Reader](app/rss-reader-web/)           | Read your feeds in the browser | Ready               |
-| [RSS Reader Worker](app/rss-reader-worker/) | Its feed proxy and sync server | Ready, not deployed |
-| Ebook reader (`app/ebook-reader/`)          | Read books on your desktop     | Planned             |
-| Reader mode (`app/reader-mode-extension/`)  | Open any page in the reader    | Planned             |
+<p align="center">
+  A monorepo of apps for reading: RSS feeds, ebooks and any web page, in one calm reader.
+</p>
 
-## Run it
+<p align="center">
+  <a href="https://github.com/rinn7e/reading-app/actions/workflows/ci.yml"><img src="https://github.com/rinn7e/reading-app/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <a href="AI-DECLARATION.md"><img src="https://img.shields.io/badge/䷼%20AI--DECLARATION-assist-fef9c3?labelColor=fef9c3" alt="AI-DECLARATION: assist"></a>
+</p>
+
+Every reading app has its own reader, its own settings and its own place where your data lives. These apps share one design philosophy instead: a calm, customizable reader (panels you arrange, text sized and placed the way you like, one sentence per line if it helps), your data kept on your device, no account, and free for everyone.
+
+## Apps
+
+| App                                         | What it does                    | State               |
+| :------------------------------------------ | :------------------------------ | :------------------ |
+| [RSS Reader](app/rss-reader-web/)           | Read your feeds in the browser  | Ready               |
+| [RSS Reader Worker](app/rss-reader-worker/) | Its feed proxy and sync server  | Ready, not deployed |
+| Ebook Reader (`app/ebook-reader/`)          | Read books on your desktop      | Planned             |
+| Reader Mode (`app/reader-mode-extension/`)  | Open any web page in the reader | Planned             |
+
+---
+
+## Development
+
+Built with **React**, **Vite**, **TypeScript**, **Tailwind CSS**, **react-tea-cup** and **fp-ts**, in a **pnpm** workspace. You need [Node.js](https://nodejs.org/) 24+ and [pnpm](https://pnpm.io/).
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-Each app has its own README with the details.
+Each app has its own README, and [CONTRIBUTING.md](CONTRIBUTING.md) has the layout of the repository and the checks to run before opening a pull request.
+
+## AI Declaration
+
+This project declares its AI usage in [AI-DECLARATION.md](AI-DECLARATION.md), following the [AI-DECLARATION.md](https://ai-declaration.md) standard (level: `assist`).
 
 ## License
 
-[MIT](LICENSE): use, change and share the code however you like.
+This project is licensed under the MIT License: use, change and share the code however you like. See the [LICENSE](LICENSE) file for details.
