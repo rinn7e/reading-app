@@ -912,12 +912,11 @@ const profileView = ({ model, dispatch }: Props) => (
   </div>
 )
 
-// A line of the About section: what, and which release or format
+// A line of the About section: what, then which release or format
 const aboutRowView = (label: string, value: React.ReactNode) => (
-  <div className='flex items-baseline justify-between gap-4 text-xs'>
-    <span className='text-theme-text-muted'>{label}</span>
-    <span className='text-right font-mono'>{value}</span>
-  </div>
+  <p className='text-xs'>
+    <span className='text-theme-text-muted'>{label}:</span> {value}
+  </p>
 )
 
 const workerVersionText = (worker: WorkerVersion): string => {
@@ -936,14 +935,14 @@ const workerVersionText = (worker: WorkerVersion): string => {
 const aboutView = (model: Model) => (
   <div className='flex flex-col gap-1.5'>
     {aboutRowView(
-      'App',
+      'App version',
       `${versionText(APP_VERSION, APP_COMMIT)}, built ${new Date(BUILD_DATE).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`,
     )}
     {aboutRowView(
       'Data format',
       `${CURRENT_SCHEMA_VERSION} (sync ${SNAPSHOT_VERSION}, database ${DB_VERSION})`,
     )}
-    {aboutRowView('Worker', workerVersionText(model.workerVersion))}
+    {aboutRowView('Worker version', workerVersionText(model.workerVersion))}
   </div>
 )
 
