@@ -551,6 +551,7 @@ describe('the settings dialog', () => {
       dialog: { _tag: 'Settings', tab: 'theme' },
     })
     expect(open.dialog).toEqual({ _tag: 'Settings', tab: 'theme' })
+    expect(open.profile.introduced).toBe(true)
     expect(
       step(open, { _tag: 'ShowSettingsTab', tab: 'profile' }).dialog,
     ).toEqual({ _tag: 'Settings', tab: 'profile' })

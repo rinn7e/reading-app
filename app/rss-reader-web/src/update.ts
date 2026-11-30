@@ -823,8 +823,14 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           : model,
         Cmd.none(),
       ]
-    case 'OpenDialog':
-      return [{ ...model, dialog: dialogOf(msg.dialog) }, Cmd.none()]
+    case 'OpenDialog': {
+      const opened = { ...model, dialog: dialogOf(msg.dialog) }
+      // The first time the settings open, the top bar starts showing the
+      // name of the profile instead of "Settings"
+      return msg.dialog._tag === 'Settings'
+        ? update({ _tag: 'Profile', msg: { _tag: 'SettingsOpened' } }, opened)
+        : [opened, Cmd.none()]
+    }
     case 'CloseDialog':
       return [{ ...model, dialog: null }, Cmd.none()]
     case 'ShowSettingsTab':

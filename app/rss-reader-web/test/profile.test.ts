@@ -41,13 +41,13 @@ describe('the name of a profile', () => {
   })
 
   it('names the page and the exported file', () => {
-    const work = { name: 'Work News', seed: 1 }
+    const work = { name: 'Work News', seed: 1, introduced: true }
     expect(pageTitle(work)).toBe('Work News - RSS Reader')
     expect(exportFileName(work)).toBe('work-news-feeds.opml')
   })
 
   it('falls back to the name of the app when empty', () => {
-    const empty = { name: '  ', seed: 1 }
+    const empty = { name: '  ', seed: 1, introduced: true }
     expect(pageTitle(empty)).toBe('RSS Reader')
     expect(exportFileName(empty)).toBe('rss-reader-feeds.opml')
   })
@@ -55,7 +55,7 @@ describe('the name of a profile', () => {
   it('is cut to its longest length', () => {
     const [next] = profileUpdate(
       { _tag: 'SetName', name: 'x'.repeat(NAME_MAX_LENGTH + 10) },
-      { name: '', seed: 1 },
+      { name: '', seed: 1, introduced: true },
     )
     expect(next.name).toHaveLength(NAME_MAX_LENGTH)
   })
@@ -69,10 +69,25 @@ describe('the name of a profile', () => {
 
 describe('the kept profile', () => {
   it('reads back what was kept', () => {
+    expect(
+      decodeProfile('{"name":"Quiet Owl","seed":3,"introduced":true}'),
+    ).toEqual({ name: 'Quiet Owl', seed: 3, introduced: true })
+  })
+
+  it('reads one kept before the settings were tracked as not opened yet', () => {
     expect(decodeProfile('{"name":"Quiet Owl","seed":3}')).toEqual({
       name: 'Quiet Owl',
       seed: 3,
+      introduced: false,
     })
+  })
+
+  it('is introduced once the settings open, and stays so', () => {
+    const fresh = { name: 'Quiet Owl', seed: 3, introduced: false }
+    const [opened] = profileUpdate({ _tag: 'SettingsOpened' }, fresh)
+    expect(opened.introduced).toBe(true)
+    const [again] = profileUpdate({ _tag: 'SettingsOpened' }, opened)
+    expect(again).toBe(opened)
   })
 
   it('is none when missing or broken, so a new one is made', () => {

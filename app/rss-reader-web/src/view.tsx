@@ -20,6 +20,7 @@ import {
   IconRefresh,
   IconRestore,
   IconRss,
+  IconSettings,
   IconTrash,
   IconTypography,
   IconUpload,
@@ -1141,10 +1142,17 @@ export const appView = ({ model, dispatch }: Props) => {
                 : 'hover:bg-theme-hover',
             )}
           >
-            {profilePictureView({ seed: model.profile.seed, size: '1.5rem' })}
-            {/* A phone shows the picture alone */}
+            {/* "Settings" until the settings are opened once, then the
+                profile; a phone shows the icon or picture alone */}
+            {model.profile.introduced ? (
+              profilePictureView({ seed: model.profile.seed, size: '1.5rem' })
+            ) : (
+              <IconSettings size='1rem' className='mx-1 shrink-0' />
+            )}
             <span className='hidden truncate text-xs font-medium sm:inline'>
-              {displayName(model.profile)}
+              {model.profile.introduced
+                ? displayName(model.profile)
+                : 'Settings'}
             </span>
           </button>
         ),

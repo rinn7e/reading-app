@@ -15,15 +15,26 @@ export interface ProfileModel {
   name: string
   // The seed the picture is drawn from (`pictureOf`)
   seed: number
+  // Whether the settings were opened once: until then the top bar says
+  // "Settings", so a newcomer knows where they are, then the name
+  introduced: boolean
 }
 
 // The name when none is typed
 export const FALLBACK_NAME = 'RSS Reader'
 export const NAME_MAX_LENGTH = 40
 
-export const DEFAULT_PROFILE: ProfileModel = { name: FALLBACK_NAME, seed: 1 }
+export const DEFAULT_PROFILE: ProfileModel = {
+  name: FALLBACK_NAME,
+  seed: 1,
+  introduced: false,
+}
 
-const StoredProfileCodec = t.type({ name: t.string, seed: t.number })
+// A profile kept before `introduced` existed reads as not introduced yet
+const StoredProfileCodec = t.intersection([
+  t.type({ name: t.string, seed: t.number }),
+  t.partial({ introduced: t.boolean }),
+])
 const STORAGE_KEY = 'rss-reader:profile:v1'
 
 // --- Random names and pictures
@@ -97,6 +108,7 @@ export const randomSeed = (): number => randomBelow(2 ** 32)
 export const randomProfile = (): ProfileModel => ({
   name: randomName(),
   seed: randomSeed(),
+  introduced: false,
 })
 
 // Mulberry32: the same seed always gives the same numbers, so a picture is
@@ -161,7 +173,13 @@ export const decodeProfile = (raw: string | null): ProfileModel | null => {
   }
   try {
     const decoded = StoredProfileCodec.decode(JSON.parse(raw))
-    return isRight(decoded) ? decoded.right : null
+    return isRight(decoded)
+      ? {
+          name: decoded.right.name,
+          seed: decoded.right.seed,
+          introduced: decoded.right.introduced ?? false,
+        }
+      : null
   } catch {
     return null
   }
@@ -189,6 +207,7 @@ export type ProfileMsg =
   | { _tag: 'NewName' }
   | { _tag: 'NewPicture' }
   | { _tag: 'SetSeed'; seed: number }
+  | { _tag: 'SettingsOpened' }
   | { _tag: 'Saved' }
 
 const saveCmd = (model: ProfileModel): Cmd<ProfileMsg> =>
@@ -219,6 +238,13 @@ export const profileUpdate = (
       return [model, randomCmd(() => ({ _tag: 'SetName', name: randomName() }))]
     case 'NewPicture':
       return [model, randomCmd(() => ({ _tag: 'SetSeed', seed: randomSeed() }))]
+    case 'SettingsOpened': {
+      if (model.introduced) {
+        return [model, Cmd.none()]
+      }
+      const next = { ...model, introduced: true }
+      return [next, saveCmd(next)]
+    }
     case 'SetSeed': {
       const next = { ...model, seed: msg.seed }
       return [next, saveCmd(next)]

@@ -166,8 +166,9 @@ const logoView = () => (
 )
 
 // The top bar. On a desktop its icons follow the order of the panels: the
-// icons of the first panels on its left, the icon of the last panel at its
-// right end, after the buttons that open a dialog (the settings). On a
+// icons of the first panels on its left, the icon of the last panel on its
+// right, and the buttons that open a dialog (the settings) always at its
+// right end. On a
 // phone it has a back button, the name of the panel shown, and those
 // buttons
 export const topBarView = ({
@@ -200,8 +201,8 @@ export const topBarView = ({
         <div className='flex items-center justify-end gap-1'>
           {focusView({ model, dispatch })}
           {lockView({ model, dispatch })}
-          {actions}
           {model.order.slice(last).map(icon)}
+          {actions}
         </div>
       </nav>
       <div className='grid grid-cols-[1fr_auto_1fr] items-center md:hidden'>
