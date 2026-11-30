@@ -1,0 +1,116 @@
+# Accounts without login: the sync key
+
+The apps of this repository have accounts, but no login: no email, no password, no "Sign in with Google" or Apple. The account is a key of a few words that the user keeps, and everything synced between their devices is encrypted on the device with it, so the server stores data it cannot read. This document describes the model in general, so another app can reuse it, then how this repository builds it.
+
+## The model
+
+1. The account is a sync key. A device makes one on first use (random words, made on the device), and it is the only identity the app knows. Whoever holds the key holds the account: they read it, change it, add devices to it and delete it.
+2. Nothing identifies the person. The server never sees the key, an email, a name or a device id. It holds one sealed box per key, at an address derived from the key, and nothing links two boxes or a box to a person.
+3. Everything is encrypted before it leaves the device. The key is stretched into an encryption key on the device; the server only stores and returns opaque bytes.
+4. A new device joins by typing the key. It derives the same address and encryption key, pulls the box, and merges it with what it has.
+5. Losing the key loses the account. There is no recovery, by design: a server that could recover the key could read the data. The app says so where it shows the key, and asks the user to keep it in a password manager.
+6. Storage is not identity. When an app needs to keep large files (books), it connects a storage provider (Google Drive, later others) only as a place to put files. The credential of that storage lives inside the encrypted box, so every device of the key uses the same storage without signing in again. The key stays the only account.
+
+## What the key gives
+
+From the words of the key, the device derives three things with a slow key derivation function, so trying keys one after another costs a lot:
+
+- the encryption key, which never leaves the device;
+- a write token, the proof the server asks for before it changes or deletes the box;
+- the address of the box on the server, a hash of the write token.
+
+The server checks a write by hashing the token it is given and comparing the hash with the address. It keeps no secret: a database dump shows addresses and sealed boxes, and neither gives the token, the key or the data.
+
+## The box
+
+The box holds one document, the snapshot, with everything the account carries. It is sealed on the device:
+
+1. the snapshot as JSON;
+2. compressed (gzip);
+3. encrypted with an authenticated cipher (AES-GCM) and a fresh random IV each time, which also detects a box changed on the way or sealed with another key;
+4. the IV and the cipher text, as base64.
+
+The server stores that text and a version number per address, nothing else.
+
+## Merging, conflicts and versions
+
+- Every change in the snapshot carries the time it was made, and two snapshots merge with no conflict: for each item, the later change wins, and a tie breaks the same way on every device, so all devices end with the same result whichever merges.
+- A removal is kept as a record (with its time) for a while, so a device that still has the item learns it was removed instead of bringing it back. Old marks and removals are dropped after a set time, so the box does not grow for ever.
+- Writes use optimistic concurrency: a device sends the new box with the version it last saw. If another device saved in between, the server refuses with the stored version; the device pulls, merges, and tries again. Nothing is overwritten unread.
+- The snapshot has a format number of its own. A device upgrades an older box through migration steps in memory, and refuses a box of a newer format: it neither reads it nor pushes over it, and asks to be updated.
+
+## Joining with data on both sides
+
+A device that already has data and joins a key chooses:
+
+- Merge: the data of both, sent to every device of the key.
+- Replace: the device takes the data of the key and drops its own, cleared only once the box was read, in the same step as the synced data is written, so a failed pull loses nothing.
+
+## What the key should carry
+
+Treat the key as the key of the whole account:
+
+- the data of the app (feeds and read marks, books, places and chapters read, highlights);
+- the profile (a name and picture, made at random at first, so several readers can be told apart);
+- the settings every device shares (theme, scheme, font sizes, reading settings);
+- the settings each device keeps for itself (layout, overrides), under a random id per device with a name the user gives, so a new or cleared device can take the settings of another;
+- the credential of connected storage, when there is any.
+
+## Threat model
+
+- The server, or anyone who copies its database, sees the number and size of boxes and when they change, never their content.
+- Anyone who learns the key owns the account and its connected storage. The key is shown hidden by default, copied on request, and the app tells the user to keep it safe.
+- Guessing a key: 6 words of a list of 7,772 give about 77 bits, and each guess costs a slow key derivation (210,000 rounds of PBKDF2), so guessing is out of reach.
+- The salt is fixed for every user: a salt per user would have to be stored somewhere before the key could open it. The strength comes from the random words, not from a human password, so a fixed salt is acceptable here; it would not be for passwords a person chose.
+- There is no recovery and no reset. That is the price of a server that cannot read the data.
+
+## Prior art
+
+The parts are old ideas, put together:
+
+- Words as a key: Diceware (Arnold Reinhold, 1995), the word lists of the Electronic Frontier Foundation (2016, the list used here), and the 12 or 24 recovery words of Bitcoin wallets (BIP39, 2013).
+- Stretching a key: PBKDF2 (PKCS #5, RFC 2898, 2000).
+- Authenticated encryption: AES-GCM (McGrew and Viega, 2004).
+- A server that cannot read what it keeps: password managers such as 1Password and Bitwarden.
+- Sync with no account: Firefox Sync (first called Weave) used a sync key that never left the devices, and Brave Sync (2020) is the closest to this model: no account, a code of 24 words typed on the next device, and an encrypted store on the server.
+- Signal is different: its account is a phone number, and its messages are encrypted per message between devices with the Signal Protocol. Its backup recovery key is the same idea as the sync key: a key only the user holds, a backup on the server it cannot read, and no recovery when the key is lost. Signal links a new desktop by scanning a QR code, which this model could offer too, instead of typing the words.
+
+## In this repository
+
+The RSS reader builds the model; the ebook reader will follow (see the issues below).
+
+| Part                                                                                                                                                     | Where                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Making and reading a key: 6 words of the EFF list, joined by hyphens, shown with spaces                                                                  | `app/rss-reader-web/src/sync/sync.ts` (`createKey`, `readKey`, `keyText`), `app/rss-reader-web/src/sync/words.ts`                                        |
+| Deriving the keys: PBKDF2 with SHA-256, 210,000 rounds, 512 bits split into the AES-GCM key and the write token; the address is the SHA-256 of the token | `app/rss-reader-web/src/sync/crypto.ts` (`deriveSyncKeys`)                                                                                               |
+| Sealing and opening a box: gzip, AES-GCM with a 12 byte IV, base64                                                                                       | `app/rss-reader-web/src/sync/crypto.ts` (`seal`, `open`)                                                                                                 |
+| The snapshot, its format, its steps and the merge                                                                                                        | `app/rss-reader-web/src/sync/snapshot.ts` (`SnapshotCodec`, `SNAPSHOT_VERSION`, `SNAPSHOT_STEPS`, `mergeSnapshots`, `KEEP_MARKS_MS`, `KEEP_REMOVALS_MS`) |
+| The client of the server                                                                                                                                 | `app/rss-reader-web/src/sync/remote.ts`                                                                                                                  |
+| When a sync runs: soon after a burst of changes, every few minutes and when the window comes back                                                        | `app/rss-reader-web/src/update.ts` (`SYNC_DELAY_MS`, `SYNC_EVERY_MS`)                                                                                    |
+| The server: `GET`, `PUT` with a version, `DELETE` under `/sync/<address>`, the token in `X-Sync-Token`, a box up to 1,000,000 characters                 | `app/rss-reader-worker/src/sync.ts` (`handleSync`)                                                                                                       |
+| The storage of the server                                                                                                                                | Cloudflare D1, table `boxes` (`app/rss-reader-worker/schema.sql`)                                                                                        |
+
+The table holds one row per key, and nothing else:
+
+```sql
+CREATE TABLE boxes (
+  id TEXT PRIMARY KEY,      -- the address: SHA-256 of the write token, 64 hex digits
+  version INTEGER NOT NULL, -- one more on every write
+  data TEXT NOT NULL,       -- the sealed box, base64
+  updated_at INTEGER NOT NULL
+);
+```
+
+The snapshot of the RSS reader carries today the feeds followed and removed, the read marks, the profile and the folders. Planned:
+
+- #22: the settings, shared and per device, so the key carries the whole account.
+- #23: the ebook reader on the same model, with Google Drive connected as storage for the books and its credential kept in the box.
+
+## Reusing it in another app
+
+1. Copy the key making (word list included), the derivation and the sealing; keep the parameters, or raise the rounds of the derivation, and give the app its own fixed salt, so its keys never open the boxes of another app.
+2. Define the snapshot of the app: every item with the time it changed, removals kept as records, and a format number with migration steps from the first release.
+3. Write the merge as a pure function with tests: the later change wins, ties break the same way everywhere, old records are dropped after a set time.
+4. Run the same server: three routes, the token checked against the address, optimistic concurrency on the version, a size limit. Any storage with an atomic compare and set fits (D1 here).
+5. In the app: make a key on first use, show it hidden with Show and Copy and the warning that it cannot be recovered, join with Merge or Replace, sync after a burst of changes, on a timer and when the app comes back, and refuse a box of a newer format.
+6. For large files, connect a storage provider as storage only, its credential sealed in the box.

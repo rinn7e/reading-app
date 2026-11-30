@@ -10,7 +10,7 @@
   <a href="AI-DECLARATION.md"><img src="https://img.shields.io/badge/䷼%20AI--DECLARATION-assist-fef9c3?labelColor=fef9c3" alt="AI-DECLARATION: assist"></a>
 </p>
 
-Every reading app has its own reader, its own settings and its own place where your data lives. These apps share one design philosophy instead: a calm, customizable reader (panels you arrange, text sized and placed the way you like, one sentence per line if it helps), your data kept on your device, no account, and free for everyone.
+Every reading app has its own reader, its own settings and its own place where your data lives. These apps share one design philosophy instead: a calm, customizable reader (panels you arrange, text sized and placed the way you like, one sentence per line if it helps), your data kept on your device, no login, and free for everyone. Syncing between your devices needs no account either: a key of six words is the account, and what it carries is encrypted on your device, so the server cannot read it ([how it works](doc/account-model.md)).
 
 ## Apps
 
@@ -49,7 +49,7 @@ pnpm install
 pnpm dev
 ```
 
-Each app has its own README, and [CONTRIBUTING.md](CONTRIBUTING.md) has the layout of the repository and the checks to run before opening a pull request.
+Each app has its own README, [doc/account-model.md](doc/account-model.md) describes the accounts without login and the encrypted sync, and [CONTRIBUTING.md](CONTRIBUTING.md) has the layout of the repository and the checks to run before opening a pull request.
 
 ## AI Declaration
 
