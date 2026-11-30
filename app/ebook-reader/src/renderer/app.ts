@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { type LayoutConfig } from 'reader-ui/layout/layout'
+import { type TitleBar } from 'reader-ui/layout/view'
 import { storeOf } from 'reader-ui/storage/schema'
 
 import { EBOOK_SCHEMA } from './storage/schema'
@@ -32,3 +33,23 @@ export const STORE = storeOf(EBOOK_SCHEMA)
 // diamond with twin hooks, in the style of the logo of the RSS reader
 // (variant 1 a light green, 2 a deeper green, 3 a dark slate)
 export const LOGO_VARIANT: 'variant-1' | 'variant-2' | 'variant-3' = 'variant-2'
+
+// On macOS the window has no title bar of its own (`create_window` in
+// `src-tauri/src/lib.rs`): the top bar takes its place, at a height the
+// window buttons are centred in (`TRAFFIC_LIGHTS_Y`), with room for them on
+// its left, kept in fullscreen too. Windows and Linux keep the title bar of
+// the system, and so would an iPhone or iPad, whose user agent says "like
+// Mac OS X" but not "Macintosh"
+const IN_MAC_WINDOW =
+  '__TAURI_INTERNALS__' in window && navigator.userAgent.includes('Macintosh')
+
+export const TITLE_BAR: TitleBar | undefined = IN_MAC_WINDOW
+  ? {
+      // 40 pixels and the border, as tall as the top bar elsewhere at the
+      // default font size of the app
+      height: 41,
+      // The buttons take 14 to 74 pixels from the left
+      // (`TRAFFIC_LIGHTS_X`), and as much room again after them
+      inset: 88,
+    }
+  : undefined

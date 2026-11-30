@@ -48,7 +48,7 @@ import {
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { type LibraryFile } from '../shared/api'
-import { APP_NAME, LAYOUT, type Panel } from './app'
+import { APP_NAME, LAYOUT, type Panel, TITLE_BAR } from './app'
 import { ChapterMemo } from './chapter'
 import { type TocEntry, chapterOf } from './epub/epub'
 import { type Book, isEntryUnread, unreadCount } from './library'
@@ -812,6 +812,7 @@ export const appView = ({ model, dispatch }: Props) => {
         config: LAYOUT,
         labels: PANEL_LABELS,
         logo: logoView(),
+        titleBar: TITLE_BAR,
         actions: (
           <button
             type='button'
