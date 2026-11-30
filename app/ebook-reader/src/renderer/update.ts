@@ -28,6 +28,7 @@ import {
   saveLibrary,
   withBookRead,
   withChapterRead,
+  withPlace,
 } from './library'
 import { referenceKey, referenceText } from './reference'
 import {
@@ -135,6 +136,7 @@ const readBookCmd = (file: LibraryFile, at: number): Cmd<Msg> =>
         addedAt: at,
         position: START,
         read: [],
+        marks: {},
         chapters: countedChapters(epub),
       }
     }),
@@ -180,12 +182,23 @@ const withBook = (
   books: model.books.map((book) => (book.id === id ? change(book) : book)),
 })
 
-const withPosition = (model: Model, id: string, position: Position): Model =>
-  withBook(model, id, (book) => ({ ...book, position }))
+// The reader moved to a place at `at`
+const withPosition = (
+  model: Model,
+  id: string,
+  place: Omit<Position, 'at'>,
+  at: number,
+): Model => withBook(model, id, (book) => withPlace(book, place, at))
 
-// The chapter on screen of the book open marked read
-const withChapterOnScreenRead = (model: Model, book: OpenBook): Model =>
-  withBook(model, book.id, (each) => withChapterRead(each, book.chapter, true))
+// The chapter on screen of the book open marked read at `at`
+const withChapterOnScreenRead = (
+  model: Model,
+  book: OpenBook,
+  at: number,
+): Model =>
+  withBook(model, book.id, (each) =>
+    withChapterRead(each, book.chapter, true, at),
+  )
 
 // Asks the app where the book is, then copies the reference to it
 const copyReferenceCmd = (book: OpenBook): Cmd<Msg> =>
@@ -241,6 +254,7 @@ const moveTo = (
       chapter: index,
       progress: target._tag === 'Progress' ? target.progress : 0,
     },
+    Date.now(),
   )
   return [
     placed,
@@ -421,6 +435,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
               addedAt: kept.addedAt,
               position: kept.position,
               read: kept.read,
+              marks: kept.marks,
             }
       const books = [
         ...model.books.filter((book) => book.id !== msg.book.id),
@@ -495,7 +510,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       }
       // The move keeps the library, the mark with it
       return moveTo(
-        withChapterOnScreenRead(model, book),
+        withChapterOnScreenRead(model, book, Date.now()),
         book,
         book.chapter + 1,
         {
@@ -521,7 +536,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       }
       // Picked in the table of contents: read, and kept at once
       const read = withBook(model, book.id, (each) =>
-        withChapterRead(each, chapter, true),
+        withChapterRead(each, chapter, true, Date.now()),
       )
       const [moved, cmd] = moveTo(read, book, chapter, target)
       return [moved, Cmd.batch([cmd, saveLibraryCmd(moved.books)])]
@@ -554,16 +569,22 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           : book.target
       // Read to its end by the reader, not by a jump of the contents to a
       // place near it; kept with the place once the scrolling stops
+      const at = Date.now()
       const reached =
         msg._tag === 'Scrolled' && msg.progress >= READ_AT
-          ? withChapterOnScreenRead(model, book)
+          ? withChapterOnScreenRead(model, book, at)
           : model
+      const place = { chapter: book.chapter, progress: msg.progress }
       return [
         {
-          ...withPosition(reached, book.id, {
-            chapter: book.chapter,
-            progress: msg.progress,
-          }),
+          // The scroll of a move lands near its target by itself: the place
+          // is the one of the move, made when the move was
+          ...(msg._tag === 'Scrolled'
+            ? withPosition(reached, book.id, place, at)
+            : withBook(reached, book.id, (each) => ({
+                ...each,
+                position: { ...each.position, ...place },
+              }))),
           opening: { _tag: 'Open', book: { ...book, target } },
           positionSeq: seq,
         },
@@ -586,7 +607,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       if (kept === undefined || isChapterRead(kept, book.chapter)) {
         return [model, Cmd.none()]
       }
-      const read = withChapterOnScreenRead(model, book)
+      const read = withChapterOnScreenRead(model, book, Date.now())
       return [read, saveLibraryCmd(read.books)]
     }
     case 'MarkChapter': {
@@ -595,7 +616,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         return [model, Cmd.none()]
       }
       const marked = withBook(model, book.id, (each) =>
-        withChapterRead(each, msg.chapter, msg.read),
+        withChapterRead(each, msg.chapter, msg.read, Date.now()),
       )
       return [marked, saveLibraryCmd(marked.books)]
     }
@@ -611,7 +632,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         return [model, Cmd.none()]
       }
       const marked = withBook(model, book.id, (each) =>
-        withBookRead(each, book.epub.chapters.length, msg.read),
+        withBookRead(each, book.epub.chapters.length, msg.read, Date.now()),
       )
       return [marked, saveLibraryCmd(marked.books)]
     }
