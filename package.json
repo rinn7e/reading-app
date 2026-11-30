@@ -11,6 +11,7 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter rss-reader-web dev",
+    "dev:prod": "pnpm --filter rss-reader-web dev:prod",
     "build": "pnpm --filter \"*\" --if-present build",
     "check": "pnpm --filter \"*\" --if-present check",
     "lint": "pnpm --filter \"*\" --if-present lint",

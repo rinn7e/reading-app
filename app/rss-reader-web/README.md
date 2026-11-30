@@ -53,7 +53,8 @@ pnpm dev
 
 | Command          | Output                                                                                                                                                                      |
 | :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`       | Vite dev server, which also plays the feed proxy (`/proxy?url=`) and the sync server (`/sync/`), so everything works locally.                                               |
+| `pnpm dev`       | Vite dev server, which also plays the feed proxy (`/proxy?url=`) and the sync server (`/sync/`), so everything works locally (`WORKER=local`).                              |
+| `pnpm dev:prod`  | The same dev server, talking to the deployed Worker for the proxy and sync (`WORKER=prod`), so it can sync with the published reader.                                       |
 | `pnpm run build` | The site in `app/rss-reader-web/dist/`, with relative paths so it works under any path. Each push to `master` publishes it on GitHub Pages (`.github/workflows/pages.yml`). |
 | `pnpm test`      | The tests of every package.                                                                                                                                                 |
 
@@ -61,10 +62,11 @@ pnpm dev
 
 Set at build time, so the published site finds the deployed [Worker](../rss-reader-worker/). The Pages workflow takes `VITE_PROXY_URL` from the repository variable of the same name.
 
-| Variable         | Description                                                       | Default                             |
-| :--------------- | :---------------------------------------------------------------- | :---------------------------------- |
-| `VITE_PROXY_URL` | The feed proxy, for the feeds a page cannot read directly (CORS). | `/proxy` (the dev server)           |
-| `VITE_SYNC_URL`  | The sync server.                                                  | `<VITE_PROXY_URL>/sync`, or `/sync` |
+| Variable         | Description                                                                                                    | Default                             |
+| :--------------- | :------------------------------------------------------------------------------------------------------------- | :---------------------------------- |
+| `WORKER`         | While developing, the Worker to talk to: `local` (the dev server) or `prod` (`https://reader-api.rinn7e.com`). | `local`                             |
+| `VITE_PROXY_URL` | The feed proxy, for the feeds a page cannot read directly (CORS). Wins over `WORKER`.                          | `/proxy` (the dev server)           |
+| `VITE_SYNC_URL`  | The sync server.                                                                                               | `<VITE_PROXY_URL>/sync`, or `/sync` |
 
 ### How Sync Works
 

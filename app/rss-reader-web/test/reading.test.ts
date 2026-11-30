@@ -108,6 +108,8 @@ describe('the settings of the reader', () => {
       DEFAULT_READING,
     )
     expect(decodeReading(null)).toEqual(DEFAULT_READING)
+    // A new reader gets flowing text
+    expect(DEFAULT_READING.sentenceLines).toBe(false)
     // A value out of its limits is brought back into them
     expect(
       decodeReading(JSON.stringify({ ...kept, fontSize: 9 })).fontSize,

@@ -91,7 +91,25 @@ const devSync = (): Plugin => ({
 const envOf = (name: string): string | undefined =>
   process.env[name] === '' ? undefined : process.env[name]
 
-const PROXY_URL = envOf('VITE_PROXY_URL')
+// Which Worker the page talks to while developing, for the feed proxy and
+// sync: `WORKER=local` (the default: the dev server plays it, its sync
+// boxes in memory) or `WORKER=prod` (the deployed one, which allows
+// `http://localhost:5310`), as `pnpm dev` and `pnpm dev:prod` set it.
+// `VITE_PROXY_URL`, set by a build, wins over both
+const PROD_WORKER_URL = 'https://reader-api.rinn7e.com'
+const workerUrlOf = (worker: string | undefined): string | undefined => {
+  switch (worker) {
+    case undefined:
+    case 'local':
+      return undefined
+    case 'prod':
+      return PROD_WORKER_URL
+    default:
+      throw new Error(`WORKER is local or prod, not ${worker}`)
+  }
+}
+
+const PROXY_URL = envOf('VITE_PROXY_URL') ?? workerUrlOf(envOf('WORKER'))
 
 // The release of this build (`package.json`) and its commit
 const APP_VERSION = (

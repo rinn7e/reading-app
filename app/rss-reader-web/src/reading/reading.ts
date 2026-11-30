@@ -55,7 +55,8 @@ export const DEFAULT_READING: Reading = {
   lineHeight: 1.7,
   width: 'medium',
   font: 'sans',
-  sentenceLines: true,
+  // Flowing text for a new reader; one sentence per line is a choice
+  sentenceLines: false,
   position: 0.5,
   focusPosition: 0.5,
 }
@@ -84,6 +85,7 @@ export const decodeReading = (raw: string | null): Reading => {
     return isRight(decoded)
       ? clampReading({
           ...decoded.right,
+          // Kept before the choice existed: on, as they had it then
           sentenceLines: decoded.right.sentenceLines ?? true,
           position: decoded.right.position ?? DEFAULT_READING.position,
           focusPosition:
