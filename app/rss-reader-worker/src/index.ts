@@ -34,12 +34,22 @@ const withOrigin = (response: Response, origin: string): Response => {
   return new Response(response.body, { status: response.status, headers })
 }
 
+// Marks each answer of the proxy, so the reader tells it from the answer
+// of a host where no proxy is deployed (`PROXY_HEADER` in the fetching code
+// of the reader), and lets the page read the mark (CORS)
+const PROXY_MARK = {
+  'X-Feed-Proxy': '1',
+  'Access-Control-Expose-Headers': 'X-Feed-Proxy',
+}
+
 const answer = (status: number, body: string, origin: string | null) =>
   new Response(body, {
     status,
     headers: {
       'Content-Type': 'text/plain; charset=utf-8',
-      ...(origin === null ? {} : { 'Access-Control-Allow-Origin': origin }),
+      ...(origin === null
+        ? {}
+        : { 'Access-Control-Allow-Origin': origin, ...PROXY_MARK }),
       Vary: 'Origin',
     },
   })
@@ -156,6 +166,7 @@ export default {
         headers: {
           'Content-Type': cached.headers.get('Content-Type') ?? 'text/xml',
           'Access-Control-Allow-Origin': origin,
+          ...PROXY_MARK,
           Vary: 'Origin',
           'X-Content-Type-Options': 'nosniff',
         },
@@ -197,6 +208,7 @@ export default {
         headers: {
           'Content-Type': contentType,
           'Access-Control-Allow-Origin': origin,
+          ...PROXY_MARK,
           Vary: 'Origin',
           'X-Content-Type-Options': 'nosniff',
         },

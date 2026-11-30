@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest'
 
 import {
   type FetchDeps,
+  PROXY_HEADER,
+  PROXY_UNREACHABLE,
   fetchText,
   loadFeed,
   normalizeAddress,
@@ -174,24 +176,39 @@ describe('reading a feed', () => {
   })
 })
 
+const PROXY = 'https://proxy.example/'
+
 // A fetch that answers from a table of addresses, or fails like a request
-// the browser blocks
+// the browser blocks. Answers from the proxy carry its mark, unless no proxy
+// is deployed (`proxyDeployed`)
 const fakeFetch =
-  (answers: Record<string, string>, blocked: string[] = []): typeof fetch =>
+  (
+    answers: Record<string, string>,
+    blocked: string[] = [],
+    proxyDeployed = true,
+  ): typeof fetch =>
   async (input) => {
     const url = String(input)
     if (blocked.includes(url)) {
       throw new TypeError('Failed to fetch')
     }
     const body = answers[url]
+    const headers: Record<string, string> =
+      proxyDeployed && url.startsWith(PROXY) ? { [PROXY_HEADER]: '1' } : {}
     return body === undefined
-      ? new Response('missing', { status: 404 })
-      : new Response(body, { status: 200 })
+      ? new Response(
+          url.startsWith(PROXY) ? 'The feed answered 404' : 'missing',
+          {
+            status: 404,
+            headers,
+          },
+        )
+      : new Response(body, { status: 200, headers })
   }
 
 const deps = (fetchFn: typeof fetch): FetchDeps => ({
   fetch: fetchFn,
-  proxyUrl: 'https://proxy.example/',
+  proxyUrl: PROXY,
 })
 
 describe('fetching a feed', () => {
@@ -209,6 +226,23 @@ describe('fetching a feed', () => {
     )
     // An error answer is the answer, not a reason to use the proxy
     await expect(fetchText(feed, deps(fakeFetch({})))).rejects.toThrow('404')
+  })
+
+  it('says when the proxy is missing, rather than blaming the feed', async () => {
+    const feed = 'https://blocked.example/feed.xml'
+    const proxied = `${PROXY}?url=${encodeURIComponent(feed)}`
+    // The host answers the proxy address with a page of its own
+    await expect(
+      fetchText(feed, deps(fakeFetch({}, [feed], false))),
+    ).rejects.toThrow(PROXY_UNREACHABLE)
+    // Or the proxy cannot be reached at all
+    await expect(
+      fetchText(feed, deps(fakeFetch({}, [feed, proxied]))),
+    ).rejects.toThrow(PROXY_UNREACHABLE)
+    // A proxy that is there says what went wrong with the feed
+    await expect(fetchText(feed, deps(fakeFetch({}, [feed])))).rejects.toThrow(
+      'The feed answered 404',
+    )
   })
 
   it('follows a site address to its feed', async () => {

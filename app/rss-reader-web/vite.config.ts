@@ -12,6 +12,8 @@ const devProxy = (): Plugin => ({
   name: 'dev-feed-proxy',
   configureServer(server) {
     server.middlewares.use('/proxy', async (req, res) => {
+      // The mark of an answer of the proxy, as the Worker sets it
+      res.setHeader('X-Feed-Proxy', '1')
       const target = new URL(
         req.url ?? '',
         'http://localhost',
@@ -27,6 +29,12 @@ const devProxy = (): Plugin => ({
           redirect: 'follow',
         })
         res.statusCode = upstream.status
+        // An error of the feed says so in words, as the Worker does, rather
+        // than passing on the error page of the feed
+        if (!upstream.ok) {
+          res.end(`The feed answered ${upstream.status}`)
+          return
+        }
         res.setHeader(
           'Content-Type',
           upstream.headers.get('content-type') ?? 'text/plain',
