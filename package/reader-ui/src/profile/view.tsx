@@ -2,7 +2,8 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { IconDice5, IconRefresh } from '@tabler/icons-react'
+import { IconDice5, IconRefresh, IconSettings } from '@tabler/icons-react'
+import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import {
@@ -10,6 +11,7 @@ import {
   PICTURE_SIZE,
   type ProfileModel,
   type ProfileMsg,
+  displayName,
   pictureOf,
 } from './profile'
 
@@ -113,4 +115,44 @@ export const profileContentView = ({
       <p className='text-theme-text-muted text-xs'>{hint}</p>
     </div>
   </div>
+)
+
+// The button at the right end of the top bar, which opens the settings on
+// the profile, their first tab: "Settings" until the settings were opened
+// once, so a newcomer knows where they are, then the picture and name of
+// the profile. A phone shows the icon or the picture alone
+export const profileSettingsButtonView = ({
+  model,
+  appName,
+  title,
+  open,
+  onClick,
+}: {
+  model: ProfileModel
+  appName: string
+  // What the settings hold, as the title of the button
+  title: string
+  // Whether the settings are open
+  open: boolean
+  onClick: () => void
+}) => (
+  <button
+    type='button'
+    aria-label={`Settings of ${displayName(model, appName)}`}
+    title={title}
+    onClick={onClick}
+    className={clsx(
+      'flex h-8 max-w-48 items-center gap-2 rounded-md pr-2 pl-1',
+      open ? 'bg-theme-hover' : 'hover:bg-theme-hover',
+    )}
+  >
+    {model.introduced ? (
+      profilePictureView({ seed: model.seed, size: '1.5rem' })
+    ) : (
+      <IconSettings size='1rem' className='mx-1 shrink-0' />
+    )}
+    <span className='hidden truncate text-xs font-medium sm:inline'>
+      {model.introduced ? displayName(model, appName) : 'Settings'}
+    </span>
+  </button>
 )

@@ -23,7 +23,6 @@ import {
   IconPlus,
   IconRefresh,
   IconRss,
-  IconSettings,
   IconTrash,
   IconTypography,
   IconUpload,
@@ -39,11 +38,13 @@ import {
   panelsView,
   topBarView,
 } from 'reader-ui/layout/view'
-import { displayName } from 'reader-ui/profile/profile'
-import { profileContentView, profilePictureView } from 'reader-ui/profile/view'
+import {
+  profileContentView,
+  profileSettingsButtonView,
+} from 'reader-ui/profile/view'
 import { READING_BASE_PX, READING_WIDTH } from 'reader-ui/reading/reading'
 import {
-  aboutRowView,
+  aboutView,
   readingView,
   settingsDialogShellView,
   settingsSectionView,
@@ -68,7 +69,7 @@ import {
   articleTime,
 } from './common/type/feed'
 import { logoView } from './logo'
-import { CURRENT_SCHEMA_VERSION, formatText } from './storage/schema'
+import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { syncDialogContentView } from './sync/view'
 import {
@@ -93,13 +94,7 @@ import {
   unreadCount,
   visibleArticles,
 } from './update'
-import {
-  APP_COMMIT,
-  APP_VERSION,
-  BUILD_DATE,
-  type WorkerVersion,
-  versionText,
-} from './version'
+import { APP_COMMIT, APP_VERSION, BUILD_DATE } from './version'
 
 interface Props {
   model: Model
@@ -974,32 +969,15 @@ const profileView = ({ model, dispatch }: Props) => (
         </>
       ),
     })}
-    {settingsSectionView({ title: 'About', children: aboutView(model) })}
-  </div>
-)
-
-const workerVersionText = (worker: WorkerVersion): string => {
-  switch (worker._tag) {
-    case 'Unknown':
-    case 'Loading':
-      return 'Checking…'
-    case 'Known':
-      return versionText(worker.deployed.version, worker.deployed.commit)
-    case 'Unreachable':
-      return 'Cannot be reached'
-  }
-}
-
-// Which releases run, and the formats of the stored data
-const aboutView = (model: Model) => (
-  <div className='flex flex-col gap-1.5'>
-    {aboutRowView(
-      'App version',
-      `${versionText(APP_VERSION, APP_COMMIT)}, built ${new Date(BUILD_DATE).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`,
-    )}
-    {aboutRowView('App data format', formatText(CURRENT_SCHEMA_VERSION))}
-    {aboutRowView('Worker version', workerVersionText(model.workerVersion))}
-    {aboutRowView('Worker data format', formatText(SNAPSHOT_VERSION))}
+    {settingsSectionView({
+      title: 'About',
+      children: aboutView({
+        app: { version: APP_VERSION, commit: APP_COMMIT, builtAt: BUILD_DATE },
+        appFormat: CURRENT_SCHEMA_VERSION,
+        worker: model.workerVersion,
+        workerFormat: SNAPSHOT_VERSION,
+      }),
+    })}
   </div>
 )
 
@@ -1273,40 +1251,18 @@ export const appView = ({ model, dispatch }: Props) => {
         config: LAYOUT,
         labels: PANEL_LABELS,
         logo: logoView(),
-        actions: (
-          // The profile of this reader opens the settings, whose first tab
-          // it is
-          <button
-            type='button'
-            aria-label={`Settings of ${displayName(model.profile, APP_NAME)}`}
-            title='Settings: profile, import and export, sync, and customize the look'
-            onClick={() =>
-              dispatch({
-                _tag: 'OpenDialog',
-                dialog: { _tag: 'Settings', tab: 'profile' },
-              })
-            }
-            className={clsx(
-              'flex h-8 max-w-48 items-center gap-2 rounded-md pr-2 pl-1',
-              model.dialog?._tag === 'Settings'
-                ? 'bg-theme-hover'
-                : 'hover:bg-theme-hover',
-            )}
-          >
-            {/* "Settings" until the settings are opened once, then the
-                profile; a phone shows the icon or picture alone */}
-            {model.profile.introduced ? (
-              profilePictureView({ seed: model.profile.seed, size: '1.5rem' })
-            ) : (
-              <IconSettings size='1rem' className='mx-1 shrink-0' />
-            )}
-            <span className='hidden truncate text-xs font-medium sm:inline'>
-              {model.profile.introduced
-                ? displayName(model.profile, APP_NAME)
-                : 'Settings'}
-            </span>
-          </button>
-        ),
+        actions: profileSettingsButtonView({
+          model: model.profile,
+          appName: APP_NAME,
+          title:
+            'Settings: profile, import and export, sync, and customize the look',
+          open: model.dialog?._tag === 'Settings',
+          onClick: () =>
+            dispatch({
+              _tag: 'OpenDialog',
+              dialog: { _tag: 'Settings', tab: 'profile' },
+            }),
+        }),
       })}
       {model.outdated &&
         dialogView({

@@ -5,6 +5,10 @@
 import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
 import { type ProfileModel, type ProfileMsg } from 'reader-ui/profile/profile'
 import { type Reading, type ReadingMsg } from 'reader-ui/reading/reading'
+import {
+  type DeployedVersion,
+  type WorkerVersion,
+} from 'reader-ui/settings/version'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
 
 import { type NormalPanel } from './app'
@@ -25,7 +29,6 @@ import {
 } from './sync/snapshot'
 import { type SyncModel, type SyncMsg } from './sync/sync'
 import { type AppUrl } from './url'
-import { type DeployedVersion, type WorkerVersion } from './version'
 
 // Which articles are on screen: a folder shows the articles of all its feeds
 export type Selection =

@@ -21,12 +21,18 @@ import {
   loadProfile,
   profileUpdate,
 } from 'reader-ui/profile/profile'
+import { profileEntryOf, syncedProfileMsg } from 'reader-ui/profile/sync'
 import {
   DEFAULT_READING,
   type Reading,
   initReading,
   readingUpdate,
 } from 'reader-ui/reading/reading'
+import {
+  isWorkerVersionDue,
+  workerVersionCmd,
+  workerVersionOf,
+} from 'reader-ui/settings/version'
 import {
   type RunStep,
   SYNC_DELAY_MS,
@@ -104,7 +110,7 @@ import {
   encodeAppUrl,
   urlWriteOf,
 } from './url'
-import { fetchWorkerVersion } from './version'
+import { deployedWorkerVersion } from './version'
 
 // A feed is read again from the web when the page opens, once it is older
 // than this
@@ -670,9 +676,7 @@ export const localSnapshot = (
     library.feeds,
     Object.entries(library.feedRemovals).map(([url, at]) => ({ url, at })),
     Object.values(library.readMarks),
-    profile === null
-      ? null
-      : { name: profile.name, seed: profile.seed, at: profile.changedAt },
+    profileEntryOf(profile),
     {
       folders: library.folders,
       removals: Object.entries(library.folderRemovals).map(([id, at]) => ({
@@ -1172,13 +1176,18 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         opened,
       )
       // The release of the Worker, asked again until it answers
-      return introduced.workerVersion._tag === 'Known' ||
-        introduced.workerVersion._tag === 'Loading'
-        ? [introduced, profileCmd]
-        : [
+      return isWorkerVersionDue(introduced.workerVersion)
+        ? [
             { ...introduced, workerVersion: { _tag: 'Loading' } },
-            Cmd.batch([profileCmd, workerVersionCmd()]),
+            Cmd.batch([
+              profileCmd,
+              workerVersionCmd(deployedWorkerVersion, (deployed): Msg => ({
+                _tag: 'WorkerVersionLoaded',
+                deployed,
+              })),
+            ]),
           ]
+        : [introduced, profileCmd]
     }
     case 'CloseDialog':
       return [{ ...model, dialog: null }, Cmd.none()]
@@ -1269,10 +1278,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [
         {
           ...model,
-          workerVersion:
-            msg.deployed === null
-              ? { _tag: 'Unreachable' }
-              : { _tag: 'Known', deployed: msg.deployed },
+          workerVersion: workerVersionOf(msg.deployed),
         },
         Cmd.none(),
       ]
@@ -1529,15 +1535,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           merged.profile === null
             ? [withFeeds, Cmd.none<Msg>()]
             : update(
-                {
-                  _tag: 'Profile',
-                  msg: {
-                    _tag: 'Synced',
-                    name: merged.profile.name,
-                    seed: merged.profile.seed,
-                    changedAt: merged.profile.at,
-                  },
-                },
+                { _tag: 'Profile', msg: syncedProfileMsg(merged.profile) },
                 withFeeds,
               )
         const applyCmd = Cmd.batch([feedsCmd, profileCmd])
@@ -1794,14 +1792,6 @@ const copyArticleCmd = (article: Article, feedTitle: string): Cmd<Msg> =>
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
-const workerVersionCmd = (): Cmd<Msg> =>
-  Task.attempt(Task.fromPromise(fetchWorkerVersion), (result) =>
-    result.match<Msg>(
-      (deployed) => ({ _tag: 'WorkerVersionLoaded', deployed }),
-      () => ({ _tag: 'WorkerVersionLoaded', deployed: null }),
-    ),
-  )
 
 // Downloads the feeds as an OPML file, in their folders
 const exportCmd = (

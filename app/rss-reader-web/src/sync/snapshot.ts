@@ -4,6 +4,11 @@
  */
 import * as t from 'io-ts'
 import {
+  type ProfileEntry,
+  ProfileEntryCodec,
+  laterProfile,
+} from 'reader-ui/profile/sync'
+import {
   type SnapshotRead as SnapshotReadOf,
   type SnapshotStep,
   readSnapshotOf,
@@ -50,15 +55,6 @@ const FeedEntryCodec = t.type({
   folderAt: t.number,
 })
 type FeedEntry = t.TypeOf<typeof FeedEntryCodec>
-
-// The name and picture of the reader, and when they were chosen (0: the
-// random ones of a first visit, never chosen)
-const ProfileEntryCodec = t.type({
-  name: t.string,
-  seed: t.number,
-  at: t.number,
-})
-export type ProfileEntry = t.TypeOf<typeof ProfileEntryCodec>
 
 // A folder by its id: its name, when it was made or last renamed, and when it
 // was removed
@@ -210,21 +206,6 @@ export const snapshotOf = (
     }
   }
   return { v: 3, feeds: entries, read, profile, folders }
-}
-
-// The profile chosen last; on a tie (two random ones, never chosen) the
-// same one whichever device merges, so every device ends with one name
-const laterProfile = (
-  a: ProfileEntry | null,
-  b: ProfileEntry | null,
-): ProfileEntry | null => {
-  if (a === null || b === null) {
-    return a ?? b
-  }
-  if (a.at !== b.at) {
-    return a.at > b.at ? a : b
-  }
-  return `${a.name}\n${a.seed}` >= `${b.name}\n${b.seed}` ? a : b
 }
 
 const later = (a: number | null, b: number | null): number | null =>
