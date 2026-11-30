@@ -1,17 +1,19 @@
-<!-- RSS Reader icon (concept D): the panels of the app, symmetric: two side panels framing the reader in the middle -->
+<!-- RSS Reader icon, variant 2 (concept n2): one amber orange, the RSS dot and two arcs drawn by see-through lines in a square, a small head in the top right corner. Rendered at 128px -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <defs><clipPath id="tile"><rect width="128" height="128" rx="28"/></clipPath></defs>
-  <g clip-path="url(#tile)">
-    <rect width="128" height="128" fill="#1f2328"/>
-    <rect x="12" y="20" width="22" height="88" rx="6" fill="#57606a"/>
-    <rect x="94" y="20" width="22" height="88" rx="6" fill="#57606a"/>
-    <rect x="40" y="20" width="48" height="88" rx="6" fill="#ffffff"/>
-    <rect x="48" y="32" width="32" height="8" rx="4" fill="#1f2328"/>
-    <circle cx="51" cy="55" r="3" fill="#0969da"/>
-    <rect x="57" y="53" width="23" height="5" rx="2.5" fill="#8c959f"/>
-    <circle cx="51" cy="70" r="3" fill="#0969da"/>
-    <rect x="57" y="68" width="19" height="5" rx="2.5" fill="#8c959f"/>
-    <circle cx="51" cy="85" r="3" fill="#0969da"/>
-    <rect x="57" y="83" width="23" height="5" rx="2.5" fill="#8c959f"/>
+  <defs>
+    <clipPath id="square"><rect x="4" y="4" width="120" height="120"/></clipPath>
+    <!-- See-through lines round the dot and the two thick arcs. The outer one reaches past the bottom right and top left corners (103.3 from the dot), so no sliver of the head is left there -->
+    <mask id="gaps" maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
+      <rect width="128" height="128" fill="#fff"/>
+      <g fill="none" stroke="#000">
+        <circle cx="22.3" cy="105.7" r="24.4" stroke-width="12"/>
+        <circle cx="22.3" cy="105.7" r="61" stroke-width="10"/>
+        <circle cx="22.3" cy="105.7" r="99" stroke-width="10"/>
+      </g>
+    </mask>
+  </defs>
+  <g clip-path="url(#square)" mask="url(#gaps)">
+    <rect width="128" height="128" fill="#f7931e"/>
+    <circle cx="22.3" cy="105.7" r="99" fill="#f7931e"/>
   </g>
 </svg>

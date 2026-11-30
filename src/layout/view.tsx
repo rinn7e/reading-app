@@ -147,11 +147,15 @@ const focusView = ({ model, dispatch }: LayoutProps) => (
   </button>
 )
 
-// The logo of the reader, in the middle of the top bar (drawn in the logo
-// tool of the creative toolbox, exported to `public/`)
+// The logo shown, one of the variants in `public/logo/` (variant 1 the
+// orange of the RSS logo, 2 amber, 3 bright orange). Switching it also
+// takes the favicons of `public/` exported from that variant
+export const LOGO_VARIANT: 'variant-1' | 'variant-2' | 'variant-3' = 'variant-2'
+
+// The logo of the reader, in the middle of the top bar
 const logoView = () => (
   <img
-    src={`${import.meta.env.BASE_URL}favicon.svg`}
+    src={`${import.meta.env.BASE_URL}logo/${LOGO_VARIANT}.svg`}
     alt='RSS Reader'
     title='RSS Reader'
     width={24}
