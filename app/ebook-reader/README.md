@@ -17,17 +17,17 @@ Most ebook apps lock your books to their store, or show them their own way with 
 
 ## Screenshot
 
-The books of a library folder, the reader and the contents of the book side by side (public domain books from [Standard Ebooks](https://standardebooks.org/)).
+The books of a library folder, the reader and the table of contents side by side (public domain books from [Standard Ebooks](https://standardebooks.org/)).
 
 ![Ebook Reader screenshot](doc/images/readme-screenshot.png)
 
 ## Features
 
 - **Library Folders**: Like the library folders of a game store: your books are the EPUB files in the folders you pick (Settings, Library), in their subfolders too, read where they are, with no hidden copies. `~/Books` is the first one. Books added with the + or dropped on the window are copied into the folder marked for new books, and a book put in a library folder with Finder shows when you come back to the app.
-- **Read**: Chapter by chapter, with the table of contents beside the book (numbered, with the bold and italic of the book, in its sans or serif font), and links inside a book that go to their chapter. Images of the book show too.
+- **Read**: Chapter by chapter, with the table of contents beside the book (numbered, with the bold and italic of the book, in the font and text size you read it in), and links inside a book that go to their chapter. Images of the book show too.
 - **Where You Left Off**: Each book opens at the place you reached in it.
 - **Read Your Way**: The Aa button sets the size of the text, the space between lines, the width of the column, its position, a sans or serif font, and one sentence per line.
-- **Your Layout**: Show, hide, move and resize the panels (books, reader, contents), lock them in place, or focus on the reader with the others floating over it.
+- **Your Layout**: Show, hide, move and resize the panels (books, reader, table of contents), lock them in place, or focus on the reader with the others floating over it.
 - **Customize**: Plain, Solarized or One, each light, dark or following your system, and the font size of the app.
 - **Safe With Any Book**: A book is HTML written by anyone, so it shows only through DOMPurify (no scripts, styles or frames), in a sandboxed window.
 

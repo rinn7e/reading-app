@@ -27,7 +27,7 @@ The RSS Reader, with its feeds, articles and reader side by side. [Try it in you
 
 ![RSS Reader screenshot](app/rss-reader-web/doc/images/readme-screenshot.png)
 
-The Ebook Reader, with the books of a library folder, the reader and the contents of the book (public domain books from [Standard Ebooks](https://standardebooks.org/)).
+The Ebook Reader, with the books of a library folder, the reader and the table of contents (public domain books from [Standard Ebooks](https://standardebooks.org/)).
 
 ![Ebook Reader screenshot](app/ebook-reader/doc/images/readme-screenshot.png)
 

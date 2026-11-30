@@ -248,9 +248,12 @@ export const readingView = ({
 export const themeView = ({
   theme: current,
   send,
+  readerHint = 'The reader has its own, in the Aa of its header.',
 }: {
   theme: ThemeModel
   send: Dispatcher<ThemeMsg>
+  // What keeps its own size apart from the app, told under the font size
+  readerHint?: string
 }) => {
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches
   return (
@@ -313,8 +316,8 @@ export const themeView = ({
         canMore: current.fontSize < FONT_SIZE_PX.max,
       })}
       <p className='text-theme-text-muted text-xs'>
-        The size of the text of the app, which the rest of it follows. The
-        reader has its own, in the Aa of its header.
+        The size of the text of the app, which the rest of it follows.{' '}
+        {readerHint}
       </p>
       <button
         type='button'

@@ -58,7 +58,7 @@ interface Props {
 const PANEL_LABELS: Record<Panel, PanelLabel> = {
   books: { label: 'Books', icon: <IconBooks size='1rem' /> },
   content: { label: 'Reader', icon: <IconBook size='1rem' /> },
-  toc: { label: 'Contents', icon: <IconList size='1rem' /> },
+  toc: { label: 'Table of contents', icon: <IconList size='1rem' /> },
 }
 
 const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
@@ -69,10 +69,11 @@ const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
 
 const SIDE_ROW =
   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-theme-hover'
-// The contents a step larger than the other side panels, for long titles
-// read at a glance
+// The rows of the table of contents follow the size of the text of the
+// book, a step smaller (`em` of the panel, set from the reading settings:
+// 14px for the 16px of a new reader)
 const TOC_ROW =
-  'flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-base hover:bg-theme-hover'
+  'flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-[0.875em] hover:bg-theme-hover'
 const BUTTON =
   'border-theme-line hover:bg-theme-hover flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
 // One height for every panel header, so their bottom lines meet across the
@@ -306,7 +307,7 @@ const tocView = ({
             // A heading that only groups the entries under it
             <span
               style={indent}
-              className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-sm font-semibold'
+              className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-[0.75em] font-semibold'
             >
               {number}
               {tocLabelView(entry)}
@@ -353,11 +354,13 @@ const tocPanelView = ({
   return (
     <>
       <header {...handle} className={PANEL_HEADER}>
-        <h2 className='flex-1 text-sm font-semibold'>Contents</h2>
+        <h2 className='flex-1 text-sm font-semibold'>Table of contents</h2>
       </header>
       <nav
-        aria-label='Contents'
-        // In the font of the book, sans or serif as the reading settings say
+        aria-label='Table of contents'
+        // In the font of the book and sized from its text size, as the
+        // reading settings say
+        style={{ fontSize: `${model.reading.fontSize}px` }}
         className={clsx(
           'reading-font flex min-h-0 flex-1 flex-col p-2',
           model.reading.font === 'serif' && 'reading-serif',
@@ -365,7 +368,7 @@ const tocPanelView = ({
         )}
       >
         {book === null
-          ? emptyView('The contents of the book open show here.')
+          ? emptyView('The table of contents of the book open shows here.')
           : book.epub.toc.length === 0
             ? emptyView('This book has no table of contents.')
             : tocView({ entries: book.epub.toc, book, dispatch, depth: 0 })}
@@ -648,6 +651,8 @@ const settingsTabView = ({
       return themeView({
         theme: model.theme,
         send: (msg) => dispatch({ _tag: 'Theme', msg }),
+        readerHint:
+          'The reader and the table of contents have their own, the text size in the Aa of the header of the reader.',
       })
     case 'about':
       return settingsSectionView({ title: APP_NAME, children: aboutView() })
