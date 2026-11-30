@@ -24,9 +24,9 @@ Every reading app has its own reader, its own settings and its own place where y
 
 Services that run behind an app, which you never open yourself.
 
-| Service                                     | Supports   | What it does                                                         | State                           |
-| :------------------------------------------ | :--------- | :------------------------------------------------------------------- | :------------------------------ |
-| [RSS Reader Worker](app/rss-reader-worker/) | RSS Reader | Reads the feeds that block other sites, and keeps the encrypted sync | Live at `reader-api.rinn7e.com` |
+| Service                                     | Supports                 | What it does                                                                      | State                           |
+| :------------------------------------------ | :----------------------- | :-------------------------------------------------------------------------------- | :------------------------------ |
+| [RSS Reader Worker](app/rss-reader-worker/) | RSS Reader, Ebook Reader | Reads the feeds that block other sites, and keeps the encrypted sync of both apps | Live at `reader-api.rinn7e.com` |
 
 ## Screenshots
 

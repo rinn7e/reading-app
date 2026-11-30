@@ -77,20 +77,24 @@ The parts are old ideas, put together:
 
 ## In this repository
 
-The RSS reader builds the model; the ebook reader will follow (see the issues below).
+Both apps build the model on one shared implementation (`package/reader-ui/src/sync/`), each with its own salt, snapshot and box: the RSS reader (`rss-reader-sync-v1`) and the ebook reader (`ebook-reader-sync-v1`), so the same words open a different box in each app.
 
-| Part                                                                                                                                                     | Where                                                                                                                                                    |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Making and reading a key: 6 words of the EFF list, joined by hyphens, shown with spaces                                                                  | `app/rss-reader-web/src/sync/sync.ts` (`createKey`, `readKey`, `keyText`), `app/rss-reader-web/src/sync/words.ts`                                        |
-| Deriving the keys: PBKDF2 with SHA-256, 210,000 rounds, 512 bits split into the AES-GCM key and the write token; the address is the SHA-256 of the token | `app/rss-reader-web/src/sync/crypto.ts` (`deriveSyncKeys`)                                                                                               |
-| Sealing and opening a box: gzip, AES-GCM with a 12 byte IV, base64                                                                                       | `app/rss-reader-web/src/sync/crypto.ts` (`seal`, `open`)                                                                                                 |
-| The snapshot, its format, its steps and the merge                                                                                                        | `app/rss-reader-web/src/sync/snapshot.ts` (`SnapshotCodec`, `SNAPSHOT_VERSION`, `SNAPSHOT_STEPS`, `mergeSnapshots`, `KEEP_MARKS_MS`, `KEEP_REMOVALS_MS`) |
-| The client of the server                                                                                                                                 | `app/rss-reader-web/src/sync/remote.ts`                                                                                                                  |
-| When a sync runs: soon after a burst of changes, every few minutes and when the window comes back                                                        | `app/rss-reader-web/src/update.ts` (`SYNC_DELAY_MS`, `SYNC_EVERY_MS`)                                                                                    |
-| The server: `GET`, `PUT` with a version, `DELETE` under `/sync/<address>`, the token in `X-Sync-Token`, a box up to 1,000,000 characters                 | `app/rss-reader-worker/src/sync.ts` (`handleSync`)                                                                                                       |
-| The storage of the server                                                                                                                                | Cloudflare D1, table `boxes` (`app/rss-reader-worker/schema.sql`)                                                                                        |
+| Part                                                                                                                                                                           | Where                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Making and reading a key: 6 words of the EFF list, joined by hyphens, shown with spaces                                                                                        | `package/reader-ui/src/sync/sync.ts` (`createKey`, `readKey`, `keyText`), `package/reader-ui/src/sync/words.ts`                                          |
+| Deriving the keys: PBKDF2 with SHA-256, 210,000 rounds, 512 bits split into the AES-GCM key and the write token; the address is the SHA-256 of the token                       | `package/reader-ui/src/sync/crypto.ts` (`deriveSyncKeys`, given the salt of the app)                                                                     |
+| Sealing and opening a box: gzip, AES-GCM with a 12 byte IV, base64                                                                                                             | `package/reader-ui/src/sync/crypto.ts` (`seal`, `open`)                                                                                                  |
+| Reading a snapshot of any format: steps up to the current one, a newer one refused                                                                                             | `package/reader-ui/src/sync/snapshot.ts` (`readSnapshotOf`, `SnapshotFormat`)                                                                            |
+| The client of the server                                                                                                                                                       | `package/reader-ui/src/sync/remote.ts` (`SyncServer`)                                                                                                    |
+| The sync key card: make, show, copy, join with Merge or Replace, turn off                                                                                                      | `package/reader-ui/src/sync/view.tsx` (`syncKeyView`)                                                                                                    |
+| The snapshot of the RSS reader: the feeds followed and removed, the read marks, the profile and the folders                                                                    | `app/rss-reader-web/src/sync/snapshot.ts` (`SnapshotCodec`, `SNAPSHOT_VERSION`, `SNAPSHOT_STEPS`, `mergeSnapshots`, `KEEP_MARKS_MS`, `KEEP_REMOVALS_MS`) |
+| The snapshot of the ebook reader: the connection of Google Drive, and for each book of Drive its place and the chapters marked read or not read                                | `app/ebook-reader/src/renderer/sync/snapshot.ts` (`SnapshotCodec`, `mergeSnapshots`, `booksOf`)                                                          |
+| When a sync runs: soon after a burst of changes, every few minutes and when the window comes back                                                                              | `app/rss-reader-web/src/update.ts`, `app/ebook-reader/src/renderer/update.ts` (`SYNC_DELAY_MS`, `SYNC_EVERY_MS`)                                         |
+| Storage connected as storage: Google Drive for the books of the ebook reader, OAuth with PKCE, scopes `drive.file` and `drive.appdata` only, the refresh token kept in the box | `app/ebook-reader/src-tauri/src/drive.rs`, `app/ebook-reader/src/renderer/drive.ts`                                                                      |
+| The server: `GET`, `PUT` with a version, `DELETE` under `/sync/<address>`, the token in `X-Sync-Token`, a box up to 1,000,000 characters                                       | `app/rss-reader-worker/src/sync.ts` (`handleSync`)                                                                                                       |
+| The storage of the server                                                                                                                                                      | Cloudflare D1, table `boxes` (`app/rss-reader-worker/schema.sql`)                                                                                        |
 
-The table holds one row per key, and nothing else:
+The table holds one row per key and app, and nothing else:
 
 ```sql
 CREATE TABLE boxes (
@@ -101,10 +105,11 @@ CREATE TABLE boxes (
 );
 ```
 
-The snapshot of the RSS reader carries today the feeds followed and removed, the read marks, the profile and the folders. Planned:
+The ebook reader names a book of Google Drive by its Drive file id (`drive:<id>`), the same on every device, so its place and chapters read sync; a book of a library folder is named by its path on one computer and stays on it, until it is moved to Drive, which takes its place and chapters read along. Each place and mark carries the time it was made (app data format 3 of the ebook reader), so the later one wins. The ebook reader keeps no removal records yet: a book trashed in Drive stays in the box with its place, unlike the feeds of the RSS reader, whose removals are dropped after a set time. Disconnecting Drive revokes the token at Google and takes it out of the box, so every device of the key stops.
+
+Planned:
 
 - #22: the settings, shared and per device, so the key carries the whole account.
-- #23: the ebook reader on the same model, with Google Drive connected as storage for the books and its credential kept in the box.
 
 ## Reusing it in another app
 

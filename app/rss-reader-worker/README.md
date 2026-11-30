@@ -1,22 +1,22 @@
 <h1 align="center">RSS Reader Worker</h1>
 
 <p align="center">
-  The feed proxy and sync server of the <a href="../rss-reader-web/">RSS Reader</a>, a Cloudflare Worker.
+  The feed proxy of the <a href="../rss-reader-web/">RSS Reader</a> and the sync server of the RSS Reader and the <a href="../ebook-reader/">Ebook Reader</a>, a Cloudflare Worker.
 </p>
 
-A web page may read a feed of another site only when that site allows it (CORS), and most feeds do not. So the reader fetches each feed directly first, and through this small proxy when the browser blocks it. The same Worker is the sync server, which keeps one sealed box per sync key that it cannot open. It runs on the free plan of Cloudflare, enough for a small community.
+A web page may read a feed of another site only when that site allows it (CORS), and most feeds do not. So the reader fetches each feed directly first, and through this small proxy when the browser blocks it. The same Worker is the sync server, which keeps one sealed box per sync key and app that it cannot open. It runs on the free plan of Cloudflare, enough for a small community.
 
 ## Features
 
 - **Feed Proxy**: Answers only the sites in `ALLOWED_ORIGINS`, fetches only public http and https addresses, passes back only feeds, and caches each feed 10 minutes. It sees which feed addresses are fetched, nothing else.
 - **Version**: `/version` answers the release and commit deployed (`VERSION` and `COMMIT`, set by `pnpm run deploy`), shown in the About section of the settings of the reader.
-- **Sync Server**: Under `/sync/<id>`, keeps one sealed box per sync key in Cloudflare D1, stored by version so a write that lost a race is refused and merged again. The id is the SHA-256 of the write token of the key, so the server checks writers without keeping anything secret. See [how sync works](../rss-reader-web/README.md#how-sync-works).
+- **Sync Server**: Under `/sync/<id>`, keeps one sealed box per sync key and app in Cloudflare D1 (each app derives the address with a salt of its own), stored by version so a write that lost a race is refused and merged again. The id is the SHA-256 of the write token of the key, so the server checks writers without keeping anything secret. See [how sync works](../rss-reader-web/README.md#how-sync-works).
 
 ---
 
 ## Development
 
-While developing, the dev server of the reader runs the same sync handler (`src/sync.ts`) with its boxes in memory, and plays the proxy too, so there is nothing to deploy to try it.
+While developing, the dev servers of the RSS Reader and the Ebook Reader run the same sync handler (`src/sync.ts`) with its boxes in memory, and the one of the RSS Reader plays the proxy too, so there is nothing to deploy to try it.
 
 | Command           | Output                                            |
 | :---------------- | :------------------------------------------------ |
