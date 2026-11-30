@@ -862,7 +862,7 @@ const settingsSectionView = ({
   title: string
   children: React.ReactNode
 }) => (
-  <section className='-mx-5 flex flex-col gap-2 px-5 py-5 last:pb-0'>
+  <section className='-mx-5 flex flex-col gap-2 px-5 py-5 first:pt-0 last:pb-0'>
     <h3 className='text-sm font-semibold'>{title}</h3>
     {children}
   </section>
@@ -1089,7 +1089,7 @@ const settingsDialogView = ({
           // As wide as the dialog, so the line under the tabs and the lines
           // between the parts of a tab run from edge to edge
           className={clsx(
-            'border-theme-line -mx-5 -mb-5 h-[min(46rem,78dvh)] border-t px-5 pb-5',
+            'border-theme-line -mx-5 -mb-5 h-[min(46rem,78dvh)] border-t px-5 py-5',
             SCROLLBAR_SMALL,
           )}
         >
