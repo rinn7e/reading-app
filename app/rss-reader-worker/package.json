@@ -14,6 +14,9 @@
     "test": "vitest run",
     "deploy": "wrangler deploy --var VERSION:$npm_package_version --var COMMIT:$(git rev-parse --short HEAD)"
   },
+  "dependencies": {
+    "reader-ui": "workspace:*"
+  },
   "devDependencies": {
     "wrangler": "^4.169.0"
   }

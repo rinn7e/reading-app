@@ -10,6 +10,8 @@ on:
     branches: [master]
     paths:
       - 'app/rss-reader-worker/**'
+      - 'package/reader-ui/src/html/address.ts'
+      - 'package/reader-ui/package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/worker.yml'
   workflow_dispatch:
