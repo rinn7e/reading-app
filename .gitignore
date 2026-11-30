@@ -22,3 +22,6 @@ dist/
 
 # Git worktrees made by Claude Code
 /.claude/worktrees/
+
+# The site the Pages workflow assembles
+_site/

@@ -8,7 +8,7 @@ compatibility_date = "2026-11-01"
 
 [vars]
 # The sites of the reader allowed to use the proxy, comma separated
-ALLOWED_ORIGINS = "https://rinn7e.github.io,http://localhost:5310"
+ALLOWED_ORIGINS = "https://reader.rinn7e.com,http://localhost:5310"
 
 # The sync boxes. Create the database once with
 # `pnpm dlx wrangler d1 create rss-reader-sync`, put its id below, then

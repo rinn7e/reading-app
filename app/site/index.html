@@ -1,0 +1,173 @@
+<!doctype html>
+<!--
+  Copyright (C) 2026 Moremi Vannak
+  SPDX-License-Identifier: MIT
+
+  The landing page of the published site (reader.rinn7e.com): one card per
+  app of the monorepo. The Pages workflow puts this folder at the root of
+  the site and each app in a folder of its own (`/rss/`)
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Reading App</title>
+    <meta
+      name="description"
+      content="Free apps for reading: RSS feeds, ebooks and any web page, in one calm reader. Your data stays on your device."
+    />
+    <link rel="icon" href="rss/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="rss/apple-touch-icon.png" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --panel: #fafafa;
+        --line: #ececec;
+        --text: #1f2328;
+        --muted: #59636e;
+        --accent: #1f2328;
+        --accent-text: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #111317;
+          --panel: #16191e;
+          --line: #262a31;
+          --text: #e6e8eb;
+          --muted: #9aa3ad;
+          --accent: #e6e8eb;
+          --accent-text: #111317;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2.5rem;
+        padding: 3rem 1.5rem;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+      header {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.75rem;
+        text-align: center;
+      }
+      h1 {
+        margin: 0;
+        font-size: 2rem;
+      }
+      header p {
+        margin: 0;
+        max-width: 34rem;
+        color: var(--muted);
+        line-height: 1.6;
+        text-wrap: balance;
+      }
+      main {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 15rem));
+        gap: 1rem;
+        justify-content: center;
+        width: 100%;
+      }
+      .app {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 1.5rem 1.25rem;
+        border: 1px solid var(--line);
+        border-radius: 0.75rem;
+        background: var(--panel);
+        text-align: center;
+      }
+      .app h2 {
+        margin: 0;
+        font-size: 1.05rem;
+      }
+      .app p {
+        margin: 0;
+        flex: 1;
+        color: var(--muted);
+        font-size: 0.9rem;
+        line-height: 1.5;
+      }
+      .app a,
+      .app span {
+        margin-top: 0.75rem;
+        padding: 0.45rem 1rem;
+        border-radius: 0.5rem;
+        font-size: 0.875rem;
+        text-decoration: none;
+      }
+      .app a {
+        background: var(--accent);
+        color: var(--accent-text);
+        font-weight: 500;
+      }
+      .app span {
+        border: 1px solid var(--line);
+        color: var(--muted);
+      }
+      footer {
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+      footer a {
+        color: inherit;
+      }
+      @media (max-width: 52rem) {
+        main {
+          grid-template-columns: minmax(0, 20rem);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <img src="rss/logo/variant-2.svg" alt="" width="80" height="80" />
+      <h1>Reading App</h1>
+      <p>
+        Free apps for reading, in one calm reader you set up your way. Your data
+        stays on your device, with no account.
+      </p>
+    </header>
+    <main>
+      <section class="app">
+        <h2>RSS Reader</h2>
+        <p>Follow your feeds and read them in the browser.</p>
+        <a href="rss/">Open</a>
+      </section>
+      <section class="app">
+        <h2>Ebook Reader</h2>
+        <p>Read your books on your desktop.</p>
+        <span>Coming soon</span>
+      </section>
+      <section class="app">
+        <h2>Reader Mode</h2>
+        <p>Open any web page in the reader, from your browser.</p>
+        <span>Coming soon</span>
+      </section>
+    </main>
+    <footer>
+      Open source under the MIT license on
+      <a href="https://github.com/rinn7e/reading-app">GitHub</a>.
+    </footer>
+  </body>
+</html>

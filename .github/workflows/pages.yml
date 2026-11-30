@@ -1,4 +1,6 @@
-# Publishes the RSS reader on GitHub Pages on each push to master. The
+# Publishes the site on GitHub Pages (reader.rinn7e.com) on each push to
+# master: the landing page of app/site at its root, and the RSS reader at
+# /rss/. The
 # address of the deployed Worker (the feed proxy and sync server) comes from
 # the repository variable VITE_PROXY_URL; until it is set, the site has no
 # proxy (feeds that allow other sites still load) and no sync
@@ -33,9 +35,14 @@ jobs:
       - run: pnpm --filter rss-reader-web build
         env:
           VITE_PROXY_URL: ${{ vars.VITE_PROXY_URL }}
+      # The landing page at the root, each app in a folder of its own
+      - run: |
+          mkdir -p _site
+          cp -R app/site/. _site/
+          cp -R app/rss-reader-web/dist _site/rss
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: app/rss-reader-web/dist
+          path: _site
 
   deploy:
     needs: build
