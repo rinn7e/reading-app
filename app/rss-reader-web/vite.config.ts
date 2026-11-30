@@ -76,6 +76,13 @@ const devSync = (): Plugin => ({
   },
 })
 
+// A build setting from the environment, none when unset or empty (a CI
+// variable that is not set comes in empty)
+const envOf = (name: string): string | undefined =>
+  process.env[name] === '' ? undefined : process.env[name]
+
+const PROXY_URL = envOf('VITE_PROXY_URL')
+
 export default defineConfig({
   // Relative paths, so the build works under the subpath of a GitHub Pages
   // site (`<owner>.github.io/<repo>/`)
@@ -84,16 +91,14 @@ export default defineConfig({
   define: {
     // The proxy for the feeds a page cannot read directly: the deployed
     // Worker in a build (`VITE_PROXY_URL`), the dev server while developing
-    'import.meta.env.VITE_PROXY_URL': JSON.stringify(
-      process.env.VITE_PROXY_URL ?? '/proxy',
-    ),
+    'import.meta.env.VITE_PROXY_URL': JSON.stringify(PROXY_URL ?? '/proxy'),
     // The sync server: `/sync` of the deployed Worker in a build, or
     // `VITE_SYNC_URL`; the dev server while developing
     'import.meta.env.VITE_SYNC_URL': JSON.stringify(
-      process.env.VITE_SYNC_URL ??
-        (process.env.VITE_PROXY_URL === undefined
+      envOf('VITE_SYNC_URL') ??
+        (PROXY_URL === undefined
           ? '/sync'
-          : `${process.env.VITE_PROXY_URL.replace(/\/$/, '')}/sync`),
+          : `${PROXY_URL.replace(/\/$/, '')}/sync`),
     ),
   },
   test: {
