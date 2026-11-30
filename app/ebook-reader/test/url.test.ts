@@ -7,9 +7,17 @@ import { describe, expect, it } from 'vitest'
 import { modelWith } from '../src/renderer/update'
 import {
   type AppUrl,
+  FIRST_ENTRY,
   appUrlOf,
+  canGoBack,
+  canGoForward,
   decodeAppUrl,
   encodeAppUrl,
+  entryWrites,
+  historyAfter,
+  historyLanded,
+  historyOnLoad,
+  readEntryState,
 } from '../src/renderer/url'
 
 describe('the URL of a place', () => {
@@ -93,5 +101,166 @@ describe('the URL of a place', () => {
     }
     expect(encodeAppUrl(appUrlOf(model))).toBe('?book=a&chapter=4&at=0.5')
     expect(encodeAppUrl(appUrlOf(modelWith()))).toBe('')
+  })
+})
+
+describe('where the window is in its history', () => {
+  const push = { _tag: 'PushUrl' as const, left: '', place: '?book=a' }
+  const replace = { _tag: 'ReplaceUrl' as const, place: '?book=a' }
+
+  it('has nowhere to go at its first entry', () => {
+    expect(canGoBack(FIRST_ENTRY)).toBe(false)
+    expect(canGoForward(FIRST_ENTRY)).toBe(false)
+  })
+
+  it('makes each push the last entry, and leaves a replace where it is', () => {
+    const two = historyAfter(historyAfter(FIRST_ENTRY, push), push)
+    expect(two).toEqual({ index: 2, last: 2 })
+    expect(historyAfter(two, replace)).toEqual(two)
+    // A push after going back drops the entries that were after it
+    expect(historyAfter(historyLanded(two, 0), push)).toEqual({
+      index: 1,
+      last: 1,
+    })
+  })
+
+  it('goes back and forward over the entries pushed', () => {
+    const two = { index: 2, last: 2 }
+    const back = historyLanded(two, 1)
+    expect(back).toEqual({ index: 1, last: 2 })
+    expect(canGoBack(back)).toBe(true)
+    expect(canGoForward(back)).toBe(true)
+    const first = historyLanded(back, 0)
+    expect(canGoBack(first)).toBe(false)
+    expect(canGoForward(first)).toBe(true)
+    expect(canGoForward(historyLanded(first, 2))).toBe(false)
+  })
+
+  it('learns of an entry further on from a reload that went back', () => {
+    // A reload knows only the index of its entry
+    expect(historyLanded({ index: 1, last: 1 }, 3)).toEqual({
+      index: 3,
+      last: 3,
+    })
+  })
+
+  it('counts an entry of the release before as the first', () => {
+    expect(historyLanded({ index: 2, last: 4 }, null)).toEqual({
+      index: 0,
+      last: 4,
+    })
+  })
+})
+
+describe('the state of an entry of the history', () => {
+  it('holds the place and the index', () => {
+    expect(readEntryState({ place: '?book=a', index: 3 })).toEqual({
+      place: '?book=a',
+      index: 3,
+    })
+  })
+
+  it('reads the place alone of the release before', () => {
+    expect(readEntryState('?book=a&chapter=1')).toEqual({
+      place: '?book=a&chapter=1',
+      index: null,
+    })
+  })
+
+  it('leaves out what it does not know', () => {
+    expect(readEntryState(null)).toEqual({ place: null, index: null })
+    expect(readEntryState({ place: 1, index: 1 })).toEqual({
+      place: null,
+      index: null,
+    })
+    expect(readEntryState({ place: '?book=a', index: -1 })).toEqual({
+      place: '?book=a',
+      index: null,
+    })
+    expect(readEntryState({ place: '', index: 1.5 })).toEqual({
+      place: '',
+      index: null,
+    })
+  })
+})
+
+describe('the entries written to the history', () => {
+  it('writes the place left with its own index, then pushes the next one', () => {
+    const write = {
+      _tag: 'PushUrl' as const,
+      left: '?book=a&chapter=1&at=0.5',
+      place: '?book=a&chapter=3#note',
+    }
+    const before = { index: 1, last: 1 }
+    expect(entryWrites(write, before, historyAfter(before, write))).toEqual([
+      {
+        _tag: 'Replace',
+        state: { place: '?book=a&chapter=1&at=0.5', index: 1 },
+        url: '?book=a&chapter=1&at=0.5',
+      },
+      {
+        _tag: 'Push',
+        state: { place: '?book=a&chapter=3#note', index: 2 },
+        url: '?book=a&chapter=3#note',
+      },
+    ])
+  })
+
+  it('replaces the entry shown with its index', () => {
+    const history = { index: 2, last: 4 }
+    const write = { _tag: 'ReplaceUrl' as const, place: '?book=a' }
+    expect(entryWrites(write, history, historyAfter(history, write))).toEqual([
+      {
+        _tag: 'Replace',
+        state: { place: '?book=a', index: 2 },
+        url: '?book=a',
+      },
+    ])
+  })
+
+  it('lands back and forward on the index each entry was written with', () => {
+    // Three moves from the first entry, each written as the window writes it
+    const moves = [
+      '?book=a&chapter=0',
+      '?book=a&chapter=2',
+      '?book=a&chapter=4',
+    ]
+    const entries: Record<string, unknown>[] = [{ place: '', index: 0 }]
+    const shown = moves.reduce((history, place, i) => {
+      const write = {
+        _tag: 'PushUrl' as const,
+        left: moves[i - 1] ?? '',
+        place,
+      }
+      const after = historyAfter(history, write)
+      for (const entry of entryWrites(write, history, after)) {
+        if (entry._tag === 'Replace') {
+          entries[history.index] = entry.state
+        } else {
+          entries[after.index] = entry.state
+        }
+      }
+      return after
+    }, FIRST_ENTRY)
+    const land = (history: typeof shown, at: number) => {
+      const read = readEntryState(entries[at])
+      return historyLanded(history, read.index)
+    }
+    const back = land(land(land(shown, 2), 1), 0)
+    expect(back).toEqual({ index: 0, last: 3 })
+    expect(canGoBack(back)).toBe(false)
+    expect(readEntryState(entries[2]).place).toBe('?book=a&chapter=2')
+    const forward = land(back, 3)
+    expect(canGoForward(forward)).toBe(false)
+    expect(canGoBack(forward)).toBe(true)
+  })
+
+  it('opens at the index of its entry on a reload, or at the first', () => {
+    expect(historyOnLoad({ place: '?book=a', index: 3 })).toEqual({
+      index: 3,
+      last: 3,
+    })
+    expect(historyOnLoad('?book=a')).toEqual(FIRST_ENTRY)
+    expect(historyOnLoad(null)).toEqual(FIRST_ENTRY)
   })
 })

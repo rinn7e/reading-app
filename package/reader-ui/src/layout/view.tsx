@@ -150,12 +150,13 @@ const focusView = <P extends string>({ model, dispatch }: LayoutProps<P>) => (
   </button>
 )
 
-// The top bar. On a desktop its icons follow the order of the panels: the
-// icons of the first panels on its left, the icon of the last panel first
-// on its right, then the buttons of the layout (focus, lock), and the
-// buttons that open a dialog (the settings) always at its right end. On a
-// phone it has a back button, the name of the panel shown, and those
-// buttons
+// The top bar. On a desktop its icons follow the order of the panels,
+// after the back and forward buttons of `navigation` when an app gives
+// them: the icons of the first panels on its left, the icon of the last
+// panel first on its right, then the buttons of the layout (focus, lock),
+// and the buttons that open a dialog (the settings) always at its right
+// end. On a phone it has a back button, the name of the panel shown, and
+// those buttons
 //
 // In a desktop app whose window has no title bar of its own (the ebook
 // reader on macOS), the top bar is the title bar: `titleBar` gives it the
@@ -178,6 +179,7 @@ export const topBarView = <P extends string>({
   labels,
   logo,
   actions,
+  navigation,
   titleBar,
 }: LayoutProps<P> & {
   labels: Record<P, PanelLabel>
@@ -186,6 +188,10 @@ export const topBarView = <P extends string>({
   // Buttons of the top bar that open a dialog (the settings), at its right
   // end
   actions?: React.ReactNode
+  // Back and forward, for a desktop app whose window has no browser
+  // buttons: at the start of the bar, after the window buttons and before
+  // the icons of the panels, and never moving the window
+  navigation?: React.ReactNode
   titleBar?: TitleBar
 }) => {
   // The icons of every panel but the last on the left, the last on the right
@@ -219,6 +225,16 @@ export const topBarView = <P extends string>({
               : { paddingLeft: `max(0px, ${titleBar.inset}px - 0.5rem)` }
           }
         >
+          {navigation !== undefined && (
+            <div
+              className='flex items-center gap-0.5 pr-1'
+              data-tauri-drag-region={
+                titleBar === undefined ? undefined : 'false'
+              }
+            >
+              {navigation}
+            </div>
+          )}
           {model.order.slice(0, last).map(icon)}
         </div>
         {titleBar === undefined ? (

@@ -4,7 +4,11 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { historyButton, historyKey } from '../src/renderer/subscription'
+import {
+  historyButton,
+  historyKey,
+  urlChanged,
+} from '../src/renderer/subscription'
 
 const key = (key: string, mods: Partial<KeyboardEvent> = {}) =>
   historyKey({
@@ -41,5 +45,34 @@ describe('back and forward from the keyboard and the mouse', () => {
     expect(historyButton(3)).toEqual({ _tag: 'MoveInHistory', by: -1 })
     expect(historyButton(4)).toEqual({ _tag: 'MoveInHistory', by: 1 })
     expect(historyButton(0)).toEqual({ _tag: 'NoOp' })
+  })
+})
+
+describe('back and forward landing on an entry', () => {
+  it('reads the place and the index of the entry', () => {
+    expect(urlChanged({ place: '?book=a&chapter=2', index: 4 })).toEqual({
+      _tag: 'UrlChanged',
+      appUrl: {
+        book: { id: 'a', at: { chapter: 2, target: { _tag: 'Top' } } },
+      },
+      index: 4,
+    })
+  })
+
+  it('reads an entry of the release before as a place with no index', () => {
+    expect(urlChanged('?book=a')).toEqual({
+      _tag: 'UrlChanged',
+      appUrl: { book: { id: 'a', at: null } },
+      index: null,
+    })
+  })
+
+  it('takes the place from the location when the entry holds none', () => {
+    window.history.replaceState(null, '', '/?book=b')
+    expect(urlChanged(null)).toEqual({
+      _tag: 'UrlChanged',
+      appUrl: { book: { id: 'b', at: null } },
+      index: null,
+    })
   })
 })

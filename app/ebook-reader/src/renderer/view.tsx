@@ -10,6 +10,8 @@ import {
   IconBooks,
   IconBrandApple,
   IconCheck,
+  IconChevronLeft,
+  IconChevronRight,
   IconFolderPlus,
   IconLink,
   IconList,
@@ -50,7 +52,7 @@ import {
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { type LibraryFile } from '../shared/api'
-import { APP_NAME, LAYOUT, type Panel, TITLE_BAR } from './app'
+import { APP_NAME, HISTORY_KEY, LAYOUT, type Panel, TITLE_BAR } from './app'
 import { ChapterMemo } from './chapter'
 import { type TocEntry, chapterOf } from './epub/epub'
 import { type Book, isEntryUnread, unreadCount } from './library'
@@ -58,6 +60,7 @@ import { logoView } from './logo'
 import { referenceKey } from './reference'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { type Model, type Msg, type OpenBook, type SettingsTab } from './type'
+import { canGoBack, canGoForward } from './url'
 import { APP_COMMIT, APP_VERSION, BUILD_DATE, versionText } from './version'
 
 interface Props {
@@ -834,6 +837,36 @@ const dialogOf = ({ model, dispatch }: Props) => {
 
 // --- The window
 
+// Back and forward through the history of the window, as Command [ and ]
+// and the side buttons of a mouse do, each disabled with no entry that way
+const historyView = ({ model, dispatch }: Props) => (
+  <>
+    <button
+      type='button'
+      aria-label='Back'
+      title={`Back (${HISTORY_KEY} [)`}
+      disabled={!canGoBack(model.history)}
+      onClick={() => dispatch({ _tag: 'MoveInHistory', by: -1 })}
+      className={HISTORY_BUTTON}
+    >
+      <IconChevronLeft size='1rem' />
+    </button>
+    <button
+      type='button'
+      aria-label='Forward'
+      title={`Forward (${HISTORY_KEY} ])`}
+      disabled={!canGoForward(model.history)}
+      onClick={() => dispatch({ _tag: 'MoveInHistory', by: 1 })}
+      className={HISTORY_BUTTON}
+    >
+      <IconChevronRight size='1rem' />
+    </button>
+  </>
+)
+
+const HISTORY_BUTTON =
+  'enabled:hover:bg-theme-hover flex h-8 items-center rounded-md px-1.5 disabled:opacity-40'
+
 export const appView = ({ model, dispatch }: Props) => {
   const layoutDispatch = (msg: LayoutMsg<Panel>) =>
     dispatch({ _tag: 'Layout', msg })
@@ -845,6 +878,7 @@ export const appView = ({ model, dispatch }: Props) => {
         config: LAYOUT,
         labels: PANEL_LABELS,
         logo: logoView(),
+        navigation: historyView({ model, dispatch }),
         titleBar: TITLE_BAR,
         actions: (
           <button

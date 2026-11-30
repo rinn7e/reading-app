@@ -8,7 +8,7 @@ import { Sub } from 'tea-cup-fp'
 
 import { CURRENT_SCHEMA_VERSION, STORAGE_PREFIX } from './storage/schema'
 import { type Model, type Msg } from './type'
-import { decodeAppUrl } from './url'
+import { decodeAppUrl, readEntryState } from './url'
 
 const documentEvents = new DocumentEvents<Msg>()
 const windowEvents = new WindowEvents<Msg>()
@@ -36,6 +36,19 @@ export const historyButton = (button: number): Msg =>
       ? { _tag: 'MoveInHistory', by: 1 }
       : { _tag: 'NoOp' }
 
+// The entry of the history that back or forward landed on, from its state
+// (`readEntryState`); the location stands in for a place it does not hold
+export const urlChanged = (state: unknown): Msg => {
+  const { place, index } = readEntryState(state)
+  return {
+    _tag: 'UrlChanged',
+    appUrl: decodeAppUrl(
+      place ?? `${window.location.search}${window.location.hash}`,
+    ),
+    index,
+  }
+}
+
 // Escape closes the dialog, else the floating panel on top, and a press
 // outside the floating panels closes them; while a divider is dragged, the
 // pointer resizes its panel. Books dropped on the window are added, and
@@ -53,16 +66,10 @@ export const subscriptions = (model: Model): Sub<Msg> =>
             : { _tag: 'NoOp' },
         ),
     // Back and forward (the writes of the window itself fire no popstate)
-    // read the place from the state of the entry, kept by the event: the
-    // location may already be rewritten when the mapper runs, a task later
-    windowEvents.on('popstate', (event): Msg => ({
-      _tag: 'UrlChanged',
-      appUrl: decodeAppUrl(
-        typeof event.state === 'string'
-          ? event.state
-          : `${window.location.search}${window.location.hash}`,
-      ),
-    })),
+    // read the place and the index from the state of the entry, kept by the
+    // event: the location may already be rewritten when the mapper runs, a
+    // task later
+    windowEvents.on('popstate', (event) => urlChanged(event.state)),
     // Command [ and ] and the side buttons of a mouse, as in a browser:
     // the window of the app has no menu or button for them
     documentEvents.on('keydown', historyKey),

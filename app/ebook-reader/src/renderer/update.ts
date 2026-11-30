@@ -39,10 +39,16 @@ import {
 } from './type'
 import {
   type AppUrl,
+  FIRST_ENTRY,
+  type HistoryPlace,
   type UrlWrite,
   appUrlOf,
   decodeAppUrl,
   encodeAppUrl,
+  entryWrites,
+  historyAfter,
+  historyLanded,
+  historyOnLoad,
   urlWriteOf,
 } from './url'
 
@@ -67,6 +73,7 @@ export const modelWith = (books: Book[] = []): Model => ({
   copiedReference: null,
   positionSeq: 0,
   outdated: false,
+  history: FIRST_ENTRY,
 })
 
 export const init = (): [Model, Cmd<Msg>] =>
@@ -674,7 +681,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         ),
       ]
     case 'UrlChanged':
-      return showPlace(model, msg.appUrl)
+      return showPlace(
+        { ...model, history: historyLanded(model.history, msg.index) },
+        msg.appUrl,
+      )
     case 'MoveInHistory':
       return [
         model,
@@ -718,17 +728,22 @@ export const showPlace = (model: Model, appUrl: AppUrl): [Model, Cmd<Msg>] => {
 }
 
 // The window opens on the place of its URL, and the URL is corrected to
-// how that place is spelled
+// how that place is spelled, at the index of its entry (`historyOnLoad`)
 export const initWrapper = (): [Model, Cmd<Msg>] => {
   const [model, cmd] = init()
+  const history = historyOnLoad(window.history.state)
   const [shown, placeCmd] = showPlace(
-    model,
+    { ...model, history },
     decodeAppUrl(`${window.location.search}${window.location.hash}`),
   )
   return [
     shown,
     Cmd.batch([
-      urlCmd({ _tag: 'ReplaceUrl', place: encodeAppUrl(appUrlOf(shown)) }),
+      urlCmd(
+        { _tag: 'ReplaceUrl', place: encodeAppUrl(appUrlOf(shown)) },
+        history,
+        history,
+      ),
       cmd,
       placeCmd,
     ]),
@@ -736,38 +751,49 @@ export const initWrapper = (): [Model, Cmd<Msg>] => {
 }
 
 // The one wrapper around `update`: after every step the URL follows the
-// model (`urlWriteOf`). Its command answers only `NoOp`, so it never writes
-// twice
+// model (`urlWriteOf`), and the model follows where the window is in its
+// history (`historyAfter`). Its command answers only `NoOp`, so it never
+// writes twice
 export const withUrl = (
   msg: Msg,
   before: Model,
   [model, cmd]: [Model, Cmd<Msg>],
 ): [Model, Cmd<Msg>] => {
   const write = urlWriteOf(msg, before, model)
-  return write === null
-    ? [model, cmd]
-    : [model, Cmd.batch([urlCmd(write), cmd])]
+  if (write === null) {
+    return [model, cmd]
+  }
+  const history = historyAfter(model.history, write)
+  return [
+    { ...model, history },
+    Cmd.batch([urlCmd(write, model.history, history), cmd]),
+  ]
 }
 
 export const updateWrapper = (msg: Msg, model: Model): [Model, Cmd<Msg>] =>
   withUrl(msg, model, update(msg, model))
 
-// Pushes or replaces the entry of the history (no popstate fires for it),
-// on the path the window loaded: the file of the app, or the dev server.
-// The place is also the state of the entry, which back and forward read
-// (`UrlChanged`)
-const urlCmd = (write: UrlWrite): Cmd<Msg> =>
+// Pushes or replaces the entries of the history (no popstate fires for
+// them), on the path the window loaded: the file of the app, or the dev
+// server. The place and the index of each entry are its state
+// (`entryWrites`), which back and forward read (`UrlChanged`)
+const urlCmd = (
+  write: UrlWrite,
+  before: HistoryPlace,
+  after: HistoryPlace,
+): Cmd<Msg> =>
   Task.attempt(
     Task.fromLambda(() => {
-      const urlOf = (place: string) => `${window.location.pathname}${place}`
-      switch (write._tag) {
-        case 'PushUrl':
-          window.history.replaceState(write.left, '', urlOf(write.left))
-          window.history.pushState(write.place, '', urlOf(write.place))
-          break
-        case 'ReplaceUrl':
-          window.history.replaceState(write.place, '', urlOf(write.place))
-          break
+      for (const entry of entryWrites(write, before, after)) {
+        const url = `${window.location.pathname}${entry.url}`
+        switch (entry._tag) {
+          case 'Replace':
+            window.history.replaceState(entry.state, '', url)
+            break
+          case 'Push':
+            window.history.pushState(entry.state, '', url)
+            break
+        }
       }
     }),
     (): Msg => ({ _tag: 'NoOp' }),

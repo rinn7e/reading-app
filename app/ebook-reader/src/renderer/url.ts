@@ -2,6 +2,8 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import * as t from 'io-ts'
+
 import { START } from './library'
 import { type Model, type Msg, type Place, type Target } from './type'
 
@@ -162,4 +164,111 @@ export const urlWriteOf = (
   return MOVES.includes(msg._tag)
     ? { _tag: 'PushUrl', left, place }
     : { _tag: 'ReplaceUrl', place }
+}
+
+// Where the window is in its history, for the back and forward buttons:
+// the index of the entry shown, from 0 at the first entry the app wrote,
+// and of the last entry after it that forward reaches (never before the
+// one shown: `historyAfter` and `historyLanded` keep `index <= last`)
+export interface HistoryPlace {
+  index: number
+  last: number
+}
+
+export const FIRST_ENTRY: HistoryPlace = { index: 0, last: 0 }
+
+export const canGoBack = (history: HistoryPlace): boolean => history.index > 0
+
+export const canGoForward = (history: HistoryPlace): boolean =>
+  history.index < history.last
+
+// The state of an entry of the history: its place and its index. The
+// release before kept the place alone, as a string, so an entry it wrote
+// reads with no index
+const EntryState = t.type({ place: t.string, index: t.number })
+export type EntryState = t.TypeOf<typeof EntryState>
+
+export const readEntryState = (
+  state: unknown,
+): { place: string | null; index: number | null } => {
+  if (typeof state === 'string') {
+    return { place: state, index: null }
+  }
+  const decoded = EntryState.decode(state)
+  if (decoded._tag === 'Left') {
+    return { place: null, index: null }
+  }
+  const { place, index } = decoded.right
+  return {
+    place,
+    index: Number.isInteger(index) && index >= 0 ? index : null,
+  }
+}
+
+// What a write does to the history of the window, in order: each entry
+// replaced or pushed with its state and the query string and fragment of
+// its URL. A push first writes the place left on the entry it leaves,
+// which keeps its own index
+export interface EntryWrite {
+  _tag: 'Replace' | 'Push'
+  state: EntryState
+  url: string
+}
+
+export const entryWrites = (
+  write: UrlWrite,
+  before: HistoryPlace,
+  after: HistoryPlace,
+): EntryWrite[] => {
+  switch (write._tag) {
+    case 'PushUrl':
+      return [
+        {
+          _tag: 'Replace',
+          state: { place: write.left, index: before.index },
+          url: write.left,
+        },
+        {
+          _tag: 'Push',
+          state: { place: write.place, index: after.index },
+          url: write.place,
+        },
+      ]
+    case 'ReplaceUrl':
+      return [
+        {
+          _tag: 'Replace',
+          state: { place: write.place, index: after.index },
+          url: write.place,
+        },
+      ]
+  }
+}
+
+// A push makes a new entry after the one shown, and drops the entries that
+// were after it, as the browser does
+export const historyAfter = (
+  history: HistoryPlace,
+  write: UrlWrite,
+): HistoryPlace =>
+  write._tag === 'PushUrl'
+    ? { index: history.index + 1, last: history.index + 1 }
+    : history
+
+// Back or forward landed on the entry of this index. An entry with no index
+// (written by the release before) counts as the first, so back stops there
+export const historyLanded = (
+  history: HistoryPlace,
+  index: number | null,
+): HistoryPlace => {
+  const landed = index ?? 0
+  return { index: landed, last: Math.max(history.last, landed) }
+}
+
+// The window opened on an entry with this state (a reload keeps it): it
+// keeps the index of its entry, but not the entries after it, which
+// forward shows once back has gone there again
+export const historyOnLoad = (state: unknown): HistoryPlace => {
+  const index = readEntryState(state).index ?? 0
+  return { index, last: index }
 }
