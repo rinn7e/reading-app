@@ -61,7 +61,7 @@ pnpm --filter ebook-reader dev
 | `pnpm test`        | The tests of the EPUB reader, the URL, the update, the drop and the calls to the app.  |
 | `cargo test`       | The tests of the library folders, the ids, the copy and the settings (in `src-tauri`). |
 
-The dev server listens on port 5180; set `EBOOK_READER_PORT` to use another one (another checkout already on it). To try the app with sample books and leave your own library alone, point a debug build at another data folder, and write its `library.json` first with your sample folder (`{"folders": ["/tmp/ebook-books"], "addTo": "/tmp/ebook-books"}`): a folder with none starts with `~/Books`. The localStorage of the window is kept apart too (macOS 14 and later).
+The dev server listens on port 5311; set `EBOOK_READER_PORT` to use another one (another checkout already on it). To try the app with sample books and leave your own library alone, point a debug build at another data folder, and write its `library.json` first with your sample folder (`{"folders": ["/tmp/ebook-books"], "addTo": "/tmp/ebook-books"}`): a folder with none starts with `~/Books`. The localStorage of the window is kept apart too (macOS 14 and later).
 
 ```bash
 EBOOK_READER_DATA_DIR=/tmp/ebook-try pnpm dev

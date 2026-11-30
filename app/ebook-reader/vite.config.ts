@@ -34,7 +34,7 @@ export default defineConfig({
   // The errors of Rust stay on the terminal next to the ones of Vite
   clearScreen: false,
   server: {
-    port: Number(process.env['EBOOK_READER_PORT'] ?? 5180),
+    port: Number(process.env['EBOOK_READER_PORT'] ?? 5311),
     strictPort: true,
     // The Rust side rebuilds by itself
     watch: { ignored: ['**/src-tauri/**'] },

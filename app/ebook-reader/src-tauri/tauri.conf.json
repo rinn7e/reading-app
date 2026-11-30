@@ -5,7 +5,7 @@
   "identifier": "technology.rinn7e.ebook-reader",
   "build": {
     "frontendDist": "../out",
-    "devUrl": "http://localhost:5180",
+    "devUrl": "http://localhost:5311",
     "beforeDevCommand": "pnpm run vite",
     "beforeBuildCommand": "pnpm run build"
   },

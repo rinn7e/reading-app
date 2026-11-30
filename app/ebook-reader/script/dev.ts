@@ -4,10 +4,10 @@
  */
 import { spawnSync } from 'node:child_process'
 
-// `tauri dev` on the port of `EBOOK_READER_PORT` (5180 by default), for a
+// `tauri dev` on the port of `EBOOK_READER_PORT` (5311 by default), for a
 // checkout whose usual port is taken (another worktree): Vite reads the same
 // variable (`vite.config.ts`), and the window is told where to load from
-const port = process.env['EBOOK_READER_PORT'] ?? '5180'
+const port = process.env['EBOOK_READER_PORT'] ?? '5311'
 const config = JSON.stringify({
   build: { devUrl: `http://localhost:${port}` },
 })
