@@ -89,3 +89,11 @@ describe('the font size of the app', () => {
     ).toBe(FONT_SIZE_PX.min)
   })
 })
+
+describe('resetting the look', () => {
+  it('brings back the theme, the scheme and the font size', () => {
+    const changed = { theme: 'gray', scheme: 'dark', fontSize: 19 } as const
+    const [reset] = themeUpdate({ _tag: 'Reset' }, changed)
+    expect(reset).toEqual(DEFAULT_THEME)
+  })
+})

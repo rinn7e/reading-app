@@ -64,6 +64,7 @@ import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { syncDialogContentView } from './sync/view'
 import {
   type ColorScheme,
+  DEFAULT_THEME,
   FONT_SIZE_PX,
   THEMES,
   type ThemeMsg,
@@ -874,6 +875,18 @@ const themeView = ({ model, dispatch }: Props) => {
         The size of the text of the app, which the rest of it follows. The
         reader has its own, in the Aa of its header.
       </p>
+      <button
+        type='button'
+        onClick={() => send({ _tag: 'Reset' })}
+        disabled={
+          model.theme.theme === DEFAULT_THEME.theme &&
+          model.theme.scheme === DEFAULT_THEME.scheme &&
+          model.theme.fontSize === DEFAULT_THEME.fontSize
+        }
+        className={clsx(BUTTON, 'self-center')}
+      >
+        Reset
+      </button>
     </div>
   )
 }

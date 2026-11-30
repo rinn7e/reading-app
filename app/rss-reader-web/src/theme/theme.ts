@@ -235,6 +235,8 @@ export type ThemeMsg =
   | { _tag: 'SetTheme'; theme: ThemeId }
   | { _tag: 'SetScheme'; scheme: ColorScheme }
   | { _tag: 'SetFontSize'; size: number }
+  // Back to the defaults: the theme, the scheme and the font size
+  | { _tag: 'Reset' }
   | { _tag: 'Applied' }
 
 // Keeps the choice, then writes it into the page
@@ -264,6 +266,8 @@ export const themeUpdate = (
       const next = { ...model, fontSize: clampFontSize(msg.size) }
       return [next, applyCmd(next)]
     }
+    case 'Reset':
+      return [DEFAULT_THEME, applyCmd(DEFAULT_THEME)]
     case 'Applied':
       return [model, Cmd.none()]
   }
