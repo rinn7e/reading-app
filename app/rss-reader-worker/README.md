@@ -24,15 +24,17 @@ While developing, the dev server of the reader runs the same sync handler (`src/
 
 ### Deploy
 
-[Wrangler](https://developers.cloudflare.com/workers/wrangler/) is the command line tool of Cloudflare for Workers: it uploads the code, creates the D1 database and runs SQL on it. From this folder, log in once with `pnpm dlx wrangler login` (it opens Cloudflare in the browser to approve it), then deploy a change with `pnpm run deploy`. Only these scopes are needed, so the login can be limited to them:
+Each push to `master` that changes this folder deploys the Worker (`.github/workflows/worker.yml`): after its checks and tests pass, it creates the sync table if missing and runs `wrangler deploy`. It signs in with the repository secret `CLOUDFLARE_API_TOKEN`, an API token of Cloudflare made from the template "Edit Cloudflare Workers" plus the permission D1 Edit, and the repository variable `CLOUDFLARE_ACCOUNT_ID`.
+
+[Wrangler](https://developers.cloudflare.com/workers/wrangler/) is the command line tool of Cloudflare for Workers: it uploads the code, creates the D1 database and runs SQL on it. To deploy by hand, from this folder, log in once with `pnpm exec wrangler login` (it opens Cloudflare in the browser to approve it), then run `pnpm run deploy`. Only these scopes are needed, so the login can be limited to them:
 
 ```bash
-pnpm dlx wrangler login --scopes account:read user:read workers:write workers_scripts:write workers_routes:write workers_tail:read d1:write zone:read ssl_certs:write
+pnpm exec wrangler login --scopes account:read user:read workers:write workers_scripts:write workers_routes:write workers_tail:read d1:write zone:read ssl_certs:write
 ```
 
 To set it up on another account:
 
-1. Create the sync database: `pnpm dlx wrangler d1 create rss-reader-sync`, put its id in the `[[d1_databases]]` part of `wrangler.toml`, then create its table with `pnpm dlx wrangler d1 execute rss-reader-sync --remote --file schema.sql`. Without it the proxy still works, and sync answers that it is not set up.
+1. Create the sync database: `pnpm exec wrangler d1 create rss-reader-sync`, put its id in the `[[d1_databases]]` part of `wrangler.toml`, then create its table with `pnpm exec wrangler d1 execute rss-reader-sync --remote --file schema.sql`. Without it the proxy still works, and sync answers that it is not set up.
 2. Set `routes` in `wrangler.toml` to a domain of your own, and the sites of the reader in `ALLOWED_ORIGINS`, then deploy with `pnpm run deploy`.
 3. Add a rate limiting rule for that domain in the Cloudflare dashboard (Security, Security rules).
 4. Build the reader with the address of the Worker in `VITE_PROXY_URL` (see its [environment variables](../rss-reader-web/README.md#environment-variables)).

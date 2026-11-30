@@ -2,3 +2,8 @@
 packages:
   - 'app/*'
   - 'package/*'
+# The install scripts of the tools of wrangler (the Worker deploy), which
+# check their binary for the platform
+allowBuilds:
+  esbuild: true
+  workerd: true

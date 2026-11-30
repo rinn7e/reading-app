@@ -12,6 +12,9 @@
     "check": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "deploy": "pnpm dlx wrangler deploy"
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.0"
   }
 }
