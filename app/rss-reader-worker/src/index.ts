@@ -85,7 +85,7 @@ const fetchPublic = async (
       signal,
       headers: {
         'User-Agent':
-          'rss-reader-proxy (+https://github.com/rinn7e/rss-reader)',
+          'rss-reader-proxy (+https://github.com/rinn7e/reading-app)',
         Accept:
           'application/rss+xml, application/atom+xml, application/feed+json, application/xml;q=0.9, text/html;q=0.5, */*;q=0.1',
       },

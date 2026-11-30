@@ -1,4 +1,4 @@
-# RSS Reader
+# Reading App
 
 A monorepo of free reading apps that share one reader: the same panels, reading settings, themes and sync, whatever you read. Everything stays on your device, with no account and no server of ours holding your data.
 

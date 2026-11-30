@@ -1,5 +1,5 @@
 {
-  "name": "rss-reader",
+  "name": "reading-app",
   "private": true,
   "version": "0.1.0",
   "description": "A free RSS reader that runs in your browser, and the apps that share its reader: a monorepo of apps (app/) and shared packages (package/).",
