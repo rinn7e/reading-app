@@ -9,14 +9,15 @@ import { Sub, Time } from 'tea-cup-fp'
 import { PAGE_OUTDATED_EVENT } from './storage/db'
 import { CURRENT_SCHEMA_VERSION, SCHEMA_KEY } from './storage/schema'
 import { type Model, type Msg } from './type'
-import { SYNC_EVERY_MS } from './update'
+import { SYNC_EVERY_MS, menuOf } from './update'
 import { decodeAppUrl } from './url'
 
 const documentEvents = new DocumentEvents<Msg>()
 const windowEvents = new WindowEvents<Msg>()
 
-// Escape closes the dialog, else the floating panel on top, and a press
-// outside the floating panels closes them; while a divider is dragged, the
+// Escape closes the dialog, else the menu of the Feeds panel, else the
+// floating panel on top, and a press outside the menu or the floating panels
+// closes them; while a divider is dragged, the
 // pointer resizes its panel. With sync on, the changes of the other devices
 // come in now and then, and when the page comes back
 export const subscriptions = (model: Model): Sub<Msg> =>
@@ -56,6 +57,7 @@ export const subscriptions = (model: Model): Sub<Msg> =>
         ])
       : Sub.none(),
     model.dialog !== null ||
+    menuOf(model) !== null ||
     model.layout.floating.length > 0 ||
     floatingSidesOf(model.layout).length > 0
       ? documentEvents.on('keydown', (event): Msg =>
@@ -63,7 +65,18 @@ export const subscriptions = (model: Model): Sub<Msg> =>
             ? { _tag: 'NoOp' }
             : model.dialog !== null
               ? { _tag: 'CloseDialog' }
-              : { _tag: 'Layout', msg: { _tag: 'CloseTopFloating' } },
+              : menuOf(model) !== null
+                ? { _tag: 'CloseMenu' }
+                : { _tag: 'Layout', msg: { _tag: 'CloseTopFloating' } },
+        )
+      : Sub.none(),
+    // A press outside the menu (and its button) closes it
+    menuOf(model) !== null && model.dialog === null
+      ? documentEvents.on('pointerdown', (event): Msg =>
+          event.target instanceof Element &&
+          event.target.closest('[data-menu]') !== null
+            ? { _tag: 'NoOp' }
+            : { _tag: 'CloseMenu' },
         )
       : Sub.none(),
     // A press outside the floating panels (and their icons) closes them

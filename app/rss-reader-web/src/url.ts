@@ -12,8 +12,8 @@ import { type Model, type Msg, type Selection } from './type'
 // browser (`UrlChanged`). Only this module knows how a place is spelled:
 // in the query string, so the page works under any path (a GitHub Pages
 // subpath) with no server rule:
-// - `?unread` for the unread articles, `?feed=<address>` for one feed,
-//   nothing for all of them;
+// - `?unread` for the unread articles, `?folder=<id>` for the feeds of a
+//   folder, `?feed=<address>` for one feed, nothing for all of them;
 // - `&article=<id>` for the article open.
 
 export interface AppUrl {
@@ -36,6 +36,9 @@ export const encodeAppUrl = (appUrl: AppUrl): string => {
     case 'Unread':
       params.set('unread', '')
       break
+    case 'Folder':
+      params.set('folder', appUrl.selection.id)
+      break
     case 'Feed':
       params.set('feed', appUrl.selection.url)
       break
@@ -52,13 +55,16 @@ export const encodeAppUrl = (appUrl: AppUrl): string => {
 export const decodeAppUrl = (search: string): AppUrl => {
   const params = new URLSearchParams(search)
   const feed = params.get('feed')
+  const folder = params.get('folder')
   return {
     selection:
       feed !== null && feed !== ''
         ? { _tag: 'Feed', url: feed }
-        : params.has('unread')
-          ? { _tag: 'Unread' }
-          : { _tag: 'All' },
+        : folder !== null && folder !== ''
+          ? { _tag: 'Folder', id: folder }
+          : params.has('unread')
+            ? { _tag: 'Unread' }
+            : { _tag: 'All' },
     article: params.get('article') || null,
   }
 }

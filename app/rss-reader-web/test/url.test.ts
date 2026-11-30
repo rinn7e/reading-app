@@ -42,6 +42,8 @@ const ready: Model = {
       ],
       readMarks: {},
       feedRemovals: {},
+      folders: [],
+      folderRemovals: {},
     },
   },
 }
@@ -55,9 +57,15 @@ describe('the URL of a place', () => {
         selection: { _tag: 'Feed' as const, url: FEED },
         article: `${FEED}\ng1`,
       },
+      { selection: { _tag: 'Folder' as const, id: 'f-news' }, article: null },
+      {
+        selection: { _tag: 'Folder' as const, id: 'f-news' },
+        article: `${FEED}\ng1`,
+      },
     ]
     expect(places.map(encodeAppUrl)[0]).toBe('')
     expect(places.map(encodeAppUrl)[1]).toBe('?unread')
+    expect(places.map(encodeAppUrl)[3]).toBe('?folder=f-news')
     for (const place of places) {
       expect(decodeAppUrl(encodeAppUrl(place))).toEqual(place)
     }

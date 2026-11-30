@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import * as t from 'io-ts'
 import { sanitizeHtml } from 'reader-ui/html/sanitize'
 import { htmlToParagraphs } from 'reader-ui/html/text'
 import {
@@ -41,14 +42,16 @@ import {
   loadFeed,
   normalizeAddress,
 } from './common/feed/fetch'
-import { parseOpml, toOpml } from './common/feed/opml'
+import { type Subscription, parseOpml, toOpml } from './common/feed/opml'
 import { type ParsedItem } from './common/feed/parse'
 import {
   type Article,
   type Feed,
+  type Folder,
   articleContent,
   articleIdOf,
   articleTime,
+  folderIdOf,
 } from './common/type/feed'
 import { loadAll, removeFeed, saveChanges } from './storage/db'
 import { pullSnapshot, pushSnapshot } from './sync/remote'
@@ -76,9 +79,13 @@ import {
   type AddFeedDialog,
   type Dialog,
   type DialogRequest,
+  FEEDS_PANEL_IDLE,
+  type FeedDrag,
   type Library,
+  type Menu,
   type Model,
   type Msg,
+  type NameFolderDialog,
   type SelectedArticle,
   type Selection,
 } from './type'
@@ -126,6 +133,8 @@ export const modelWith = (
   selection: { _tag: 'All' },
   selectedArticle: null,
   dialog: null,
+  feedsPanel: FEEDS_PANEL_IDLE,
+  closedFolders: [],
   fetching: [],
   notice: null,
   syncSeq: 0,
@@ -134,15 +143,37 @@ export const modelWith = (
 })
 
 export const init = (): [Model, Cmd<Msg>] => [
-  modelWith(
-    initLayout(LAYOUT, STORE),
-    initReading(STORE),
-    initSync(),
-    loadTheme(STORE),
-    loadProfile(PROFILE_ENV),
-  ),
+  {
+    ...modelWith(
+      initLayout(LAYOUT, STORE),
+      initReading(STORE),
+      initSync(),
+      loadTheme(STORE),
+      loadProfile(PROFILE_ENV),
+    ),
+    closedFolders: decodeClosedFolders(STORE.read(FOLDERS_KEY)),
+  },
   loadCmd(),
 ]
+
+// --- The folders closed in the Feeds panel, kept on this device
+
+const FOLDERS_KEY = 'folders:v1'
+
+const StoredFoldersCodec = t.type({ closed: t.array(t.string) })
+
+// Nothing kept, or nothing that can be read: every folder open
+export const decodeClosedFolders = (text: string | null): string[] => {
+  if (text === null) {
+    return []
+  }
+  try {
+    const decoded = StoredFoldersCodec.decode(JSON.parse(text))
+    return decoded._tag === 'Right' ? decoded.right.closed : []
+  } catch {
+    return []
+  }
+}
 
 // --- The URL (`src/url.ts`)
 
@@ -153,11 +184,7 @@ export const showPlace = (model: Model, appUrl: AppUrl): Model => {
   const ready = model.load._tag === 'Ready'
   const all: Selection = { _tag: 'All' }
   const selection =
-    ready &&
-    appUrl.selection._tag === 'Feed' &&
-    feedOf(model, appUrl.selection.url) === undefined
-      ? all
-      : appUrl.selection
+    ready && !selectionExists(model, appUrl.selection) ? all : appUrl.selection
   const article =
     ready &&
     appUrl.article !== null &&
@@ -238,6 +265,8 @@ const EMPTY_LIBRARY: Library = {
   articles: [],
   readMarks: {},
   feedRemovals: {},
+  folders: [],
+  folderRemovals: {},
 }
 
 // The library to show: before it is read there is nothing to show. Only
@@ -264,20 +293,59 @@ export const isStale = (feed: Feed, now: number): boolean =>
 
 const newestFirst = (a: Article, b: Article) => articleTime(b) - articleTime(a)
 
+const byTitle = (a: Feed, b: Feed) => a.title.localeCompare(b.title)
+const byName = (a: Folder, b: Folder) => a.name.localeCompare(b.name)
+
+// The folder a feed shows in: none when it names a folder that is not here
+// (removed on another device before the feed was placed elsewhere)
+export const folderOfFeed = (library: Library, feed: Feed): string | null => {
+  const id = folderIdOf(feed)
+  return id !== null && library.folders.some((folder) => folder.id === id)
+    ? id
+    : null
+}
+
+// The feeds of a folder, or the ones in none (`null`)
+export const feedsIn = (library: Library, folderId: string | null): Feed[] =>
+  library.feeds.filter((feed) => folderOfFeed(library, feed) === folderId)
+
+export const folderOf = (model: Model, id: string): Folder | undefined =>
+  libraryOf(model).folders.find((folder) => folder.id === id)
+
+// The menu open in the Feeds panel, if any
+export const menuOf = (model: Model): Menu | null =>
+  model.feedsPanel._tag === 'Menu' ? model.feedsPanel.menu : null
+
+// The feed dragged in the Feeds panel, if any
+export const feedDragOf = (model: Model): FeedDrag | null =>
+  model.feedsPanel._tag === 'Dragging' ? model.feedsPanel.drag : null
+
+// The addresses of the feeds whose articles are on screen, all for none
+const selectedFeeds = (model: Model): Set<string> | null => {
+  switch (model.selection._tag) {
+    case 'All':
+    case 'Unread':
+      return null
+    case 'Feed':
+      return new Set([model.selection.url])
+    case 'Folder':
+      return new Set(
+        feedsIn(libraryOf(model), model.selection.id).map((feed) => feed.url),
+      )
+  }
+}
+
 // The articles on screen, newest first
-export const visibleArticles = (model: Model): Article[] =>
-  libraryOf(model)
-    .articles.filter((article) => {
-      switch (model.selection._tag) {
-        case 'All':
-          return true
-        case 'Unread':
-          return !article.read
-        case 'Feed':
-          return article.feedUrl === model.selection.url
-      }
-    })
+export const visibleArticles = (model: Model): Article[] => {
+  const feeds = selectedFeeds(model)
+  return libraryOf(model)
+    .articles.filter(
+      (article) =>
+        (feeds === null || feeds.has(article.feedUrl)) &&
+        (model.selection._tag !== 'Unread' || !article.read),
+    )
     .sort(newestFirst)
+}
 
 export const unreadCount = (model: Model, feedUrl?: string): number =>
   libraryOf(model).articles.filter(
@@ -285,8 +353,46 @@ export const unreadCount = (model: Model, feedUrl?: string): number =>
       !article.read && (feedUrl === undefined || article.feedUrl === feedUrl),
   ).length
 
+// The unread articles of all the feeds of a folder
+export const folderUnreadCount = (model: Model, id: string): number => {
+  const feeds = new Set(feedsIn(libraryOf(model), id).map((feed) => feed.url))
+  return libraryOf(model).articles.filter(
+    (article) => !article.read && feeds.has(article.feedUrl),
+  ).length
+}
+
 export const feedOf = (model: Model, url: string): Feed | undefined =>
   libraryOf(model).feeds.find((feed) => feed.url === url)
+
+// Whether the feed or folder of a place is here
+const selectionExists = (model: Model, selection: Selection): boolean => {
+  switch (selection._tag) {
+    case 'All':
+    case 'Unread':
+      return true
+    case 'Feed':
+      return feedOf(model, selection.url) !== undefined
+    case 'Folder':
+      return folderOf(model, selection.id) !== undefined
+  }
+}
+
+// Why a folder cannot take a name, if it cannot: the names are told apart
+// whatever their case, so a file imported finds its folder by name
+export const folderNameError = (
+  library: Library,
+  id: string | null,
+  name: string,
+): string | null =>
+  name === ''
+    ? 'Type a name for the folder'
+    : library.folders.some(
+          (folder) =>
+            folder.id !== id &&
+            folder.name.toLowerCase() === name.toLowerCase(),
+        )
+      ? 'There is a folder of this name already'
+      : null
 
 // --- Pure sub-updaters
 
@@ -315,15 +421,63 @@ const withAddForm = (
     ? { ...model, dialog: change(model.dialog) }
     : model
 
-const dialogOf = (request: DialogRequest): Dialog => {
+// A change of the form that names a folder, while its dialog is open
+const withFolderForm = (
+  model: Model,
+  change: (form: NameFolderDialog) => NameFolderDialog,
+): Model =>
+  model.dialog?._tag === 'NameFolder'
+    ? { ...model, dialog: change(model.dialog) }
+    : model
+
+const dialogOf = (model: Model, request: DialogRequest): Dialog => {
   switch (request._tag) {
     case 'AddFeed':
       return ADD_FEED_DIALOG
+    case 'NewFolder':
+      return { _tag: 'NameFolder', id: null, name: '', error: null }
+    case 'RenameFolder':
+      return {
+        _tag: 'NameFolder',
+        id: request.id,
+        name: folderOf(model, request.id)?.name ?? '',
+        error: null,
+      }
     case 'RemoveFeed':
+    case 'RemoveFolder':
     case 'Settings':
       return request
   }
 }
+
+// A feed into a folder or out of any (`null`): stamped first, so the later
+// move wins in sync (`FeedMoved`). Nothing to do when it is there already
+const moveFeed = (
+  model: Model,
+  url: string,
+  folderId: string | null,
+): [Model, Cmd<Msg>] => {
+  const feed = feedOf(model, url)
+  const closed = { ...model, feedsPanel: FEEDS_PANEL_IDLE }
+  return feed === undefined || folderOfFeed(libraryOf(model), feed) === folderId
+    ? [closed, Cmd.none()]
+    : [
+        closed,
+        stampCmd((at): Msg => ({
+          _tag: 'FeedMoved',
+          url,
+          folder: { id: folderId, at },
+        })),
+      ]
+}
+
+const withClosedFolders = (
+  model: Model,
+  closedFolders: string[],
+): [Model, Cmd<Msg>] => [
+  { ...model, closedFolders },
+  saveClosedFoldersCmd(closedFolders),
+]
 
 const addFailed = (model: Model, error: string): Model =>
   withAddForm(model, (form) => ({
@@ -514,11 +668,19 @@ export const localSnapshot = (
     profile === null
       ? null
       : { name: profile.name, seed: profile.seed, at: profile.changedAt },
+    {
+      folders: library.folders,
+      removals: Object.entries(library.folderRemovals).map(([id, at]) => ({
+        id,
+        at,
+      })),
+    },
   )
 
 // A merged snapshot made true on this device: the feeds followed elsewhere
-// are added and read from the web, the ones removed elsewhere removed, and
-// the marks applied to the articles here
+// are added and read from the web, the ones removed elsewhere removed, the
+// marks applied to the articles here, and the folders and the folder of
+// each feed taken
 export const applySnapshot = (
   model: Model,
   library: Library,
@@ -554,21 +716,56 @@ export const applySnapshot = (
   const newRemovals = changes.removals.filter(
     (removal) => library.feedRemovals[removal.url] !== removal.at,
   )
+  // The feeds kept here, each in the folder placed last
+  const keptFeeds = library.feeds
+    .filter((feed) => !removedUrls.has(feed.url))
+    .map((feed): Feed => {
+      const placed = changes.placements[feed.url]
+      return placed === undefined ||
+        (placed.id === folderIdOf(feed) && placed.at === (feed.folder?.at ?? 0))
+        ? feed
+        : { ...feed, folder: placed }
+    })
+  const movedFeeds = keptFeeds.filter((feed) => !library.feeds.includes(feed))
+  const folders = [...changes.folders.folders].sort(byName)
+  const changedFolders = folders.filter(
+    (folder) =>
+      !library.folders.some(
+        (known) =>
+          known.id === folder.id &&
+          known.name === folder.name &&
+          known.at === folder.at,
+      ),
+  )
+  const goneFolderIds = library.folders
+    .filter((known) => !folders.some((folder) => folder.id === known.id))
+    .map((known) => known.id)
+  const folderRemovals = Object.fromEntries(
+    changes.folders.removals.map((removal) => [removal.id, removal.at]),
+  )
+  const newFolderRemovals = changes.folders.removals.filter(
+    (removal) => library.folderRemovals[removal.id] !== removal.at,
+  )
   const selectedGone =
-    model.selection._tag === 'Feed' && removedUrls.has(model.selection.url)
+    (model.selection._tag === 'Feed' && removedUrls.has(model.selection.url)) ||
+    (model.selection._tag === 'Folder' &&
+      goneFolderIds.includes(model.selection.id))
   const shownFeed = selectedFeedUrl(model)
   const [fetched, fetchCmd] = startFetching(
     {
       ...withLibrary(model, {
-        feeds: [
-          ...library.feeds.filter((feed) => !removedUrls.has(feed.url)),
-          ...changes.added,
-        ].sort((a, b) => a.title.localeCompare(b.title)),
+        feeds: [...keptFeeds, ...changes.added].sort(byTitle),
         articles,
         readMarks,
         feedRemovals,
+        folders,
+        folderRemovals,
       }),
       selection: selectedGone ? { _tag: 'All' } : model.selection,
+      // A menu of a feed or folder that is gone closes with it
+      feedsPanel: menuGone(menuOf(model), removedUrls, goneFolderIds)
+        ? FEEDS_PANEL_IDLE
+        : model.feedsPanel,
       selectedArticle:
         shownFeed !== undefined && removedUrls.has(shownFeed)
           ? null
@@ -581,16 +778,32 @@ export const applySnapshot = (
     changes.added.length > 0 ||
     changedArticles.length > 0 ||
     newMarks.length > 0 ||
-    newRemovals.length > 0
+    newRemovals.length > 0 ||
+    movedFeeds.length > 0 ||
+    changedFolders.length > 0 ||
+    goneFolderIds.length > 0 ||
+    newFolderRemovals.length > 0
+  // The folders that are gone are no longer kept closed
+  const closedFolders = model.closedFolders.filter((id) =>
+    folders.some((folder) => folder.id === id),
+  )
+  const [pruned, closedCmd] =
+    closedFolders.length === model.closedFolders.length
+      ? [fetched, Cmd.none<Msg>()]
+      : withClosedFolders(fetched, closedFolders)
   return [
-    fetched,
+    pruned,
     Cmd.batch([
+      closedCmd,
       anythingToSave
         ? saveCmd({
-            feeds: changes.added,
+            feeds: [...changes.added, ...movedFeeds],
             articles: changedArticles,
             readMarks: newMarks,
             feedRemovals: newRemovals,
+            folders: changedFolders,
+            removedFolderIds: goneFolderIds,
+            folderRemovals: newFolderRemovals,
             clear,
           })
         : Cmd.none(),
@@ -598,6 +811,96 @@ export const applySnapshot = (
       fetchCmd,
     ]),
   ]
+}
+
+// The feeds of an imported file not followed yet, each in its folder, and
+// the folders they need that are not here, made with the ids of the file
+// (`OpmlRead`). A feed followed already keeps its own folder. A folder is
+// found by its name, whatever its case (`folderNameError`)
+export const importedFeeds = (
+  library: Library,
+  subscriptions: Subscription[],
+  folderIds: Record<string, string>,
+  at: number,
+): { added: Feed[]; folders: Folder[] } => {
+  const keyOf = (name: string) => name.toLowerCase()
+  const followed = new Set(library.feeds.map((feed) => feed.url))
+  const toAdd = subscriptions.filter(
+    (subscription) => !followed.has(subscription.url),
+  )
+  const known = new Map(
+    library.folders.map((folder) => [keyOf(folder.name), folder.id]),
+  )
+  // The folders named by the new feeds and not here, each once (spelled as
+  // it first comes)
+  const names = toAdd.flatMap(({ folder }) =>
+    folder === null || known.has(keyOf(folder)) ? [] : [folder],
+  )
+  const folders = names
+    .filter(
+      (name, index) =>
+        names.findIndex((other) => keyOf(other) === keyOf(name)) === index,
+    )
+    .flatMap((name): Folder[] => {
+      const id = folderIds[name]
+      return id === undefined ? [] : [{ id, name, at }]
+    })
+  const ids = new Map([
+    ...known,
+    ...folders.map((folder): [string, string] => [
+      keyOf(folder.name),
+      folder.id,
+    ]),
+  ])
+  const added = toAdd.map((subscription): Feed => {
+    const folderId =
+      subscription.folder === null
+        ? undefined
+        : ids.get(keyOf(subscription.folder))
+    return {
+      url: subscription.url,
+      title: subscription.title,
+      siteUrl: null,
+      addedAt: at,
+      lastFetchedAt: null,
+      error: null,
+      ...(folderId === undefined ? {} : { folder: { id: folderId, at } }),
+    }
+  })
+  return { added, folders }
+}
+
+// The feeds to export, the ones of each folder first (folders by name), then
+// the ones in none
+export const exportedFeeds = (library: Library): Subscription[] => [
+  ...library.folders.flatMap((folder) =>
+    feedsIn(library, folder.id).map(({ url, title }) => ({
+      url,
+      title,
+      folder: folder.name,
+    })),
+  ),
+  ...feedsIn(library, null).map(({ url, title }) => ({
+    url,
+    title,
+    folder: null,
+  })),
+]
+
+const menuGone = (
+  menu: Menu | null,
+  removedUrls: Set<string>,
+  goneFolderIds: string[],
+): boolean => {
+  if (menu === null) {
+    return false
+  }
+  switch (menu._tag) {
+    case 'Feed':
+      return removedUrls.has(menu.url)
+    case 'Folder':
+      return goneFolderIds.includes(menu.id)
+  }
 }
 
 // A sync over: another one follows if something changed meanwhile
@@ -612,13 +915,17 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     case 'Loaded': {
       // The feeds kept here show at once; the stale ones are read again
       const library: Library = {
-        feeds: msg.stored.feeds.sort((a, b) => a.title.localeCompare(b.title)),
+        feeds: msg.stored.feeds.sort(byTitle),
         articles: msg.stored.articles,
         readMarks: Object.fromEntries(
           msg.stored.readMarks.map((mark) => [mark.id, mark]),
         ),
         feedRemovals: Object.fromEntries(
           msg.stored.feedRemovals.map((removal) => [removal.url, removal.at]),
+        ),
+        folders: msg.stored.folders.sort(byName),
+        folderRemovals: Object.fromEntries(
+          msg.stored.folderRemovals.map((removal) => [removal.id, removal.at]),
         ),
       }
       const [fetching, fetchCmd] = startFetching(
@@ -685,7 +992,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           msg.loaded,
           msg.at,
           // The new feed takes its place among the others, by title
-          (feeds) => [...feeds].sort((a, b) => a.title.localeCompare(b.title)),
+          (feeds) => [...feeds].sort(byTitle),
         )
         return syncSoon([
           layoutStep(
@@ -848,7 +1155,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         Cmd.none(),
       ]
     case 'OpenDialog': {
-      const opened = { ...model, dialog: dialogOf(msg.dialog) }
+      const opened = {
+        ...model,
+        dialog: dialogOf(model, msg.dialog),
+        feedsPanel: FEEDS_PANEL_IDLE,
+      }
       // The first time the settings open, the top bar starts showing the
       // name of the profile instead of "Settings"
       if (msg.dialog._tag !== 'Settings') {
@@ -909,6 +1220,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           selectedArticle:
             selectedFeedUrl(model) === msg.url ? null : model.selectedArticle,
           dialog: null,
+          feedsPanel: FEEDS_PANEL_IDLE,
         },
         removeAndStampCmd(msg.url),
       ])
@@ -918,26 +1230,18 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return onLibrary(
         model,
         (library) => {
-          // The feeds not followed yet, each read from the web right away
-          const added: Feed[] = msg.subscriptions
-            .filter(
-              (subscription) => feedOf(model, subscription.url) === undefined,
-            )
-            .map((subscription) => ({
-              url: subscription.url,
-              title: subscription.title,
-              siteUrl: null,
-              addedAt: msg.at,
-              lastFetchedAt: null,
-              error: null,
-            }))
+          const { added, folders } = importedFeeds(
+            library,
+            msg.subscriptions,
+            msg.folderIds,
+            msg.at,
+          )
           const [next, fetchCmd] = startFetching(
             {
               ...withLibrary(model, {
                 ...library,
-                feeds: [...library.feeds, ...added].sort((a, b) =>
-                  a.title.localeCompare(b.title),
-                ),
+                feeds: [...library.feeds, ...added].sort(byTitle),
+                folders: [...library.folders, ...folders].sort(byName),
               }),
               notice:
                 added.length === 0
@@ -948,13 +1252,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           )
           return syncSoon([
             next,
-            Cmd.batch([saveCmd({ feeds: added }), fetchCmd]),
+            Cmd.batch([saveCmd({ feeds: added, folders }), fetchCmd]),
           ])
         },
         () => [{ ...model, notice: 'Your feeds are not read yet' }, Cmd.none()],
       )
     case 'ExportOpml':
-      return [model, exportCmd(libraryOf(model).feeds, model.profile)]
+      return [model, exportCmd(exportedFeeds(libraryOf(model)), model.profile)]
     case 'Failed':
       return [{ ...model, notice: msg.error }, Cmd.none()]
     case 'CloseNotice':
@@ -1008,6 +1312,173 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           Cmd.none(),
         ]),
       )
+    case 'ToggleFolder':
+      return withClosedFolders(
+        model,
+        model.closedFolders.includes(msg.id)
+          ? model.closedFolders.filter((id) => id !== msg.id)
+          : [...model.closedFolders, msg.id],
+      )
+    case 'FolderNameChanged':
+      return [
+        withFolderForm(model, (form) => ({
+          ...form,
+          name: msg.name,
+          error: null,
+        })),
+        Cmd.none(),
+      ]
+    case 'FolderSubmitted':
+      return onLibrary(model, (library) => {
+        if (model.dialog?._tag !== 'NameFolder') {
+          return [model, Cmd.none()]
+        }
+        const { id } = model.dialog
+        // Removed meanwhile (by sync): a rename would bring it back
+        if (id !== null && folderOf(model, id) === undefined) {
+          return [{ ...model, dialog: null }, Cmd.none()]
+        }
+        const name = model.dialog.name.trim()
+        const error = folderNameError(library, id, name)
+        if (error !== null) {
+          return [
+            withFolderForm(model, (form) => ({ ...form, error })),
+            Cmd.none(),
+          ]
+        }
+        // The dialog closes on the name, which takes effect once stamped
+        return [{ ...model, dialog: null }, nameFolderCmd(id, name)]
+      })
+    case 'FolderNamed':
+      return onLibrary(model, (library) =>
+        syncSoon([
+          withLibrary(model, {
+            ...library,
+            folders: [
+              ...library.folders.filter(
+                (folder) => folder.id !== msg.folder.id,
+              ),
+              msg.folder,
+            ].sort(byName),
+          }),
+          saveCmd({ folders: [msg.folder] }),
+        ]),
+      )
+    case 'RemoveFolder':
+      return [
+        { ...model, dialog: null, feedsPanel: FEEDS_PANEL_IDLE },
+        stampCmd((at): Msg => ({
+          _tag: 'FolderRemoved',
+          removal: { id: msg.id, at },
+        })),
+      ]
+    case 'FolderRemoved':
+      return onLibrary(model, (library) => {
+        const { id, at } = msg.removal
+        // Its feeds stay, out of any folder
+        const moved = feedsIn(library, id).map((feed): Feed => ({
+          ...feed,
+          folder: { id: null, at },
+        }))
+        const removed: Model = {
+          ...withLibrary(model, {
+            ...library,
+            feeds: library.feeds.map(
+              (feed) => moved.find((each) => each.url === feed.url) ?? feed,
+            ),
+            folders: library.folders.filter((folder) => folder.id !== id),
+            folderRemovals: { ...library.folderRemovals, [id]: at },
+          }),
+          selection:
+            model.selection._tag === 'Folder' && model.selection.id === id
+              ? { _tag: 'All' }
+              : model.selection,
+        }
+        const [closed, closedCmd] = model.closedFolders.includes(id)
+          ? withClosedFolders(
+              removed,
+              model.closedFolders.filter((each) => each !== id),
+            )
+          : [removed, Cmd.none<Msg>()]
+        return syncSoon([
+          closed,
+          Cmd.batch([
+            closedCmd,
+            saveCmd({
+              feeds: moved,
+              removedFolderIds: [id],
+              folderRemovals: [msg.removal],
+            }),
+          ]),
+        ])
+      })
+    case 'MoveFeed':
+      return moveFeed(model, msg.url, msg.folderId)
+    case 'FeedMoved':
+      return onLibrary(model, (library) => {
+        const feed = feedOf(model, msg.url)
+        if (feed === undefined) {
+          return [model, Cmd.none()]
+        }
+        const moved: Feed = { ...feed, folder: msg.folder }
+        return syncSoon([
+          withLibrary(model, {
+            ...library,
+            feeds: library.feeds.map((each) =>
+              each.url === msg.url ? moved : each,
+            ),
+          }),
+          saveCmd({ feeds: [moved] }),
+        ])
+      })
+    case 'OpenMenu':
+      return [
+        { ...model, feedsPanel: { _tag: 'Menu', menu: msg.menu } },
+        Cmd.none(),
+      ]
+    case 'CloseMenu':
+      return model.feedsPanel._tag === 'Menu'
+        ? [{ ...model, feedsPanel: FEEDS_PANEL_IDLE }, Cmd.none()]
+        : [model, Cmd.none()]
+    case 'FeedDragStart':
+      // A locked layout moves nothing, feeds included
+      return model.layout.locked
+        ? [model, Cmd.none()]
+        : [
+            {
+              ...model,
+              feedsPanel: {
+                _tag: 'Dragging',
+                drag: { url: msg.url, over: null },
+              },
+            },
+            Cmd.none(),
+          ]
+    case 'FeedDragOver': {
+      const drag = feedDragOf(model)
+      return drag === null || drag.over?.folderId === msg.over.folderId
+        ? [model, Cmd.none()]
+        : [
+            {
+              ...model,
+              feedsPanel: {
+                _tag: 'Dragging',
+                drag: { ...drag, over: msg.over },
+              },
+            },
+            Cmd.none(),
+          ]
+    }
+    case 'FeedDropped': {
+      const drag = feedDragOf(model)
+      return drag === null || model.layout.locked
+        ? [{ ...model, feedsPanel: FEEDS_PANEL_IDLE }, Cmd.none()]
+        : moveFeed(model, drag.url, msg.target.folderId)
+    }
+    case 'FeedDragEnd':
+      return feedDragOf(model) === null
+        ? [model, Cmd.none()]
+        : [{ ...model, feedsPanel: FEEDS_PANEL_IDLE }, Cmd.none()]
     case 'SyncDue':
       return msg.seq === model.syncSeq ? startSync(model) : [model, Cmd.none()]
     case 'SyncNow':
@@ -1203,6 +1674,31 @@ const removeAndStampCmd = (url: string): Cmd<Msg> =>
       ),
   )
 
+// A step stamped with the time it happens, in a command so `update` stays
+// pure: the later change wins in sync
+const stampCmd = (msg: (at: number) => Msg): Cmd<Msg> =>
+  Task.perform(
+    Task.succeed(null).map(() => Date.now()),
+    msg,
+  )
+
+// A folder named, made with an id at random when new
+const nameFolderCmd = (id: string | null, name: string): Cmd<Msg> =>
+  Task.perform(
+    Task.succeed(null).map(() => ({
+      id: id ?? crypto.randomUUID(),
+      name,
+      at: Date.now(),
+    })),
+    (folder): Msg => ({ _tag: 'FolderNamed', folder }),
+  )
+
+const saveClosedFoldersCmd = (closed: string[]): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromLambda(() => STORE.write(FOLDERS_KEY, { closed })),
+    doneOrFailed('Could not save on this device'),
+  )
+
 const SYNC_URL = import.meta.env.VITE_SYNC_URL
 
 const pullCmd = (key: string): Cmd<Msg> =>
@@ -1248,7 +1744,18 @@ const readOpmlCmd = (file: Blob): Cmd<Msg> =>
           const subscriptions = parseOpml(text)
           return typeof subscriptions === 'string'
             ? { _tag: 'Failed', error: subscriptions }
-            : { _tag: 'OpmlRead', subscriptions, at: Date.now() }
+            : {
+                _tag: 'OpmlRead',
+                subscriptions,
+                // An id for each folder of the file, used for the ones not
+                // here yet
+                folderIds: Object.fromEntries(
+                  subscriptions.flatMap(({ folder }) =>
+                    folder === null ? [] : [[folder, crypto.randomUUID()]],
+                  ),
+                ),
+                at: Date.now(),
+              }
         },
         (error: unknown) => ({ _tag: 'Failed', error: errorText(error) }),
       ),
@@ -1306,17 +1813,15 @@ const workerVersionCmd = (): Cmd<Msg> =>
     ),
   )
 
-// Downloads the feeds as an OPML file
-const exportCmd = (feeds: Feed[], profile: ProfileModel): Cmd<Msg> =>
+// Downloads the feeds as an OPML file, in their folders
+const exportCmd = (
+  subscriptions: Subscription[],
+  profile: ProfileModel,
+): Cmd<Msg> =>
   Task.attempt(
     Task.fromLambda(() => {
       const blob = new Blob(
-        [
-          toOpml(
-            feeds.map(({ url, title }) => ({ url, title })),
-            `${displayName(profile, APP_NAME)} feeds`,
-          ),
-        ],
+        [toOpml(subscriptions, `${displayName(profile, APP_NAME)} feeds`)],
         { type: 'text/x-opml' },
       )
       const link = document.createElement('a')
@@ -1334,6 +1839,8 @@ export const selectionTitle = (model: Model, selection: Selection): string => {
       return 'All articles'
     case 'Unread':
       return 'Unread'
+    case 'Folder':
+      return folderOf(model, selection.id)?.name ?? 'Folder'
     case 'Feed':
       return feedOf(model, selection.url)?.title ?? 'Feed'
   }
