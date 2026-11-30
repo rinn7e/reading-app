@@ -8,9 +8,33 @@ import { Sub } from 'tea-cup-fp'
 
 import { CURRENT_SCHEMA_VERSION, STORAGE_PREFIX } from './storage/schema'
 import { type Model, type Msg } from './type'
+import { decodeAppUrl } from './url'
 
 const documentEvents = new DocumentEvents<Msg>()
 const windowEvents = new WindowEvents<Msg>()
+
+// Command (or Control) with [ and ] go back and forward, as in a browser
+export const historyKey = (
+  event: Pick<
+    KeyboardEvent,
+    'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'
+  >,
+): Msg =>
+  (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey
+    ? event.key === '['
+      ? { _tag: 'MoveInHistory', by: -1 }
+      : event.key === ']'
+        ? { _tag: 'MoveInHistory', by: 1 }
+        : { _tag: 'NoOp' }
+    : { _tag: 'NoOp' }
+
+// The side buttons of a mouse: back (3) and forward (4)
+export const historyButton = (button: number): Msg =>
+  button === 3
+    ? { _tag: 'MoveInHistory', by: -1 }
+    : button === 4
+      ? { _tag: 'MoveInHistory', by: 1 }
+      : { _tag: 'NoOp' }
 
 // Escape closes the dialog, else the floating panel on top, and a press
 // outside the floating panels closes them; while a divider is dragged, the
@@ -28,6 +52,21 @@ export const subscriptions = (model: Model): Sub<Msg> =>
             ? { _tag: 'PageOutdated' }
             : { _tag: 'NoOp' },
         ),
+    // Back and forward (the writes of the window itself fire no popstate)
+    // read the place from the state of the entry, kept by the event: the
+    // location may already be rewritten when the mapper runs, a task later
+    windowEvents.on('popstate', (event): Msg => ({
+      _tag: 'UrlChanged',
+      appUrl: decodeAppUrl(
+        typeof event.state === 'string'
+          ? event.state
+          : `${window.location.search}${window.location.hash}`,
+      ),
+    })),
+    // Command [ and ] and the side buttons of a mouse, as in a browser:
+    // a window of Electron has no menu or button for them
+    documentEvents.on('keydown', historyKey),
+    documentEvents.on('mouseup', (event) => historyButton(event.button)),
     // Books put in a library folder outside the app show when it comes back
     windowEvents.on('focus', (): Msg => ({ _tag: 'Rescan' })),
     // A file dragged over the window would otherwise open in it

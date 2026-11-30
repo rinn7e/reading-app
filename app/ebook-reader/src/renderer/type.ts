@@ -14,6 +14,7 @@ import {
 import { type Panel } from './app'
 import { type Epub } from './epub/epub'
 import { type Book } from './library'
+import { type AppUrl } from './url'
 
 // Where the reader goes in a chapter once it shows: back to where it was
 // left, to a place of the contents, or to the top
@@ -21,6 +22,12 @@ export type Target =
   | { _tag: 'Progress'; progress: number }
   | { _tag: 'Fragment'; id: string }
   | { _tag: 'Top' }
+
+// A chapter of a book and the place to go to in it
+export interface Place {
+  chapter: number
+  target: Target
+}
 
 // The content of a chapter, ready for the sanitizer
 export interface ChapterContent {
@@ -37,14 +44,23 @@ export interface OpenBook {
   chapter: number
   // None while the chapter is being read
   content: ChapterContent | null
+  // The place the reader was moved to in the chapter, followed by a scroll
+  // of the reader (`Scrolled`, not the jump of the move, `Placed`): where
+  // the reader is in it, for the URL
   target: Target
   // Counts the moves, so the reader goes to the target of each once
   moveSeq: number
 }
 
+// A book named by the URL opens at its place; one opened from the library
+// opens where it was left (`at` none)
 export type Opening =
   | { _tag: 'None' }
-  | { _tag: 'Opening'; id: string }
+  // Named by the URL before the library was first looked at: the main
+  // process can read a book only once a scan found it. Only while
+  // `library` is none: the first scan opens it or gives it up
+  | { _tag: 'Wanted'; id: string; at: Place | null }
+  | { _tag: 'Opening'; id: string; at: Place | null }
   | { _tag: 'Open'; book: OpenBook }
 
 export type SettingsTab = 'library' | 'customize' | 'about'
@@ -110,7 +126,12 @@ export type Msg =
       chapter: number
       content: ChapterContent
     }
+  // The reader scrolled the chapter, which moves its place in it
   | { _tag: 'Scrolled'; progress: number }
+  // The chapter scrolled to the target of a move by itself: the place
+  // reached is kept, the target stays (a place of the contents is still
+  // the place of a link until the reader scrolls)
+  | { _tag: 'Placed'; progress: number }
   | { _tag: 'PositionDue'; seq: number }
   | { _tag: 'OpenDialog'; dialog: Dialog }
   | { _tag: 'CloseDialog' }
@@ -120,3 +141,7 @@ export type Msg =
   | { _tag: 'CloseNotice' }
   | { _tag: 'PageOutdated' }
   | { _tag: 'ReloadPage' }
+  // Back and forward (`popstate`), and Command [ and ] or the side buttons
+  // of a mouse asking for them
+  | { _tag: 'UrlChanged'; appUrl: AppUrl }
+  | { _tag: 'MoveInHistory'; by: -1 | 1 }

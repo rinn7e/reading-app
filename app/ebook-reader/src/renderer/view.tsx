@@ -89,6 +89,7 @@ const openIdOf = (model: Model): string | null => {
   switch (model.opening._tag) {
     case 'None':
       return null
+    case 'Wanted':
     case 'Opening':
       return model.opening.id
     case 'Open':
@@ -427,7 +428,7 @@ const chapterNavView = ({
 )
 
 const bookView = ({ model, dispatch }: Props) => {
-  if (model.opening._tag === 'Opening') {
+  if (model.opening._tag === 'Opening' || model.opening._tag === 'Wanted') {
     return emptyView('Opening the book…')
   }
   const book = openBookOf(model)
@@ -448,6 +449,7 @@ const bookView = ({ model, dispatch }: Props) => {
       moveSeq={book.moveSeq}
       sentenceLines={model.reading.sentenceLines}
       onScrolled={(progress) => dispatch({ _tag: 'Scrolled', progress })}
+      onPlaced={(progress) => dispatch({ _tag: 'Placed', progress })}
       onGoTo={(path, fragment) => dispatch({ _tag: 'GoTo', path, fragment })}
       frame={(text) => (
         <article
