@@ -20,7 +20,6 @@ import {
   IconRefresh,
   IconRestore,
   IconRss,
-  IconSettings,
   IconTrash,
   IconTypography,
   IconUpload,
@@ -45,7 +44,8 @@ import {
   panelsView,
   topBarView,
 } from './layout/view'
-import { profileContentView } from './profile/view'
+import { displayName } from './profile/profile'
+import { profileContentView, profilePictureView } from './profile/view'
 import {
   FONT_SIZE,
   LINE_HEIGHT,
@@ -1122,9 +1122,11 @@ export const appView = ({ model, dispatch }: Props) => {
         dispatch: layoutDispatch,
         labels: PANEL_LABELS,
         actions: (
+          // The profile of this reader opens the settings, whose first tab
+          // it is
           <button
             type='button'
-            aria-label='Settings'
+            aria-label={`Settings of ${displayName(model.profile)}`}
             title='Settings: profile, import and export, sync, theme'
             onClick={() =>
               dispatch({
@@ -1133,13 +1135,17 @@ export const appView = ({ model, dispatch }: Props) => {
               })
             }
             className={clsx(
-              'flex h-8 w-8 items-center justify-center rounded-md',
+              'flex h-8 max-w-48 items-center gap-2 rounded-md pr-2 pl-1',
               model.dialog?._tag === 'Settings'
-                ? 'bg-theme-accent text-theme-bg'
-                : 'text-theme-text-main hover:bg-theme-hover',
+                ? 'bg-theme-hover'
+                : 'hover:bg-theme-hover',
             )}
           >
-            <IconSettings size='1rem' />
+            {profilePictureView({ seed: model.profile.seed, size: '1.5rem' })}
+            {/* A phone shows the picture alone */}
+            <span className='hidden truncate text-xs font-medium sm:inline'>
+              {displayName(model.profile)}
+            </span>
           </button>
         ),
       })}

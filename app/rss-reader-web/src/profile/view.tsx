@@ -35,7 +35,7 @@ export const profilePictureView = ({
       width={size}
       height={size}
       aria-hidden='true'
-      className='shrink-0 rounded-xl'
+      className='shrink-0 rounded-[22%]'
       shapeRendering='crispEdges'
     >
       <rect width={box} height={box} fill={`hsl(${picture.hue} 70% 92%)`} />
