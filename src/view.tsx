@@ -1029,10 +1029,12 @@ const settingsDialogView = ({
               onClick={() =>
                 dispatch({ _tag: 'ShowSettingsTab', tab: each.tab })
               }
+              // The same weight chosen or not, and on one line: a bolder
+              // label grew wider and wrapped, and the tab grew taller
               className={clsx(
-                'flex-1 rounded-md px-2 py-1.5 text-xs',
+                'flex-1 rounded-md px-2 py-1.5 text-xs whitespace-nowrap',
                 each.tab === tab
-                  ? 'bg-theme-accent text-theme-bg font-medium'
+                  ? 'bg-theme-accent text-theme-bg'
                   : 'hover:bg-theme-hover',
               )}
             >
