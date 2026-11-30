@@ -509,6 +509,11 @@ fn create_window(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
     let navigator = handle.clone();
     let builder = WebviewWindowBuilder::new(handle, "main", WebviewUrl::default())
         .title("Ebook Reader")
+        // The title of the window follows the title of the page, which
+        // names the profile of this reader (`pageTitle`)
+        .on_document_title_changed(|window, title| {
+            let _ = window.set_title(&title);
+        })
         .inner_size(1440.0, 900.0)
         .min_inner_size(900.0, 560.0)
         // Books dropped on the window reach the page as files and folders

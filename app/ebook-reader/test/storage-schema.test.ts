@@ -3,16 +3,19 @@
  * SPDX-License-Identifier: MIT
  */
 import { decodeLayout } from 'reader-ui/layout/layout'
+import { decodeProfile, loadProfile } from 'reader-ui/profile/profile'
 import { decodeReading } from 'reader-ui/reading/reading'
 import {
   type StorageLike,
   prepareStorage,
   schemaKey,
+  storeOf,
 } from 'reader-ui/storage/schema'
+import { decodeSync } from 'reader-ui/sync/sync'
 import { decodeTheme } from 'reader-ui/theme/theme'
 import { describe, expect, it } from 'vitest'
 
-import { LAYOUT } from '../src/renderer/app'
+import { APP_NAME, LAYOUT } from '../src/renderer/app'
 import { decodeLibrary } from '../src/renderer/library'
 import {
   CURRENT_SCHEMA_VERSION,
@@ -21,6 +24,7 @@ import {
 } from '../src/renderer/storage/schema'
 import format1 from './fixture/storage-format-1.json'
 import format2 from './fixture/storage-format-2.json'
+import format3 from './fixture/storage-format-3.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -102,7 +106,7 @@ describe('the stored data of format 1', () => {
       from: 1,
       to: CURRENT_SCHEMA_VERSION,
     })
-    // Formats 2 and 3 changed the library only
+    // Formats 2 and 3 changed the library only, format 4 nothing kept
     for (const [key, value] of Object.entries(stored)) {
       if (key !== schemaKey(EBOOK_SCHEMA) && key !== LIBRARY_KEY) {
         expect(storage.getItem(key)).toBe(value)
@@ -188,5 +192,44 @@ describe('the stored data of format 2', () => {
         chapters: null,
       },
     ])
+  })
+})
+
+// What a release of format 3 stored, before the profile: format 4 keeps it
+// all, and the profile is made at random on the first start
+describe('the stored data of format 3', () => {
+  const stored = format3 as Record<string, string>
+  const PROFILE_KEY = 'ebook-reader:profile:v1'
+
+  it('is brought to the current format with nothing changed', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage, EBOOK_SCHEMA)).toEqual({
+      _tag: 'Migrated',
+      from: 3,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== schemaKey(EBOOK_SCHEMA)) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+    expect(storage.getItem(PROFILE_KEY)).toBeNull()
+    // Sync stays on with its key
+    expect(decodeSync(storage.getItem('ebook-reader:sync:v1'))).toMatchObject({
+      _tag: 'KeyOn',
+      key: 'acid-acorn-abacus-agent-alarm-album',
+    })
+  })
+
+  it('starts with a random profile, kept for the next start', () => {
+    const storage = storageWith(stored)
+    prepareStorage(storage, EBOOK_SCHEMA)
+    const env = { store: storeOf(EBOOK_SCHEMA, storage), appName: APP_NAME }
+    const made = loadProfile(env)
+    expect(made).toMatchObject({ introduced: false, changedAt: 0 })
+    expect(made.name).not.toBe('')
+    expect(decodeProfile(storage.getItem(PROFILE_KEY))).toEqual(made)
+    // The next start reads the same one
+    expect(loadProfile(env)).toEqual(made)
   })
 })

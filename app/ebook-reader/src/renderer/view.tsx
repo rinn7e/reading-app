@@ -20,7 +20,6 @@ import {
   IconLoader2,
   IconPlus,
   IconRefresh,
-  IconSettings,
   IconTrash,
   IconTypography,
   IconX,
@@ -34,15 +33,18 @@ import {
   panelsView,
   topBarView,
 } from 'reader-ui/layout/view'
+import {
+  profileContentView,
+  profileSettingsButtonView,
+} from 'reader-ui/profile/view'
 import { READING_BASE_PX, READING_WIDTH } from 'reader-ui/reading/reading'
 import {
-  aboutRowView,
+  aboutView,
   readingView,
   settingsDialogShellView,
   settingsSectionView,
   themeView,
 } from 'reader-ui/settings/view'
-import { formatText } from 'reader-ui/storage/schema'
 import { SCROLLBAR } from 'reader-ui/style'
 import { CARD, SOLID, cardTitleView, syncKeyView } from 'reader-ui/sync/view'
 import {
@@ -66,7 +68,7 @@ import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { SYNC_TEXTS } from './sync/sync'
 import { type Model, type Msg, type OpenBook, type SettingsTab } from './type'
 import { canGoBack, canGoForward } from './url'
-import { APP_COMMIT, APP_VERSION, BUILD_DATE, versionText } from './version'
+import { APP_COMMIT, APP_VERSION, BUILD_DATE } from './version'
 
 interface Props {
   model: Model
@@ -80,10 +82,9 @@ const PANEL_LABELS: Record<Panel, PanelLabel> = {
 }
 
 const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
+  { tab: 'profile', label: 'Profile' },
   { tab: 'library', label: 'Library' },
-  { tab: 'sync', label: 'Sync' },
   { tab: 'customize', label: 'Customize' },
-  { tab: 'about', label: 'About' },
 ]
 
 const SIDE_ROW =
@@ -712,17 +713,6 @@ const contentPanelView = ({
 
 // --- The dialogs
 
-const aboutView = () => (
-  <div className='flex flex-col gap-1.5'>
-    {aboutRowView(
-      'App version',
-      `${versionText(APP_VERSION, APP_COMMIT)}, built ${new Date(BUILD_DATE).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`,
-    )}
-    {aboutRowView('App data format', formatText(CURRENT_SCHEMA_VERSION))}
-    {aboutRowView('Sync data format', formatText(SNAPSHOT_VERSION))}
-  </div>
-)
-
 // A folder for people: the home folder as `~`
 const folderText = (folder: string) => folder.replace(/^\/Users\/[^/]+/, '~')
 
@@ -877,23 +867,52 @@ const driveView = ({ model, dispatch }: Props) => {
   )
 }
 
-// The sync key, which is the account: no login, everything it carries
-// encrypted on this device (`doc/account-model.md`)
-const syncView = ({ model, dispatch }: Props) =>
-  settingsSectionView({
-    title: 'Sync',
-    children: (
-      <div className='flex flex-col gap-3'>
-        {syncKeyView({
-          model: model.sync,
-          dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
-          onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
-          texts: SYNC_TEXTS,
-        })}
-        {driveView({ model, dispatch })}
-      </div>
-    ),
-  })
+// What is yours and goes with you: who this reader is, then sync (the sync
+// key, which is the account: no login, everything it carries encrypted on
+// this device, `doc/account-model.md`) and Google Drive, then About, as in
+// the Profile tab of the RSS reader
+const profileView = ({ model, dispatch }: Props) => (
+  <div className='divide-theme-line flex flex-col divide-y'>
+    {settingsSectionView({
+      title: 'Profile',
+      children: profileContentView({
+        model: model.profile,
+        dispatch: (msg) => dispatch({ _tag: 'Profile', msg }),
+        appName: APP_NAME,
+        hint: 'Names the window (in the Window menu on a Mac), to tell your readers apart (one for work, one for personal).',
+      }),
+    })}
+    {settingsSectionView({
+      title: 'Sync',
+      children: (
+        <>
+          <p className='text-theme-text-muted text-xs'>
+            Your profile, and where you are in your books of Google Drive, on
+            all your devices.
+          </p>
+          <div className='flex flex-col gap-3'>
+            {syncKeyView({
+              model: model.sync,
+              dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
+              onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
+              texts: SYNC_TEXTS,
+            })}
+            {driveView({ model, dispatch })}
+          </div>
+        </>
+      ),
+    })}
+    {settingsSectionView({
+      title: 'About',
+      children: aboutView({
+        app: { version: APP_VERSION, commit: APP_COMMIT, builtAt: BUILD_DATE },
+        appFormat: CURRENT_SCHEMA_VERSION,
+        worker: model.workerVersion,
+        workerFormat: SNAPSHOT_VERSION,
+      }),
+    })}
+  </div>
+)
 
 const settingsTabView = ({
   model,
@@ -901,10 +920,10 @@ const settingsTabView = ({
   tab,
 }: Props & { tab: SettingsTab }) => {
   switch (tab) {
+    case 'profile':
+      return profileView({ model, dispatch })
     case 'library':
       return libraryView({ model, dispatch })
-    case 'sync':
-      return syncView({ model, dispatch })
     case 'customize':
       return themeView({
         theme: model.theme,
@@ -912,8 +931,6 @@ const settingsTabView = ({
         readerHint:
           'The reader and the table of contents have their own, the text size in the Aa of the header of the reader.',
       })
-    case 'about':
-      return settingsSectionView({ title: APP_NAME, children: aboutView() })
   }
 }
 
@@ -1055,30 +1072,18 @@ export const appView = ({ model, dispatch }: Props) => {
         logo: logoView(),
         navigation: historyView({ model, dispatch }),
         titleBar: TITLE_BAR,
-        actions: (
-          <button
-            type='button'
-            aria-label='Settings'
-            title='Settings: library folders, customize the look, and about'
-            onClick={() =>
-              dispatch({
-                _tag: 'OpenDialog',
-                dialog: { _tag: 'Settings', tab: 'library' },
-              })
-            }
-            className={clsx(
-              'flex h-8 items-center gap-2 rounded-md px-2',
-              model.dialog?._tag === 'Settings'
-                ? 'bg-theme-hover'
-                : 'hover:bg-theme-hover',
-            )}
-          >
-            <IconSettings size='1rem' className='shrink-0' />
-            <span className='hidden text-xs font-medium sm:inline'>
-              Settings
-            </span>
-          </button>
-        ),
+        actions: profileSettingsButtonView({
+          model: model.profile,
+          appName: APP_NAME,
+          title:
+            'Settings: profile and sync, library folders, and customize the look',
+          open: model.dialog?._tag === 'Settings',
+          onClick: () =>
+            dispatch({
+              _tag: 'OpenDialog',
+              dialog: { _tag: 'Settings', tab: 'profile' },
+            }),
+        }),
       })}
       {model.notice !== null && (
         <div

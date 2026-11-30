@@ -30,9 +30,9 @@ export const SYNC_ENV: SyncEnv = {
 
 export const SYNC_TEXTS: SyncTexts = {
   carried:
-    'the places you reached and the chapters you read in your books of Google Drive',
+    'your name and picture, and the places you reached and the chapters you read in your books of Google Drive',
   joinHelp:
     'Merge combines the places and chapters read of this device with the synced ones, on all your devices. Replace drops the ones of this device and takes only the synced ones.',
   replaceQuestion:
-    'Replace the places and chapters read of the books of Google Drive on this device, and its connection of Google Drive, with the synced ones?',
+    'Replace the name and picture of this device, the places and chapters read of its books of Google Drive, and its connection of Google Drive, with the synced ones?',
 }

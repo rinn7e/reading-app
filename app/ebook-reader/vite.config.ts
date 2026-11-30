@@ -13,7 +13,7 @@ import {
 } from './script/sync-url'
 
 // The release of this build (`package.json`) and its commit, shown in the
-// About tab of the settings
+// About section of the settings
 const APP_VERSION = (
   JSON.parse(
     readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
@@ -26,6 +26,7 @@ const commitOf = (): string | null => {
     return null
   }
 }
+const APP_COMMIT = commitOf()
 
 // While developing, the dev server is the sync server too, under `/sync/`,
 // with the handler of the Worker and its boxes kept in memory (gone on a
@@ -71,6 +72,27 @@ const devSync = (): Plugin => ({
   },
 })
 
+// The dev server plays the Worker, so it says which release it is too, as
+// the Worker does under `/version` (the About section of the settings), as
+// the dev server of the RSS reader does. Local only
+const devVersion = (): Plugin => ({
+  name: 'dev-version',
+  configureServer(server) {
+    server.middlewares.use('/version', (req, res, next) => {
+      // Only `/version` itself: the window has a module `version.ts` at
+      // its root, which the mount of `/version` takes too
+      if (req.url !== '/' && !(req.url ?? '').startsWith('/?')) {
+        next()
+        return
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(
+        JSON.stringify({ version: `${APP_VERSION}-dev`, commit: APP_COMMIT }),
+      )
+    })
+  },
+})
+
 // The sync server of the window, which its content security policy must
 // allow (`script/sync-url.ts`): a build for a server it does not stops here
 const syncUrlChecked = (command: 'build' | 'serve'): string => {
@@ -88,11 +110,11 @@ const syncUrlChecked = (command: 'build' | 'serve'): string => {
 // once built
 export default defineConfig(({ command }) => ({
   root: 'src/renderer',
-  plugins: [react(), tailwindcss(), devSync()],
+  plugins: [react(), tailwindcss(), devSync(), devVersion()],
   define: {
     'import.meta.env.VITE_SYNC_URL': JSON.stringify(syncUrlChecked(command)),
     __APP_VERSION__: JSON.stringify(APP_VERSION),
-    __APP_COMMIT__: JSON.stringify(commitOf()),
+    __APP_COMMIT__: JSON.stringify(APP_COMMIT),
     __BUILD_DATE__: JSON.stringify(new Date().toISOString()),
   },
   // The errors of Rust stay on the terminal next to the ones of Vite

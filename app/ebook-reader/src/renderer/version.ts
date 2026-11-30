@@ -2,14 +2,23 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import {
+  type DeployedVersion,
+  fetchWorkerVersion,
+  workerVersionUrl,
+} from 'reader-ui/settings/version'
 
-// Which release runs, stamped on the build by `vite.config.ts`,
-// shown in the About tab of the settings
+// Which release runs: this build (stamped by `vite.config.ts`) and the
+// Worker it syncs with (its `/version`, `reader-ui/settings/version`), shown
+// in the About section of the Profile tab of the settings
 
 export const APP_VERSION: string = __APP_VERSION__
 export const APP_COMMIT: string | null = __APP_COMMIT__
 export const BUILD_DATE: string = __BUILD_DATE__
 
-// `v0.1.0 (a1b2c3d)`, the commit when known
-export const versionText = (version: string, commit: string | null) =>
-  commit === null ? `v${version}` : `v${version} (${commit})`
+// The Worker answers at the root of the address of its sync server: the
+// deployed Worker in a build, the dev server while developing
+export const deployedWorkerVersion = (): Promise<DeployedVersion> =>
+  fetchWorkerVersion(
+    workerVersionUrl(import.meta.env.VITE_SYNC_URL, window.location.href),
+  )

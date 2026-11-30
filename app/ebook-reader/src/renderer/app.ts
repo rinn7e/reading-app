@@ -4,6 +4,7 @@
  */
 import { type LayoutConfig } from 'reader-ui/layout/layout'
 import { type TitleBar } from 'reader-ui/layout/view'
+import { type ProfileEnv } from 'reader-ui/profile/profile'
 import { storeOf } from 'reader-ui/storage/schema'
 
 import { EBOOK_SCHEMA } from './storage/schema'
@@ -28,6 +29,10 @@ export const LAYOUT: LayoutConfig<Panel> = {
 
 // The settings of the shared components, kept as `ebook-reader:<key>`
 export const STORE = storeOf(EBOOK_SCHEMA)
+
+// The profile, kept as `ebook-reader:profile:v1`, named after the app when
+// no name is typed
+export const PROFILE_ENV: ProfileEnv = { store: STORE, appName: APP_NAME }
 
 // The logo shown, one of the variants in `public/logo/`: a diamond in a
 // diamond with twin hooks, in the style of the logo of the RSS reader
