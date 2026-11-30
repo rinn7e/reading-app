@@ -853,7 +853,8 @@ const themeView = ({ model, dispatch }: Props) => {
   )
 }
 
-// A part of a tab of the settings, under its own heading
+// A part of a tab of the settings, under its own heading, in a box of its
+// own so the parts do not blend together
 const settingsSectionView = ({
   title,
   children,
@@ -861,7 +862,7 @@ const settingsSectionView = ({
   title: string
   children: React.ReactNode
 }) => (
-  <section className='flex flex-col gap-2'>
+  <section className='border-theme-line flex flex-col gap-2 rounded-xl border p-4'>
     <h3 className='text-sm font-semibold'>{title}</h3>
     {children}
   </section>
@@ -870,7 +871,7 @@ const settingsSectionView = ({
 // What is yours and goes with you: who this reader is, your feeds as a
 // file, and sync
 const profileView = ({ model, dispatch }: Props) => (
-  <div className='flex flex-col gap-6'>
+  <div className='flex flex-col gap-3'>
     {settingsSectionView({
       title: 'Profile',
       children: profileContentView({
