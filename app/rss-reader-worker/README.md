@@ -9,6 +9,7 @@ A web page may read a feed of another site only when that site allows it (CORS),
 ## Features
 
 - **Feed Proxy**: Answers only the sites in `ALLOWED_ORIGINS`, fetches only public http and https addresses, passes back only feeds, and caches each feed 10 minutes. It sees which feed addresses are fetched, nothing else.
+- **Version**: `/version` answers the release and commit deployed (`VERSION` and `COMMIT`, set by `pnpm run deploy`), shown in the About section of the settings of the reader.
 - **Sync Server**: Under `/sync/<id>`, keeps one sealed box per sync key in Cloudflare D1, stored by version so a write that lost a race is refused and merged again. The id is the SHA-256 of the write token of the key, so the server checks writers without keeping anything secret. See [how sync works](../rss-reader-web/README.md#how-sync-works).
 
 ---

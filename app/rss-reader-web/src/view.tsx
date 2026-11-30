@@ -58,6 +58,9 @@ import {
   canGrow,
   canShrink,
 } from './reading/reading'
+import { DB_VERSION } from './storage/db'
+import { CURRENT_SCHEMA_VERSION } from './storage/schema'
+import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { syncDialogContentView } from './sync/view'
 import {
   type ColorScheme,
@@ -79,6 +82,13 @@ import {
   unreadCount,
   visibleArticles,
 } from './update'
+import {
+  APP_COMMIT,
+  APP_VERSION,
+  BUILD_DATE,
+  type WorkerVersion,
+  versionText,
+} from './version'
 
 interface Props {
   model: Model
@@ -898,6 +908,42 @@ const profileView = ({ model, dispatch }: Props) => (
         </>
       ),
     })}
+    {settingsSectionView({ title: 'About', children: aboutView(model) })}
+  </div>
+)
+
+// A line of the About section: what, and which release or format
+const aboutRowView = (label: string, value: React.ReactNode) => (
+  <div className='flex items-baseline justify-between gap-4 text-xs'>
+    <span className='text-theme-text-muted'>{label}</span>
+    <span className='text-right font-mono'>{value}</span>
+  </div>
+)
+
+const workerVersionText = (worker: WorkerVersion): string => {
+  switch (worker._tag) {
+    case 'Unknown':
+    case 'Loading':
+      return 'Checking…'
+    case 'Known':
+      return versionText(worker.deployed.version, worker.deployed.commit)
+    case 'Unreachable':
+      return 'Cannot be reached'
+  }
+}
+
+// Which releases run, and the formats of the stored data
+const aboutView = (model: Model) => (
+  <div className='flex flex-col gap-1.5'>
+    {aboutRowView(
+      'App',
+      `${versionText(APP_VERSION, APP_COMMIT)}, built ${new Date(BUILD_DATE).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`,
+    )}
+    {aboutRowView(
+      'Data format',
+      `${CURRENT_SCHEMA_VERSION} (sync ${SNAPSHOT_VERSION}, database ${DB_VERSION})`,
+    )}
+    {aboutRowView('Worker', workerVersionText(model.workerVersion))}
   </div>
 )
 

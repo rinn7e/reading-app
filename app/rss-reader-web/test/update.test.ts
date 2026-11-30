@@ -552,6 +552,19 @@ describe('the settings dialog', () => {
     })
     expect(open.dialog).toEqual({ _tag: 'Settings', tab: 'theme' })
     expect(open.profile.introduced).toBe(true)
+    // Opening the settings asks the Worker for its release, once it answers
+    expect(open.workerVersion).toEqual({ _tag: 'Loading' })
+    const known = step(open, {
+      _tag: 'WorkerVersionLoaded',
+      deployed: { version: '0.1.0', commit: null },
+    })
+    expect(known.workerVersion._tag).toBe('Known')
+    expect(
+      step(known, {
+        _tag: 'OpenDialog',
+        dialog: { _tag: 'Settings', tab: 'profile' },
+      }).workerVersion,
+    ).toBe(known.workerVersion)
     expect(
       step(open, { _tag: 'ShowSettingsTab', tab: 'profile' }).dialog,
     ).toEqual({ _tag: 'Settings', tab: 'profile' })

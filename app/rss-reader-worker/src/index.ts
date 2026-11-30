@@ -11,7 +11,8 @@ import { type D1Like, d1Store, handleSync } from './sync'
 // addresses, passes back only feeds, and keeps each one 10 minutes in the
 // cache, so a popular feed costs one fetch for everyone. It is also the
 // sync server, under `/sync/<id>` (`worker/sync.ts`), its sealed boxes kept
-// in D1 (the `SYNC_DB` binding). Deploy: see the README
+// in D1 (the `SYNC_DB` binding), and says which release it runs under
+// `/version`. Deploy: see the README
 
 interface Env {
   // The sites of the reader, comma separated, e.g.
@@ -19,6 +20,9 @@ interface Env {
   ALLOWED_ORIGINS?: string
   // The D1 database of the sync server; without it, sync answers 503
   SYNC_DB?: D1Like
+  // The release and commit deployed, set by `pnpm run deploy`
+  VERSION?: string
+  COMMIT?: string
 }
 
 const CACHE_SECONDS = 600
@@ -134,6 +138,22 @@ export default {
       })
     }
     const path = new URL(request.url).pathname
+    // Which release is deployed, shown in the settings of the reader
+    if (path === '/version') {
+      return new Response(
+        JSON.stringify({
+          version: env.VERSION ?? null,
+          commit: env.COMMIT ?? null,
+        }),
+        {
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Access-Control-Allow-Origin': origin,
+            Vary: 'Origin',
+          },
+        },
+      )
+    }
     if (path.startsWith('/sync/')) {
       return env.SYNC_DB === undefined
         ? answer(503, 'Sync is not set up on this server', origin)

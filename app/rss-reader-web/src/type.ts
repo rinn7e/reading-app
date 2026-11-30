@@ -14,6 +14,7 @@ import { type FeedRemoval, type ReadMark } from './sync/snapshot'
 import { type SyncModel, type SyncMsg } from './sync/sync'
 import { type ThemeModel, type ThemeMsg } from './theme/theme'
 import { type AppUrl } from './url'
+import { type DeployedVersion, type WorkerVersion } from './version'
 
 // Which articles are on screen
 export type Selection =
@@ -100,6 +101,8 @@ export interface Model {
   // A newer release took over the stored data in another tab: this page
   // saves nothing more and asks to be reloaded
   outdated: boolean
+  // The release of the Worker, asked when the settings open
+  workerVersion: WorkerVersion
 }
 
 export type Msg =
@@ -139,6 +142,7 @@ export type Msg =
   | { _tag: 'Failed'; error: string }
   | { _tag: 'CloseNotice' }
   | { _tag: 'PageOutdated' }
+  | { _tag: 'WorkerVersionLoaded'; deployed: DeployedVersion | null }
   | { _tag: 'ReloadPage' }
   // Articles marked read or unread here, with when (stamped as they are
   // saved), and a feed removed here

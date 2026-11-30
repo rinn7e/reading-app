@@ -2,6 +2,8 @@
 /// <reference types="vitest/config" />
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { execSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { handleSync, memoryStore } from 'rss-reader-worker/sync'
 import { type Plugin, defineConfig } from 'vite'
 
@@ -91,12 +93,46 @@ const envOf = (name: string): string | undefined =>
 
 const PROXY_URL = envOf('VITE_PROXY_URL')
 
+// The release of this build (`package.json`) and its commit
+const APP_VERSION = (
+  JSON.parse(
+    readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+  ) as {
+    version: string
+  }
+).version
+const commitOf = (): string | null => {
+  try {
+    return execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim()
+  } catch {
+    return null
+  }
+}
+const APP_COMMIT = commitOf()
+
+// While developing, the dev server plays the Worker, so it says which
+// release it is too, as the Worker does under `/version`. Local only
+const devVersion = (): Plugin => ({
+  name: 'dev-version',
+  configureServer(server) {
+    server.middlewares.use('/version', (_req, res) => {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(
+        JSON.stringify({ version: `${APP_VERSION}-dev`, commit: APP_COMMIT }),
+      )
+    })
+  },
+})
+
 export default defineConfig({
   // Relative paths, so the build works under the subpath of a GitHub Pages
   // site (`<owner>.github.io/<repo>/`)
   base: './',
-  plugins: [react(), tailwindcss(), devProxy(), devSync()],
+  plugins: [react(), tailwindcss(), devProxy(), devSync(), devVersion()],
   define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+    __APP_COMMIT__: JSON.stringify(APP_COMMIT),
+    __BUILD_DATE__: JSON.stringify(new Date().toISOString()),
     // The proxy for the feeds a page cannot read directly: the deployed
     // Worker in a build (`VITE_PROXY_URL`), the dev server while developing
     'import.meta.env.VITE_PROXY_URL': JSON.stringify(PROXY_URL ?? '/proxy'),

@@ -89,6 +89,7 @@ import {
   encodeAppUrl,
   urlWriteOf,
 } from './url'
+import { fetchWorkerVersion } from './version'
 
 // A feed is read again from the web when the page opens, once it is older
 // than this
@@ -123,6 +124,7 @@ export const modelWith = (
   notice: null,
   syncSeq: 0,
   outdated: false,
+  workerVersion: { _tag: 'Unknown' },
 })
 
 export const init = (): [Model, Cmd<Msg>] => [
@@ -828,9 +830,21 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       const opened = { ...model, dialog: dialogOf(msg.dialog) }
       // The first time the settings open, the top bar starts showing the
       // name of the profile instead of "Settings"
-      return msg.dialog._tag === 'Settings'
-        ? update({ _tag: 'Profile', msg: { _tag: 'SettingsOpened' } }, opened)
-        : [opened, Cmd.none()]
+      if (msg.dialog._tag !== 'Settings') {
+        return [opened, Cmd.none()]
+      }
+      const [introduced, profileCmd] = update(
+        { _tag: 'Profile', msg: { _tag: 'SettingsOpened' } },
+        opened,
+      )
+      // The release of the Worker, asked again until it answers
+      return introduced.workerVersion._tag === 'Known' ||
+        introduced.workerVersion._tag === 'Loading'
+        ? [introduced, profileCmd]
+        : [
+            { ...introduced, workerVersion: { _tag: 'Loading' } },
+            Cmd.batch([profileCmd, workerVersionCmd()]),
+          ]
     }
     case 'CloseDialog':
       return [{ ...model, dialog: null }, Cmd.none()]
@@ -924,6 +938,17 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [{ ...model, notice: msg.error }, Cmd.none()]
     case 'CloseNotice':
       return [{ ...model, notice: null }, Cmd.none()]
+    case 'WorkerVersionLoaded':
+      return [
+        {
+          ...model,
+          workerVersion:
+            msg.deployed === null
+              ? { _tag: 'Unreachable' }
+              : { _tag: 'Known', deployed: msg.deployed },
+        },
+        Cmd.none(),
+      ]
     case 'PageOutdated':
       return model.outdated
         ? [model, Cmd.none()]
@@ -1213,6 +1238,14 @@ const copyArticleCmd = (article: Article, feedTitle: string): Cmd<Msg> =>
 
 const escapeHtml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+const workerVersionCmd = (): Cmd<Msg> =>
+  Task.attempt(Task.fromPromise(fetchWorkerVersion), (result) =>
+    result.match<Msg>(
+      (deployed) => ({ _tag: 'WorkerVersionLoaded', deployed }),
+      () => ({ _tag: 'WorkerVersionLoaded', deployed: null }),
+    ),
+  )
 
 // Downloads the feeds as an OPML file
 const exportCmd = (feeds: Feed[], profile: ProfileModel): Cmd<Msg> =>
