@@ -4,16 +4,16 @@ The reader keeps everything on the device, so a change to the shape of what it s
 
 ## What Is Stored
 
-| Where                  | What                                                                                                                  | Versioned by                                                        |
-| :--------------------- | :-------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------ |
-| localStorage           | `rss-reader:layout:v1`, `rss-reader:reading:v1`, `rss-reader:theme:v1`, `rss-reader:sync:v1`, `rss-reader:profile:v1` | `rss-reader:schema` (`src/storage/schema.ts`)                       |
-| IndexedDB `rss-reader` | The stores `feeds`, `articles`, `readMarks` and `feedRemovals`                                                        | The data format too: the database opens at it (`src/storage/db.ts`) |
-| The Worker (D1)        | The snapshot of each sync key: feeds followed and removed, read marks, the profile                                    | `v` of the snapshot (`src/sync/snapshot.ts`)                        |
+| Where                  | What                                                                                                                                           | Versioned by                                                        |
+| :--------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------ |
+| localStorage           | `rss-reader:layout:v1`, `rss-reader:reading:v1`, `rss-reader:theme:v1`, `rss-reader:sync:v1`, `rss-reader:profile:v1`, `rss-reader:folders:v1` | `rss-reader:schema` (`src/storage/schema.ts`)                       |
+| IndexedDB `rss-reader` | The stores `feeds`, `articles`, `readMarks`, `feedRemovals`, `folders` and `folderRemovals`                                                    | The data format too: the database opens at it (`src/storage/db.ts`) |
+| The Worker (D1)        | The snapshot of each sync key: feeds followed and removed, read marks, the profile, the folders and the folder of each feed                    | `v` of the snapshot (`src/sync/snapshot.ts`)                        |
 
 So there are two numbers, both shown in the About section of the Profile tab as `f<number>`:
 
-- The app data format (`CURRENT_SCHEMA_VERSION`, now `f2`): everything kept in the browser of each device, localStorage and IndexedDB together, since both follow the same rules (migrated on boot, old tabs asked to reload).
-- The Worker data format (`SNAPSHOT_VERSION`, now `f2`): the snapshot the Worker keeps for a sync key, shared by all its devices. A device never stores it: it downloads it, merges it into its own data and uploads the result. It stays apart so a change of the local data alone never makes older devices stop syncing.
+- The app data format (`CURRENT_SCHEMA_VERSION`, now `f4`): everything kept in the browser of each device, localStorage and IndexedDB together, since both follow the same rules (migrated on boot, old tabs asked to reload).
+- The Worker data format (`SNAPSHOT_VERSION`, now `f3`): the snapshot the Worker keeps for a sync key, shared by all its devices. A device never stores it: it downloads it, merges it into its own data and uploads the result. It stays apart so a change of the local data alone never makes older devices stop syncing.
 
 The `:v1` of the localStorage keys is part of the name only: their format is the app data format.
 
@@ -48,10 +48,11 @@ Devices on different releases share the snapshot the Worker keeps, so it carries
 - A device pushes the format of its build, so once a device on a newer release has synced, the older devices of the key stop syncing until they are reloaded. This is on purpose: syncing on would lose what the older format cannot hold.
 - To change the format: bump `SNAPSHOT_VERSION` and `v` of `SnapshotCodec`, add a step `{ to: <new version>, migrate }` at the end of `SNAPSHOT_STEPS`, and test it with a snapshot of the format before.
 
-| Worker data format | What changed                                                                                                   |
-| ------------------ | -------------------------------------------------------------------------------------------------------------- |
-| 1                  | The first format: feeds followed and removed, read marks.                                                      |
-| 2                  | The profile (name, picture, when chosen); a box of format 1 reads with none, until a device of format 2 syncs. |
+| Worker data format | What changed                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1                  | The first format: feeds followed and removed, read marks.                                                                                           |
+| 2                  | The profile (name, picture, when chosen); a box of format 1 reads with none, until a device of format 2 syncs.                                      |
+| 3                  | The folders (name, when named, when removed) and the folder of each feed (when placed); a box of format 2 reads with no folders, each feed in none. |
 
 ## Adding a App Data Format
 
@@ -62,11 +63,12 @@ Devices on different releases share the snapshot the Worker keeps, so it carries
 
 ### Versions
 
-| App data format | Written by       | What changed                                                                                                            |
-| --------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| 1               | The first format | The first format (the database was at its own version 2).                                                               |
-| 2               | v0.1.0           | The database joins the app data format, which takes its version, 2; nothing changes in localStorage or in the database. |
-| 3               | v0.1.0 and later | The text size of the reader in pixels (`16`), not a multiple of its 16 pixel base (`1`).                                |
+| App data format | Written by       | What changed                                                                                                                                                                                                                         |
+| --------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1               | The first format | The first format (the database was at its own version 2).                                                                                                                                                                            |
+| 2               | v0.1.0           | The database joins the app data format, which takes its version, 2; nothing changes in localStorage or in the database.                                                                                                              |
+| 3               | v0.1.0 and later | The text size of the reader in pixels (`16`), not a multiple of its 16 pixel base (`1`).                                                                                                                                             |
+| 4               | v0.1.0 and later | The folders of feeds: the stores `folders` and `folderRemovals` (its `upgrade` block); nothing changes in localStorage. The folders closed in the Feeds panel are a new key, `rss-reader:folders:v1`, read as all open when missing. |
 
 ## Rules
 
@@ -74,7 +76,7 @@ Devices on different releases share the snapshot the Worker keeps, so it carries
 2. Each step goes from version N to N+1 and runs in order, so data that missed several releases goes through every step. The localStorage steps run in memory and the result is written once, so a failed migration writes nothing.
 3. No backup is kept in storage: a successful migration means the data is converted, and a failed one changes nothing and offers the old settings as a download. The feeds themselves can be exported as OPML at any time.
 4. Data of a newer version than the code knows is never written: the boot screen asks to reload, the saves throw, and the sync refuses the box. Releases that change a format are not rolled back.
-5. Each change of the localStorage format adds a real copy of what the release before stored to `test/fixture/`, made with that release itself (set some settings, then copy the `rss-reader:` keys of localStorage), never written by hand. Keep the copies of older releases and their tests: they check that data that missed several releases still goes through every step. The folder is excluded from Prettier, so the files stay exactly as the reader wrote them. The sync key in `storage-format-1.json` was made on a dev server and syncs nothing.
+5. Each change of the localStorage format adds a real copy of what the release before stored to `test/fixture/`, made with that release itself (set some settings, then copy the `rss-reader:` keys of localStorage), never written by hand. Keep the copies of older releases and their tests: they check that data that missed several releases still goes through every step. The folder is excluded from Prettier, so the files stay exactly as the reader wrote them. The sync keys in `storage-format-1.json` and `storage-format-3.json` were made on a dev server (its sync store in memory) and sync nothing.
 
 ## Manual Check for a Migration
 

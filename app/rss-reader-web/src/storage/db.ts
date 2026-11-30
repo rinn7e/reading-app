@@ -11,25 +11,35 @@ import {
   ArticleCodec,
   type Feed,
   FeedCodec,
+  type Folder,
+  FolderCodec,
 } from '../common/type/feed'
-import { type FeedRemoval, type ReadMark } from '../sync/snapshot'
+import {
+  type FeedRemoval,
+  type FolderRemoval,
+  type ReadMark,
+} from '../sync/snapshot'
 import { CURRENT_SCHEMA_VERSION } from './schema'
 
 // The feeds and their articles, kept on this device in IndexedDB. Records
 // read back are decoded: one that cannot be read (from an older build, or
 // broken) is skipped instead of breaking the page. For sync it also keeps
 // when each article was marked read or unread, and when each feed was
-// removed (`src/sync/snapshot.ts`)
+// removed, and the folders of feeds and when each was removed
+// (`src/sync/snapshot.ts`)
 
 interface ReaderDb extends DBSchema {
   feeds: { key: string; value: Feed }
   articles: { key: string; value: Article; indexes: { feedUrl: string } }
   readMarks: { key: string; value: ReadMark }
   feedRemovals: { key: string; value: FeedRemoval }
+  folders: { key: string; value: Folder }
+  folderRemovals: { key: string; value: FolderRemoval }
 }
 
 const ReadMarkCodec = t.type({ id: t.string, read: t.boolean, at: t.number })
 const FeedRemovalCodec = t.type({ url: t.string, at: t.number })
+const FolderRemovalCodec = t.type({ id: t.string, at: t.number })
 
 const DB_NAME = 'rss-reader'
 
@@ -61,6 +71,11 @@ const db = (): Promise<IDBPDatabase<ReaderDb>> => {
         database.createObjectStore('readMarks', { keyPath: 'id' })
         database.createObjectStore('feedRemovals', { keyPath: 'url' })
       }
+      // Format 4: the folders of feeds, and when each was removed, for sync
+      if (oldVersion < 4) {
+        database.createObjectStore('folders', { keyPath: 'id' })
+        database.createObjectStore('folderRemovals', { keyPath: 'id' })
+      }
     },
     // A newer release opened it at a newer version: let it upgrade, and
     // stop using it here
@@ -84,26 +99,33 @@ export interface Stored {
   articles: Article[]
   readMarks: ReadMark[]
   feedRemovals: FeedRemoval[]
+  folders: Folder[]
+  folderRemovals: FolderRemoval[]
 }
 
 export const loadAll = async (): Promise<Stored> => {
   const database = await db()
-  const [feeds, articles, readMarks, feedRemovals] = await Promise.all([
-    database.getAll('feeds'),
-    database.getAll('articles'),
-    database.getAll('readMarks'),
-    database.getAll('feedRemovals'),
-  ])
+  const [feeds, articles, readMarks, feedRemovals, folders, folderRemovals] =
+    await Promise.all([
+      database.getAll('feeds'),
+      database.getAll('articles'),
+      database.getAll('readMarks'),
+      database.getAll('feedRemovals'),
+      database.getAll('folders'),
+      database.getAll('folderRemovals'),
+    ])
   return {
     feeds: decodeAll(FeedCodec, feeds),
     articles: decodeAll(ArticleCodec, articles),
     readMarks: decodeAll(ReadMarkCodec, readMarks),
     feedRemovals: decodeAll(FeedRemovalCodec, feedRemovals),
+    folders: decodeAll(FolderCodec, folders),
+    folderRemovals: decodeAll(FolderRemovalCodec, folderRemovals),
   }
 }
 
-// Writes feeds, articles, read marks and removals, and removes articles, in
-// one transaction. With `clear`, everything kept is cleared first, in the
+// Writes feeds, articles, read marks, folders and removals, and removes
+// articles and folders, in one transaction. With `clear`, everything kept is cleared first, in the
 // same transaction (the requests of a transaction run in order), so a
 // replace never leaves the device half cleared
 export const saveChanges = async ({
@@ -112,6 +134,9 @@ export const saveChanges = async ({
   removedArticleIds = [],
   readMarks = [],
   feedRemovals = [],
+  folders = [],
+  removedFolderIds = [],
+  folderRemovals = [],
   clear = false,
 }: {
   feeds?: Feed[]
@@ -119,14 +144,21 @@ export const saveChanges = async ({
   removedArticleIds?: string[]
   readMarks?: ReadMark[]
   feedRemovals?: FeedRemoval[]
+  folders?: Folder[]
+  removedFolderIds?: string[]
+  folderRemovals?: FolderRemoval[]
   clear?: boolean
 }): Promise<void> => {
   const database = await db()
-  const tx = database.transaction(
-    ['feeds', 'articles', 'readMarks', 'feedRemovals'],
-    'readwrite',
-  )
-  const stores = ['feeds', 'articles', 'readMarks', 'feedRemovals'] as const
+  const stores = [
+    'feeds',
+    'articles',
+    'readMarks',
+    'feedRemovals',
+    'folders',
+    'folderRemovals',
+  ] as const
+  const tx = database.transaction(stores, 'readwrite')
   await Promise.all([
     ...(clear ? stores.map((store) => tx.objectStore(store).clear()) : []),
     ...feeds.map((feed) => tx.objectStore('feeds').put(feed)),
@@ -135,6 +167,11 @@ export const saveChanges = async ({
     ...readMarks.map((mark) => tx.objectStore('readMarks').put(mark)),
     ...feedRemovals.map((removal) =>
       tx.objectStore('feedRemovals').put(removal),
+    ),
+    ...folders.map((folder) => tx.objectStore('folders').put(folder)),
+    ...removedFolderIds.map((id) => tx.objectStore('folders').delete(id)),
+    ...folderRemovals.map((removal) =>
+      tx.objectStore('folderRemovals').put(removal),
     ),
     tx.done,
   ])

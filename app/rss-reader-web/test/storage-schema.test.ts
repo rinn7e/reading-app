@@ -25,6 +25,7 @@ import {
 import { decodeSync } from '../src/sync/sync'
 import format1 from './fixture/storage-format-1.json'
 import format2 from './fixture/storage-format-2.json'
+import format3 from './fixture/storage-format-3.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -264,5 +265,32 @@ describe('the stored data of format 2', () => {
     })
     expect(prepareStorage(storage)._tag).toBe('Migrated')
     expect(storage.getItem('rss-reader:reading:v1')).toBe('{"fontSize":"big"}')
+  })
+})
+
+describe('the stored data of format 3', () => {
+  const stored = format3 as Record<string, string>
+
+  it('is brought to the current format with nothing changed', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage)).toEqual({
+      _tag: 'Migrated',
+      from: 3,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    // Format 4 changed the database only (the stores of the folders)
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== SCHEMA_KEY) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+    expect(
+      decodeReading(storage.getItem('rss-reader:reading:v1')),
+    ).toMatchObject({ fontSize: 17, font: 'serif', sentenceLines: true })
+    expect(decodeTheme(storage.getItem('rss-reader:theme:v1'))).toMatchObject({
+      theme: 'cream',
+      scheme: 'dark',
+    })
+    expect(decodeSync(storage.getItem('rss-reader:sync:v1'))._tag).toBe('KeyOn')
   })
 })
