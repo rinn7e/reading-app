@@ -4,7 +4,7 @@ The rules every change to Reading App follows, for humans and agents. Paths are 
 
 ## 1. Architecture (Elm Architecture with `react-tea-cup`)
 
-- The page is a tree of TEA components, each with its own `Model`, `Msg` and `update`: the page (`src/type.ts`, `src/update.ts`, `src/view.tsx`, `src/subscription.ts`) and its children, the layout (`src/layout/`), the reading settings (`src/reading/`), the sync key (`src/sync/sync.ts`) and the theme (`src/theme/`).
+- The page is a tree of TEA components, each with its own `Model`, `Msg` and `update`: the page (`src/type.ts`, `src/update.ts`, `src/view.tsx`, `src/subscription.ts`) and its children, the layout (`src/layout/`), the reading settings (`src/reading/`), the sync key (`package/reader-ui/src/sync/sync.ts`, wrapped by `src/sync/sync.ts` of each app) and the theme (`src/theme/`).
 - Side effects (fetching, saving, downloading, the clipboard) are `Cmd`s. State changes go through small pure sub-updaters (`mergeFetched`, `withRead`), so they can be tested without a browser.
 - The model is immutable: every update returns a new `[Model, Cmd<Msg>]`.
 
@@ -80,7 +80,7 @@ One source of truth says where a fact lives. This says who may make it: a value 
 It is a branded type: the plain type with a `declare class` that has one private method, declared next to the type by its owner and never exported. The class has no value at runtime, so its name starts with `_`. The owner file is the one place that casts to its type.
 
 ```ts
-// src/sync/sync.ts, the owner
+// package/reader-ui/src/sync/sync.ts, the owner
 declare class _SyncKeyBrand {
   private _syncKeyBrand(): void
 }

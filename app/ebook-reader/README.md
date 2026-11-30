@@ -13,7 +13,7 @@
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
 
-Most ebook apps lock your books to their store, or show them their own way with few choices. This one reads the EPUB files you own, on your computer, in the reader of the RSS Reader: panels you arrange, text you size and place, and one sentence per line if it helps you follow. Your books and the place you reached in each stay on your computer, with no account.
+Most ebook apps lock your books to their store, or show them their own way with few choices. This one reads the EPUB files you own, on your computer, in the reader of the RSS Reader: panels you arrange, text you size and place, and one sentence per line if it helps you follow. Your books and the place you reached in each stay on your computer, with no account; turn on sync to carry them to your other devices, still with no account.
 
 ## Screenshot
 
@@ -32,6 +32,8 @@ The books of a library folder, the reader and the table of contents side by side
 - **Read Your Way**: The Aa button sets the size of the text, the space between lines, the width of the column, its position, a sans or serif font, and one sentence per line.
 - **Your Layout**: Show, hide, move and resize the panels (books, reader, table of contents), lock them in place, or focus on the reader with the others floating over it.
 - **One Bar on macOS**: The window buttons sit in the top bar of the app, with no title bar above it. Drag its empty parts to move the window, and double click them to zoom it.
+- **Sync Without an Account**: Settings, Sync makes a key of 6 words, as in the RSS Reader: type it on another device to bring the places you reached and the chapters you read in your books of Google Drive there (books of a library folder stay on their computer, until you move them to Drive). Everything is encrypted on your device before it leaves, so the sync server keeps a sealed box it cannot open, and nobody can recover the key for you (see [the account model](../../doc/account-model.md)).
+- **Google Drive as Storage**: Connect Google Drive once, and your books live in an Ebook Reader folder of your own Drive: the other devices of your sync key list them, download a book when you open it (and keep it to read offline), and keep the same place and chapters read, with no Google sign in of their own. Books you add while it is connected are uploaded; the cloud button of a book of a library folder moves it there with its place. The app asks only for the files it makes (`drive.file`) and its hidden folder (`drive.appdata`), never your name or email, and the access is kept in your sync key, encrypted. Disconnecting stops Drive on every device.
 - **Customize**: Plain, Solarized or One, each light, dark or following your system, and the font size of the app.
 - **Safe With Any Book**: A book is HTML written by anyone, so it shows only through DOMPurify (no scripts, styles or frames), in a window that can call only the few commands the app allows it.
 
@@ -56,13 +58,13 @@ pnpm install
 pnpm --filter ebook-reader dev
 ```
 
-| Command            | Output                                                                                 |
-| :----------------- | :------------------------------------------------------------------------------------- |
-| `pnpm dev`         | The app with hot reload (run in this folder); the first run compiles the Rust side.    |
-| `pnpm run build`   | The window built into `out/` (the type check, then Vite).                              |
-| `pnpm run package` | A macOS app in `src-tauri/target/release/bundle/macos/`, for this Mac (not signed).    |
-| `pnpm test`        | The tests of the EPUB reader, the URL, the update, the drop and the calls to the app.  |
-| `cargo test`       | The tests of the library folders, the ids, the copy and the settings (in `src-tauri`). |
+| Command            | Output                                                                                                               |
+| :----------------- | :------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`         | The app with hot reload (run in this folder); the first run compiles the Rust side.                                  |
+| `pnpm run build`   | The window built into `out/` (the type check, then Vite).                                                            |
+| `pnpm run package` | A macOS app in `src-tauri/target/release/bundle/macos/`, for this Mac (not signed).                                  |
+| `pnpm test`        | The tests of the EPUB reader, the URL, the update, the drop, the calls to the app, the storage migration and sync.   |
+| `cargo test`       | The tests of the library folders, the ids, the copy, the settings and Google Drive on a fake Drive (in `src-tauri`). |
 
 The dev server listens on port 5311; set `EBOOK_READER_PORT` to use another one (another checkout already on it). To try the app with sample books and leave your own library alone, point a debug build at another data folder, and write its `library.json` first with your sample folder (`{"folders": ["/tmp/ebook-books"], "addTo": "/tmp/ebook-books"}`): a folder with none starts with `~/Books`. The localStorage of the window is kept apart too (macOS 14 and later).
 
@@ -70,6 +72,32 @@ The dev server listens on port 5311; set `EBOOK_READER_PORT` to use another one 
 EBOOK_READER_DATA_DIR=/tmp/ebook-try pnpm dev
 ```
 
+### Google Drive
+
+Drive needs an OAuth client of Google, given to the build; without one, the Sync tab says Drive is not set up. One client serves every platform, since a refresh token belongs to the client that made it. To make it:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable the Google Drive API (APIs and services, Library).
+2. Set up the OAuth consent screen (Google Auth Platform, Branding and Audience): an external app, its name, support email and the home page `https://reader.rinn7e.com`; under Data access, add only the scopes `https://www.googleapis.com/auth/drive.file` and `https://www.googleapis.com/auth/drive.appdata`, both non-sensitive.
+3. Publish the app to production (Audience, Publish app). In testing, only test users can connect, and their refresh tokens expire after 7 days.
+4. Create an OAuth client of type Desktop app (Clients, Create client). Google shows its client id and a client secret; a desktop secret ships in every copy of the app and is not treated as secret, but keep it out of the repository all the same.
+5. Build with both set in the environment:
+
+```bash
+EBOOK_READER_GOOGLE_CLIENT_ID=<client id> EBOOK_READER_GOOGLE_CLIENT_SECRET=<client secret> pnpm run package
+```
+
+To try Drive with no Google project, run the fake Google server of `script/fake-google.ts` (the consent page agrees at once, and its Drive is kept in memory; the books named are put in the folder of the books) and point a debug build at it:
+
+```bash
+node script/fake-google.ts --port 5390 test/fixture/sample-book.epub
+```
+
+```bash
+EBOOK_READER_DATA_DIR=/tmp/ebook-try EBOOK_READER_GOOGLE_URL=http://127.0.0.1:5390 pnpm dev
+```
+
+Sync goes through the dev server while developing (`/sync`, boxes kept in memory), so two debug windows with two data folders share one key; a build talks to the deployed Worker, or to `VITE_SYNC_URL`, whose origin must be in `connect-src` of `src-tauri/tauri.conf.json` (the build says so when it is not).
+
 ### How It Works
 
-The app (`src-tauri/`, Rust) keeps the library folders (`library.json` of the data folder of the app) and reads the books in them where they are. Each book is named by an id made from its path, and the app keeps the path of each id from the last scan, so the window can never name a path of its own. The window reaches the app only through a few commands (`src/renderer/books.ts`), each allowed in `src-tauri/capabilities/default.json`; a book dropped on the window is read by the page and sent as its bytes (a book kept as a folder zipped into one file first), never its path, and links of a book never open inside the window. The window (`src/renderer/`) reads a book itself: an EPUB is a zip, read with fflate, whose package file lists its chapters and whose table of contents is a nav page (EPUB 3) or an NCX file (EPUB 2). Each chapter goes through the sanitizer of the shared reader in its book mode, which keeps the images of the book (as `blob:` addresses of their bytes) and the anchors of its table of contents. What was read from each book (its title, its author and the chapters its table of contents names, which the count of the Books panel is over), the place reached in it and the chapters read (by their index in the spine) are kept in localStorage by its id (`ebook-reader:library:v1`), with the storage migration of the shared reader (`src/renderer/storage/schema.ts`): format 2 added the chapters read, starting every book kept before with none read, and the chapters it counts come once the next scan reads the book again; format 3 added when each place was reached and each chapter last marked, so the later one wins when devices sync. The URL of the window follows where the reader is, as in the RSS Reader (`src/renderer/url.ts`): `?book=<id>&chapter=<n>`, then `&at=<progress>` for how far down the chapter, or `#<id>` for a place a link or the table of contents went to. It is read from the model after every step, never stored: following a link, picking a chapter or opening a book adds an entry to the history, and the rest (a scroll, once it stops) corrects the entry shown. Each entry keeps its place and its index in the history as its state, so the back and forward arrows of the top bar know whether there is an entry before or after the one shown. On start, on Reload (Command R) and on back or forward the window goes to the place of its URL, and a book that is no longer in the library shows the library. On macOS the window is built with an overlay title bar (`create_window` in `src-tauri/src/lib.rs`): the window buttons are placed in the top bar of the page, which leaves them room on its left (`TITLE_BAR` in `src/renderer/app.ts`), and whose empty parts move the window (`data-tauri-drag-region`).
+The app (`src-tauri/`, Rust) keeps the library folders (`library.json` of the data folder of the app) and reads the books in them where they are. Each book is named by an id made from its path, and the app keeps the path of each id from the last scan, so the window can never name a path of its own. The window reaches the app only through a few commands (`src/renderer/books.ts`), each allowed in `src-tauri/capabilities/default.json`; a book dropped on the window is read by the page and sent as its bytes (a book kept as a folder zipped into one file first), never its path, and links of a book never open inside the window. The window (`src/renderer/`) reads a book itself: an EPUB is a zip, read with fflate, whose package file lists its chapters and whose table of contents is a nav page (EPUB 3) or an NCX file (EPUB 2). Each chapter goes through the sanitizer of the shared reader in its book mode, which keeps the images of the book (as `blob:` addresses of their bytes) and the anchors of its table of contents. What was read from each book (its title, its author and the chapters its table of contents names, which the count of the Books panel is over), the place reached in it and the chapters read (by their index in the spine) are kept in localStorage by its id (`ebook-reader:library:v1`), with the storage migration of the shared reader (`src/renderer/storage/schema.ts`): format 2 added the chapters read, starting every book kept before with none read, and the chapters it counts come once the next scan reads the book again; format 3 added when each place was reached and each chapter last marked, so the later one wins when devices sync. The URL of the window follows where the reader is, as in the RSS Reader (`src/renderer/url.ts`): `?book=<id>&chapter=<n>`, then `&at=<progress>` for how far down the chapter, or `#<id>` for a place a link or the table of contents went to. It is read from the model after every step, never stored: following a link, picking a chapter or opening a book adds an entry to the history, and the rest (a scroll, once it stops) corrects the entry shown. Each entry keeps its place and its index in the history as its state, so the back and forward arrows of the top bar know whether there is an entry before or after the one shown. On start, on Reload (Command R) and on back or forward the window goes to the place of its URL, and a book that is no longer in the library shows the library. Sync (`src/renderer/sync/`) is the one of the RSS Reader (`reader-ui/sync`), with a salt of its own: the snapshot carries the connection of Google Drive and, for each book of Drive, its place and its chapters marked read or not read, each with the time it was made, and two devices merge to the later one. Google Drive (`src-tauri/src/drive.rs`) is reached by the app, never by the window: the window gives it the refresh token from the box, and names a book of Drive by its Drive file id (`drive:<id>`), the same on every device, while a book of a library folder keeps an id made from its path on this computer. On macOS the window is built with an overlay title bar (`create_window` in `src-tauri/src/lib.rs`): the window buttons are placed in the top bar of the page, which leaves them room on its left (`TITLE_BAR` in `src/renderer/app.ts`), and whose empty parts move the window (`data-tauri-drag-region`).
