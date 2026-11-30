@@ -311,6 +311,17 @@ fn data_folder(handle: &AppHandle) -> tauri::Result<PathBuf> {
     handle.path().app_data_dir()
 }
 
+// Where the window buttons of macOS go, from the top left corner of the
+// window: centred in the 40 pixels of the top bar of the page above its
+// border (`TITLE_BAR` in `src/renderer/app.ts`), whose left inset leaves
+// them room (as much room after them as before). The y as tao reads it is
+// not the top of the buttons: 22 puts their middle 20 pixels down
+// (measured on macOS 26)
+#[cfg(target_os = "macos")]
+const TRAFFIC_LIGHTS_X: f64 = 14.0;
+#[cfg(target_os = "macos")]
+const TRAFFIC_LIGHTS_Y: f64 = 22.0;
+
 fn create_window(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
     let dev_url = handle
         .config()
@@ -360,6 +371,17 @@ fn create_window(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
         }
         None => builder,
     };
+    // On macOS the top bar of the page is the title bar: the window
+    // buttons sit inside it (`titleBar` of `topBarView`, with the same
+    // height), and its empty parts move the window
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(
+            TRAFFIC_LIGHTS_X,
+            TRAFFIC_LIGHTS_Y,
+        ));
     builder.build()
 }
 
