@@ -6,6 +6,7 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
+import { removeStored, writeStored } from '../storage/schema'
 import { deleteSnapshot } from './remote'
 import { WORDS } from './words'
 
@@ -153,8 +154,8 @@ const saveCmd = (key: string | null): Cmd<SyncMsg> =>
   Task.attempt(
     Task.fromLambda(() =>
       key === null
-        ? localStorage.removeItem(STORAGE_KEY)
-        : localStorage.setItem(STORAGE_KEY, JSON.stringify({ key })),
+        ? removeStored(STORAGE_KEY)
+        : writeStored(STORAGE_KEY, { key }),
     ),
     (): SyncMsg => ({ _tag: 'Saved' }),
   )

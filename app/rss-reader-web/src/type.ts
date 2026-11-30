@@ -97,6 +97,9 @@ export interface Model {
   // Counts the changes to sync, so only the last of a burst starts a sync
   // (`SyncDue`)
   syncSeq: number
+  // A newer release took over the stored data in another tab: this page
+  // saves nothing more and asks to be reloaded
+  outdated: boolean
 }
 
 export type Msg =
@@ -135,6 +138,8 @@ export type Msg =
   | { _tag: 'ExportOpml' }
   | { _tag: 'Failed'; error: string }
   | { _tag: 'CloseNotice' }
+  | { _tag: 'PageOutdated' }
+  | { _tag: 'ReloadPage' }
   // Articles marked read or unread here, with when (stamped as they are
   // saved), and a feed removed here
   | { _tag: 'ReadStamped'; marks: ReadMark[] }

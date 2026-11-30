@@ -122,6 +122,7 @@ export const modelWith = (
   fetching: [],
   notice: null,
   syncSeq: 0,
+  outdated: false,
 })
 
 export const init = (): [Model, Cmd<Msg>] => [
@@ -923,6 +924,18 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [{ ...model, notice: msg.error }, Cmd.none()]
     case 'CloseNotice':
       return [{ ...model, notice: null }, Cmd.none()]
+    case 'PageOutdated':
+      return model.outdated
+        ? [model, Cmd.none()]
+        : [{ ...model, outdated: true }, Cmd.none()]
+    case 'ReloadPage':
+      return [
+        model,
+        Task.attempt(
+          Task.fromLambda(() => window.location.reload()),
+          (): Msg => ({ _tag: 'NoOp' }),
+        ),
+      ]
     case 'ReadStamped':
       return onLibrary(model, (library) =>
         syncSoon([

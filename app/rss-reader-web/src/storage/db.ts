@@ -32,6 +32,16 @@ const FeedRemovalCodec = t.type({ url: t.string, at: t.number })
 
 const DB_NAME = 'rss-reader'
 
+// Fired on the window when a newer release, open in another tab, needs the
+// database: this page closes it and asks to be reloaded
+export const PAGE_OUTDATED_EVENT = 'rss-reader:page-outdated'
+
+declare global {
+  interface WindowEventMap {
+    [PAGE_OUTDATED_EVENT]: Event
+  }
+}
+
 let opened: Promise<IDBPDatabase<ReaderDb>> | null = null
 
 const db = (): Promise<IDBPDatabase<ReaderDb>> => {
@@ -47,6 +57,13 @@ const db = (): Promise<IDBPDatabase<ReaderDb>> => {
         database.createObjectStore('readMarks', { keyPath: 'id' })
         database.createObjectStore('feedRemovals', { keyPath: 'url' })
       }
+    },
+    // A newer release opened it at a newer version: let it upgrade, and
+    // stop using it here
+    blocking() {
+      void opened?.then((database) => database.close())
+      opened = null
+      window.dispatchEvent(new Event(PAGE_OUTDATED_EVENT))
     },
   })
   return opened

@@ -1155,6 +1155,25 @@ export const appView = ({ model, dispatch }: Props) => {
           </button>
         ),
       })}
+      {model.outdated &&
+        dialogView({
+          title: 'This page is out of date',
+          description:
+            'The reader was updated in another tab. Reload to keep going: until then, nothing more is saved here.',
+          // It cannot be closed: the page is of no more use until reloaded
+          onClose: () => undefined,
+          actions: (
+            <button
+              type='button'
+              autoFocus
+              onClick={() => dispatch({ _tag: 'ReloadPage' })}
+              className={BUTTON}
+            >
+              <IconRefresh size='0.875rem' />
+              Reload
+            </button>
+          ),
+        })}
       {model.notice !== null && (
         <div
           role='status'

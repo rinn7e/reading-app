@@ -48,12 +48,63 @@ export type Snapshot = t.TypeOf<typeof SnapshotCodec>
 
 export const EMPTY_SNAPSHOT: Snapshot = { v: 1, feeds: {}, read: {} }
 
-export const decodeSnapshot = (text: string): Snapshot | null => {
+// The format of the snapshot, its `v`. Devices on different releases share
+// one box, so a box says its format: a device reads an older one through
+// `SNAPSHOT_STEPS`, and stops syncing on a newer one rather than write its
+// older format over it. Bump it with each step, and `v` of `SnapshotCodec`
+// with it; never edit a step that has shipped (`doc/storage-migration.md`)
+export const SNAPSHOT_VERSION = 1
+
+// One step of the format of the snapshot, from `to - 1` to `to`, on the
+// parsed JSON
+export interface SnapshotStep {
+  to: number
+  migrate: (snapshot: Record<string, unknown>) => Record<string, unknown>
+}
+
+// Every step, in order; the last goes to `SNAPSHOT_VERSION`. None yet
+export const SNAPSHOT_STEPS: SnapshotStep[] = []
+
+export type SnapshotRead =
+  | { _tag: 'Read'; snapshot: Snapshot }
+  // Written by a newer release, which this one cannot read
+  | { _tag: 'Newer'; version: number }
+  | { _tag: 'Broken' }
+
+export const readSnapshot = (
+  text: string,
+  steps: SnapshotStep[] = SNAPSHOT_STEPS,
+): SnapshotRead => {
+  const target = steps[steps.length - 1]?.to ?? SNAPSHOT_VERSION
+  let raw: unknown
   try {
-    const decoded = SnapshotCodec.decode(JSON.parse(text))
-    return isRight(decoded) ? decoded.right : null
+    raw = JSON.parse(text)
   } catch {
-    return null
+    return { _tag: 'Broken' }
+  }
+  if (typeof raw !== 'object' || raw === null || !('v' in raw)) {
+    return { _tag: 'Broken' }
+  }
+  const version = (raw as { v: unknown }).v
+  if (typeof version !== 'number' || !Number.isInteger(version)) {
+    return { _tag: 'Broken' }
+  }
+  if (version > target) {
+    return { _tag: 'Newer', version }
+  }
+  try {
+    const migrated = steps
+      .filter((step) => step.to > version)
+      .reduce(
+        (snapshot, step) => ({ ...step.migrate(snapshot), v: step.to }),
+        raw as Record<string, unknown>,
+      )
+    const decoded = SnapshotCodec.decode(migrated)
+    return isRight(decoded)
+      ? { _tag: 'Read', snapshot: decoded.right }
+      : { _tag: 'Broken' }
+  } catch {
+    return { _tag: 'Broken' }
   }
 }
 

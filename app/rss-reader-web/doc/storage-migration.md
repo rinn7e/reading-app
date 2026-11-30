@@ -1,0 +1,72 @@
+# Storage Migration
+
+The reader keeps everything on the device, so a change to the shape of what it stores must bring the data of every user along, or they lose their settings and feeds. This page says how, after the storage migration of Damn Center, adapted to a web page: no popup to confirm in, tabs that stay open across a deploy, and a sync box shared by devices on different releases.
+
+## What Is Stored
+
+| Where                     | What                                                                                                                  | Versioned by                                      |
+| :------------------------ | :-------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------ |
+| localStorage              | `rss-reader:layout:v1`, `rss-reader:reading:v1`, `rss-reader:theme:v1`, `rss-reader:sync:v1`, `rss-reader:profile:v1` | `rss-reader:schema` (`src/storage/schema.ts`)     |
+| IndexedDB `rss-reader`    | The stores `feeds`, `articles`, `readMarks` and `feedRemovals`                                                        | The version of the database (`src/storage/db.ts`) |
+| The sync box (the Worker) | The snapshot: feeds followed and removed, read marks                                                                  | `v` of the snapshot (`src/sync/snapshot.ts`)      |
+
+The `:v1` of the localStorage keys is part of the name only: the format of all of them is the one schema version.
+
+## localStorage
+
+- `CURRENT_SCHEMA_VERSION` is the format this build reads and writes, stored under `rss-reader:schema`. It is a counter of the stored format, not a release number: it changes only when the stored data changes shape. Data without it (kept before it existed) counts as version 1.
+- On boot, before anything reads the stored data, `prepareStorage` (called first in `src/root.tsx`) compares the stored version with the one of this build:
+  - Nothing stored yet (a first visit): the current version is written.
+  - The same version: nothing to do.
+  - Older: every step of `MIGRATION_STEPS` after the stored version runs, in order and in memory, then the result is written once: the values the steps changed, the keys they dropped removed, and the new version last. There is no prompt to confirm: a page has no popup to show one in, and the migration writes nothing until every step has run.
+  - Newer (saved by a newer release, in an older tab or an older cached page): the page shows "This page is out of date" with a Reload button instead of the reader, and reads and writes nothing (`src/storage/boot-screen.tsx`).
+  - A step threw, or the version cannot be read: the page shows "Your settings could not be updated", with the error, a button to download the stored settings (nothing was written, so they are the old ones) and a link to report the problem.
+- Every save goes through `writeStored` or `removeStored`, which write only while the stored version is the one of this build (or nothing is stored yet). A save from a page whose format is no longer the stored one throws `OutdatedPageError` instead of writing the old format over migrated data. Any new code that writes to localStorage must go through them.
+- Decoders read every older shape. A decoder that meets a value it cannot read falls back to the default, so a field added later is optional in its codec with a default for data that lacks it (`introduced` of the profile is the first example: `t.partial`, read as `false` when missing).
+
+### A Tab Left Open
+
+A tab open from before a deploy runs the old code against data the new code may have migrated. When a newer release writes a new `rss-reader:schema` in another tab, the old tab gets a `storage` event and shows "This page is out of date" over the reader, with a Reload button (`PageOutdated` in `src/subscription.ts`). Its saves already fail by then (`writeStored`), so nothing it does meanwhile reaches storage.
+
+## IndexedDB
+
+IndexedDB has versions of its own, and an upgrade runs in one transaction: `openDB` in `src/storage/db.ts` takes the version, and its `upgrade` callback has one block per version (`if (oldVersion < N)`), run in order, so a database that missed several releases goes through every block. The same rules as the steps hold: never edit a block that has shipped, add a new version instead.
+
+- When a newer release opens the database at a newer version while an old tab has it open, the old tab gets `blocking`: it closes the database, so the upgrade can run, and shows "This page is out of date" (`PAGE_OUTDATED_EVENT`).
+- A record that does not decode is skipped instead of breaking the page (`decodeAll`), so a change of a record shape needs an upgrade block that rewrites the records, or a decoder that reads both shapes.
+
+## The Sync Box
+
+Devices on different releases share one box, so the snapshot carries its format, `v` (`SNAPSHOT_VERSION`):
+
+- `readSnapshot` reads `v` first. An older box goes through every step of `SNAPSHOT_STEPS` after it, then is decoded. A newer box is refused ("comes from a newer version of the app: reload the page to update it"), and since nothing is pushed after a failed pull, an older device never writes its older format over a newer box.
+- A device pushes the format of its build, so once a device on a newer release has synced, the older devices of the key stop syncing until they are reloaded. This is on purpose: syncing on would lose what the older format cannot hold.
+- To change the format: bump `SNAPSHOT_VERSION` and `v` of `SnapshotCodec`, add a step `{ to: <new version>, migrate }` at the end of `SNAPSHOT_STEPS`, and test it with a snapshot of the format before.
+
+## Adding a Schema Version (localStorage)
+
+1. Bump `CURRENT_SCHEMA_VERSION` and add a step `{ to: <new version>, migrate }` at the end of `MIGRATION_STEPS`. `migrate` gets every stored value (parsed JSON, by key) in the format before and returns them all in the new one; a key it leaves out is removed. It is pure: no storage calls. A test checks that the steps go up one by one to `CURRENT_SCHEMA_VERSION`.
+2. Teach the decoders the new shape, still reading the older ones (see above).
+3. Add what the release before stored to `test/fixture/` (`storage-format-<version>.json`), with tests in `test/storage-schema.test.ts` that it loads, migrates and decodes with the current code, and add a row to the table below.
+4. Run the manual check below.
+
+### Versions
+
+| Schema | Written by       | What changed      |
+| ------ | ---------------- | ----------------- |
+| 1      | The first format | The first format. |
+
+## Rules
+
+1. Never edit a migration step, an upgrade block or a snapshot step that has shipped: users may already have run it, and they will not run it again. To change the result, add a new version that starts from what the shipped one wrote.
+2. Each step goes from version N to N+1 and runs in order, so data that missed several releases goes through every step. The localStorage steps run in memory and the result is written once, so a failed migration writes nothing.
+3. No backup is kept in storage: a successful migration means the data is converted, and a failed one changes nothing and offers the old settings as a download. The feeds themselves can be exported as OPML at any time.
+4. Data of a newer version than the code knows is never written: the boot screen asks to reload, the saves throw, and the sync refuses the box. Releases that change a format are not rolled back.
+5. Each change of the localStorage format adds a real copy of what the release before stored to `test/fixture/`, made with that release itself (set some settings, then copy the `rss-reader:` keys of localStorage), never written by hand. Keep the copies of older releases and their tests: they check that data that missed several releases still goes through every step. The folder is excluded from Prettier, so the files stay exactly as the reader wrote them. The sync key in `storage-format-1.json` was made on a dev server and syncs nothing.
+
+## Manual Check for a Migration
+
+- [ ] Open the release before (built from its commit), change some settings, follow a feed and turn on sync.
+- [ ] Keep that tab open, and open the new build in another tab of the same origin: the new tab migrates, and the old tab shows "This page is out of date" at once.
+- [ ] In the new tab, check that every setting, feed and the sync key are still there, and that a sync works.
+- [ ] Reload the old tab: it is the new build now, with everything still there.

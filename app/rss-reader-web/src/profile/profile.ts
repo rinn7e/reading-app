@@ -6,6 +6,8 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
+import { writeStored } from '../storage/schema'
+
 // Who this reader is: a name and a picture, made at random the first time,
 // so that someone with more than one reader (one for work, one for
 // personal) can tell them apart. The name shows in the title of the page
@@ -186,7 +188,7 @@ export const decodeProfile = (raw: string | null): ProfileModel | null => {
 }
 
 const saveProfile = (model: ProfileModel): void => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(model))
+  writeStored(STORAGE_KEY, model)
   document.title = pageTitle(model)
 }
 

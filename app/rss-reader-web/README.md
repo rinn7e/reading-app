@@ -75,6 +75,7 @@ What is synced is a snapshot: the feeds followed and removed, and when each arti
 ### Project Docs
 
 - [Code Convention](../../doc/code-convention.md): design principles and style rules.
+- [Storage Migration](doc/storage-migration.md): how stored data and the sync box change format without losing anything.
 - [Agent Notes](../../AGENTS.md): a map of the code, for people and agents alike.
 
 ## Credits

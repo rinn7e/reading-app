@@ -6,6 +6,8 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
+import { writeStored } from '../storage/schema'
+
 // The layout of the page, a child TEA component. The page is made of
 // panels:
 // - Normal panels fill the page side by side (feeds, articles, content).
@@ -243,15 +245,12 @@ export const movedTo = (
 const saveCmd = (model: LayoutModel): Cmd<LayoutMsg> =>
   Task.attempt(
     Task.fromLambda(() =>
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          order: model.order,
-          hidden: model.hidden,
-          widths: model.widths,
-          locked: model.locked,
-        }),
-      ),
+      writeStored(STORAGE_KEY, {
+        order: model.order,
+        hidden: model.hidden,
+        widths: model.widths,
+        locked: model.locked,
+      }),
     ),
     // A layout that cannot be kept is only lost on the next visit
     (): LayoutMsg => ({ _tag: 'DragEnd' }),

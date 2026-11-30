@@ -2,3 +2,4 @@ pnpm-lock.yaml
 .claude/
 dist/
 _site/
+app/*/test/fixture/

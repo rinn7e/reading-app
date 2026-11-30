@@ -6,6 +6,8 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
+import { writeStored } from '../storage/schema'
+
 // The color theme of the whole page, like a color theme of an editor: it
 // changes colors only. Each theme is a preset with a light and a dark
 // palette, and the color scheme picks one of them (light, dark, or auto,
@@ -210,7 +212,7 @@ export type ThemeMsg =
 const applyCmd = (model: ThemeModel): Cmd<ThemeMsg> =>
   Task.attempt(
     Task.fromLambda(() => {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(model))
+      writeStored(STORAGE_KEY, model)
       injectTheme(model)
     }),
     (): ThemeMsg => ({ _tag: 'Applied' }),

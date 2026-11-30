@@ -1,0 +1,214 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { describe, expect, it } from 'vitest'
+
+import { decodeLayout } from '../src/layout/layout'
+import { decodeProfile } from '../src/profile/profile'
+import { decodeReading } from '../src/reading/reading'
+import {
+  CURRENT_SCHEMA_VERSION,
+  MIGRATION_STEPS,
+  type MigrationStep,
+  OutdatedPageError,
+  SCHEMA_KEY,
+  type StorageLike,
+  prepareStorage,
+  removeStored,
+  storedAsJson,
+  writeStored,
+} from '../src/storage/schema'
+import { decodeSync } from '../src/sync/sync'
+import { decodeTheme } from '../src/theme/theme'
+import format1 from './fixture/storage-format-1.json'
+
+// A storage in memory, with the same API as localStorage
+const storageWith = (entries: Record<string, string> = {}) => {
+  const items = new Map(Object.entries(entries))
+  const storage: StorageLike & { items: Map<string, string> } = {
+    items,
+    get length() {
+      return items.size
+    },
+    key: (index) => [...items.keys()][index] ?? null,
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => {
+      items.set(key, value)
+    },
+    removeItem: (key) => {
+      items.delete(key)
+    },
+  }
+  return storage
+}
+
+// A made-up format 2 and 3, to run the runner: format 2 renames the theme
+// key, format 3 drops the reading settings
+const STEPS: MigrationStep[] = [
+  {
+    to: 2,
+    migrate: ({ 'rss-reader:theme:v1': theme, ...rest }) => ({
+      ...rest,
+      'rss-reader:theme:v2': theme,
+    }),
+  },
+  {
+    to: 3,
+    migrate: (stored) => {
+      const next = { ...stored }
+      delete next['rss-reader:reading:v1']
+      return next
+    },
+  },
+]
+
+describe('the steps of the stored format', () => {
+  it('go up one by one to the current version', () => {
+    MIGRATION_STEPS.forEach((step, index) => expect(step.to).toBe(index + 2))
+    expect(MIGRATION_STEPS.at(-1)?.to ?? 1).toBe(CURRENT_SCHEMA_VERSION)
+  })
+})
+
+describe('preparing the stored data on boot', () => {
+  it('writes the current version on a fresh visit', () => {
+    const storage = storageWith()
+    expect(prepareStorage(storage, STEPS)).toEqual({ _tag: 'Fresh' })
+    expect(storage.getItem(SCHEMA_KEY)).toBe('3')
+  })
+
+  it('counts data kept with no version as format 1', () => {
+    const storage = storageWith({ 'rss-reader:theme:v1': '{"theme":"gray"}' })
+    expect(prepareStorage(storage, STEPS)).toEqual({
+      _tag: 'Migrated',
+      from: 1,
+      to: 3,
+    })
+  })
+
+  it('runs every step after the stored version, then writes it once', () => {
+    const storage = storageWith({
+      [SCHEMA_KEY]: '1',
+      'rss-reader:theme:v1': '{"theme":"gray"}',
+      'rss-reader:reading:v1': '{"font":"serif"}',
+      'rss-reader:layout:v1': '{"locked":true}',
+    })
+    prepareStorage(storage, STEPS)
+    expect(Object.fromEntries(storage.items)).toEqual({
+      [SCHEMA_KEY]: '3',
+      'rss-reader:theme:v2': '{"theme":"gray"}',
+      'rss-reader:layout:v1': '{"locked":true}',
+    })
+  })
+
+  it('leaves data of the current version alone', () => {
+    const storage = storageWith({ [SCHEMA_KEY]: '3', 'rss-reader:x': '1' })
+    expect(prepareStorage(storage, STEPS)).toEqual({ _tag: 'Current' })
+    expect(storage.getItem('rss-reader:x')).toBe('1')
+  })
+
+  it('reads and writes nothing for data of a newer version', () => {
+    const storage = storageWith({ [SCHEMA_KEY]: '4', 'rss-reader:x': '1' })
+    expect(prepareStorage(storage, STEPS)).toEqual({
+      _tag: 'Newer',
+      stored: 4,
+      expected: 3,
+    })
+    expect(Object.fromEntries(storage.items)).toEqual({
+      [SCHEMA_KEY]: '4',
+      'rss-reader:x': '1',
+    })
+  })
+
+  it('writes nothing when a step fails', () => {
+    const entries = { [SCHEMA_KEY]: '1', 'rss-reader:theme:v1': '{}' }
+    const storage = storageWith(entries)
+    const failing: MigrationStep[] = [
+      ...STEPS.slice(0, 1),
+      {
+        to: 3,
+        migrate: () => {
+          throw new Error('cannot convert')
+        },
+      },
+    ]
+    const check = prepareStorage(storage, failing)
+    expect(check._tag).toBe('Failed')
+    expect(Object.fromEntries(storage.items)).toEqual(entries)
+  })
+
+  it('fails on a version that cannot be read', () => {
+    const storage = storageWith({ [SCHEMA_KEY]: 'banana' })
+    expect(prepareStorage(storage, STEPS)._tag).toBe('Failed')
+  })
+
+  it('keeps only the keys of the page in a download', () => {
+    const storage = storageWith({
+      [SCHEMA_KEY]: '1',
+      'rss-reader:theme:v1': '{"theme":"gray"}',
+      'other-app': 'x',
+    })
+    expect(JSON.parse(storedAsJson(storage))).toEqual({
+      [SCHEMA_KEY]: '1',
+      'rss-reader:theme:v1': { theme: 'gray' },
+    })
+  })
+})
+
+describe('saving', () => {
+  it('writes while the stored format is the one of this build', () => {
+    const storage = storageWith({
+      [SCHEMA_KEY]: String(CURRENT_SCHEMA_VERSION),
+    })
+    writeStored('rss-reader:theme:v1', { theme: 'gray' }, storage)
+    expect(storage.getItem('rss-reader:theme:v1')).toBe('{"theme":"gray"}')
+    removeStored('rss-reader:theme:v1', storage)
+    expect(storage.getItem('rss-reader:theme:v1')).toBeNull()
+  })
+
+  it('starts the current format when nothing is stored', () => {
+    const storage = storageWith()
+    writeStored('rss-reader:theme:v1', {}, storage)
+    expect(storage.getItem(SCHEMA_KEY)).toBe(String(CURRENT_SCHEMA_VERSION))
+  })
+
+  it('refuses to write over data a newer release migrated', () => {
+    const storage = storageWith({
+      [SCHEMA_KEY]: String(CURRENT_SCHEMA_VERSION + 1),
+    })
+    expect(() => writeStored('rss-reader:theme:v1', {}, storage)).toThrow(
+      OutdatedPageError,
+    )
+    expect(() => removeStored('rss-reader:sync:v1', storage)).toThrow(
+      OutdatedPageError,
+    )
+    expect(storage.getItem('rss-reader:theme:v1')).toBeNull()
+  })
+})
+
+// What a real release stored (`test/fixture/`, written by the reader
+// itself): each later format must still bring it up with nothing lost
+describe('the stored data of format 1', () => {
+  const stored = format1 as Record<string, string>
+
+  it('needs no migration in this build and is read whole', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage)._tag).toBe('Current')
+    expect(decodeTheme(storage.getItem('rss-reader:theme:v1'))).toEqual({
+      theme: 'cream',
+      scheme: 'dark',
+    })
+    expect(decodeLayout(storage.getItem('rss-reader:layout:v1'))?.locked).toBe(
+      true,
+    )
+    expect(
+      decodeReading(storage.getItem('rss-reader:reading:v1')),
+    ).toMatchObject({ font: 'serif', width: 'wide' })
+    expect(decodeProfile(storage.getItem('rss-reader:profile:v1'))).toEqual({
+      name: 'Tidy Finch',
+      seed: 1394592504,
+      introduced: true,
+    })
+    expect(decodeSync(storage.getItem('rss-reader:sync:v1'))._tag).toBe('KeyOn')
+  })
+})

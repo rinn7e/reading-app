@@ -6,6 +6,8 @@ import { DocumentEvents, WindowEvents } from 'react-tea-cup'
 import { Sub, Time } from 'tea-cup-fp'
 
 import { floatingSidesOf } from './layout/layout'
+import { PAGE_OUTDATED_EVENT } from './storage/db'
+import { CURRENT_SCHEMA_VERSION, SCHEMA_KEY } from './storage/schema'
 import { type Model, type Msg } from './type'
 import { SYNC_EVERY_MS } from './update'
 import { decodeAppUrl } from './url'
@@ -19,6 +21,22 @@ const windowEvents = new WindowEvents<Msg>()
 // come in now and then, and when the page comes back
 export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
+    // A newer release in another tab migrated the stored settings, or
+    // needs the database: this page is out of date
+    model.outdated
+      ? Sub.none()
+      : Sub.batch([
+          windowEvents.on('storage', (event): Msg =>
+            event.key === SCHEMA_KEY &&
+            event.newValue !== null &&
+            event.newValue !== String(CURRENT_SCHEMA_VERSION)
+              ? { _tag: 'PageOutdated' }
+              : { _tag: 'NoOp' },
+          ),
+          windowEvents.on(PAGE_OUTDATED_EVENT, (): Msg => ({
+            _tag: 'PageOutdated',
+          })),
+        ]),
     // The back and forward of the browser (the writes of the page itself
     // fire no popstate)
     windowEvents.on('popstate', (): Msg => ({

@@ -6,6 +6,8 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
+import { writeStored } from '../storage/schema'
+
 // How the reader shows an article: the size of its text, the space between
 // its lines, the width of its column, where the column sits and its font. A child TEA component,
 // kept on this device
@@ -126,9 +128,7 @@ export type ReadingMsg =
 
 const saveCmd = (reading: Reading): Cmd<ReadingMsg> =>
   Task.attempt(
-    Task.fromLambda(() =>
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(reading)),
-    ),
+    Task.fromLambda(() => writeStored(STORAGE_KEY, reading)),
     // Settings that cannot be kept are only lost on the next visit
     (): ReadingMsg => ({ _tag: 'Saved' }),
   )

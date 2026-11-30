@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { deriveSyncKeys, open, seal } from './crypto'
-import { type Snapshot, decodeSnapshot } from './snapshot'
+import { type Snapshot, readSnapshot } from './snapshot'
 
 // Talking to the sync server (`worker/sync.ts`): the snapshot of a key is
 // sealed before it leaves (`seal`) and opened when it comes back (`open`)
@@ -50,11 +50,18 @@ export const pullSnapshot = async (
   } catch {
     throw new Error('The synced data cannot be opened with this key')
   }
-  const snapshot = decodeSnapshot(text)
-  if (snapshot === null) {
-    throw new Error('The synced data comes from a newer version of the app')
+  const read = readSnapshot(text)
+  // Nothing is pushed after a failed pull, so a newer box stays as it is
+  switch (read._tag) {
+    case 'Read':
+      return { snapshot: read.snapshot, version: box.version }
+    case 'Newer':
+      throw new Error(
+        'The synced data comes from a newer version of the app: reload the page to update it',
+      )
+    case 'Broken':
+      throw new Error('The synced data cannot be read')
   }
-  return { snapshot, version: box.version }
 }
 
 export const pushSnapshot = async (

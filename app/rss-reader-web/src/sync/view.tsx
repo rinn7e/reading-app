@@ -225,7 +225,7 @@ const keyOffView = ({
   </div>
 )
 
-// Google Drive, the other way to sync: not set up yet
+// Google Drive, the other way to sync: not built yet, so it says so
 const driveView = () => (
   <div className={CARD}>
     {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
@@ -233,10 +233,9 @@ const driveView = () => (
       Keep your feeds in a hidden folder of your own Google Drive: sign in again
       on any device to get them back, with no key to keep.
     </p>
-    <button type='button' disabled className={clsx(BUTTON, 'self-center')}>
-      Connect Google Drive
-    </button>
-    <p className='text-theme-text-muted text-center text-xs'>Not set up yet.</p>
+    <span className='bg-theme-panel text-theme-text-muted self-center rounded-full px-2.5 py-0.5 text-xs font-medium'>
+      Coming soon
+    </span>
   </div>
 )
 

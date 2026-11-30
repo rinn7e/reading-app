@@ -9,8 +9,8 @@ import {
   EMPTY_SNAPSHOT,
   KEEP_MARKS_MS,
   changesOf,
-  decodeSnapshot,
   mergeSnapshots,
+  readSnapshot,
   sameSnapshot,
   snapshotOf,
 } from '../src/sync/snapshot'
@@ -81,7 +81,60 @@ describe('merging the snapshots of two devices', () => {
       sameSnapshot(mergeSnapshots(a, b, NOW), mergeSnapshots(b, a, NOW)),
     ).toBe(true)
     expect(sameSnapshot(mergeSnapshots(a, EMPTY_SNAPSHOT, NOW), a)).toBe(true)
-    expect(decodeSnapshot(JSON.stringify(a))).toEqual(a)
-    expect(decodeSnapshot('{"v":2}')).toBeNull()
+    expect(readSnapshot(JSON.stringify(a))).toEqual({
+      _tag: 'Read',
+      snapshot: a,
+    })
+  })
+})
+
+describe('the format of a synced snapshot', () => {
+  const v1 = { v: 1, feeds: {}, read: { x: [1, 5] } }
+
+  it('reads a box of a newer format as newer, so it is never overwritten', () => {
+    expect(readSnapshot('{"v":2,"feeds":{}}')).toEqual({
+      _tag: 'Newer',
+      version: 2,
+    })
+  })
+
+  it('reads a box with no format, or not JSON, as broken', () => {
+    expect(readSnapshot('{"feeds":{}}')).toEqual({ _tag: 'Broken' })
+    expect(readSnapshot('not json')).toEqual({ _tag: 'Broken' })
+    expect(readSnapshot('{"v":1,"feeds":3}')).toEqual({ _tag: 'Broken' })
+  })
+
+  it('brings an older box through every step after its format', () => {
+    // A made-up format 2 and 3: format 2 adds a list, format 3 renames it
+    const steps = [
+      { to: 2, migrate: (s: Record<string, unknown>) => ({ ...s, tags: [] }) },
+      {
+        to: 3,
+        migrate: ({ tags, ...rest }: Record<string, unknown>) => ({
+          ...rest,
+          labels: tags,
+        }),
+      },
+    ]
+    const seen: unknown[] = []
+    const spy = steps.map((step) => ({
+      to: step.to,
+      migrate: (s: Record<string, unknown>) => {
+        seen.push(s['v'])
+        return step.migrate(s)
+      },
+    }))
+    // The codec reads format 1 only, so the result is broken here; what
+    // matters is that both steps ran in order, from the stored format
+    readSnapshot(JSON.stringify(v1), spy)
+    expect(seen).toEqual([1, 2])
+    expect(readSnapshot(JSON.stringify({ ...v1, v: 3 }), spy)).not.toEqual({
+      _tag: 'Newer',
+      version: 3,
+    })
+    expect(readSnapshot(JSON.stringify({ ...v1, v: 4 }), spy)).toEqual({
+      _tag: 'Newer',
+      version: 4,
+    })
   })
 })
