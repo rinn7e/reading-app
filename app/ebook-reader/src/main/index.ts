@@ -203,6 +203,17 @@ ipcMain.handle(CHANNEL.openUrl, async (_event, url: unknown) => {
 })
 
 void app.whenReady().then(async () => {
+  // A packaged app takes its icon from the bundle; a dev run is Electron's
+  // own bundle, so it gets the icon here, found from the built main
+  // (`out/main/`) however Electron was started. A missing icon never keeps
+  // the window from opening
+  if (!app.isPackaged) {
+    try {
+      app.dock?.setIcon(join(import.meta.dirname, '../../build/icon-1024.png'))
+    } catch {
+      // Electron keeps its own icon
+    }
+  }
   // The first run starts with `~/Books`, kept so it shows in the settings
   try {
     await access(settingsPath())

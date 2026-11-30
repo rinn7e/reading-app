@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="src/renderer/public/logo/variant-2.svg" alt="Ebook Reader logo" width="128" height="128">
+</p>
+
 <h1 align="center">Ebook Reader</h1>
 
 <p align="center">
@@ -10,6 +14,12 @@
 </p>
 
 Most ebook apps lock your books to their store, or show them their own way with few choices. This one reads the EPUB files you own, on your computer, in the reader of the RSS Reader: panels you arrange, text you size and place, and one sentence per line if it helps you follow. Your books and the place you reached in each stay on your computer, with no account.
+
+## Screenshot
+
+The books of a library folder, the reader and the contents of the book side by side (public domain books from [Standard Ebooks](https://standardebooks.org/)).
+
+![Ebook Reader screenshot](doc/images/readme-screenshot.png)
 
 ## Features
 

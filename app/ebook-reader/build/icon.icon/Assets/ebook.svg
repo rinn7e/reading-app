@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The canvas is the whole tile: the diamond 72% of it wide -->
+  <defs>
+    <!-- The diamond of the logo alone, laid out square and turned 45 degrees: the band and the inner diamond, cut by the two hooks -->
+    <mask id="cuts" maskUnits="userSpaceOnUse" x="-80" y="-80" width="160" height="160">
+      <rect x="-46" y="-46" width="92" height="92" fill="#fff"/>
+      <g fill="none" stroke="#000" stroke-width="10"><path d="M-51 -17H17V22"/><path d="M-17 -51V17H22"/></g>
+    </mask>
+  </defs>
+  <g transform="translate(512 512) scale(5.6667) rotate(45)"><rect x="-46" y="-46" width="92" height="92" fill="#fff" mask="url(#cuts)"/></g>
+</svg>

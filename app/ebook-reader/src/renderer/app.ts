@@ -27,3 +27,8 @@ export const LAYOUT: LayoutConfig<Panel> = {
 
 // The settings of the shared components, kept as `ebook-reader:<key>`
 export const STORE = storeOf(EBOOK_SCHEMA)
+
+// The logo shown, one of the variants in `public/logo/`: a diamond in a
+// diamond with twin hooks, in the style of the logo of the RSS reader
+// (variant 1 a light green, 2 a deeper green, 3 a dark slate)
+export const LOGO_VARIANT: 'variant-1' | 'variant-2' | 'variant-3' = 'variant-2'

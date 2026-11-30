@@ -45,6 +45,7 @@ import { APP_NAME, LAYOUT, type Panel } from './app'
 import { ChapterMemo } from './chapter'
 import { type TocEntry } from './epub/epub'
 import { type Book } from './library'
+import { logoView } from './logo'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { type Model, type Msg, type OpenBook, type SettingsTab } from './type'
 import { APP_COMMIT, APP_VERSION, BUILD_DATE, versionText } from './version'
@@ -695,12 +696,7 @@ export const appView = ({ model, dispatch }: Props) => {
         dispatch: layoutDispatch,
         config: LAYOUT,
         labels: PANEL_LABELS,
-        // Its own logo comes later
-        logo: (
-          <span title={APP_NAME} className='text-theme-text-muted'>
-            <IconBooks size='1.25rem' />
-          </span>
-        ),
+        logo: logoView(),
         actions: (
           <button
             type='button'

@@ -4,3 +4,5 @@ dist/
 out/
 _site/
 app/*/test/fixture/
+# Icons exported by the logo tool of the maintainer, rewritten on every export
+app/*/build/

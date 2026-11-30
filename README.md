@@ -21,11 +21,15 @@ Every reading app has its own reader, its own settings and its own place where y
 | [Ebook Reader](app/ebook-reader/)           | Read EPUB books on your desktop | In development, run from source          |
 | Reader Mode (`app/reader-mode-extension/`)  | Open any web page in the reader | Planned                                  |
 
-## Screenshot
+## Screenshots
 
 The RSS Reader, with its feeds, articles and reader side by side. [Try it in your browser](https://reader.rinn7e.com/rss/), or see all the apps at [reader.rinn7e.com](https://reader.rinn7e.com/).
 
 ![RSS Reader screenshot](app/rss-reader-web/doc/images/readme-screenshot.png)
+
+The Ebook Reader, with the books of a library folder, the reader and the contents of the book (public domain books from [Standard Ebooks](https://standardebooks.org/)).
+
+![Ebook Reader screenshot](app/ebook-reader/doc/images/readme-screenshot.png)
 
 ---
 
