@@ -24,7 +24,7 @@ While developing, the dev server of the reader runs the same sync handler (`src/
 
 ### Deploy
 
-Each push to `master` that changes this folder deploys the Worker (`.github/workflows/worker.yml`): after its checks and tests pass, it creates the sync table if missing and runs `wrangler deploy`. It signs in with the repository secret `CLOUDFLARE_API_TOKEN`, an API token of Cloudflare made from the template "Edit Cloudflare Workers" plus the permission D1 Edit, and the repository variable `CLOUDFLARE_ACCOUNT_ID`.
+Each push to `master` that changes this folder deploys the Worker (`.github/workflows/worker.yml`): after its checks and tests pass, it creates the sync table if missing and runs `wrangler deploy`. It signs in with the repository secret `RSS_READER_WORKER_DEPLOY_TOKEN`, an API token of Cloudflare made from the template "Edit Cloudflare Workers" plus the permission D1 Edit, and the repository variable `CLOUDFLARE_ACCOUNT_ID`.
 
 [Wrangler](https://developers.cloudflare.com/workers/wrangler/) is the command line tool of Cloudflare for Workers: it uploads the code, creates the D1 database and runs SQL on it. To deploy by hand, from this folder, log in once with `pnpm exec wrangler login` (it opens Cloudflare in the browser to approve it), then run `pnpm run deploy`. Only these scopes are needed, so the login can be limited to them:
 
