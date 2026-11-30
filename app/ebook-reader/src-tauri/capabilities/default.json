@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the window of the reader may call: the commands of the library, nothing else (web links reach the browser through on_new_window and on_navigation)",
+  "windows": ["main"],
+  "permissions": [
+    "allow-library",
+    "allow-add-books",
+    "allow-add-book-file",
+    "allow-add-folder",
+    "allow-remove-folder",
+    "allow-set-add-to",
+    "allow-read-book",
+    "allow-trash-book"
+  ]
+}

@@ -105,7 +105,12 @@ export type Msg =
   // From the dialog of the system, opened in the folder of Apple Books
   // for an import from it
   | { _tag: 'AddBooks'; from: 'file' | 'apple-books' }
-  | { _tag: 'FilesDropped'; files: File[] }
+  // Books dropped on the window: the entries of the drop, then the books
+  // read from them (`readDropped`) and the names of the ones that failed,
+  // then the library once they are added (`addDropped`)
+  | { _tag: 'EntriesDropped'; entries: FileSystemEntry[] }
+  | { _tag: 'DropRead'; files: File[]; failed: string[] }
+  | { _tag: 'DropAdded'; state: LibraryState; failed: string[]; seq: number }
   | { _tag: 'AddFolder'; from: 'folder' | 'apple-books' }
   | { _tag: 'RemoveFolder'; folder: string }
   | { _tag: 'SetAddTo'; folder: string }

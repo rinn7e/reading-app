@@ -146,7 +146,7 @@ export const urlWriteOf = (
     case 'UrlChanged':
       return { _tag: 'ReplaceUrl', place }
     // A scroll is written once it stops, so a burst of scroll events never
-    // runs into the limit Chromium puts on history writes
+    // runs into the limit browsers put on history writes
     case 'Scrolled':
     case 'Placed':
       return null

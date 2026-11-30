@@ -1,0 +1,633 @@
+// Copyright (C) 2026 Moremi Vannak
+// SPDX-License-Identifier: MIT
+
+//! The library: folders the user picks, like the library folders of a game
+//! store, whose EPUB books are read where they are. One of them takes the
+//! books added with the + (`add_to`). The folders are kept in `library.json`
+//! of the data folder of the app. A book is named by an id made from its
+//! path, and the window only ever names that id: the app keeps the path of
+//! each id from the last scan, so the window cannot read anything else.
+
+use std::collections::HashSet;
+use std::ffi::OsStr;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Cursor, Write};
+use std::path::{Component, Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use serde::Serialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
+
+/// The library folders, and the one the books added with the + go to
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LibrarySettings {
+    pub folders: Vec<String>,
+    pub add_to: String,
+}
+
+/// A book found in a library folder: an id made from its path (the window
+/// never sees the path itself, only the folder it is in)
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryFile {
+    pub id: String,
+    pub file_name: String,
+    pub folder: String,
+    pub modified_at: f64,
+}
+
+/// A book found by a scan, with its path, which stays in this process
+#[derive(Clone, Debug, PartialEq)]
+pub struct FoundBook {
+    pub file: LibraryFile,
+    pub path: PathBuf,
+}
+
+fn is_epub(name: &OsStr) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
+}
+
+/// A path without `.` and `..`, as the Electron release made it (`resolve`
+/// of Node) before it took the id of a book
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// The id of a book: the start of the SHA-256 of its full path, the same on
+/// every scan (and the same as the Electron release made it), so the place
+/// reached in it is found again
+pub fn id_of(path: &Path) -> String {
+    let digest = Sha256::digest(normalize(path).as_os_str().as_encoded_bytes());
+    digest[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn is_library_id(value: &str) -> bool {
+    value.len() == 32
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// The entries of a folder by name, so a scan always finds them in the same
+/// order. A folder that cannot be read (gone, or not allowed) has none
+fn entries_of(folder: &Path) -> Vec<fs::DirEntry> {
+    let mut entries: Vec<_> = match fs::read_dir(folder) {
+        Ok(read) => read.filter_map(Result::ok).collect(),
+        Err(_) => Vec::new(),
+    };
+    entries.sort_by_key(|entry| entry.file_name());
+    entries
+}
+
+/// Every book under a folder, files and folders named `*.epub` (as Apple
+/// Books keeps them), into its subfolders but not into a book. Hidden
+/// entries and links are left out
+pub fn scan_folder(folder: &Path) -> Vec<PathBuf> {
+    let mut books = Vec::new();
+    for entry in entries_of(folder) {
+        let name = entry.file_name();
+        if name.as_encoded_bytes().starts_with(b".") {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if is_epub(&name) && (kind.is_file() || kind.is_dir()) {
+            books.push(path);
+        } else if kind.is_dir() {
+            books.extend(scan_folder(&path));
+        }
+    }
+    books
+}
+
+/// Every file under a folder, by its path inside it (with `/`)
+fn files_under(root: &Path, folder: &Path, files: &mut Vec<(String, PathBuf)>) -> io::Result<()> {
+    for entry in entries_of(folder) {
+        let kind = entry.file_type()?;
+        let path = entry.path();
+        if kind.is_dir() {
+            files_under(root, &path, files)?;
+        } else if kind.is_file() {
+            let inside = path
+                .strip_prefix(root)
+                .map_err(io::Error::other)?
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            files.push((inside, path));
+        }
+    }
+    Ok(())
+}
+
+fn not_a_book(folder: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!(
+            "{} is not an EPUB book",
+            folder.file_name().unwrap_or_default().to_string_lossy()
+        ),
+    )
+}
+
+/// An EPUB kept as a folder (as Apple Books keeps the books added to it)
+/// made one file: a zip whose `mimetype` comes first and is not compressed,
+/// as the format asks
+pub fn zip_epub_folder(folder: &Path) -> io::Result<Vec<u8>> {
+    let mut files = Vec::new();
+    files_under(folder, folder, &mut files)?;
+    if !files
+        .iter()
+        .any(|(name, _)| name == "META-INF/container.xml")
+    {
+        return Err(not_a_book(folder));
+    }
+    // `mimetype` first, the rest in the order found
+    files.sort_by_key(|(name, _)| name != "mimetype");
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, path) in files {
+        let method = if name == "mimetype" {
+            CompressionMethod::Stored
+        } else {
+            CompressionMethod::Deflated
+        };
+        zip.start_file(
+            name,
+            SimpleFileOptions::default().compression_method(method),
+        )
+        .map_err(io::Error::other)?;
+        zip.write_all(&fs::read(path)?)?;
+    }
+    Ok(zip.finish().map_err(io::Error::other)?.into_inner())
+}
+
+/// The bytes of a book, file or folder
+pub fn read_book(path: &Path) -> io::Result<Vec<u8>> {
+    if fs::metadata(path)?.is_dir() {
+        zip_epub_folder(path)
+    } else {
+        fs::read(path)
+    }
+}
+
+/// A new file in a folder, never over one there: `book.epub`, then
+/// `book 2.epub`. The file is made in the same step as the name is found, so
+/// another copy at the same time cannot take it
+fn create_free(folder: &Path, name: &OsStr) -> io::Result<(PathBuf, File)> {
+    let stem = Path::new(name)
+        .file_stem()
+        .unwrap_or(name)
+        .to_string_lossy();
+    for n in 1.. {
+        let candidate = if n == 1 {
+            folder.join(name)
+        } else {
+            folder.join(format!("{stem} {n}.epub"))
+        };
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => return Ok((candidate, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!("a free name is always found")
+}
+
+/// Writes the bytes of a book into a new file of a folder, never over a file
+/// there. A file that cannot be written whole is taken away again
+fn write_free(folder: &Path, name: &OsStr, bytes: &[u8]) -> io::Result<PathBuf> {
+    let (target, mut file) = create_free(folder, name)?;
+    if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        let _ = fs::remove_file(&target);
+        return Err(error);
+    }
+    Ok(target)
+}
+
+/// Copies books into a library folder, never over a file there; a book kept
+/// as a folder becomes one file. Only books (`*.epub`) are copied
+pub fn copy_into(folder: &Path, paths: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
+    fs::create_dir_all(folder)?;
+    let mut copied = Vec::new();
+    for path in paths {
+        let Some(name) = path.file_name().filter(|name| is_epub(name)) else {
+            continue;
+        };
+        copied.push(write_free(folder, name, &read_book(path)?)?);
+    }
+    Ok(copied)
+}
+
+/// Writes a book dropped on the window into a library folder, by the name of
+/// its file alone (never a path), never over a file there
+pub fn add_bytes(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let file_name = Path::new(name)
+        .file_name()
+        .filter(|file_name| *file_name == OsStr::new(name) && is_epub(file_name))
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{name} is not the name of an EPUB book"),
+            )
+        })?;
+    fs::create_dir_all(folder)?;
+    write_free(folder, file_name, bytes)
+}
+
+// --- The settings, kept in `library.json`
+
+pub fn default_settings(home: &Path) -> LibrarySettings {
+    let books = home.join("Books").to_string_lossy().into_owned();
+    LibrarySettings {
+        folders: vec![books.clone()],
+        add_to: books,
+    }
+}
+
+/// The settings kept, or the defaults; a broken file falls back too
+pub fn decode_settings(raw: Option<&str>, home: &Path) -> LibrarySettings {
+    let decoded = raw
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .and_then(|value| {
+            let folders = value
+                .get("folders")?
+                .as_array()?
+                .iter()
+                .map(|folder| folder.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()?;
+            let add_to = value.get("addTo")?.as_str()?.to_owned();
+            let add_to = if folders.contains(&add_to) {
+                add_to
+            } else {
+                folders.first().cloned().unwrap_or_default()
+            };
+            Some(LibrarySettings { folders, add_to })
+        });
+    decoded.unwrap_or_else(|| default_settings(home))
+}
+
+pub fn with_folder(settings: &LibrarySettings, folder: &str) -> LibrarySettings {
+    if settings.folders.iter().any(|f| f == folder) {
+        return settings.clone();
+    }
+    let mut folders = settings.folders.clone();
+    folders.push(folder.to_owned());
+    LibrarySettings {
+        folders,
+        add_to: if settings.add_to.is_empty() {
+            folder.to_owned()
+        } else {
+            settings.add_to.clone()
+        },
+    }
+}
+
+pub fn without_folder(settings: &LibrarySettings, folder: &str) -> LibrarySettings {
+    let folders: Vec<String> = settings
+        .folders
+        .iter()
+        .filter(|f| *f != folder)
+        .cloned()
+        .collect();
+    let add_to = if settings.add_to == folder {
+        folders.first().cloned().unwrap_or_default()
+    } else {
+        settings.add_to.clone()
+    };
+    LibrarySettings { folders, add_to }
+}
+
+/// The folder new books go to, if it is one of the library folders
+pub fn with_add_to(settings: &LibrarySettings, folder: &str) -> LibrarySettings {
+    if settings.folders.iter().any(|f| f == folder) {
+        LibrarySettings {
+            add_to: folder.to_owned(),
+            ..settings.clone()
+        }
+    } else {
+        settings.clone()
+    }
+}
+
+// --- The scan
+
+fn modified_ms(path: &Path) -> f64 {
+    fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
+}
+
+/// Every book of every library folder, each once (a folder inside another
+/// one counts once), with the folder it was found in
+pub fn scan_library(settings: &LibrarySettings) -> Vec<FoundBook> {
+    let mut seen = HashSet::new();
+    let mut books = Vec::new();
+    for folder in &settings.folders {
+        for path in scan_folder(Path::new(folder)) {
+            let id = id_of(&path);
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            books.push(FoundBook {
+                file: LibraryFile {
+                    id,
+                    file_name: path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    folder: folder.clone(),
+                    modified_at: modified_ms(&path),
+                },
+                path,
+            });
+        }
+    }
+    books
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use tempfile::TempDir;
+
+    fn write(path: &Path, bytes: &[u8]) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+
+    /// A book kept as a folder, as Apple Books keeps the books added to it
+    fn folder_book(path: &Path) {
+        write(&path.join("mimetype"), b"application/epub+zip");
+        write(&path.join("META-INF/container.xml"), b"<container/>");
+        write(&path.join("OEBPS/content.opf"), b"<package/>");
+    }
+
+    fn names(paths: &[PathBuf], root: &Path) -> Vec<String> {
+        paths
+            .iter()
+            .map(|p| p.strip_prefix(root).unwrap().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn ids_are_the_ones_of_the_electron_release() {
+        // Made by the Electron release: the start of the SHA-256 of
+        // `resolve(path)`, so the places kept by it are found again
+        assert_eq!(
+            id_of(Path::new("/Users/reader/Books/Moby Dick.epub")),
+            "3fbfc531324635dbec7d027a4fd8553e"
+        );
+        assert_eq!(
+            id_of(Path::new("/Users/reader/Books/./a/../Moby Dick.epub")),
+            id_of(Path::new("/Users/reader/Books/Moby Dick.epub"))
+        );
+        assert_eq!(
+            id_of(Path::new("/Users/reader/Books/Été.epub")),
+            "5b4229f1191f05e94117a9ea518c1759"
+        );
+    }
+
+    #[test]
+    fn library_ids_are_32_hex_digits() {
+        assert!(is_library_id(&id_of(Path::new("/a.epub"))));
+        assert!(!is_library_id("../../etc/passwd"));
+        assert!(!is_library_id("4AB4BEC0EF45F7E3F0B3BB04C22A7F3F"));
+        assert!(!is_library_id("4ab4bec0"));
+    }
+
+    #[test]
+    fn scan_finds_books_in_subfolders_but_not_inside_a_book() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        write(&root.join("a.epub"), b"a");
+        write(&root.join("B.EPUB"), b"b");
+        write(&root.join("notes.txt"), b"n");
+        write(&root.join(".hidden.epub"), b"h");
+        write(&root.join("series/c.epub"), b"c");
+        folder_book(&root.join("Apple.epub"));
+        write(&root.join("Apple.epub/inner.epub"), b"i");
+        assert_eq!(
+            names(&scan_folder(root), root),
+            ["Apple.epub", "B.EPUB", "a.epub", "series/c.epub"]
+        );
+    }
+
+    #[test]
+    fn scan_of_a_missing_folder_finds_nothing() {
+        let dir = TempDir::new().unwrap();
+        assert!(scan_folder(&dir.path().join("gone")).is_empty());
+    }
+
+    #[test]
+    fn scan_of_the_library_counts_a_nested_folder_once() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        write(&root.join("a.epub"), b"a");
+        write(&root.join("inner/b.epub"), b"b");
+        let outer = root.to_string_lossy().into_owned();
+        let inner = root.join("inner").to_string_lossy().into_owned();
+        let found = scan_library(&LibrarySettings {
+            folders: vec![outer.clone(), inner],
+            add_to: outer.clone(),
+        });
+        let files: Vec<_> = found
+            .iter()
+            .map(|b| (b.file.file_name.as_str(), b.file.folder.as_str()))
+            .collect();
+        assert_eq!(
+            files,
+            [("a.epub", outer.as_str()), ("b.epub", outer.as_str())]
+        );
+        assert_eq!(found[0].file.id, id_of(&root.join("a.epub")));
+        assert!(found[0].file.modified_at > 0.0);
+    }
+
+    #[test]
+    fn a_folder_book_zips_with_its_mimetype_first_and_stored() {
+        let dir = TempDir::new().unwrap();
+        let book = dir.path().join("Apple.epub");
+        folder_book(&book);
+        let bytes = read_book(&book).unwrap();
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let first = zip.by_index(0).unwrap();
+        assert_eq!(first.name(), "mimetype");
+        assert_eq!(first.compression(), CompressionMethod::Stored);
+        drop(first);
+        let mut opf = String::new();
+        zip.by_name("OEBPS/content.opf")
+            .unwrap()
+            .read_to_string(&mut opf)
+            .unwrap();
+        assert_eq!(opf, "<package/>");
+    }
+
+    #[test]
+    fn the_sample_book_kept_as_a_folder_zips_back_to_a_valid_epub() {
+        // The sample book of the tests, unzipped as Apple Books keeps a book
+        let dir = TempDir::new().unwrap();
+        let book = dir.path().join("Sample.epub");
+        let fixture = fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixture/sample-book.epub"),
+        )
+        .unwrap();
+        let mut source = zip::ZipArchive::new(Cursor::new(fixture)).unwrap();
+        source.extract(&book).unwrap();
+        let bytes = read_book(&book).unwrap();
+        // The first local header holds `mimetype`, stored, with no extra
+        // field, so its content starts at byte 38, as readers expect
+        assert_eq!(&bytes[0..4], b"PK\x03\x04");
+        assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 0);
+        assert_eq!(u16::from_le_bytes([bytes[28], bytes[29]]), 0);
+        assert_eq!(&bytes[30..38], b"mimetype");
+        assert_eq!(&bytes[38..58], b"application/epub+zip");
+        let zipped = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        assert_eq!(zipped.len(), source.len());
+    }
+
+    #[test]
+    fn a_folder_without_container_is_not_a_book() {
+        let dir = TempDir::new().unwrap();
+        write(&dir.path().join("x.epub/mimetype"), b"application/epub+zip");
+        assert!(zip_epub_folder(&dir.path().join("x.epub")).is_err());
+    }
+
+    #[test]
+    fn copy_never_writes_over_a_file() {
+        let dir = TempDir::new().unwrap();
+        let from = dir.path().join("from");
+        let to = dir.path().join("to");
+        write(&from.join("book.epub"), b"new");
+        write(&from.join("notes.txt"), b"n");
+        write(&to.join("book.epub"), b"old");
+        folder_book(&from.join("Apple.epub"));
+        let copied = copy_into(
+            &to,
+            &[
+                from.join("book.epub"),
+                from.join("notes.txt"),
+                from.join("book.epub"),
+                from.join("Apple.epub"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            names(&copied, &to),
+            ["book 2.epub", "book 3.epub", "Apple.epub"]
+        );
+        assert_eq!(fs::read(to.join("book.epub")).unwrap(), b"old");
+        assert_eq!(fs::read(to.join("book 2.epub")).unwrap(), b"new");
+        assert!(to.join("Apple.epub").is_file());
+    }
+
+    #[test]
+    fn dropped_bytes_are_written_by_file_name_only() {
+        let dir = TempDir::new().unwrap();
+        let to = dir.path().join("to");
+        let path = add_bytes(&to, "book.epub", b"one").unwrap();
+        assert_eq!(path, to.join("book.epub"));
+        assert_eq!(
+            add_bytes(&to, "book.epub", b"two").unwrap(),
+            to.join("book 2.epub")
+        );
+        assert!(add_bytes(&to, "../book.epub", b"x").is_err());
+        assert!(add_bytes(&to, "/tmp/book.epub", b"x").is_err());
+        assert!(add_bytes(&to, "notes.txt", b"x").is_err());
+        assert!(add_bytes(&to, "..", b"x").is_err());
+        assert_eq!(fs::read(to.join("book.epub")).unwrap(), b"one");
+    }
+
+    #[test]
+    fn settings_fall_back_to_the_books_folder() {
+        let home = Path::new("/Users/reader");
+        let books = LibrarySettings {
+            folders: vec!["/Users/reader/Books".into()],
+            add_to: "/Users/reader/Books".into(),
+        };
+        assert_eq!(decode_settings(None, home), books);
+        assert_eq!(decode_settings(Some("not json"), home), books);
+        assert_eq!(
+            decode_settings(Some(r#"{"folders":[1],"addTo":""}"#), home),
+            books
+        );
+        assert_eq!(decode_settings(Some(r#"{"folders":[]}"#), home), books);
+    }
+
+    #[test]
+    fn settings_keep_add_to_among_the_folders() {
+        let home = Path::new("/h");
+        assert_eq!(
+            decode_settings(Some(r#"{"folders":["/a","/b"],"addTo":"/b"}"#), home),
+            LibrarySettings {
+                folders: vec!["/a".into(), "/b".into()],
+                add_to: "/b".into()
+            }
+        );
+        assert_eq!(
+            decode_settings(Some(r#"{"folders":["/a"],"addTo":"/gone"}"#), home).add_to,
+            "/a"
+        );
+        assert_eq!(
+            decode_settings(Some(r#"{"folders":[],"addTo":"/gone"}"#), home).add_to,
+            ""
+        );
+    }
+
+    #[test]
+    fn settings_serialize_as_the_window_reads_them() {
+        let settings = LibrarySettings {
+            folders: vec!["/a".into()],
+            add_to: "/a".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&settings).unwrap(),
+            r#"{"folders":["/a"],"addTo":"/a"}"#
+        );
+    }
+
+    #[test]
+    fn folders_are_added_once_and_removed_with_add_to() {
+        let empty = LibrarySettings {
+            folders: vec![],
+            add_to: String::new(),
+        };
+        let one = with_folder(&empty, "/a");
+        assert_eq!(one.add_to, "/a");
+        let two = with_folder(&one, "/b");
+        assert_eq!(two.folders, ["/a", "/b"]);
+        assert_eq!(two.add_to, "/a");
+        assert_eq!(with_folder(&two, "/a"), two);
+        assert_eq!(with_add_to(&two, "/b").add_to, "/b");
+        assert_eq!(with_add_to(&two, "/elsewhere"), two);
+        let left = without_folder(&two, "/a");
+        assert_eq!(left.folders, ["/b"]);
+        assert_eq!(left.add_to, "/b");
+        assert_eq!(without_folder(&left, "/b").add_to, "");
+    }
+}

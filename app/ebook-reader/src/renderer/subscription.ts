@@ -64,7 +64,7 @@ export const subscriptions = (model: Model): Sub<Msg> =>
       ),
     })),
     // Command [ and ] and the side buttons of a mouse, as in a browser:
-    // a window of Electron has no menu or button for them
+    // the window of the app has no menu or button for them
     documentEvents.on('keydown', historyKey),
     documentEvents.on('mouseup', (event) => historyButton(event.button)),
     // Books put in a library folder outside the app show when it comes back
@@ -76,10 +76,16 @@ export const subscriptions = (model: Model): Sub<Msg> =>
     }),
     documentEvents.on('drop', (event): Msg => {
       event.preventDefault()
-      const files = Array.from(event.dataTransfer?.files ?? [])
-      return files.length === 0
+      // The entries are taken now: they are gone once the event is over
+      const entries = Array.from(event.dataTransfer?.items ?? []).flatMap(
+        (item) => {
+          const entry = item.webkitGetAsEntry()
+          return entry === null ? [] : [entry]
+        },
+      )
+      return entries.length === 0
         ? { _tag: 'NoOp' }
-        : { _tag: 'FilesDropped', files }
+        : { _tag: 'EntriesDropped', entries }
     }),
     model.dialog !== null ||
     model.layout.floating.length > 0 ||

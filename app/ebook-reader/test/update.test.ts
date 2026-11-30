@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { Cmd } from 'tea-cup-fp'
 import { describe, expect, it } from 'vitest'
 
 import { type Epub } from '../src/renderer/epub/epub'
@@ -75,6 +76,31 @@ describe('the library', () => {
       seq: refused.scanSeq + 1,
     })
     expect(again.readingTitles).toBe(0)
+  })
+
+  it('shows the books a drop added and names the ones that failed', () => {
+    const [asked, cmd] = update(
+      { _tag: 'DropRead', files: [], failed: [] },
+      modelWith(),
+    )
+    // Its answer is the one taken next
+    expect(asked.scanSeq).toBe(1)
+    expect(cmd).not.toEqual(Cmd.none())
+    const added = step(asked, {
+      _tag: 'DropAdded',
+      state: state(['a']),
+      failed: ['Broken.epub', 'full.epub'],
+      seq: 1,
+    })
+    expect(added.library?.files.map((file) => file.id)).toEqual(['a'])
+    expect(added.notice).toBe('Broken.epub, full.epub could not be added')
+    const quiet = step(asked, {
+      _tag: 'DropAdded',
+      state: state([]),
+      failed: [],
+      seq: 1,
+    })
+    expect(quiet.notice).toBeNull()
   })
 
   it('forgets the place reached in a book moved to the Trash', () => {

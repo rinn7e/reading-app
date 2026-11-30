@@ -8,7 +8,7 @@
 @source '../../../../../package/reader-ui/src';
 
 /* `pseudoelements`: style the bar with `::-webkit-scrollbar` only, so
-   Chromium does not draw its full-size bar */
+   the webview (WebKit, or Chromium) does not draw its full-size bar */
 @plugin 'tailwind-scrollbar' {
   nocompatible: true;
   preferredstrategy: pseudoelements;

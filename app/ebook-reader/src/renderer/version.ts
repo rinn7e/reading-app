@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-// Which release runs, stamped on the build by `electron.vite.config.ts`,
+// Which release runs, stamped on the build by `vite.config.ts`,
 // shown in the About tab of the settings
 
 export const APP_VERSION: string = __APP_VERSION__

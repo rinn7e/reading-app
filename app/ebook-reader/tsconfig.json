@@ -6,7 +6,8 @@
   "include": [
     "src/**/*",
     "test/**/*",
-    "electron.vite.config.ts",
+    "script/**/*",
+    "vite.config.ts",
     "vitest.config.ts"
   ]
 }

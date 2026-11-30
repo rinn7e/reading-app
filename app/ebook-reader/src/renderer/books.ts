@@ -1,0 +1,59 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { invoke } from '@tauri-apps/api/core'
+
+import { type BooksApi, type LibraryState } from '../shared/api'
+
+// `BooksApi` on the commands of the app (`src-tauri/src/lib.rs`), each
+// allowed to the window in `src-tauri/capabilities/default.json`
+
+const library = (command: string, args?: Record<string, unknown>) =>
+  invoke<LibraryState>(command, args)
+
+const isEpub = (file: File) => /.\.epub$/i.test(file.name)
+
+// A book dropped on the window (read by `readDropped`, a book kept as a
+// folder zipped into one file) is sent as its bytes and the name of its
+// file: the window never names a path. Other files are left out, as the
+// + leaves them out, and so is a file that cannot be read or reads as empty;
+// a book that cannot be written rejects (`addDropped` adds a drop one by
+// one, so that one does not stop the others)
+const addFiles = async (files: File[]): Promise<LibraryState> => {
+  // Each book written answers the library; with none, it is scanned once
+  let state: LibraryState | null = null
+  for (const file of files.filter(isEpub)) {
+    const bytes = await file.arrayBuffer().catch(() => null)
+    if (bytes !== null && bytes.byteLength > 0) {
+      state = await invoke<LibraryState>(
+        'add_book_file',
+        new Uint8Array(bytes),
+        { headers: { 'x-file-name': encodeURIComponent(file.name) } },
+      )
+    }
+  }
+  return state ?? library('library')
+}
+
+export const books: BooksApi = {
+  library: () => library('library'),
+  add: (from) => library('add_books', { from: from ?? null }),
+  addFiles,
+  addFolder: (from) => library('add_folder', { from: from ?? null }),
+  removeFolder: (folder) => library('remove_folder', { folder }),
+  setAddTo: (folder) => library('set_add_to', { folder }),
+  read: async (id) =>
+    new Uint8Array(await invoke<ArrayBuffer>('read_book', { id })),
+  trash: (id) => library('trash_book', { id }),
+  // Only web links, which the window hands to the browser
+  // (`on_new_window` in `src-tauri/src/lib.rs`): the window must not open
+  // files or other schemes
+  openUrl: (url) => {
+    if (!/^https?:\/\//.test(url)) {
+      return Promise.reject(new Error(`not a web link: ${url}`))
+    }
+    window.open(url, '_blank', 'noopener')
+    return Promise.resolve()
+  },
+}
