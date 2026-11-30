@@ -2,11 +2,12 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { floatingSidesOf, layoutWith } from 'reader-ui/layout/layout'
 import { describe, expect, it } from 'vitest'
 
+import { LAYOUT } from '../src/app'
 import { type ParsedItem } from '../src/common/feed/parse'
 import { type Article, type Feed, articleIdOf } from '../src/common/type/feed'
-import { floatingSidesOf, layoutWith } from '../src/layout/layout'
 import { type SyncStatus, isSyncing } from '../src/sync/sync'
 import { ADD_FEED_DIALOG, type Model, type Msg } from '../src/type'
 import {
@@ -57,7 +58,7 @@ const article = (feedUrl: string, n: number, read = false): Article => ({
 })
 
 const ready: Model = {
-  ...modelWith(layoutWith(null)),
+  ...modelWith(layoutWith(null, LAYOUT)),
   load: {
     _tag: 'Ready',
     library: {
@@ -83,7 +84,7 @@ const step = (model: Model, msg: Msg) => update(msg, model)[0]
 describe('reading the library kept on this device', () => {
   it('holds it once read, and reads the stale feeds again', () => {
     const loading: Model = {
-      ...modelWith(layoutWith(null)),
+      ...modelWith(layoutWith(null, LAYOUT)),
       // A place of the URL that is not kept here
       selection: { _tag: 'Feed', url: 'https://gone.example/feed' },
       selectedArticle: { id: 'gone', copied: false },
@@ -282,7 +283,7 @@ describe('following feeds', () => {
   })
 
   it('changes nothing of the library before it is read', () => {
-    const loading = modelWith(layoutWith(null))
+    const loading = modelWith(layoutWith(null, LAYOUT))
     expect(
       addingOf(
         step(

@@ -1,0 +1,46 @@
+{
+  "name": "reader-ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The reader the apps share: panels, reading settings, theme, profile and settings, with its storage migration.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./style": "./src/style.ts",
+    "./store": "./src/store.ts",
+    "./reader.css": "./src/reader.css",
+    "./html/sanitize": "./src/html/sanitize.ts",
+    "./html/sentences": "./src/html/sentences.ts",
+    "./html/text": "./src/html/text.ts",
+    "./article-content": "./src/article-content.tsx",
+    "./theme/theme": "./src/theme/theme.ts",
+    "./reading/reading": "./src/reading/reading.ts",
+    "./profile/profile": "./src/profile/profile.ts",
+    "./profile/view": "./src/profile/view.tsx",
+    "./layout/layout": "./src/layout/layout.ts",
+    "./layout/view": "./src/layout/view.tsx",
+    "./settings/view": "./src/settings/view.tsx",
+    "./storage/schema": "./src/storage/schema.ts",
+    "./storage/boot-screen": "./src/storage/boot-screen.tsx"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tabler/icons-react": "^3.35.0",
+    "clsx": "^2.1.1",
+    "dompurify": "^3.5.0",
+    "fp-ts": "^2.16.0",
+    "io-ts": "^2.2.21",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tea-cup-fp": "1.1.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "jsdom": "^26.0.0"
+  }
+}

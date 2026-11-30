@@ -15,8 +15,10 @@ import {
   decodeReading,
   readingUpdate,
 } from '../src/reading/reading'
+import { memoryStore } from '../src/store'
 
-const step = (model: Reading, msg: ReadingMsg) => readingUpdate(msg, model)[0]
+const step = (model: Reading, msg: ReadingMsg) =>
+  readingUpdate(msg, model, memoryStore())[0]
 
 describe('the settings of the reader', () => {
   it('make the text bigger and smaller by steps, within limits', () => {

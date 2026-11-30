@@ -2,10 +2,11 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { layoutWith } from 'reader-ui/layout/layout'
 import { describe, expect, it } from 'vitest'
 
+import { LAYOUT } from '../src/app'
 import { type Feed } from '../src/common/type/feed'
-import { layoutWith } from '../src/layout/layout'
 import { type Model } from '../src/type'
 import { modelWith, showPlace, update } from '../src/update'
 import { decodeAppUrl, encodeAppUrl, urlWriteOf } from '../src/url'
@@ -22,7 +23,7 @@ const feed: Feed = {
 }
 
 const ready: Model = {
-  ...modelWith(layoutWith(null)),
+  ...modelWith(layoutWith(null, LAYOUT)),
   load: {
     _tag: 'Ready',
     library: {

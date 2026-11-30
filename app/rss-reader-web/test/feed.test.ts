@@ -292,4 +292,10 @@ describe('OPML', () => {
     ]
     expect(parseOpml(toOpml(feeds))).toEqual(feeds)
   })
+
+  it('titles the export with the name of the profile', () => {
+    expect(toOpml([], 'Work & play feeds')).toContain(
+      '<title>Work &amp; play feeds</title>',
+    )
+  })
 })

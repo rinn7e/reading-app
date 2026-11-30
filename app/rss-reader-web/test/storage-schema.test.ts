@@ -2,11 +2,13 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { decodeLayout } from 'reader-ui/layout/layout'
+import { decodeProfile } from 'reader-ui/profile/profile'
+import { decodeReading } from 'reader-ui/reading/reading'
+import { decodeTheme } from 'reader-ui/theme/theme'
 import { describe, expect, it } from 'vitest'
 
-import { decodeLayout } from '../src/layout/layout'
-import { decodeProfile } from '../src/profile/profile'
-import { decodeReading } from '../src/reading/reading'
+import { LAYOUT } from '../src/app'
 import {
   CURRENT_SCHEMA_VERSION,
   MIGRATION_STEPS,
@@ -21,7 +23,6 @@ import {
   writeStored,
 } from '../src/storage/schema'
 import { decodeSync } from '../src/sync/sync'
-import { decodeTheme } from '../src/theme/theme'
 import format1 from './fixture/storage-format-1.json'
 import format2 from './fixture/storage-format-2.json'
 
@@ -216,9 +217,9 @@ describe('the stored data of format 1', () => {
       scheme: 'dark',
       fontSize: 16,
     })
-    expect(decodeLayout(storage.getItem('rss-reader:layout:v1'))?.locked).toBe(
-      true,
-    )
+    expect(
+      decodeLayout(storage.getItem('rss-reader:layout:v1'), LAYOUT)?.locked,
+    ).toBe(true)
     expect(
       decodeReading(storage.getItem('rss-reader:reading:v1')),
     ).toMatchObject({ font: 'serif', width: 'wide', fontSize: 16 })

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { sanitizeHtml } from '../src/common/html/sanitize'
+import { sanitizeHtml } from '../src/html/sanitize'
 
 const BASE = 'https://blog.example/posts/1'
 

@@ -2,8 +2,39 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { sanitizeHtml } from 'reader-ui/html/sanitize'
+import { htmlToParagraphs } from 'reader-ui/html/text'
+import {
+  type LayoutModel,
+  type LayoutMsg,
+  floatingSidesOf,
+  initLayout,
+  isFocused,
+  layoutUpdate,
+} from 'reader-ui/layout/layout'
+import {
+  DEFAULT_PROFILE,
+  type ProfileModel,
+  displayName,
+  fileNameOf,
+  loadProfile,
+  profileUpdate,
+} from 'reader-ui/profile/profile'
+import {
+  DEFAULT_READING,
+  type Reading,
+  initReading,
+  readingUpdate,
+} from 'reader-ui/reading/reading'
+import {
+  DEFAULT_THEME,
+  type ThemeModel,
+  loadTheme,
+  themeUpdate,
+} from 'reader-ui/theme/theme'
 import { Cmd, Task, Time } from 'tea-cup-fp'
 
+import { APP_NAME, LAYOUT, type NormalPanel, PROFILE_ENV, STORE } from './app'
 import {
   type LoadedFeed,
   defaultDeps,
@@ -12,8 +43,6 @@ import {
 } from './common/feed/fetch'
 import { parseOpml, toOpml } from './common/feed/opml'
 import { type ParsedItem } from './common/feed/parse'
-import { sanitizeHtml } from './common/html/sanitize'
-import { htmlToParagraphs } from './common/html/text'
 import {
   type Article,
   type Feed,
@@ -21,28 +50,6 @@ import {
   articleIdOf,
   articleTime,
 } from './common/type/feed'
-import {
-  type LayoutModel,
-  type LayoutMsg,
-  floatingSidesOf,
-  initLayout,
-  isFocused,
-  layoutUpdate,
-} from './layout/layout'
-import {
-  DEFAULT_PROFILE,
-  type ProfileModel,
-  displayName,
-  exportFileName,
-  loadProfile,
-  profileUpdate,
-} from './profile/profile'
-import {
-  DEFAULT_READING,
-  type Reading,
-  initReading,
-  readingUpdate,
-} from './reading/reading'
 import { loadAll, removeFeed, saveChanges } from './storage/db'
 import { pullSnapshot, pushSnapshot } from './sync/remote'
 import {
@@ -64,12 +71,6 @@ import {
   lastSyncedAt,
   syncUpdate,
 } from './sync/sync'
-import {
-  DEFAULT_THEME,
-  type ThemeModel,
-  loadTheme,
-  themeUpdate,
-} from './theme/theme'
 import {
   ADD_FEED_DIALOG,
   type AddFeedDialog,
@@ -105,7 +106,7 @@ export const SYNC_EVERY_MS = 5 * 60 * 1000
 export const SYNC_FRESH_MS = 60 * 1000
 
 export const modelWith = (
-  layout: LayoutModel,
+  layout: LayoutModel<NormalPanel>,
   reading: Reading = DEFAULT_READING,
   sync: SyncModel = {
     _tag: 'Off',
@@ -134,11 +135,11 @@ export const modelWith = (
 
 export const init = (): [Model, Cmd<Msg>] => [
   modelWith(
-    initLayout(),
-    initReading(),
+    initLayout(LAYOUT, STORE),
+    initReading(STORE),
     initSync(),
-    loadTheme(),
-    loadProfile(),
+    loadTheme(STORE),
+    loadProfile(PROFILE_ENV),
   ),
   loadCmd(),
 ]
@@ -225,9 +226,9 @@ const urlCmd = (write: UrlWrite): Cmd<Msg> =>
   )
 
 // A step of the layout, from the page itself
-const layoutStep = (model: Model, msg: LayoutMsg): Model => ({
+const layoutStep = (model: Model, msg: LayoutMsg<NormalPanel>): Model => ({
   ...model,
-  layout: layoutUpdate(msg, model.layout)[0],
+  layout: layoutUpdate(msg, model.layout, LAYOUT, STORE)[0],
 })
 
 // --- Reading the model
@@ -784,28 +785,28 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         ]
       })
     case 'Layout': {
-      const [layout, cmd] = layoutUpdate(msg.msg, model.layout)
+      const [layout, cmd] = layoutUpdate(msg.msg, model.layout, LAYOUT, STORE)
       return [
         { ...model, layout },
         cmd.map((layoutMsg): Msg => ({ _tag: 'Layout', msg: layoutMsg })),
       ]
     }
     case 'Reading': {
-      const [reading, cmd] = readingUpdate(msg.msg, model.reading)
+      const [reading, cmd] = readingUpdate(msg.msg, model.reading, STORE)
       return [
         { ...model, reading },
         cmd.map((readingMsg): Msg => ({ _tag: 'Reading', msg: readingMsg })),
       ]
     }
     case 'Theme': {
-      const [theme, cmd] = themeUpdate(msg.msg, model.theme)
+      const [theme, cmd] = themeUpdate(msg.msg, model.theme, STORE)
       return [
         { ...model, theme },
         cmd.map((themeMsg): Msg => ({ _tag: 'Theme', msg: themeMsg })),
       ]
     }
     case 'Profile': {
-      const [profile, cmd] = profileUpdate(msg.msg, model.profile)
+      const [profile, cmd] = profileUpdate(msg.msg, model.profile, PROFILE_ENV)
       const next: [Model, Cmd<Msg>] = [
         { ...model, profile },
         cmd.map((profileMsg): Msg => ({ _tag: 'Profile', msg: profileMsg })),
@@ -1313,14 +1314,14 @@ const exportCmd = (feeds: Feed[], profile: ProfileModel): Cmd<Msg> =>
         [
           toOpml(
             feeds.map(({ url, title }) => ({ url, title })),
-            `${displayName(profile)} feeds`,
+            `${displayName(profile, APP_NAME)} feeds`,
           ),
         ],
         { type: 'text/x-opml' },
       )
       const link = document.createElement('a')
       link.href = URL.createObjectURL(blob)
-      link.download = exportFileName(profile)
+      link.download = fileNameOf(profile, APP_NAME, 'feeds.opml')
       link.click()
       URL.revokeObjectURL(link.href)
     }),

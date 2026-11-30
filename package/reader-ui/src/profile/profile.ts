@@ -6,7 +6,7 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
-import { writeStored } from '../storage/schema'
+import { type Store } from '../store'
 
 // Who this reader is: a name and a picture, made at random the first time,
 // so that someone with more than one reader (one for work, one for
@@ -26,12 +26,17 @@ export interface ProfileModel {
   changedAt: number
 }
 
-// The name when none is typed
-export const FALLBACK_NAME = 'RSS Reader'
 export const NAME_MAX_LENGTH = 40
 
+// What the profile needs from the app: where it keeps itself, and the name
+// of the app, shown when no name is typed and in the title of the page
+export interface ProfileEnv {
+  store: Store
+  appName: string
+}
+
 export const DEFAULT_PROFILE: ProfileModel = {
-  name: FALLBACK_NAME,
+  name: '',
   seed: 1,
   introduced: false,
   changedAt: 0,
@@ -43,7 +48,7 @@ const StoredProfileCodec = t.intersection([
   t.type({ name: t.string, seed: t.number }),
   t.partial({ introduced: t.boolean, changedAt: t.number }),
 ])
-const STORAGE_KEY = 'rss-reader:profile:v1'
+const STORAGE_KEY = 'profile:v1'
 
 // --- Random names and pictures
 
@@ -156,22 +161,30 @@ export const pictureOf = (seed: number): Picture => {
 
 // --- The name, where it is used
 
-export const displayName = (profile: ProfileModel): string =>
-  profile.name.trim() === '' ? FALLBACK_NAME : profile.name.trim()
+// The name, or the name of the app when none is typed
+export const displayName = (profile: ProfileModel, appName: string): string =>
+  profile.name.trim() === '' ? appName : profile.name.trim()
 
 // The title of the page: the name first, so tabs of several readers differ
-export const pageTitle = (profile: ProfileModel): string =>
+export const pageTitle = (profile: ProfileModel, appName: string): string =>
   profile.name.trim() === ''
-    ? FALLBACK_NAME
-    : `${displayName(profile)} - RSS Reader`
+    ? appName
+    : `${displayName(profile, appName)} - ${appName}`
 
-// The name of an exported file: `quiet-owl-feeds.opml`
-export const exportFileName = (profile: ProfileModel): string => {
-  const slug = displayName(profile)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-  return `${slug === '' ? 'rss-reader' : slug}-feeds.opml`
+// The name of a file made for this profile: `quiet-owl-feeds.opml` for the
+// suffix `feeds.opml`
+export const fileNameOf = (
+  profile: ProfileModel,
+  appName: string,
+  suffix: string,
+): string => {
+  const slugOf = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+  const slug = slugOf(displayName(profile, appName))
+  return `${slug === '' ? slugOf(appName) : slug}-${suffix}`
 }
 
 // --- Kept on this device
@@ -195,20 +208,20 @@ export const decodeProfile = (raw: string | null): ProfileModel | null => {
   }
 }
 
-const saveProfile = (model: ProfileModel): void => {
-  writeStored(STORAGE_KEY, model)
-  document.title = pageTitle(model)
+const saveProfile = (env: ProfileEnv, model: ProfileModel): void => {
+  env.store.write(STORAGE_KEY, model)
+  document.title = pageTitle(model, env.appName)
 }
 
 // The kept profile, or a new random one, kept at once so it stays the same
 // on the next visit
-export const loadProfile = (): ProfileModel => {
-  const kept = decodeProfile(localStorage.getItem(STORAGE_KEY))
+export const loadProfile = (env: ProfileEnv): ProfileModel => {
+  const kept = decodeProfile(env.store.read(STORAGE_KEY))
   if (kept !== null) {
     return kept
   }
   const made = randomProfile()
-  saveProfile(made)
+  saveProfile(env, made)
   return made
 }
 
@@ -224,9 +237,9 @@ export type ProfileMsg =
   | { _tag: 'Synced'; name: string; seed: number; changedAt: number }
   | { _tag: 'Saved' }
 
-const saveCmd = (model: ProfileModel): Cmd<ProfileMsg> =>
+const saveCmd = (env: ProfileEnv, model: ProfileModel): Cmd<ProfileMsg> =>
   Task.attempt(
-    Task.fromLambda(() => saveProfile(model)),
+    Task.fromLambda(() => saveProfile(env, model)),
     (): ProfileMsg => ({ _tag: 'Saved' }),
   )
 
@@ -252,6 +265,7 @@ const randomCmd = (msg: () => ProfileMsg): Cmd<ProfileMsg> =>
 export const profileUpdate = (
   msg: ProfileMsg,
   model: ProfileModel,
+  env: ProfileEnv,
 ): [ProfileModel, Cmd<ProfileMsg>] => {
   switch (msg._tag) {
     case 'SetName':
@@ -268,13 +282,13 @@ export const profileUpdate = (
         return [model, Cmd.none()]
       }
       const next = { ...model, introduced: true }
-      return [next, saveCmd(next)]
+      return [next, saveCmd(env, next)]
     }
     case 'SetSeed':
       return [{ ...model, seed: msg.seed }, stampCmd()]
     case 'Stamped': {
       const next = { ...model, changedAt: msg.at }
-      return [next, saveCmd(next)]
+      return [next, saveCmd(env, next)]
     }
     case 'Synced': {
       if (
@@ -290,7 +304,7 @@ export const profileUpdate = (
         seed: msg.seed,
         changedAt: msg.changedAt,
       }
-      return [next, saveCmd(next)]
+      return [next, saveCmd(env, next)]
     }
     case 'Saved':
       return [model, Cmd.none()]

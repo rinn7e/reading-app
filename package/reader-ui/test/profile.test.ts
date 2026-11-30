@@ -4,17 +4,20 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { toOpml } from '../src/common/feed/opml'
 import {
   NAME_MAX_LENGTH,
   PICTURE_SIZE,
   decodeProfile,
-  exportFileName,
+  fileNameOf,
   pageTitle,
   pictureOf,
   profileUpdate,
   randomName,
 } from '../src/profile/profile'
+import { memoryStore } from '../src/store'
+
+const APP = 'RSS Reader'
+const ENV = { store: memoryStore(), appName: APP }
 
 describe('the picture of a profile', () => {
   it('is the same for the same seed', () => {
@@ -42,28 +45,23 @@ describe('the name of a profile', () => {
 
   it('names the page and the exported file', () => {
     const work = { name: 'Work News', seed: 1, introduced: true, changedAt: 0 }
-    expect(pageTitle(work)).toBe('Work News - RSS Reader')
-    expect(exportFileName(work)).toBe('work-news-feeds.opml')
+    expect(pageTitle(work, APP)).toBe('Work News - RSS Reader')
+    expect(fileNameOf(work, APP, 'feeds.opml')).toBe('work-news-feeds.opml')
   })
 
   it('falls back to the name of the app when empty', () => {
     const empty = { name: '  ', seed: 1, introduced: true, changedAt: 0 }
-    expect(pageTitle(empty)).toBe('RSS Reader')
-    expect(exportFileName(empty)).toBe('rss-reader-feeds.opml')
+    expect(pageTitle(empty, APP)).toBe('RSS Reader')
+    expect(fileNameOf(empty, APP, 'feeds.opml')).toBe('rss-reader-feeds.opml')
   })
 
   it('is cut to its longest length', () => {
     const [next] = profileUpdate(
       { _tag: 'SetName', name: 'x'.repeat(NAME_MAX_LENGTH + 10) },
       { name: '', seed: 1, introduced: true, changedAt: 0 },
+      ENV,
     )
     expect(next.name).toHaveLength(NAME_MAX_LENGTH)
-  })
-
-  it('titles the exported OPML file', () => {
-    expect(toOpml([], 'Work & play feeds')).toContain(
-      '<title>Work &amp; play feeds</title>',
-    )
   })
 })
 
@@ -90,9 +88,9 @@ describe('the kept profile', () => {
       introduced: false,
       changedAt: 0,
     }
-    const [opened] = profileUpdate({ _tag: 'SettingsOpened' }, fresh)
+    const [opened] = profileUpdate({ _tag: 'SettingsOpened' }, fresh, ENV)
     expect(opened.introduced).toBe(true)
-    const [again] = profileUpdate({ _tag: 'SettingsOpened' }, opened)
+    const [again] = profileUpdate({ _tag: 'SettingsOpened' }, opened, ENV)
     expect(again).toBe(opened)
   })
 
@@ -107,9 +105,9 @@ describe('a choice of the name or the picture', () => {
   const fresh = { name: 'Quiet Owl', seed: 3, introduced: true, changedAt: 0 }
 
   it('is stamped with its time, so the later choice wins on sync', () => {
-    const [named] = profileUpdate({ _tag: 'SetName', name: 'Work' }, fresh)
+    const [named] = profileUpdate({ _tag: 'SetName', name: 'Work' }, fresh, ENV)
     expect(named.name).toBe('Work')
-    const [stamped] = profileUpdate({ _tag: 'Stamped', at: 42 }, named)
+    const [stamped] = profileUpdate({ _tag: 'Stamped', at: 42 }, named, ENV)
     expect(stamped.changedAt).toBe(42)
   })
 
@@ -117,6 +115,7 @@ describe('a choice of the name or the picture', () => {
     const [synced] = profileUpdate(
       { _tag: 'Synced', name: 'Work', seed: 9, changedAt: 50 },
       fresh,
+      ENV,
     )
     expect(synced).toEqual({
       name: 'Work',
@@ -128,6 +127,7 @@ describe('a choice of the name or the picture', () => {
     const [again] = profileUpdate(
       { _tag: 'Synced', name: 'Work', seed: 9, changedAt: 50 },
       synced,
+      ENV,
     )
     expect(again).toBe(synced)
   })

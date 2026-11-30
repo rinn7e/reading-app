@@ -6,7 +6,7 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
-import { writeStored } from '../storage/schema'
+import { type Store } from '../store'
 
 // The color theme of the whole page, like a color theme of an editor: it
 // changes colors only. Each theme is a preset with a light and a dark
@@ -164,7 +164,7 @@ const StoredThemeCodec = t.intersection([
 // A size within the limits, in whole pixels
 export const clampFontSize = (size: number): number =>
   Math.min(FONT_SIZE_PX.max, Math.max(FONT_SIZE_PX.min, Math.round(size)))
-const STORAGE_KEY = 'rss-reader:theme:v1'
+const STORAGE_KEY = 'theme:v1'
 
 export const decodeTheme = (raw: string | null): ThemeModel => {
   if (raw === null) {
@@ -186,8 +186,8 @@ export const decodeTheme = (raw: string | null): ThemeModel => {
   }
 }
 
-export const loadTheme = (): ThemeModel =>
-  decodeTheme(localStorage.getItem(STORAGE_KEY))
+export const loadTheme = (store: Store): ThemeModel =>
+  decodeTheme(store.read(STORAGE_KEY))
 
 const systemIsDark = () =>
   window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -220,11 +220,11 @@ export const injectTheme = (model: ThemeModel): void => {
 // In auto, the page follows the system when it turns light or dark. The
 // listener reads the kept choice, so it lives outside the program, set up
 // once on boot
-export const followSystemScheme = (): void => {
+export const followSystemScheme = (store: Store): void => {
   window
     .matchMedia('(prefers-color-scheme: dark)')
     .addEventListener('change', () => {
-      const model = loadTheme()
+      const model = loadTheme(store)
       if (model.scheme === 'auto') {
         injectTheme(model)
       }
@@ -240,10 +240,10 @@ export type ThemeMsg =
   | { _tag: 'Applied' }
 
 // Keeps the choice, then writes it into the page
-const applyCmd = (model: ThemeModel): Cmd<ThemeMsg> =>
+const applyCmd = (store: Store, model: ThemeModel): Cmd<ThemeMsg> =>
   Task.attempt(
     Task.fromLambda(() => {
-      writeStored(STORAGE_KEY, model)
+      store.write(STORAGE_KEY, model)
       injectTheme(model)
     }),
     (): ThemeMsg => ({ _tag: 'Applied' }),
@@ -252,22 +252,23 @@ const applyCmd = (model: ThemeModel): Cmd<ThemeMsg> =>
 export const themeUpdate = (
   msg: ThemeMsg,
   model: ThemeModel,
+  store: Store,
 ): [ThemeModel, Cmd<ThemeMsg>] => {
   switch (msg._tag) {
     case 'SetTheme': {
       const next = { ...model, theme: msg.theme }
-      return [next, applyCmd(next)]
+      return [next, applyCmd(store, next)]
     }
     case 'SetScheme': {
       const next = { ...model, scheme: msg.scheme }
-      return [next, applyCmd(next)]
+      return [next, applyCmd(store, next)]
     }
     case 'SetFontSize': {
       const next = { ...model, fontSize: clampFontSize(msg.size) }
-      return [next, applyCmd(next)]
+      return [next, applyCmd(store, next)]
     }
     case 'Reset':
-      return [DEFAULT_THEME, applyCmd(DEFAULT_THEME)]
+      return [DEFAULT_THEME, applyCmd(store, DEFAULT_THEME)]
     case 'Applied':
       return [model, Cmd.none()]
   }

@@ -3,13 +3,18 @@
  * SPDX-License-Identifier: MIT
  */
 import { createRoot } from 'react-dom/client'
+import { loadProfile, pageTitle } from 'reader-ui/profile/profile'
+import { bootScreenView } from 'reader-ui/storage/boot-screen'
+import {
+  followSystemScheme,
+  injectTheme,
+  loadTheme,
+} from 'reader-ui/theme/theme'
 
+import { APP_NAME, PROFILE_ENV, STORE } from './app'
 import './asset/index.css'
-import { loadProfile, pageTitle } from './profile/profile'
 import { AppProgram } from './program'
-import { bootScreenView } from './storage/boot-screen'
-import { prepareStorage } from './storage/schema'
-import { followSystemScheme, injectTheme, loadTheme } from './theme/theme'
+import { prepareStorage, storedAsJson } from './storage/schema'
 
 // The stored data first: brought to the format of this build, before
 // anything reads it (`doc/storage-migration.md`)
@@ -17,17 +22,23 @@ const check = prepareStorage(localStorage)
 
 // The theme next, so the page never shows another one (reading it writes
 // nothing, so it is safe whatever the format)
-injectTheme(loadTheme())
-followSystemScheme()
+injectTheme(loadTheme(STORE))
+followSystemScheme(STORE)
 
 const container = document.getElementById('root')
 if (container) {
   const root = createRoot(container)
   if (check._tag === 'Newer' || check._tag === 'Failed') {
-    root.render(bootScreenView(check))
+    root.render(
+      bootScreenView(check, {
+        storedJson: () => storedAsJson(localStorage),
+        fileName: 'rss-reader-settings.json',
+        reportUrl: 'https://github.com/rinn7e/reading-app/issues/new',
+      }),
+    )
   } else {
     // The name of this reader in the title of the page
-    document.title = pageTitle(loadProfile())
+    document.title = pageTitle(loadProfile(PROFILE_ENV), APP_NAME)
     root.render(<AppProgram />)
   }
 }

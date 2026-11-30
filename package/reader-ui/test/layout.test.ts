@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  DEFAULT_WIDTHS,
+  type LayoutConfig,
   type LayoutModel,
   type LayoutMsg,
   MAX_WIDTH,
@@ -20,14 +20,28 @@ import {
   shownPanels,
   sideOf,
 } from '../src/layout/layout'
+import { memoryStore } from '../src/store'
 
-const base = layoutWith(null)
-const step = (model: LayoutModel, msg: LayoutMsg) => layoutUpdate(msg, model)[0]
+// The panels of the RSS reader, the first app of the layout
+type Panel = 'feeds' | 'articles' | 'content'
+const CONFIG: LayoutConfig<Panel> = {
+  panels: ['feeds', 'articles', 'content'],
+  content: 'content',
+  defaultOrder: ['feeds', 'articles', 'content'],
+  defaultWidths: { feeds: 16, articles: 26, content: 40 },
+  growing: ['content', 'articles', 'feeds'],
+  storageKey: 'layout:v1',
+}
+const DEFAULT_WIDTHS = CONFIG.defaultWidths
+
+const base = layoutWith(null, CONFIG)
+const step = (model: LayoutModel<Panel>, msg: LayoutMsg<Panel>) =>
+  layoutUpdate(msg, model, CONFIG, memoryStore())[0]
 
 describe('the normal panels', () => {
   it('start as feeds, articles and content, the content taking the room', () => {
     expect(base.order).toEqual(['feeds', 'articles', 'content'])
-    expect(growingPanel(base)).toBe('content')
+    expect(growingPanel(base, CONFIG)).toBe('content')
   })
 
   it('hide and show, keeping the last one shown', () => {
@@ -42,7 +56,7 @@ describe('the normal panels', () => {
     )
     // Without the content, the articles take the room
     const noContent = step(base, { _tag: 'TogglePanel', panel: 'content' })
-    expect(growingPanel(noContent)).toBe('articles')
+    expect(growingPanel(noContent, CONFIG)).toBe('articles')
   })
 
   it('move by dragging one icon onto another, or one place at a time', () => {
@@ -113,6 +127,7 @@ describe('the normal panels', () => {
           hidden: ['feeds'],
           widths: { feeds: 20, articles: 30, content: 40 },
         }),
+        CONFIG,
       ),
     ).toEqual({
       order: ['content', 'feeds', 'articles'],
@@ -120,7 +135,7 @@ describe('the normal panels', () => {
       widths: { feeds: 20, articles: 30, content: 40 },
     })
     expect(
-      decodeLayout(JSON.stringify({ order: ['feeds'], hidden: [] })),
+      decodeLayout(JSON.stringify({ order: ['feeds'], hidden: [] }), CONFIG),
     ).toBeNull()
     expect(
       decodeLayout(
@@ -128,9 +143,10 @@ describe('the normal panels', () => {
           order: ['feeds', 'articles', 'content'],
           hidden: ['feeds', 'articles', 'content'],
         }),
+        CONFIG,
       ),
     ).toBeNull()
-    expect(decodeLayout('not json')).toBeNull()
+    expect(decodeLayout('not json', CONFIG)).toBeNull()
   })
 })
 
@@ -168,9 +184,10 @@ describe('the lock', () => {
     expect(
       decodeLayout(
         JSON.stringify({ order: base.order, hidden: [], locked: true }),
+        CONFIG,
       )?.locked,
     ).toBe(true)
-    expect(layoutWith(null).locked).toBe(false)
+    expect(layoutWith(null, CONFIG).locked).toBe(false)
   })
 })
 
@@ -179,7 +196,7 @@ describe('focus', () => {
     const focused = step(base, { _tag: 'ToggleFocus' })
     expect(isFocused(focused)).toBe(true)
     expect(floatingSidesOf(focused)).toEqual([])
-    expect(sideOf(focused, 'feeds')).toBe('left')
+    expect(sideOf(focused, CONFIG, 'feeds')).toBe('left')
     const feeds = step(focused, { _tag: 'TogglePanel', panel: 'feeds' })
     expect(floatingSidesOf(feeds)).toEqual(['feeds'])
     // The articles float from the same side, in place of the feeds

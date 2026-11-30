@@ -4,7 +4,7 @@
  */
 import { IconDownload, IconRefresh } from '@tabler/icons-react'
 
-import { type SchemaCheck, storedAsJson } from './schema'
+import { type SchemaCheck } from './schema'
 
 // What the page shows instead of the reader when the stored data cannot be
 // used: saved by a newer release, or a migration that failed. Nothing is
@@ -13,12 +13,20 @@ import { type SchemaCheck, storedAsJson } from './schema'
 const BUTTON =
   'border-theme-line hover:bg-theme-hover flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-sm'
 
-const downloadStored = () => {
+// What the app gives the screen: its stored settings as a file to keep, the
+// name of that file, and where to report a problem
+export interface BootScreenEnv {
+  storedJson: () => string
+  fileName: string
+  reportUrl: string
+}
+
+const downloadStored = (env: BootScreenEnv) => {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(
-    new Blob([storedAsJson(localStorage)], { type: 'application/json' }),
+    new Blob([env.storedJson()], { type: 'application/json' }),
   )
-  link.download = 'rss-reader-settings.json'
+  link.download = env.fileName
   link.click()
   URL.revokeObjectURL(link.href)
 }
@@ -40,6 +48,7 @@ const screenView = ({
 
 export const bootScreenView = (
   check: Extract<SchemaCheck, { _tag: 'Newer' | 'Failed' }>,
+  env: BootScreenEnv,
 ) =>
   check._tag === 'Newer'
     ? screenView({
@@ -73,12 +82,16 @@ export const bootScreenView = (
             </p>
             <p className='text-theme-danger text-xs'>{check.error}</p>
             <div className='flex gap-2'>
-              <button type='button' onClick={downloadStored} className={BUTTON}>
+              <button
+                type='button'
+                onClick={() => downloadStored(env)}
+                className={BUTTON}
+              >
                 <IconDownload size='1rem' />
                 Download my settings
               </button>
               <a
-                href='https://github.com/rinn7e/reading-app/issues/new'
+                href={env.reportUrl}
                 target='_blank'
                 rel='noreferrer'
                 className={BUTTON}

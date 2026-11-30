@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 import { DocumentEvents, WindowEvents } from 'react-tea-cup'
+import { floatingSidesOf } from 'reader-ui/layout/layout'
 import { Sub, Time } from 'tea-cup-fp'
 
-import { floatingSidesOf } from './layout/layout'
 import { PAGE_OUTDATED_EVENT } from './storage/db'
 import { CURRENT_SCHEMA_VERSION, SCHEMA_KEY } from './storage/schema'
 import { type Model, type Msg } from './type'

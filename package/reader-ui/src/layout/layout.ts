@@ -6,7 +6,7 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
-import { writeStored } from '../storage/schema'
+import { type Store } from '../store'
 
 // The layout of the page, a child TEA component. The page is made of
 // panels:
@@ -27,12 +27,25 @@ import { writeStored } from '../storage/schema'
 // leave it and turn into floating panels, closed at first, that their
 // icons drop over the reader from its side (`floatingSides`), one per side
 
-export const NormalPanelCodec = t.union([
-  t.literal('feeds'),
-  t.literal('articles'),
-  t.literal('content'),
-])
-export type NormalPanel = t.TypeOf<typeof NormalPanelCodec>
+// The normal panels of an app: their names, the reader among them, and
+// their defaults (`P`, the names, `feeds`, `articles` and `content` in the
+// RSS reader)
+export interface LayoutConfig<P extends string> {
+  // Every normal panel, in the order a phone goes through them, the reader
+  // last
+  panels: readonly P[]
+  // The reader: in focus it takes the page, and it takes the room left
+  content: P
+  // The order on a desktop until it is changed
+  defaultOrder: readonly P[]
+  // The width of each, in rem; the one that takes the room left
+  // (`growingPanel`) does not use its own
+  defaultWidths: Record<P, number>
+  // Which panel takes the room left, the first of these that is shown
+  growing: readonly P[]
+  // Where the layout is kept, in the store of the app
+  storageKey: string
+}
 
 // The floating panels: the settings of the reader, which the reader opens
 // from its header (the settings of the app are a dialog of the top bar)
@@ -45,75 +58,71 @@ export const FLOATING_ANCHOR: Record<FloatingPanel, Anchor> = {
   reading: 'middle',
 }
 
-// The order of the panels on a phone, and their default order on a desktop
-export const NORMAL_PANELS: NormalPanel[] = ['feeds', 'articles', 'content']
-
-// The width of each normal panel, in rem; the one that takes the room left
-// (`growingPanel`) does not use its own
-const WidthsCodec = t.type({
-  feeds: t.number,
-  articles: t.number,
-  content: t.number,
-})
-export type Widths = t.TypeOf<typeof WidthsCodec>
-
-export const DEFAULT_WIDTHS: Widths = { feeds: 16, articles: 26, content: 40 }
 export const MIN_WIDTH = 12
 export const MAX_WIDTH = 48
 
 // What the device keeps of a desktop layout; an older one has no widths
-const StoredLayoutCodec = t.intersection([
-  t.type({
-    order: t.array(NormalPanelCodec),
-    hidden: t.array(NormalPanelCodec),
-  }),
-  t.partial({ widths: WidthsCodec, locked: t.boolean }),
-])
-type StoredLayout = t.TypeOf<typeof StoredLayoutCodec>
+export interface StoredLayout<P extends string> {
+  order: P[]
+  hidden: P[]
+  widths?: Record<P, number>
+  locked?: boolean
+}
 
-const STORAGE_KEY = 'rss-reader:layout:v1'
+const storedLayoutCodec = <P extends string>(config: LayoutConfig<P>) => {
+  const Panel = t.keyof(
+    Object.fromEntries(config.panels.map((panel) => [panel, null])) as Record<
+      P,
+      null
+    >,
+  ) as unknown as t.Type<P>
+  return t.intersection([
+    t.type({ order: t.array(Panel), hidden: t.array(Panel) }),
+    t.partial({ widths: t.record(Panel, t.number), locked: t.boolean }),
+  ])
+}
 
 // Whether the reader has the page to itself, and the other normal panels
 // shown floating over it meanwhile, from their side; not kept
-export type Focus =
-  { _tag: 'Unfocused' } | { _tag: 'Focused'; floatingSides: NormalPanel[] }
+export type Focus<P extends string> =
+  { _tag: 'Unfocused' } | { _tag: 'Focused'; floatingSides: P[] }
 
 // The panel being dragged, by its header or its icon in the top bar, to
 // move it, and the panel it is over
-export interface Dragging {
-  panel: NormalPanel
-  over: NormalPanel | null
+export interface Dragging<P extends string> {
+  panel: P
+  over: P | null
 }
 
-export interface LayoutModel {
+export interface LayoutModel<P extends string> {
   // The normal panels from left to right, all of them, shown or not
-  order: NormalPanel[]
-  hidden: NormalPanel[]
+  order: P[]
+  hidden: P[]
   // The floating panels shown, the last shown on top
   floating: FloatingPanel[]
-  widths: Widths
+  widths: Record<P, number>
   // Whether the order and the widths are locked against changes
   locked: boolean
-  focus: Focus
-  dragging: Dragging | null
+  focus: Focus<P>
+  dragging: Dragging<P> | null
   // The divider being dragged, to resize a panel
-  resizing: Resizing | null
+  resizing: Resizing<P> | null
   // The one panel a phone shows
-  phoneView: NormalPanel
+  phoneView: P
 }
 
 // A resize under way: the panel, its width and the pointer when it started,
 // and whether moving right makes it wider (1) or narrower (-1)
-export interface Resizing {
-  panel: NormalPanel
+export interface Resizing<P extends string> {
+  panel: P
   startX: number
   startWidth: number
   direction: 1 | -1
   pxPerRem: number
 }
 
-export type LayoutMsg =
-  | { _tag: 'TogglePanel'; panel: NormalPanel }
+export type LayoutMsg<P extends string> =
+  | { _tag: 'TogglePanel'; panel: P }
   | { _tag: 'ToggleLock' }
   | { _tag: 'ToggleFocus' }
   | { _tag: 'ToggleFloating'; panel: FloatingPanel }
@@ -121,48 +130,53 @@ export type LayoutMsg =
   | { _tag: 'CloseTopFloating' }
   // A click outside the floating panels closes them all
   | { _tag: 'CloseAllFloating' }
-  | { _tag: 'DragStart'; panel: NormalPanel }
+  | { _tag: 'DragStart'; panel: P }
   | { _tag: 'DragEnd' }
-  | { _tag: 'DragOver'; panel: NormalPanel }
+  | { _tag: 'DragOver'; panel: P }
   // The dragged panel takes the place of another
-  | { _tag: 'DropOn'; panel: NormalPanel }
+  | { _tag: 'DropOn'; panel: P }
   // One place to the left or right, from the keyboard
-  | { _tag: 'MoveBy'; panel: NormalPanel; step: -1 | 1 }
+  | { _tag: 'MoveBy'; panel: P; step: -1 | 1 }
   // The divider between two panels grabbed, moved and let go
   | {
       _tag: 'ResizeStart'
-      panel: NormalPanel
+      panel: P
       direction: 1 | -1
       x: number
       pxPerRem: number
     }
   | { _tag: 'ResizeMove'; x: number }
   | { _tag: 'ResizeEnd' }
-  | { _tag: 'ShowOnPhone'; panel: NormalPanel }
+  | { _tag: 'ShowOnPhone'; panel: P }
   | { _tag: 'PhoneBack' }
 
 // A kept layout, if it names every panel once: one from an older build
 // falls back to the default
-export const decodeLayout = (raw: string | null): StoredLayout | null => {
+export const decodeLayout = <P extends string>(
+  raw: string | null,
+  config: LayoutConfig<P>,
+): StoredLayout<P> | null => {
   if (raw === null) {
     return null
   }
   try {
-    const decoded = StoredLayoutCodec.decode(JSON.parse(raw))
+    const decoded = storedLayoutCodec(config).decode(JSON.parse(raw))
     if (!isRight(decoded)) {
       return null
     }
-    const { order, hidden } = decoded.right
+    const { order, hidden, widths, locked } = decoded.right
     const complete =
-      order.length === NORMAL_PANELS.length &&
-      NORMAL_PANELS.every((panel) => order.includes(panel))
+      order.length === config.panels.length &&
+      config.panels.every((panel) => order.includes(panel))
+    const widthsComplete =
+      widths === undefined ||
+      config.panels.every((panel) => typeof widths[panel] === 'number')
     const shown = order.filter((panel) => !hidden.includes(panel))
-    const { widths, locked } = decoded.right
     return complete && shown.length > 0
       ? {
           order,
           hidden,
-          ...(widths === undefined ? {} : { widths }),
+          ...(widths === undefined || !widthsComplete ? {} : { widths }),
           ...(locked === undefined ? {} : { locked }),
         }
       : null
@@ -171,26 +185,34 @@ export const decodeLayout = (raw: string | null): StoredLayout | null => {
   }
 }
 
-export const layoutWith = (stored: StoredLayout | null): LayoutModel => ({
-  order: stored?.order ?? NORMAL_PANELS,
+export const layoutWith = <P extends string>(
+  stored: StoredLayout<P> | null,
+  config: LayoutConfig<P>,
+): LayoutModel<P> => ({
+  order: stored?.order ?? [...config.defaultOrder],
   hidden: stored?.hidden ?? [],
-  widths: stored?.widths ?? DEFAULT_WIDTHS,
+  widths: stored?.widths ?? config.defaultWidths,
   locked: stored?.locked ?? false,
   focus: { _tag: 'Unfocused' },
   floating: [],
   dragging: null,
   resizing: null,
-  phoneView: 'feeds',
+  phoneView: config.panels[0] as P,
 })
 
-export const initLayout = (): LayoutModel =>
-  layoutWith(decodeLayout(localStorage.getItem(STORAGE_KEY)))
+export const initLayout = <P extends string>(
+  config: LayoutConfig<P>,
+  store: Store,
+): LayoutModel<P> =>
+  layoutWith(decodeLayout(store.read(config.storageKey), config), config)
 
-export const isFocused = (model: LayoutModel): boolean =>
+export const isFocused = <P extends string>(model: LayoutModel<P>): boolean =>
   model.focus._tag === 'Focused'
 
 // The normal panels floating over the reader, none out of focus
-export const floatingSidesOf = (model: LayoutModel): NormalPanel[] => {
+export const floatingSidesOf = <P extends string>(
+  model: LayoutModel<P>,
+): P[] => {
   switch (model.focus._tag) {
     case 'Unfocused':
       return []
@@ -200,7 +222,7 @@ export const floatingSidesOf = (model: LayoutModel): NormalPanel[] => {
 }
 
 // The floating panels of focus closed, focus kept
-const withoutFloatingSides = (focus: Focus): Focus => {
+const withoutFloatingSides = <P extends string>(focus: Focus<P>): Focus<P> => {
   switch (focus._tag) {
     case 'Unfocused':
       return focus
@@ -209,31 +231,34 @@ const withoutFloatingSides = (focus: Focus): Focus => {
   }
 }
 
-export const shownPanels = (model: LayoutModel): NormalPanel[] =>
+export const shownPanels = <P extends string>(model: LayoutModel<P>): P[] =>
   model.order.filter((panel) => !model.hidden.includes(panel))
 
 // The side of the reader a panel floats from in focus: the side it is on
-export const sideOf = (
-  model: LayoutModel,
-  panel: NormalPanel,
+export const sideOf = <P extends string>(
+  model: LayoutModel<P>,
+  config: LayoutConfig<P>,
+  panel: P,
 ): 'left' | 'right' =>
-  model.order.indexOf(panel) < model.order.indexOf('content') ? 'left' : 'right'
+  model.order.indexOf(panel) < model.order.indexOf(config.content)
+    ? 'left'
+    : 'right'
 
-// The panel that takes the room left: the content when it is shown, else
-// the articles, else the feeds
-export const growingPanel = (model: LayoutModel): NormalPanel | undefined => {
+// The panel that takes the room left: the first of `growing` shown
+export const growingPanel = <P extends string>(
+  model: LayoutModel<P>,
+  config: LayoutConfig<P>,
+): P | undefined => {
   const shown = shownPanels(model)
-  return (['content', 'articles', 'feeds'] as const).find((panel) =>
-    shown.includes(panel),
-  )
+  return config.growing.find((panel) => shown.includes(panel))
 }
 
 // The order with a panel moved to the place of another: the others shift
-export const movedTo = (
-  order: NormalPanel[],
-  panel: NormalPanel,
-  target: NormalPanel,
-): NormalPanel[] => {
+export const movedTo = <P extends string>(
+  order: P[],
+  panel: P,
+  target: P,
+): P[] => {
   const to = order.indexOf(target)
   if (panel === target || to < 0) {
     return order
@@ -242,10 +267,14 @@ export const movedTo = (
   return [...rest.slice(0, to), panel, ...rest.slice(to)]
 }
 
-const saveCmd = (model: LayoutModel): Cmd<LayoutMsg> =>
+const saveCmd = <P extends string>(
+  model: LayoutModel<P>,
+  config: LayoutConfig<P>,
+  store: Store,
+): Cmd<LayoutMsg<P>> =>
   Task.attempt(
     Task.fromLambda(() =>
-      writeStored(STORAGE_KEY, {
+      store.write(config.storageKey, {
         order: model.order,
         hidden: model.hidden,
         widths: model.widths,
@@ -253,19 +282,11 @@ const saveCmd = (model: LayoutModel): Cmd<LayoutMsg> =>
       }),
     ),
     // A layout that cannot be kept is only lost on the next visit
-    (): LayoutMsg => ({ _tag: 'DragEnd' }),
+    (): LayoutMsg<P> => ({ _tag: 'DragEnd' }),
   )
 
-const withOrder = (
-  model: LayoutModel,
-  order: NormalPanel[],
-): [LayoutModel, Cmd<LayoutMsg>] => {
-  const next = { ...model, order, dragging: null }
-  return [next, saveCmd(next)]
-}
-
 // What a locked layout refuses: moving a panel and resizing one
-const MOVES_OR_RESIZES: LayoutMsg['_tag'][] = [
+const MOVES_OR_RESIZES: LayoutMsg<string>['_tag'][] = [
   'DragStart',
   'DragOver',
   'DropOn',
@@ -273,10 +294,17 @@ const MOVES_OR_RESIZES: LayoutMsg['_tag'][] = [
   'ResizeStart',
 ]
 
-export const layoutUpdate = (
-  msg: LayoutMsg,
-  model: LayoutModel,
-): [LayoutModel, Cmd<LayoutMsg>] => {
+export const layoutUpdate = <P extends string>(
+  msg: LayoutMsg<P>,
+  model: LayoutModel<P>,
+  config: LayoutConfig<P>,
+  store: Store,
+): [LayoutModel<P>, Cmd<LayoutMsg<P>>] => {
+  const save = (next: LayoutModel<P>) => saveCmd(next, config, store)
+  const withOrder = (order: P[]): [LayoutModel<P>, Cmd<LayoutMsg<P>>] => {
+    const next = { ...model, order, dragging: null }
+    return [next, save(next)]
+  }
   if (
     (model.locked || isFocused(model)) &&
     MOVES_OR_RESIZES.includes(msg._tag)
@@ -303,16 +331,16 @@ export const layoutUpdate = (
         dragging: null,
         resizing: null,
       }
-      return [next, saveCmd(next)]
+      return [next, save(next)]
     }
     case 'TogglePanel': {
       // In focus the reader stays, and the others float over it, one per
       // side
       if (model.focus._tag === 'Focused') {
-        if (msg.panel === 'content') {
+        if (msg.panel === config.content) {
           return [model, Cmd.none()]
         }
-        const side = sideOf(model, msg.panel)
+        const side = sideOf(model, config, msg.panel)
         const sides = model.focus.floatingSides
         return [
           {
@@ -322,7 +350,9 @@ export const layoutUpdate = (
               floatingSides: sides.includes(msg.panel)
                 ? sides.filter((panel) => panel !== msg.panel)
                 : [
-                    ...sides.filter((panel) => sideOf(model, panel) !== side),
+                    ...sides.filter(
+                      (panel) => sideOf(model, config, panel) !== side,
+                    ),
                     msg.panel,
                   ],
             },
@@ -338,7 +368,7 @@ export const layoutUpdate = (
         return [model, Cmd.none()]
       }
       const next = { ...model, hidden }
-      return [next, saveCmd(next)]
+      return [next, save(next)]
     }
     case 'ToggleFloating': {
       if (model.floating.includes(msg.panel)) {
@@ -402,15 +432,12 @@ export const layoutUpdate = (
     case 'DropOn':
       return model.dragging === null
         ? [model, Cmd.none()]
-        : withOrder(
-            model,
-            movedTo(model.order, model.dragging.panel, msg.panel),
-          )
+        : withOrder(movedTo(model.order, model.dragging.panel, msg.panel))
     case 'MoveBy': {
       const target = model.order[model.order.indexOf(msg.panel) + msg.step]
       return target === undefined
         ? [model, Cmd.none()]
-        : withOrder(model, movedTo(model.order, msg.panel, target))
+        : withOrder(movedTo(model.order, msg.panel, target))
     }
     case 'ResizeStart':
       return [
@@ -452,16 +479,16 @@ export const layoutUpdate = (
         return [model, Cmd.none()]
       }
       const next = { ...model, resizing: null }
-      return [next, saveCmd(next)]
+      return [next, save(next)]
     }
     case 'ShowOnPhone':
       return [{ ...model, phoneView: msg.panel }, Cmd.none()]
     case 'PhoneBack': {
-      const index = NORMAL_PANELS.indexOf(model.phoneView)
+      const index = config.panels.indexOf(model.phoneView)
       return [
         {
           ...model,
-          phoneView: NORMAL_PANELS[Math.max(0, index - 1)] ?? 'feeds',
+          phoneView: config.panels[Math.max(0, index - 1)] ?? model.phoneView,
         },
         Cmd.none(),
       ]

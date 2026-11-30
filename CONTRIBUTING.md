@@ -11,7 +11,8 @@ app/
   ebook-reader/            the ebook reader, a desktop app (planned, empty)
   reader-mode-extension/   the reader mode browser extension (planned, empty)
   landing-page/            the landing page of reader.rinn7e.com (static files)
-package/                   shared packages (none yet)
+package/                   shared packages
+  reader-ui/               the reader UI the apps share
 ```
 
 Code follows [`doc/code-convention.md`](doc/code-convention.md). [`AGENTS.md`](AGENTS.md) maps the code, for people and agents alike.

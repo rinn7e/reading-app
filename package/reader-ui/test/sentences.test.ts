@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { breakSentences, splitSentences } from '../src/common/html/sentences'
+import { breakSentences, splitSentences } from '../src/html/sentences'
 
 describe('one sentence per line', () => {
   it('splits a text at the end of each sentence', () => {

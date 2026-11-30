@@ -1,0 +1,419 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { IconMinus, IconPlus, IconRestore } from '@tabler/icons-react'
+import clsx from 'clsx'
+import { type Dispatcher } from 'tea-cup-fp'
+
+import { dialogView } from '../layout/view'
+import {
+  FONT_SIZE,
+  LINE_HEIGHT,
+  POSITION,
+  type Reading,
+  type ReadingFont,
+  type ReadingMsg,
+  type ReadingWidth,
+  canGrow,
+  canShrink,
+} from '../reading/reading'
+import { SCROLLBAR_SMALL } from '../style'
+import {
+  type ColorScheme,
+  DEFAULT_THEME,
+  FONT_SIZE_PX,
+  THEMES,
+  type ThemeModel,
+  type ThemeMsg,
+  paletteOf,
+} from '../theme/theme'
+
+// The views of the settings the apps share: the steppers, choices and
+// slider of the reading settings and of the Customize tab, the parts of a
+// tab and the dialog that holds the tabs
+
+const BUTTON =
+  'border-theme-line hover:bg-theme-hover flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
+
+// The settings of the reader, which change the article on screen at once
+export const stepperView = ({
+  label,
+  value,
+  onLess,
+  onMore,
+  canLess,
+  canMore,
+}: {
+  label: string
+  value: string
+  onLess: () => void
+  onMore: () => void
+  canLess: boolean
+  canMore: boolean
+}) => (
+  <div className='flex items-center gap-2'>
+    <span className='flex-1 text-xs'>{label}</span>
+    <button
+      type='button'
+      aria-label={`Less ${label.toLowerCase()}`}
+      onClick={onLess}
+      disabled={!canLess}
+      className={BUTTON}
+    >
+      <IconMinus size='0.75rem' />
+    </button>
+    <span className='w-12 text-center text-xs tabular-nums'>{value}</span>
+    <button
+      type='button'
+      aria-label={`More ${label.toLowerCase()}`}
+      onClick={onMore}
+      disabled={!canMore}
+      className={BUTTON}
+    >
+      <IconPlus size='0.75rem' />
+    </button>
+  </div>
+)
+
+// A choice of a few, as a row of buttons, the one chosen solid
+export const choiceView = <A extends string>({
+  label,
+  options,
+  value,
+  onChoose,
+}: {
+  label: string
+  options: { value: A; label: string }[]
+  value: A
+  onChoose: (value: A) => void
+}) => (
+  <div className='flex items-center gap-2'>
+    <span className='flex-1 text-xs'>{label}</span>
+    <div role='radiogroup' aria-label={label} className='flex gap-1'>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type='button'
+          role='radio'
+          aria-checked={option.value === value}
+          onClick={() => onChoose(option.value)}
+          className={clsx(
+            'rounded-md border px-2 py-1 text-xs',
+            option.value === value
+              ? 'bg-theme-accent text-theme-bg border-transparent'
+              : 'border-theme-line hover:bg-theme-hover',
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  </div>
+)
+
+// Where the column sits, as a slider from the left edge to the right one;
+// a double click or the reset button beside it puts it back in the middle
+export const positionView = ({
+  label,
+  position,
+  onChange,
+}: {
+  label: string
+  position: number
+  onChange: (position: number) => void
+}) => (
+  <div className='flex items-center gap-2'>
+    <label htmlFor='reading-position' className='flex-1 text-xs'>
+      {label}
+    </label>
+    <span aria-hidden='true' className='text-theme-text-muted text-xs'>
+      Left
+    </span>
+    <input
+      id='reading-position'
+      type='range'
+      min={POSITION.min}
+      max={POSITION.max}
+      step={POSITION.step}
+      value={position}
+      title='Double click to put it back in the middle'
+      aria-valuetext={
+        position === 0.5
+          ? 'Middle'
+          : `${Math.round(Math.abs(position - 0.5) * 200)}% to the ${position < 0.5 ? 'left' : 'right'}`
+      }
+      onChange={(event) => onChange(Number(event.target.value))}
+      onDoubleClick={() => onChange(0.5)}
+      // The slider takes the room the row has left
+      className='accent-theme-accent w-28 min-w-0 shrink cursor-pointer'
+    />
+    <span aria-hidden='true' className='text-theme-text-muted text-xs'>
+      Right
+    </span>
+    <button
+      type='button'
+      aria-label={`Reset ${label.toLowerCase()} to the middle`}
+      title='Back to the middle'
+      onClick={() => onChange(0.5)}
+      disabled={position === 0.5}
+      className='hover:bg-theme-hover text-theme-text-muted rounded-md p-1 disabled:opacity-30'
+    >
+      <IconRestore size='0.875rem' />
+    </button>
+  </div>
+)
+
+export const readingView = ({
+  reading,
+  focused,
+  send,
+}: {
+  reading: Reading
+  // Whether focus mode is on: it has a position of its own
+  focused: boolean
+  send: Dispatcher<ReadingMsg>
+}) => {
+  return (
+    <div className='flex flex-col gap-3'>
+      {stepperView({
+        label: 'Text size',
+        value: `${reading.fontSize}px`,
+        onLess: () => send({ _tag: 'FontSizeBy', step: -1 }),
+        onMore: () => send({ _tag: 'FontSizeBy', step: 1 }),
+        canLess: canShrink(reading.fontSize, FONT_SIZE),
+        canMore: canGrow(reading.fontSize, FONT_SIZE),
+      })}
+      {stepperView({
+        label: 'Line spacing',
+        value: reading.lineHeight.toFixed(1),
+        onLess: () => send({ _tag: 'LineHeightBy', step: -1 }),
+        onMore: () => send({ _tag: 'LineHeightBy', step: 1 }),
+        canLess: canShrink(reading.lineHeight, LINE_HEIGHT),
+        canMore: canGrow(reading.lineHeight, LINE_HEIGHT),
+      })}
+      {choiceView<ReadingWidth>({
+        label: 'Width',
+        options: [
+          { value: 'narrow', label: 'Narrow' },
+          { value: 'medium', label: 'Medium' },
+          { value: 'wide', label: 'Wide' },
+        ],
+        value: reading.width,
+        onChoose: (width) => send({ _tag: 'SetWidth', width }),
+      })}
+      {/* Each mode has its own position: the one of the mode on screen */}
+      {positionView({
+        label: focused ? 'Position (focus)' : 'Position',
+        position: focused ? reading.focusPosition : reading.position,
+        onChange: (position) =>
+          send({
+            _tag: 'SetPosition',
+            position,
+            focus: focused,
+          }),
+      })}
+      {choiceView<ReadingFont>({
+        label: 'Font',
+        options: [
+          { value: 'sans', label: 'Sans' },
+          { value: 'serif', label: 'Serif' },
+        ],
+        value: reading.font,
+        onChoose: (font) => send({ _tag: 'SetFont', font }),
+      })}
+      {choiceView<'flow' | 'lines'>({
+        label: 'Sentences',
+        options: [
+          { value: 'flow', label: 'Flowing' },
+          { value: 'lines', label: 'One per line' },
+        ],
+        value: reading.sentenceLines ? 'lines' : 'flow',
+        onChoose: (value) =>
+          send({ _tag: 'SetSentenceLines', on: value === 'lines' }),
+      })}
+      <button
+        type='button'
+        onClick={() => send({ _tag: 'Reset' })}
+        className={clsx(BUTTON, 'self-center')}
+      >
+        Reset
+      </button>
+    </div>
+  )
+}
+
+// The color theme of the page: a tile for each theme, in its own colors
+// for the scheme on screen, and the scheme (auto follows the system)
+export const themeView = ({
+  theme: current,
+  send,
+}: {
+  theme: ThemeModel
+  send: Dispatcher<ThemeMsg>
+}) => {
+  const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+  return (
+    <div className='flex flex-col gap-3'>
+      <div
+        role='radiogroup'
+        aria-label='Theme'
+        className='grid grid-cols-3 gap-2'
+      >
+        {THEMES.map((theme) => {
+          const palette = paletteOf(
+            { theme: theme.id, scheme: current.scheme },
+            systemDark,
+          )
+          const picked = theme.id === current.theme
+          return (
+            <button
+              key={theme.id}
+              type='button'
+              role='radio'
+              aria-checked={picked}
+              onClick={() => send({ _tag: 'SetTheme', theme: theme.id })}
+              style={{
+                backgroundColor: palette.bg,
+                color: palette['text-main'],
+                borderColor: picked ? palette.accent : palette.line,
+              }}
+              className={clsx(
+                'flex flex-col items-center gap-1 rounded-xl py-3',
+                picked ? 'border-2' : 'border',
+              )}
+            >
+              <span className='text-xl font-semibold'>Aa</span>
+              <span
+                className='text-xs'
+                style={{ color: palette['text-muted'] }}
+              >
+                {theme.name}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      {choiceView<ColorScheme>({
+        label: 'Appearance',
+        options: [
+          { value: 'auto', label: 'Auto' },
+          { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' },
+        ],
+        value: current.scheme,
+        onChoose: (scheme) => send({ _tag: 'SetScheme', scheme }),
+      })}
+      {stepperView({
+        label: 'Font size',
+        value: `${current.fontSize}px`,
+        onLess: () => send({ _tag: 'SetFontSize', size: current.fontSize - 1 }),
+        onMore: () => send({ _tag: 'SetFontSize', size: current.fontSize + 1 }),
+        canLess: current.fontSize > FONT_SIZE_PX.min,
+        canMore: current.fontSize < FONT_SIZE_PX.max,
+      })}
+      <p className='text-theme-text-muted text-xs'>
+        The size of the text of the app, which the rest of it follows. The
+        reader has its own, in the Aa of its header.
+      </p>
+      <button
+        type='button'
+        onClick={() => send({ _tag: 'Reset' })}
+        disabled={
+          current.theme === DEFAULT_THEME.theme &&
+          current.scheme === DEFAULT_THEME.scheme &&
+          current.fontSize === DEFAULT_THEME.fontSize
+        }
+        className={clsx(BUTTON, 'self-center')}
+      >
+        Reset
+      </button>
+    </div>
+  )
+}
+
+// A part of a tab of the settings, under its own heading; a line between
+// the parts keeps them from blending together (`divide-y` of the tab)
+export const settingsSectionView = ({
+  title,
+  children,
+}: {
+  title: string
+  children: React.ReactNode
+}) => (
+  <section className='-mx-5 flex flex-col gap-2 px-5 py-5 first:pt-0 last:pb-0'>
+    <h3 className='text-sm font-semibold'>{title}</h3>
+    {children}
+  </section>
+)
+
+// A line of the About section: what, then which release or format
+export const aboutRowView = (label: string, value: React.ReactNode) => (
+  <p className='text-xs'>
+    <span className='text-theme-text-muted'>{label}:</span> {value}
+  </p>
+)
+
+// The settings dialog of an app: its tabs, and what the open one holds, at
+// one height for every tab, so the dialog keeps its size when the tab
+// changes
+export const settingsDialogShellView = <T extends string>({
+  tabs,
+  current,
+  onTab,
+  onClose,
+  content,
+}: {
+  tabs: { tab: T; label: string }[]
+  current: T
+  onTab: (tab: T) => void
+  onClose: () => void
+  content: React.ReactNode
+}) =>
+  dialogView({
+    title: 'Settings',
+    wide: true,
+    closeButton: true,
+    onClose,
+    children: (
+      <div className='flex flex-col gap-4'>
+        <div
+          role='tablist'
+          aria-label='Settings'
+          className='bg-theme-panel flex gap-1 rounded-lg p-1'
+        >
+          {tabs.map((each) => (
+            <button
+              key={each.tab}
+              type='button'
+              role='tab'
+              aria-selected={each.tab === current}
+              onClick={() => onTab(each.tab)}
+              // The same weight chosen or not, and on one line: a bolder
+              // label grew wider and wrapped, and the tab grew taller
+              className={clsx(
+                'flex-1 rounded-md px-2 py-1.5 text-xs whitespace-nowrap',
+                each.tab === current
+                  ? 'bg-theme-accent text-theme-bg'
+                  : 'hover:bg-theme-hover',
+              )}
+            >
+              {each.label}
+            </button>
+          ))}
+        </div>
+        <div
+          role='tabpanel'
+          aria-label={current}
+          // As wide as the dialog, so the line under the tabs and the lines
+          // between the parts of a tab run from edge to edge
+          className={clsx(
+            'border-theme-line -mx-5 -mb-5 h-[min(46rem,78dvh)] border-t px-5 py-5',
+            SCROLLBAR_SMALL,
+          )}
+        >
+          {content}
+        </div>
+      </div>
+    ),
+  })

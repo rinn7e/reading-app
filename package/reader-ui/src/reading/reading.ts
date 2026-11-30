@@ -6,7 +6,7 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
-import { writeStored } from '../storage/schema'
+import { type Store } from '../store'
 
 // How the reader shows an article: the size of its text, the space between
 // its lines, the width of its column, where the column sits and its font. A child TEA component,
@@ -81,7 +81,7 @@ export const READING_WIDTH: Record<ReadingWidth, number> = {
   wide: 56,
 }
 
-const STORAGE_KEY = 'rss-reader:reading:v1'
+const STORAGE_KEY = 'reading:v1'
 
 // The kept settings, or the defaults for none or one that cannot be read
 export const decodeReading = (raw: string | null): Reading => {
@@ -105,8 +105,8 @@ export const decodeReading = (raw: string | null): Reading => {
   }
 }
 
-export const initReading = (): Reading =>
-  decodeReading(localStorage.getItem(STORAGE_KEY))
+export const initReading = (store: Store): Reading =>
+  decodeReading(store.read(STORAGE_KEY))
 
 const clamp = (value: number, { min, max }: { min: number; max: number }) =>
   Math.min(max, Math.max(min, value))
@@ -136,22 +136,22 @@ export type ReadingMsg =
   | { _tag: 'Reset' }
   | { _tag: 'Saved' }
 
-const saveCmd = (reading: Reading): Cmd<ReadingMsg> =>
+const saveCmd = (store: Store, reading: Reading): Cmd<ReadingMsg> =>
   Task.attempt(
-    Task.fromLambda(() => writeStored(STORAGE_KEY, reading)),
+    Task.fromLambda(() => store.write(STORAGE_KEY, reading)),
     // Settings that cannot be kept are only lost on the next visit
     (): ReadingMsg => ({ _tag: 'Saved' }),
   )
 
-const changed = (reading: Reading): [Reading, Cmd<ReadingMsg>] => {
-  const next = clampReading(reading)
-  return [next, saveCmd(next)]
-}
-
 export const readingUpdate = (
   msg: ReadingMsg,
   model: Reading,
+  store: Store,
 ): [Reading, Cmd<ReadingMsg>] => {
+  const changed = (reading: Reading): [Reading, Cmd<ReadingMsg>] => {
+    const next = clampReading(reading)
+    return [next, saveCmd(store, next)]
+  }
   switch (msg._tag) {
     case 'FontSizeBy':
       return changed({

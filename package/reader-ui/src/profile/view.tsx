@@ -6,7 +6,6 @@ import { IconDice5, IconRefresh } from '@tabler/icons-react'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import {
-  FALLBACK_NAME,
   NAME_MAX_LENGTH,
   PICTURE_SIZE,
   type ProfileModel,
@@ -62,9 +61,15 @@ export const profilePictureView = ({
 export const profileContentView = ({
   model,
   dispatch,
+  appName,
+  hint,
 }: {
   model: ProfileModel
   dispatch: Dispatcher<ProfileMsg>
+  // Shown when no name is typed
+  appName: string
+  // Where the name shows in this app
+  hint: string
 }) => (
   <div className='flex items-start gap-4'>
     <div className='flex flex-col items-center gap-2'>
@@ -88,7 +93,7 @@ export const profileContentView = ({
           type='text'
           autoComplete='off'
           maxLength={NAME_MAX_LENGTH}
-          placeholder={FALLBACK_NAME}
+          placeholder={appName}
           value={model.name}
           onChange={(event) =>
             dispatch({ _tag: 'SetName', name: event.target.value })
@@ -105,10 +110,7 @@ export const profileContentView = ({
           <IconDice5 size='0.875rem' />
         </button>
       </div>
-      <p className='text-theme-text-muted text-xs'>
-        Shown in the title of the page and in the name of an exported file, to
-        tell your readers apart (one for work, one for personal).
-      </p>
+      <p className='text-theme-text-muted text-xs'>{hint}</p>
     </div>
   </div>
 )

@@ -25,7 +25,8 @@
     "react-dom": "^19.1.0",
     "react-tea-cup": "5.1.3",
     "tea-cup-fp": "1.1.1",
-    "tslib": "^2.9.1"
+    "tslib": "^2.9.1",
+    "reader-ui": "workspace:*"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.18",

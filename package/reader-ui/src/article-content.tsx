@@ -4,8 +4,8 @@
  */
 import { memo, useMemo } from 'react'
 
-import { sanitizeHtml } from './common/html/sanitize'
-import { breakSentences } from './common/html/sentences'
+import { sanitizeHtml } from './html/sanitize'
+import { breakSentences } from './html/sentences'
 
 // The content of an article, sanitized once for each article (`sanitizeHtml`
 // is the only way feed HTML reaches the page), one sentence per line when

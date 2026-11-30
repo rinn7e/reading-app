@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
+import { memoryStore } from '../src/store'
 import {
   DEFAULT_THEME,
   FONT_SIZE_PX,
@@ -16,7 +17,8 @@ import {
   themeUpdate,
 } from '../src/theme/theme'
 
-const step = (model: ThemeModel, msg: ThemeMsg) => themeUpdate(msg, model)[0]
+const step = (model: ThemeModel, msg: ThemeMsg) =>
+  themeUpdate(msg, model, memoryStore())[0]
 
 describe('the color theme', () => {
   it('starts on Plain, following the system', () => {
@@ -77,11 +79,13 @@ describe('the font size of the app', () => {
     const [bigger] = themeUpdate(
       { _tag: 'SetFontSize', size: 99 },
       DEFAULT_THEME,
+      memoryStore(),
     )
     expect(bigger.fontSize).toBe(FONT_SIZE_PX.max)
     const [smaller] = themeUpdate(
       { _tag: 'SetFontSize', size: 13.4 },
       DEFAULT_THEME,
+      memoryStore(),
     )
     expect(smaller.fontSize).toBe(13)
     expect(
@@ -93,7 +97,7 @@ describe('the font size of the app', () => {
 describe('resetting the look', () => {
   it('brings back the theme, the scheme and the font size', () => {
     const changed = { theme: 'gray', scheme: 'dark', fontSize: 19 } as const
-    const [reset] = themeUpdate({ _tag: 'Reset' }, changed)
+    const [reset] = themeUpdate({ _tag: 'Reset' }, changed, memoryStore())
     expect(reset).toEqual(DEFAULT_THEME)
   })
 })

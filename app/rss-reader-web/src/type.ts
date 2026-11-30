@@ -2,17 +2,19 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
+import { type ProfileModel, type ProfileMsg } from 'reader-ui/profile/profile'
+import { type Reading, type ReadingMsg } from 'reader-ui/reading/reading'
+import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
+
+import { type NormalPanel } from './app'
 import { type LoadedFeed } from './common/feed/fetch'
 import { type Subscription } from './common/feed/opml'
 import { type Article, type Feed } from './common/type/feed'
-import { type LayoutModel, type LayoutMsg } from './layout/layout'
-import { type ProfileModel, type ProfileMsg } from './profile/profile'
-import { type Reading, type ReadingMsg } from './reading/reading'
 import { type Stored } from './storage/db'
 import { type Pulled, type Pushed } from './sync/remote'
 import { type FeedRemoval, type ReadMark } from './sync/snapshot'
 import { type SyncModel, type SyncMsg } from './sync/sync'
-import { type ThemeModel, type ThemeMsg } from './theme/theme'
 import { type AppUrl } from './url'
 import { type DeployedVersion, type WorkerVersion } from './version'
 
@@ -77,7 +79,7 @@ export interface SelectedArticle {
 
 export interface Model {
   // The panels of the page
-  layout: LayoutModel
+  layout: LayoutModel<NormalPanel>
   // How the reader shows an article
   reading: Reading
   // Syncing between devices
@@ -118,7 +120,7 @@ export type Msg =
   | { _tag: 'Select'; selection: Selection }
   // The back or forward of the browser landed on a place (`src/url.ts`)
   | { _tag: 'UrlChanged'; appUrl: AppUrl }
-  | { _tag: 'Layout'; msg: LayoutMsg }
+  | { _tag: 'Layout'; msg: LayoutMsg<NormalPanel> }
   | { _tag: 'Reading'; msg: ReadingMsg }
   | { _tag: 'Sync'; msg: SyncMsg }
   | { _tag: 'Theme'; msg: ThemeMsg }

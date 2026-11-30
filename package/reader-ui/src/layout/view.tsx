@@ -12,11 +12,11 @@ import {
 import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
 
-import { SCROLLBAR_SMALL } from '../common/style'
+import { SCROLLBAR_SMALL } from '../style'
 import {
+  type LayoutConfig,
   type LayoutModel,
   type LayoutMsg,
-  type NormalPanel,
   floatingSidesOf,
   growingPanel,
   isFocused,
@@ -30,9 +30,10 @@ export interface PanelLabel {
   icon: React.ReactNode
 }
 
-interface LayoutProps {
-  model: LayoutModel
-  dispatch: Dispatcher<LayoutMsg>
+interface LayoutProps<P extends string> {
+  model: LayoutModel<P>
+  dispatch: Dispatcher<LayoutMsg<P>>
+  config: LayoutConfig<P>
 }
 
 // Every icon of the top bar has the same two looks: a solid dark square
@@ -49,15 +50,16 @@ const iconState = (shown: boolean) =>
 // The icon of a normal panel: a click shows or hides it, a drag onto
 // another icon moves the panel to its place, and Alt with an arrow key moves
 // it one place, unless the layout is locked
-const normalIconView = ({
+const normalIconView = <P extends string>({
   model,
   dispatch,
+  config,
   panel,
   label,
-}: LayoutProps & { panel: NormalPanel; label: PanelLabel }) => {
+}: LayoutProps<P> & { panel: P; label: PanelLabel }) => {
   // In focus the reader always shows, and the others while they float
   const shown = isFocused(model)
-    ? panel === 'content' || floatingSidesOf(model).includes(panel)
+    ? panel === config.content || floatingSidesOf(model).includes(panel)
     : !model.hidden.includes(panel)
   return (
     <button
@@ -112,7 +114,7 @@ const normalIconView = ({
 
 // The lock of the layout: while it is locked (a solid square, like a panel
 // shown) no panel is dragged to another place or resized
-const lockView = ({ model, dispatch }: LayoutProps) => (
+const lockView = <P extends string>({ model, dispatch }: LayoutProps<P>) => (
   <button
     type='button'
     aria-pressed={model.locked}
@@ -131,7 +133,7 @@ const lockView = ({ model, dispatch }: LayoutProps) => (
 
 // Focus: the reader takes the page, and the other panels float over it
 // from their icons
-const focusView = ({ model, dispatch }: LayoutProps) => (
+const focusView = <P extends string>({ model, dispatch }: LayoutProps<P>) => (
   <button
     type='button'
     aria-pressed={isFocused(model)}
@@ -148,45 +150,31 @@ const focusView = ({ model, dispatch }: LayoutProps) => (
   </button>
 )
 
-// The logo shown, one of the variants in `public/logo/` (variant 1 the
-// orange of the RSS logo, 2 amber, 3 bright orange). Switching it also
-// takes the favicons of `public/` exported from that variant
-export const LOGO_VARIANT: 'variant-1' | 'variant-2' | 'variant-3' = 'variant-2'
-
-// The logo of the reader, in the middle of the top bar
-const logoView = () => (
-  <img
-    src={`${import.meta.env.BASE_URL}logo/${LOGO_VARIANT}.svg`}
-    alt='RSS Reader'
-    title='RSS Reader'
-    width={24}
-    height={24}
-    className='h-6 w-6 select-none'
-    draggable={false}
-  />
-)
-
 // The top bar. On a desktop its icons follow the order of the panels: the
 // icons of the first panels on its left, the icon of the last panel first
 // on its right, then the buttons of the layout (focus, lock), and the
 // buttons that open a dialog (the settings) always at its right end. On a
 // phone it has a back button, the name of the panel shown, and those
 // buttons
-export const topBarView = ({
+export const topBarView = <P extends string>({
   model,
   dispatch,
+  config,
   labels,
+  logo,
   actions,
-}: LayoutProps & {
-  labels: Record<NormalPanel, PanelLabel>
+}: LayoutProps<P> & {
+  labels: Record<P, PanelLabel>
+  // The logo of the app, in the middle
+  logo: React.ReactNode
   // Buttons of the top bar that open a dialog (the settings), at its right
   // end
   actions?: React.ReactNode
 }) => {
   // The icons of every panel but the last on the left, the last on the right
   const last = model.order.length - 1
-  const icon = (panel: NormalPanel) =>
-    normalIconView({ model, dispatch, panel, label: labels[panel] })
+  const icon = (panel: P) =>
+    normalIconView({ model, dispatch, config, panel, label: labels[panel] })
   return (
     <header className='bg-theme-panel border-theme-line border-b px-2 py-1'>
       <nav
@@ -198,17 +186,17 @@ export const topBarView = ({
         <div className='flex items-center gap-1'>
           {model.order.slice(0, last).map(icon)}
         </div>
-        {logoView()}
+        {logo}
         <div className='flex items-center justify-end gap-1'>
           {model.order.slice(last).map(icon)}
-          {focusView({ model, dispatch })}
-          {lockView({ model, dispatch })}
+          {focusView({ model, dispatch, config })}
+          {lockView({ model, dispatch, config })}
           {actions}
         </div>
       </nav>
       <div className='grid grid-cols-[1fr_auto_1fr] items-center md:hidden'>
         <div className='flex'>
-          {model.phoneView !== 'feeds' && (
+          {model.phoneView !== config.panels[0] && (
             <button
               type='button'
               onClick={() => dispatch({ _tag: 'PhoneBack' })}
@@ -236,7 +224,7 @@ const remOf = (element: Element) =>
 // The divider between two panels shown side by side, a thin line with a
 // wider place to grab: dragging it resizes the one of the two panels that
 // does not take the room left
-const dividerView = ({
+const dividerView = <P extends string>({
   dispatch,
   left,
   right,
@@ -244,10 +232,10 @@ const dividerView = ({
   active,
   locked,
 }: {
-  dispatch: Dispatcher<LayoutMsg>
-  left: NormalPanel
-  right: NormalPanel
-  growing: NormalPanel | undefined
+  dispatch: Dispatcher<LayoutMsg<P>>
+  left: P
+  right: P
+  growing: P | undefined
   // Being dragged
   active: boolean
   // A locked layout has a plain line, with nothing to grab
@@ -309,9 +297,9 @@ export interface DragHandle {
   onDragEnd?: () => void
 }
 
-const dragHandleOf = (
-  dispatch: Dispatcher<LayoutMsg>,
-  panel: NormalPanel,
+const dragHandleOf = <P extends string>(
+  dispatch: Dispatcher<LayoutMsg<P>>,
+  panel: P,
   locked: boolean,
 ): DragHandle =>
   locked
@@ -338,31 +326,36 @@ const dragHandleOf = (
 
 // A panel in focus: the reader fills the page; another floats over it from
 // the side it is on, at its own width, while its icon shows it
-const focusedClassOf = (model: LayoutModel, panel: NormalPanel) =>
-  panel === 'content'
+const focusedClassOf = <P extends string>(
+  model: LayoutModel<P>,
+  config: LayoutConfig<P>,
+  panel: P,
+) =>
+  panel === config.content
     ? 'md:min-w-0 md:flex-1'
     : floatingSidesOf(model).includes(panel)
       ? clsx(
           // The card of the other floating panels: it drops from its
           // icon, its edge under the edge of the icon
           'bg-theme-bg border-theme-line md:absolute md:top-1.5 md:bottom-2 md:z-30 md:w-[var(--panel-width)] md:max-w-[calc(100%-1rem)] md:overflow-hidden md:rounded-xl md:border md:shadow-sm',
-          sideOf(model, panel) === 'left' ? 'md:left-2' : 'md:right-2',
+          sideOf(model, config, panel) === 'left' ? 'md:left-2' : 'md:right-2',
         )
       : 'md:hidden'
 
-export const panelsView = ({
+export const panelsView = <P extends string>({
   model,
   dispatch,
+  config,
   render,
-}: LayoutProps & {
+}: LayoutProps<P> & {
   // A panel, given the handle its header spreads to be dragged
-  render: (panel: NormalPanel, handle: DragHandle) => React.ReactNode
+  render: (panel: P, handle: DragHandle) => React.ReactNode
 }) => {
   // In focus the reader alone has a place, with no divider
-  const shown: NormalPanel[] = isFocused(model)
-    ? ['content']
-    : shownPanels(model)
-  const growing = isFocused(model) ? 'content' : growingPanel(model)
+  const shown: P[] = isFocused(model) ? [config.content] : shownPanels(model)
+  const growing = isFocused(model)
+    ? config.content
+    : growingPanel(model, config)
   return (
     <div
       className={clsx(
@@ -396,7 +389,7 @@ export const panelsView = ({
               className={clsx(
                 'relative flex min-h-0 min-w-0 flex-col',
                 isFocused(model)
-                  ? focusedClassOf(model, panel)
+                  ? focusedClassOf(model, config, panel)
                   : clsx(
                       model.hidden.includes(panel) && 'md:hidden',
                       // The growing panel keeps room to read; the others
