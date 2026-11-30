@@ -18,6 +18,7 @@ import {
   canGrow,
   canShrink,
 } from '../reading/reading'
+import { formatText } from '../storage/schema'
 import { SCROLLBAR_SMALL } from '../style'
 import {
   type ColorScheme,
@@ -28,6 +29,7 @@ import {
   type ThemeMsg,
   paletteOf,
 } from '../theme/theme'
+import { type WorkerVersion, versionText, workerVersionText } from './version'
 
 // The views of the settings the apps share: the steppers, choices and
 // slider of the reading settings and of the Customize tab, the parts of a
@@ -355,6 +357,37 @@ export const aboutRowView = (label: string, value: React.ReactNode) => (
   <p className='text-xs'>
     <span className='text-theme-text-muted'>{label}:</span> {value}
   </p>
+)
+
+// The release of an app, stamped on its build
+export interface AppRelease {
+  version: string
+  commit: string | null
+  builtAt: string
+}
+
+// The About section: which releases run, and the formats of the data the
+// app keeps and of the box the Worker keeps for it
+export const aboutView = ({
+  app,
+  appFormat,
+  worker,
+  workerFormat,
+}: {
+  app: AppRelease
+  appFormat: number
+  worker: WorkerVersion
+  workerFormat: number
+}) => (
+  <div className='flex flex-col gap-1.5'>
+    {aboutRowView(
+      'App version',
+      `${versionText(app.version, app.commit)}, built ${new Date(app.builtAt).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`,
+    )}
+    {aboutRowView('App data format', formatText(appFormat))}
+    {aboutRowView('Worker version', workerVersionText(worker))}
+    {aboutRowView('Worker data format', formatText(workerFormat))}
+  </div>
 )
 
 // The settings dialog of an app: its tabs, and what the open one holds, at
