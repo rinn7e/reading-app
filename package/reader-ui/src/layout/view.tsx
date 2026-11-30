@@ -156,6 +156,21 @@ const focusView = <P extends string>({ model, dispatch }: LayoutProps<P>) => (
 // buttons that open a dialog (the settings) always at its right end. On a
 // phone it has a back button, the name of the panel shown, and those
 // buttons
+//
+// In a desktop app whose window has no title bar of its own (the ebook
+// reader on macOS), the top bar is the title bar: `titleBar` gives it the
+// height the window buttons of the system are centred in, and room for
+// them on its left; its empty parts then move the window, and a double
+// click on them zooms it (`data-tauri-drag-region`), while its buttons and
+// the logo stay clickable
+export interface TitleBar {
+  // The height of the bar in pixels, its border included, so the window
+  // buttons stay centred in it whatever the font size of the app
+  height: number
+  // The room the window buttons take on the left, in pixels
+  inset: number
+}
+
 export const topBarView = <P extends string>({
   model,
   dispatch,
@@ -163,6 +178,7 @@ export const topBarView = <P extends string>({
   labels,
   logo,
   actions,
+  titleBar,
 }: LayoutProps<P> & {
   labels: Record<P, PanelLabel>
   // The logo of the app, in the middle
@@ -170,23 +186,46 @@ export const topBarView = <P extends string>({
   // Buttons of the top bar that open a dialog (the settings), at its right
   // end
   actions?: React.ReactNode
+  titleBar?: TitleBar
 }) => {
   // The icons of every panel but the last on the left, the last on the right
   const last = model.order.length - 1
   const icon = (panel: P) =>
     normalIconView({ model, dispatch, config, panel, label: labels[panel] })
   return (
-    <header className='bg-theme-panel border-theme-line border-b px-2 py-1'>
+    <header
+      className={clsx(
+        'bg-theme-panel border-theme-line border-b px-2',
+        titleBar === undefined ? 'py-1' : 'flex flex-col justify-center',
+      )}
+      style={titleBar === undefined ? undefined : { height: titleBar.height }}
+      // Anywhere in the bar but on a button or the logo
+      data-tauri-drag-region={titleBar === undefined ? undefined : 'deep'}
+    >
       <nav
         aria-label='Panels'
         // Three columns, so the logo stays on the middle of the page however
         // many icons each side holds
         className='grid grid-cols-[1fr_auto_1fr] items-center max-md:hidden'
       >
-        <div className='flex items-center gap-1'>
+        <div
+          className='flex items-center gap-1'
+          // The room of the window buttons is taken in the left column, not
+          // the bar, so both side columns keep one width and the logo stays
+          // on the middle of the window
+          style={
+            titleBar === undefined
+              ? undefined
+              : { paddingLeft: `max(0px, ${titleBar.inset}px - 0.5rem)` }
+          }
+        >
           {model.order.slice(0, last).map(icon)}
         </div>
-        {logo}
+        {titleBar === undefined ? (
+          logo
+        ) : (
+          <div data-tauri-drag-region='false'>{logo}</div>
+        )}
         <div className='flex items-center justify-end gap-1'>
           {model.order.slice(last).map(icon)}
           {focusView({ model, dispatch, config })}
