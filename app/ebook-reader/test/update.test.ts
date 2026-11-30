@@ -36,6 +36,8 @@ const book = (id: string) => ({
   author: null,
   addedAt: 0,
   position: START,
+  read: [],
+  chapters: [0, 1, 2, 3, 4],
 })
 
 describe('the library', () => {
@@ -439,5 +441,162 @@ describe('the URL', () => {
     })
     expect(placeOf(shown)).toBe('?book=a&chapter=4')
     expect(write).toEqual({ _tag: 'ReplaceUrl', place: '?book=a&chapter=4' })
+  })
+})
+
+describe('the chapters read', () => {
+  const epub = (chapters: number): Epub => ({
+    title: 'A',
+    author: null,
+    chapters: Array.from({ length: chapters }, (_, i) => `c${i}.xhtml`),
+    toc: [],
+    files: {},
+    mediaTypes: {},
+  })
+
+  const opened = (books = [book('a')]): Model => {
+    const asked = step(modelWith(books), { _tag: 'Rescan' })
+    const scanned = step(asked, {
+      _tag: 'Scanned',
+      state: state(books.map((each) => each.id)),
+      seq: asked.scanSeq,
+    })
+    return step(step(scanned, { _tag: 'OpenBook', id: 'a' }), {
+      _tag: 'BookOpened',
+      id: 'a',
+      epub: epub(5),
+    })
+  }
+
+  const readOf = (model: Model) => model.books.find((b) => b.id === 'a')?.read
+
+  it('marks a chapter read once the reader reaches its end', () => {
+    const book = opened()
+    expect(readOf(step(book, { _tag: 'Scrolled', progress: 0.5 }))).toEqual([])
+    const ended = step(book, { _tag: 'Scrolled', progress: 0.99 })
+    expect(readOf(ended)).toEqual([0])
+    // Kept with the place once the scrolling stops
+    const [, cmd] = update(
+      { _tag: 'PositionDue', seq: ended.positionSeq },
+      ended,
+    )
+    expect(cmd).not.toEqual(Cmd.none())
+  })
+
+  it('does not mark a chapter a jump of the contents lands near the end of', () => {
+    const linked = step(opened(), {
+      _tag: 'GoTo',
+      path: 'c2.xhtml',
+      fragment: 'last',
+    })
+    expect(readOf(step(linked, { _tag: 'Placed', progress: 1 }))).toEqual([])
+  })
+
+  it('marks a chapter that fits on the screen once shown', () => {
+    const [shown, cmd] = update({ _tag: 'ShownWhole' }, opened())
+    expect(readOf(shown)).toEqual([0])
+    expect(cmd).not.toEqual(Cmd.none())
+    // Shown again: nothing more to keep
+    expect(update({ _tag: 'ShownWhole' }, shown)).toEqual([shown, Cmd.none()])
+  })
+
+  it('marks the chapter left with Next, not with Previous or the contents', () => {
+    const book = opened()
+    const next = step(book, { _tag: 'NextChapter' })
+    expect(readOf(next)).toEqual([0])
+    // A move of the reader, in the history
+    expect(urlWriteOf({ _tag: 'NextChapter' }, book, next)).toEqual({
+      _tag: 'PushUrl',
+      left: '?book=a&chapter=0',
+      place: '?book=a&chapter=1',
+    })
+    const open = next.opening._tag === 'Open' ? next.opening.book : null
+    expect(open?.chapter).toBe(1)
+    expect(
+      readOf(
+        step(next, {
+          _tag: 'ShowChapter',
+          chapter: 0,
+          target: { _tag: 'Top' },
+        }),
+      ),
+    ).toEqual([0])
+    expect(
+      readOf(step(next, { _tag: 'GoTo', path: 'c3.xhtml', fragment: null })),
+    ).toEqual([0])
+  })
+
+  it('stays on the last chapter with Next', () => {
+    const last = step(opened(), {
+      _tag: 'ShowChapter',
+      chapter: 4,
+      target: { _tag: 'Top' },
+    })
+    expect(update({ _tag: 'NextChapter' }, last)).toEqual([last, Cmd.none()])
+  })
+
+  it('marks a chapter and the whole book by hand', () => {
+    const book = opened()
+    const marked = step(book, { _tag: 'MarkChapter', chapter: 3, read: true })
+    expect(readOf(marked)).toEqual([3])
+    expect(
+      readOf(step(marked, { _tag: 'MarkChapter', chapter: 3, read: false })),
+    ).toEqual([])
+    const all = step(marked, { _tag: 'MarkBook', read: true })
+    expect(readOf(all)).toEqual([0, 1, 2, 3, 4])
+    expect(readOf(step(all, { _tag: 'MarkBook', read: false }))).toEqual([])
+  })
+
+  it('counts the chapters of a book kept before they were', () => {
+    const old = { ...book('a'), chapters: null }
+    // The scan reads it again for its count
+    const asked = step(modelWith([old]), { _tag: 'Rescan' })
+    const scanned = step(asked, {
+      _tag: 'Scanned',
+      state: state(['a']),
+      seq: asked.scanSeq,
+    })
+    expect(scanned.readingTitles).toBe(1)
+    // Opening it counts them too
+    const open = step(step(scanned, { _tag: 'OpenBook', id: 'a' }), {
+      _tag: 'BookOpened',
+      id: 'a',
+      epub: epub(7),
+    })
+    // A book with no table of contents counts every chapter
+    expect(open.books[0]?.chapters).toEqual([0, 1, 2, 3, 4, 5, 6])
+  })
+
+  it('counts the chapters again from the book as it is when opened', () => {
+    const changed = { ...book('a'), chapters: [0, 1] }
+    const asked = step(modelWith([changed]), { _tag: 'Rescan' })
+    const scanned = step(asked, {
+      _tag: 'Scanned',
+      state: state(['a']),
+      seq: asked.scanSeq,
+    })
+    const open = step(step(scanned, { _tag: 'OpenBook', id: 'a' }), {
+      _tag: 'BookOpened',
+      id: 'a',
+      epub: epub(3),
+    })
+    expect(open.books[0]?.chapters).toEqual([0, 1, 2])
+  })
+
+  it('keeps the place and the chapters read of a book read again', () => {
+    const kept = {
+      ...book('a'),
+      addedAt: 5,
+      position: { chapter: 2, progress: 0.3 },
+      read: [0, 1],
+      chapters: null,
+    }
+    const read = step(modelWith([kept]), {
+      _tag: 'BookRead',
+      book: { ...book('a'), title: 'New title', chapters: [0, 1, 2] },
+    })
+    expect(read.books).toEqual([
+      { ...kept, title: 'New title', chapters: [0, 1, 2] },
+    ])
   })
 })

@@ -123,6 +123,8 @@ export type Msg =
   | { _tag: 'OpenBook'; id: string }
   | { _tag: 'BookOpened'; id: string; epub: Epub }
   | { _tag: 'ShowChapter'; chapter: number; target: Target }
+  // The Next button: the chapter left counts as read
+  | { _tag: 'NextChapter' }
   // A link or an entry of the contents: a file of the book and a place
   | { _tag: 'GoTo'; path: string; fragment: string | null }
   | {
@@ -138,6 +140,11 @@ export type Msg =
   // the place of a link until the reader scrolls)
   | { _tag: 'Placed'; progress: number }
   | { _tag: 'PositionDue'; seq: number }
+  // The chapter fits on the screen: shown whole, it counts as read
+  | { _tag: 'ShownWhole' }
+  // Marks by hand, in the book open: a chapter, or every chapter
+  | { _tag: 'MarkChapter'; chapter: number; read: boolean }
+  | { _tag: 'MarkBook'; read: boolean }
   | { _tag: 'OpenDialog'; dialog: Dialog }
   | { _tag: 'CloseDialog' }
   | { _tag: 'ShowSettingsTab'; tab: SettingsTab }

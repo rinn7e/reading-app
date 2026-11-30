@@ -1,0 +1,7 @@
+{
+  "ebook-reader:layout:v1": "{\"order\":[\"books\",\"content\",\"toc\"],\"hidden\":[],\"widths\":{\"books\":16,\"content\":40,\"toc\":16},\"locked\":false}",
+  "ebook-reader:library:v1": "{\"books\":[{\"id\":\"3f2a9c1d0b7e4a65\",\"title\":\"A Sample Book\",\"author\":\"Ann Author\",\"addedAt\":1764460800000,\"position\":{\"chapter\":3,\"progress\":0.42}},{\"id\":\"9b8c7d6e5f4a3b2c\",\"title\":\"Short Stories\",\"author\":null,\"addedAt\":1764547200000,\"position\":{\"chapter\":0,\"progress\":0}}]}",
+  "ebook-reader:reading:v1": "{\"fontSize\":18,\"lineHeight\":1.7,\"width\":\"medium\",\"font\":\"serif\",\"sentenceLines\":false,\"position\":0.5,\"focusPosition\":0.5}",
+  "ebook-reader:schema": "1",
+  "ebook-reader:theme:v1": "{\"theme\":\"cream\",\"scheme\":\"auto\",\"fontSize\":16}"
+}

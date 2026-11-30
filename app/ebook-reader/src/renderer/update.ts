@@ -20,9 +20,14 @@ import {
 import {
   type Book,
   type Position,
+  READ_AT,
   START,
+  countedChapters,
+  isChapterRead,
   loadLibrary,
   saveLibrary,
+  withBookRead,
+  withChapterRead,
 } from './library'
 import {
   type Model,
@@ -120,6 +125,8 @@ const readBookCmd = (file: LibraryFile, at: number): Cmd<Msg> =>
         author: epub.author,
         addedAt: at,
         position: START,
+        read: [],
+        chapters: countedChapters(epub),
       }
     }),
     (result) =>
@@ -154,12 +161,22 @@ const chapterCmd = (book: OpenBook, chapter: number): Cmd<Msg> =>
       ),
   )
 
-const withPosition = (model: Model, id: string, position: Position): Model => ({
+// A change of one book of the library
+const withBook = (
+  model: Model,
+  id: string,
+  change: (book: Book) => Book,
+): Model => ({
   ...model,
-  books: model.books.map((book) =>
-    book.id === id ? { ...book, position } : book,
-  ),
+  books: model.books.map((book) => (book.id === id ? change(book) : book)),
 })
+
+const withPosition = (model: Model, id: string, position: Position): Model =>
+  withBook(model, id, (book) => ({ ...book, position }))
+
+// The chapter on screen of the book open marked read
+const withChapterOnScreenRead = (model: Model, book: OpenBook): Model =>
+  withBook(model, book.id, (each) => withChapterRead(each, book.chapter, true))
 
 const openBookOf = (model: Model): OpenBook | null =>
   model.opening._tag === 'Open' ? model.opening.book : null
@@ -335,8 +352,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       if (msg.seq !== model.scanSeq) {
         return [model, Cmd.none()]
       }
-      // The books found that were never read for their title, and can be
-      const known = new Set(model.books.map((book) => book.id))
+      // The books found that were never read for their title, and can be,
+      // and the ones kept before their chapters were counted (format 1)
+      const known = new Set(
+        model.books
+          .filter((book) => book.chapters !== null)
+          .map((book) => book.id),
+      )
       const fresh = msg.state.files.filter(
         (file) => !known.has(file.id) && !(file.id in model.unreadable),
       )
@@ -357,9 +379,21 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [placed, Cmd.batch([readCmd, placeCmd])]
     }
     case 'BookRead': {
+      // A book read again keeps when it was added, its place and the
+      // chapters read in it
+      const kept = model.books.find((book) => book.id === msg.book.id)
+      const read: Book =
+        kept === undefined
+          ? msg.book
+          : {
+              ...msg.book,
+              addedAt: kept.addedAt,
+              position: kept.position,
+              read: kept.read,
+            }
       const books = [
         ...model.books.filter((book) => book.id !== msg.book.id),
-        msg.book,
+        read,
       ]
       return [
         {
@@ -409,13 +443,34 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         target: { _tag: 'Top' },
         moveSeq: 0,
       }
-      return moveTo(model, book, at.chapter, at.target)
+      // The chapters counted, from the book as it is now: for a book kept
+      // before they were, and for a file changed since it was first read
+      const counted = withBook(model, msg.id, (each) => ({
+        ...each,
+        chapters: countedChapters(msg.epub),
+      }))
+      return moveTo(counted, book, at.chapter, at.target)
     }
     case 'ShowChapter': {
       const book = openBookOf(model)
       return book === null
         ? [model, Cmd.none()]
         : moveTo(model, book, msg.chapter, msg.target)
+    }
+    case 'NextChapter': {
+      const book = openBookOf(model)
+      if (book === null || book.chapter >= book.epub.chapters.length - 1) {
+        return [model, Cmd.none()]
+      }
+      // The move keeps the library, the mark with it
+      return moveTo(
+        withChapterOnScreenRead(model, book),
+        book,
+        book.chapter + 1,
+        {
+          _tag: 'Top',
+        },
+      )
     }
     case 'GoTo': {
       const book = openBookOf(model)
@@ -460,9 +515,15 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         msg._tag === 'Scrolled'
           ? { _tag: 'Progress', progress: msg.progress }
           : book.target
+      // Read to its end by the reader, not by a jump of the contents to a
+      // place near it; kept with the place once the scrolling stops
+      const reached =
+        msg._tag === 'Scrolled' && msg.progress >= READ_AT
+          ? withChapterOnScreenRead(model, book)
+          : model
       return [
         {
-          ...withPosition(model, book.id, {
+          ...withPosition(reached, book.id, {
             chapter: book.chapter,
             progress: msg.progress,
           }),
@@ -479,6 +540,38 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return msg.seq === model.positionSeq
         ? [model, saveLibraryCmd(model.books)]
         : [model, Cmd.none()]
+    case 'ShownWhole': {
+      const book = openBookOf(model)
+      if (book === null) {
+        return [model, Cmd.none()]
+      }
+      const kept = model.books.find((each) => each.id === book.id)
+      if (kept === undefined || isChapterRead(kept, book.chapter)) {
+        return [model, Cmd.none()]
+      }
+      const read = withChapterOnScreenRead(model, book)
+      return [read, saveLibraryCmd(read.books)]
+    }
+    case 'MarkChapter': {
+      const book = openBookOf(model)
+      if (book === null) {
+        return [model, Cmd.none()]
+      }
+      const marked = withBook(model, book.id, (each) =>
+        withChapterRead(each, msg.chapter, msg.read),
+      )
+      return [marked, saveLibraryCmd(marked.books)]
+    }
+    case 'MarkBook': {
+      const book = openBookOf(model)
+      if (book === null) {
+        return [model, Cmd.none()]
+      }
+      const marked = withBook(model, book.id, (each) =>
+        withBookRead(each, book.epub.chapters.length, msg.read),
+      )
+      return [marked, saveLibraryCmd(marked.books)]
+    }
     case 'OpenDialog':
       return [{ ...model, dialog: msg.dialog }, Cmd.none()]
     case 'CloseDialog':
