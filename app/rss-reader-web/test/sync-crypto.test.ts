@@ -25,6 +25,14 @@ describe('the keys of a sync key', () => {
     expect((await deriveSyncKeys(`${KEY}x`)).id).not.toBe(keys.id)
   })
 
+  it('keep the address of the boxes synced before the derivation was shared', async () => {
+    // The salt of the RSS reader never changes: a new one would move every
+    // box out of reach of the keys that made it
+    expect((await deriveSyncKeys(KEY)).id).toBe(
+      '4339f9135923b1ea727aa3f94e77b2a7f447c752439592ffa94e7679f35a57e4',
+    )
+  })
+
   it('seal a text that only the same key opens', async () => {
     const keys = await deriveSyncKeys(KEY)
     const text = JSON.stringify({ hello: 'world'.repeat(100) })

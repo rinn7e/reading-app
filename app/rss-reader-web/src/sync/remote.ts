@@ -2,104 +2,44 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { deriveSyncKeys, open, seal } from './crypto'
-import { type Snapshot, readSnapshot } from './snapshot'
+import * as remote from 'reader-ui/sync/remote'
 
-// Talking to the sync server (`worker/sync.ts`): the snapshot of a key is
-// sealed before it leaves (`seal`) and opened when it comes back (`open`)
+import { SALT } from './crypto'
+import {
+  SNAPSHOT_STEPS,
+  SNAPSHOT_VERSION,
+  type Snapshot,
+  SnapshotCodec,
+} from './snapshot'
 
-export interface Pulled {
-  // None before the first device of this key wrote one
-  snapshot: Snapshot | null
-  version: number | null
-}
+// The sync server as the RSS reader talks to it: the client is shared
+// (`reader-ui/sync/remote`), with the salt and the snapshot of this app
 
-export type Pushed = { _tag: 'Stored'; version: number } | { _tag: 'Conflict' }
+export { type Pushed } from 'reader-ui/sync/remote'
+export type Pulled = remote.Pulled<Snapshot>
 
-const boxUrl = (base: string, id: string) => `${base.replace(/\/$/, '')}/${id}`
+const serverOf = (base: string): remote.SyncServer<Snapshot> => ({
+  url: base,
+  salt: SALT,
+  format: {
+    codec: SnapshotCodec,
+    version: SNAPSHOT_VERSION,
+    steps: SNAPSHOT_STEPS,
+  },
+  newer: 'reload the page to update it',
+})
 
-const failure = async (response: Response, what: string): Promise<Error> => {
-  let reason = `${response.status}`
-  try {
-    const body: unknown = await response.json()
-    if (typeof body === 'object' && body !== null && 'error' in body) {
-      reason = String((body as { error: unknown }).error)
-    }
-  } catch {
-    // The status says enough
-  }
-  return new Error(`${what}: ${reason}`)
-}
+export const pullSnapshot = (base: string, key: string): Promise<Pulled> =>
+  remote.pullSnapshot(serverOf(base), key)
 
-export const pullSnapshot = async (
-  base: string,
-  key: string,
-): Promise<Pulled> => {
-  const keys = await deriveSyncKeys(key)
-  const response = await fetch(boxUrl(base, keys.id))
-  if (response.status === 404) {
-    return { snapshot: null, version: null }
-  }
-  if (!response.ok) {
-    throw await failure(response, 'The sync server refused to send')
-  }
-  const box = (await response.json()) as { version: number; data: string }
-  let text: string
-  try {
-    text = await open(keys.cryptoKey, box.data)
-  } catch {
-    throw new Error('The synced data cannot be opened with this key')
-  }
-  const read = readSnapshot(text)
-  // Nothing is pushed after a failed pull, so a newer box stays as it is
-  switch (read._tag) {
-    case 'Read':
-      return { snapshot: read.snapshot, version: box.version }
-    case 'Newer':
-      throw new Error(
-        'The synced data comes from a newer version of the app: reload the page to update it',
-      )
-    case 'Broken':
-      throw new Error('The synced data cannot be read')
-  }
-}
-
-export const pushSnapshot = async (
+export const pushSnapshot = (
   base: string,
   key: string,
   snapshot: Snapshot,
   version: number | null,
-): Promise<Pushed> => {
-  const keys = await deriveSyncKeys(key)
-  const response = await fetch(boxUrl(base, keys.id), {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', 'X-Sync-Token': keys.token },
-    body: JSON.stringify({
-      data: await seal(keys.cryptoKey, JSON.stringify(snapshot)),
-      version,
-    }),
-  })
-  if (response.status === 409) {
-    return { _tag: 'Conflict' }
-  }
-  if (!response.ok) {
-    throw await failure(response, 'The sync server refused to store')
-  }
-  const body = (await response.json()) as { version: number }
-  return { _tag: 'Stored', version: body.version }
-}
+): Promise<remote.Pushed> =>
+  remote.pushSnapshot(serverOf(base), key, snapshot, version)
 
 // Forgets what the server keeps for a key
-export const deleteSnapshot = async (
-  base: string,
-  key: string,
-): Promise<void> => {
-  const keys = await deriveSyncKeys(key)
-  const response = await fetch(boxUrl(base, keys.id), {
-    method: 'DELETE',
-    headers: { 'X-Sync-Token': keys.token },
-  })
-  if (!response.ok && response.status !== 404) {
-    throw await failure(response, 'The sync server refused to delete')
-  }
-}
+export const deleteSnapshot = (base: string, key: string): Promise<void> =>
+  remote.deleteSnapshot(serverOf(base), key)
