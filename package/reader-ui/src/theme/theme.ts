@@ -65,13 +65,16 @@ export const THEMES: Theme[] = [
       danger: '#b42318',
       link: '#0969da',
     },
+    // Pitch black, for OLED screens and reading in the dark: neutral greys
+    // with no tint, the panels a shade off black and hairline borders
+    // keeping them apart
     dark: {
-      bg: '#111317',
-      panel: '#16191e',
-      line: '#262a31',
-      hover: '#1f232a',
-      'text-main': '#e6e8eb',
-      'text-muted': '#9aa3ad',
+      bg: '#000000',
+      panel: '#0a0a0a',
+      line: '#222222',
+      hover: '#161616',
+      'text-main': '#e6e6e6',
+      'text-muted': '#8f8f8f',
       accent: '#e6e8eb',
       danger: '#f97066',
       link: '#58a6ff',
