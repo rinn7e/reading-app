@@ -1042,7 +1042,14 @@ const settingsDialogView = ({
             </button>
           ))}
         </div>
-        <div role='tabpanel' aria-label={tab}>
+        {/* One height for every tab, so the dialog keeps its size when the
+            tab changes: the height of the Sync tab with sync off, the
+            tallest but for sync turned on, which scrolls inside */}
+        <div
+          role='tabpanel'
+          aria-label={tab}
+          className={clsx('h-[min(26rem,60dvh)]', SCROLLBAR)}
+        >
           {settingsTabView({ model, dispatch, tab })}
         </div>
       </div>
