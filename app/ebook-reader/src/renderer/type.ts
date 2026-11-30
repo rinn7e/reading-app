@@ -8,12 +8,9 @@ import { type Pulled, type Pushed } from 'reader-ui/sync/remote'
 import { type SyncModel, type SyncMsg } from 'reader-ui/sync/sync'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
 
-import {
-  type LibraryFile,
-  type LibrarySettings,
-  type LibraryState,
-} from '../shared/api'
+import { type LibraryState } from '../shared/api'
 import { type Panel } from './app'
+import { type DriveConnection } from './drive'
 import { type Epub } from './epub/epub'
 import { type Book } from './library'
 import { type Snapshot } from './sync/snapshot'
@@ -69,15 +66,17 @@ export type Opening =
 export type SettingsTab = 'library' | 'sync' | 'customize' | 'about'
 
 export type Dialog =
-  { _tag: 'Settings'; tab: SettingsTab } | { _tag: 'RemoveBook'; id: string }
+  | { _tag: 'Settings'; tab: SettingsTab }
+  | { _tag: 'RemoveBook'; id: string }
+  | { _tag: 'MoveToDrive'; id: string }
 
 export interface Model {
   layout: LayoutModel<Panel>
   reading: Reading
   theme: ThemeModel
-  // The library folders and the books found in them, none before the
-  // first scan
-  library: { settings: LibrarySettings; files: LibraryFile[] } | null
+  // The library folders and the books found in them and in Google Drive,
+  // none before the first scan
+  library: LibraryState | null
   // What was read from each book found (its title and author) and the
   // place reached in it, by its id, kept on this device
   books: Book[]
@@ -108,6 +107,11 @@ export interface Model {
   sync: SyncModel
   // Counts the changes to sync, so only the last of a burst starts one
   syncSeq: number
+  // The connection of Google Drive, kept on this device and in the box of
+  // the sync key (`drive.ts`)
+  drive: DriveConnection
+  // Google Drive is being connected in the browser, or a book moved to it
+  driveBusy: boolean
 }
 
 export type Msg =
@@ -190,3 +194,20 @@ export type Msg =
   | { _tag: 'SyncPulled'; pulled: Pulled<Snapshot>; at: number }
   | { _tag: 'SyncPushed'; pushed: Pushed; at: number }
   | { _tag: 'SyncRunFailed'; error: string }
+  // Google Drive: connected in the browser, its refresh token then kept,
+  // disconnected, and a book of a library folder moved to it (uploaded, its
+  // file moved to the Trash) with its place and chapters read
+  | { _tag: 'ConnectDrive' }
+  | { _tag: 'DriveConnected'; token: string; at: number }
+  | { _tag: 'DriveFailed'; error: string }
+  | { _tag: 'MoveToDriveFailed'; error: string }
+  | { _tag: 'DisconnectDrive' }
+  | { _tag: 'MoveToDrive'; id: string }
+  | {
+      _tag: 'MovedToDrive'
+      state: LibraryState
+      from: string
+      to: string
+      trashError: string | null
+      seq: number
+    }

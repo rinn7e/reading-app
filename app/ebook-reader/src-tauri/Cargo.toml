@@ -31,6 +31,12 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 trash = "5"
 # The name of a dropped book comes in a header, percent encoded
 percent-encoding = "2"
+# Google Drive as storage for the books: its requests (rustls), the PKCE
+# proof of its OAuth (random bytes, base64url) and the addresses of Google
+ureq = "2"
+getrandom = "0.3"
+base64 = "0.22"
+url = "2"
 
 [dev-dependencies]
 tempfile = "3"

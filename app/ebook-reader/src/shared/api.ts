@@ -13,18 +13,33 @@ export interface LibrarySettings {
   addTo: string
 }
 
-// A book found in a library folder: an id made from its path (the window
-// never sees the path itself, only the folder it is in)
+// A book found in a library folder, named by an id made from its path (the
+// window never sees the path itself, only the folder it is in), or a book
+// of Google Drive, named `drive:<its Drive file id>`, the same on every
+// device
 export interface LibraryFile {
   id: string
   fileName: string
+  // The library folder, empty for a book of Drive
   folder: string
   modifiedAt: number
+  source: 'local' | 'drive'
+  // Whether it reads with no download: a book of Drive once read here
+  cached: boolean
+}
+
+// How Google Drive is: whether this build can connect it (it has an OAuth
+// client), whether it is connected, and why its last request failed
+export interface DriveStatus {
+  available: boolean
+  connected: boolean
+  error: string | null
 }
 
 export interface LibraryState {
   settings: LibrarySettings
   files: LibraryFile[]
+  drive: DriveStatus
 }
 
 // Where a book is, file or folder (as Apple Books keeps the books added
@@ -34,16 +49,24 @@ export interface BookPath {
   isFolder: boolean
 }
 
+// A book moved to Drive: the library after it, its new id, and why its file
+// could not go to the Trash (the book is in Drive all the same)
+export interface MovedToDrive {
+  state: LibraryState
+  id: string
+  trashError: string | null
+}
+
 // What the window reaches the app through, `window.books`
 // (`src/renderer/books.ts`). Each change answers the library as it is after
 // it
 export interface BooksApi {
   library: () => Promise<LibraryState>
   // Asks for EPUB books with the dialog of the system and copies them into
-  // the folder new books go to. From Apple Books, the dialog opens in its
-  // folder
+  // the folder new books go to, or uploads them to Google Drive while it is
+  // connected. From Apple Books, the dialog opens in its folder
   add: (from?: 'apple-books') => Promise<LibraryState>
-  // Copies in books dropped on the window
+  // Copies in books dropped on the window, or uploads them
   addFiles: (files: File[]) => Promise<LibraryState>
   // Asks for a folder to add to the library, its books read where they
   // are; from Apple Books, the dialog opens in its folder
@@ -54,7 +77,19 @@ export interface BooksApi {
   // Where a book is on this computer, for a reference an agent can follow
   // (Copy reference); the only time the window learns a path
   path: (id: string) => Promise<BookPath>
-  // Moves the file of a book to the Trash
+  // Moves the file of a book to the Trash, or a book of Drive to the trash
+  // of Drive
   trash: (id: string) => Promise<LibraryState>
+  // The refresh token of Google Drive the app uses, from the box of the
+  // sync key, or none
+  useDrive: (token: string | null) => Promise<void>
+  // Connects Google Drive in the browser: the refresh token, which the
+  // window keeps in the box of the sync key
+  connectDrive: () => Promise<string>
+  // Revokes the token at Google, so no device uses it any more
+  disconnectDrive: (token: string | null) => Promise<LibraryState>
+  // Uploads a book of a library folder to Drive and moves its file to the
+  // Trash: its new id, and why its file stayed when it could not go
+  moveToDrive: (id: string) => Promise<MovedToDrive>
   openUrl: (url: string) => Promise<void>
 }

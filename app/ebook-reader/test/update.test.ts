@@ -34,9 +34,12 @@ const state = (ids: string[]): LibraryState => ({
   files: ids.map((id) => ({
     id,
     fileName: `${id}.epub`,
-    folder: '/Users/me/Books',
+    folder: id.startsWith('drive:') ? '' : '/Users/me/Books',
     modifiedAt: 0,
+    source: id.startsWith('drive:') ? ('drive' as const) : ('local' as const),
+    cached: true,
   })),
+  drive: { available: false, connected: false, error: null },
 })
 
 const book = (id: string): Book => ({
@@ -780,11 +783,15 @@ describe('the chapters read', () => {
   })
 })
 
-describe('sync', () => {
-  const KEY = readKey('acid acorn abacus agent alarm album')
-  if (typeof KEY !== 'string') {
+const KEY = (() => {
+  const key = readKey('acid acorn abacus agent alarm album')
+  if (typeof key !== 'string') {
     throw new Error('not a key')
   }
+  return key
+})()
+
+describe('sync', () => {
   const keyOn = (replacing = false): SyncModel => ({
     _tag: 'KeyOn',
     key: KEY,
@@ -885,11 +892,54 @@ describe('sync', () => {
       book('local'),
     )
     expect(replaced.sync).toMatchObject({ replacing: false })
+    // The connection of Drive of the box replaces the one of this device,
+    // and the library is asked again with it
+    const connected = modelWith([drive()], keyOn(true), {
+      token: 'here',
+      at: 5,
+    })
+    const taken = pulled(connected, snapshotOf([drive()]))
+    expect(taken.drive).toEqual({ token: null, at: 0 })
+    expect(taken.scanSeq).toBe(connected.scanSeq + 1)
     // With nothing synced yet there is nothing to replace with: it merges
     const first = pulled(model, null)
     expect(first.books.find((each) => each.id === 'drive:abc')?.read).toEqual([
       1, 2,
     ])
+  })
+
+  it('pulls again when another device wrote first', () => {
+    const model = modelWith([], keyOn())
+    const refused = step(model, {
+      _tag: 'SyncPushed',
+      pushed: { _tag: 'Conflict' },
+      at: 5,
+    })
+    // Still syncing: the pull of what the other device wrote comes next
+    expect(refused.sync).toMatchObject({ status: { _tag: 'Syncing' } })
+    expect(
+      step(model, {
+        _tag: 'SyncPushed',
+        pushed: { _tag: 'Stored', version: 4 },
+        at: 5,
+      }).sync,
+    ).toMatchObject({ status: { _tag: 'Synced', at: 5 } })
+  })
+
+  it('leaves the book open at the place a link went to when the merge keeps its place', () => {
+    const open = opened(modelWith([drive()], keyOn()), 'drive:abc')
+    const linked = step(open, {
+      _tag: 'GoTo',
+      path: 'c2.xhtml',
+      fragment: 'note',
+      via: 'link',
+    })
+    const placed = step(linked, { _tag: 'Placed', progress: 0.4 })
+    const again = pulled(placed, snapshotOf(placed.books))
+    expect(again.opening).toMatchObject({
+      _tag: 'Open',
+      book: { chapter: 2, target: { _tag: 'Fragment', id: 'note' } },
+    })
   })
 
   it('asks for a sync after a change of a synced book only', () => {
@@ -903,5 +953,160 @@ describe('sync', () => {
     expect(
       step(local, { _tag: 'MarkChapter', chapter: 1, read: true }).syncSeq,
     ).toBe(local.syncSeq)
+  })
+
+  it('takes the connection of Drive made on another device', () => {
+    const model = modelWith([], keyOn())
+    const there = snapshotOf([], { token: 'refresh', at: 30 })
+    const taken = pulled(model, there)
+    expect(taken.drive).toEqual({ token: 'refresh', at: 30 })
+    // The app is asked for the library again, with the token
+    expect(taken.scanSeq).toBe(model.scanSeq + 1)
+    // A later disconnection here wins over it
+    const off = step(taken, { _tag: 'DisconnectDrive' })
+    expect(off.drive.token).toBeNull()
+    expect(off.drive.at).toBeGreaterThan(30)
+    expect(off.syncSeq).toBe(taken.syncSeq + 1)
+  })
+})
+
+describe('Google Drive', () => {
+  it('keeps the token of a connection, and asks for a sync of it', () => {
+    const model = modelWith([], {
+      _tag: 'KeyOn',
+      key: KEY,
+      showKey: false,
+      copied: false,
+      status: { _tag: 'Idle' },
+      deletion: { _tag: 'None' },
+      replacing: false,
+    })
+    const busy = step(model, { _tag: 'ConnectDrive' })
+    expect(busy.driveBusy).toBe(true)
+    // A second press while the browser is open does nothing more
+    expect(update({ _tag: 'ConnectDrive' }, busy)).toEqual([busy, Cmd.none()])
+    const connected = step(busy, {
+      _tag: 'DriveConnected',
+      token: 'refresh',
+      at: 5,
+    })
+    expect(connected).toMatchObject({
+      driveBusy: false,
+      drive: { token: 'refresh', at: 5 },
+    })
+    expect(connected.syncSeq).toBe(busy.syncSeq + 1)
+    expect(
+      step(busy, {
+        _tag: 'DriveFailed',
+        error: 'Google Drive was not allowed',
+      }),
+    ).toMatchObject({
+      driveBusy: false,
+      notice: 'Google Drive was not allowed',
+    })
+  })
+
+  it('does not read a book of Drive for its title before it is opened', () => {
+    const asked = step(modelWith(), { _tag: 'Rescan' })
+    const listed: LibraryState = {
+      ...state(['drive:abc', 'drive:here']),
+      drive: { available: true, connected: true, error: null },
+    }
+    const scanned = step(asked, {
+      _tag: 'Scanned',
+      state: {
+        ...listed,
+        files: listed.files.map((file) => ({
+          ...file,
+          cached: file.id === 'drive:here',
+        })),
+      },
+      seq: asked.scanSeq,
+    })
+    // Only the copy kept here is read
+    expect(scanned.readingTitles).toBe(1)
+  })
+
+  it('makes a book of Drive opened before it was read', () => {
+    const epub: Epub = {
+      title: 'From Drive',
+      author: 'Someone',
+      chapters: ['a.xhtml', 'b.xhtml'],
+      toc: [],
+      files: {},
+      mediaTypes: {},
+    }
+    const asked = step(modelWith(), { _tag: 'Rescan' })
+    const scanned = step(asked, {
+      _tag: 'Scanned',
+      state: state(['drive:abc']),
+      seq: asked.scanSeq,
+    })
+    const open = step(step(scanned, { _tag: 'OpenBook', id: 'drive:abc' }), {
+      _tag: 'BookOpened',
+      id: 'drive:abc',
+      epub,
+    })
+    expect(open.books).toMatchObject([
+      {
+        id: 'drive:abc',
+        title: 'From Drive',
+        author: 'Someone',
+        chapters: [0, 1],
+      },
+    ])
+  })
+
+  it('asks for the library again after a move to Drive that failed', () => {
+    const asking = step(modelWith([book('a')]), {
+      _tag: 'MoveToDrive',
+      id: 'a',
+    })
+    const failed = step(asking, {
+      _tag: 'MoveToDriveFailed',
+      error: 'Could not move the book to Google Drive (offline)',
+    })
+    expect(failed).toMatchObject({
+      driveBusy: false,
+      notice: 'Could not move the book to Google Drive (offline)',
+    })
+    expect(failed.scanSeq).toBe(asking.scanSeq + 1)
+  })
+
+  it('moves the place and chapters read of a book moved to Drive', () => {
+    const kept: Book = {
+      ...book('a'),
+      position: { chapter: 3, progress: 0.5, at: 9 },
+      read: [0, 1],
+      marks: { 1: 8 },
+    }
+    const asking = step(modelWith([kept]), { _tag: 'MoveToDrive', id: 'a' })
+    expect(asking.driveBusy).toBe(true)
+    const moved = step(asking, {
+      _tag: 'MovedToDrive',
+      state: state(['drive:new']),
+      from: 'a',
+      to: 'drive:new',
+      trashError: null,
+      seq: asking.scanSeq,
+    })
+    expect(moved.books).toEqual([{ ...kept, id: 'drive:new' }])
+    expect(moved.notice).toBeNull()
+    // Read for its title from a scan during the upload: the moved book wins
+    const early = step(asking, {
+      _tag: 'BookRead',
+      book: book('drive:new'),
+    })
+    const after = step(early, {
+      _tag: 'MovedToDrive',
+      state: state(['drive:new']),
+      from: 'a',
+      to: 'drive:new',
+      trashError: null,
+      seq: asking.scanSeq,
+    })
+    expect(after.books).toEqual([{ ...kept, id: 'drive:new' }])
+    expect(moved.library?.files.map((file) => file.id)).toEqual(['drive:new'])
+    expect(moved.driveBusy).toBe(false)
   })
 })

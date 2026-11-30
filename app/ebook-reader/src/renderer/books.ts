@@ -4,7 +4,12 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 
-import { type BookPath, type BooksApi, type LibraryState } from '../shared/api'
+import {
+  type BookPath,
+  type BooksApi,
+  type LibraryState,
+  type MovedToDrive,
+} from '../shared/api'
 
 // `BooksApi` on the commands of the app (`src-tauri/src/lib.rs`), each
 // allowed to the window in `src-tauri/capabilities/default.json`
@@ -47,6 +52,10 @@ export const books: BooksApi = {
     new Uint8Array(await invoke<ArrayBuffer>('read_book', { id })),
   path: (id) => invoke<BookPath>('book_path', { id }),
   trash: (id) => library('trash_book', { id }),
+  useDrive: (token) => invoke<undefined>('drive_use', { token }),
+  connectDrive: () => invoke<string>('drive_connect'),
+  disconnectDrive: (token) => library('drive_disconnect', { token }),
+  moveToDrive: (id) => invoke<MovedToDrive>('move_to_drive', { id }),
   // Only web links, which the window hands to the browser
   // (`on_new_window` in `src-tauri/src/lib.rs`): the window must not open
   // files or other schemes

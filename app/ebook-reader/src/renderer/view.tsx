@@ -9,9 +9,11 @@ import {
   IconBook,
   IconBooks,
   IconBrandApple,
+  IconBrandGoogleDrive,
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
+  IconCloudUpload,
   IconFolderPlus,
   IconLink,
   IconList,
@@ -42,7 +44,7 @@ import {
 } from 'reader-ui/settings/view'
 import { formatText } from 'reader-ui/storage/schema'
 import { SCROLLBAR } from 'reader-ui/style'
-import { syncKeyView } from 'reader-ui/sync/view'
+import { CARD, SOLID, cardTitleView, syncKeyView } from 'reader-ui/sync/view'
 import {
   UNREAD_TITLE,
   markIconView,
@@ -153,7 +155,11 @@ const bookRowView = ({
 }: Props & { entry: ShelfEntry }) => {
   const { file, book, error } = entry
   const current = openIdOf(model) === file.id
-  const readable = book !== null
+  const inDrive = file.source === 'drive'
+  // A book of Drive not read here yet is downloaded when opened
+  const readable = error === null && (book !== null || inDrive)
+  const movable =
+    !inDrive && model.drive.token !== null && error === null && !model.driveBusy
   return (
     <li key={file.id} className='group relative'>
       <button
@@ -164,28 +170,63 @@ const bookRowView = ({
         onClick={() => dispatch({ _tag: 'OpenBook', id: file.id })}
         className={clsx(
           SIDE_ROW,
-          'items-start pr-9 disabled:cursor-default disabled:opacity-60',
+          movable ? 'items-start pr-16' : 'items-start pr-9',
+          'disabled:cursor-default disabled:opacity-60',
           current && 'bg-theme-hover font-medium',
         )}
       >
         <IconBook size='0.875rem' className='mt-0.5 shrink-0' />
         <span className='flex min-w-0 flex-1 flex-col'>
-          <span className='truncate'>{book?.title ?? file.fileName}</span>
-          <span className='text-theme-text-muted truncate text-xs font-normal'>
+          <span className='truncate'>
+            {book?.title ?? file.fileName.replace(/\.epub$/i, '')}
+          </span>
+          <span className='text-theme-text-muted flex items-center gap-1 truncate text-xs font-normal'>
+            {inDrive && (
+              <IconBrandGoogleDrive
+                size='0.75rem'
+                aria-label='In Google Drive'
+                className='shrink-0'
+              />
+            )}
             {error !== null
               ? 'Cannot be opened (locked to Apple Books?)'
               : book === null
-                ? 'Reading…'
+                ? inDrive
+                  ? 'Google Drive'
+                  : 'Reading…'
                 : (book.author ?? '')}
           </span>
         </span>
         {/* The chapters not read yet, as the unread count of a feed */}
         {book !== null && unreadCountView(unreadCount(book) ?? 0)}
       </button>
+      {movable && (
+        <button
+          type='button'
+          aria-label={`Move ${book?.title ?? file.fileName} to Google Drive`}
+          title='Move the book to Google Drive, to read it on every device'
+          onClick={() =>
+            dispatch({
+              _tag: 'OpenDialog',
+              dialog: { _tag: 'MoveToDrive', id: file.id },
+            })
+          }
+          className={clsx(
+            ICON_BUTTON,
+            'text-theme-text-muted absolute top-1 right-8 opacity-0 group-hover:opacity-100 focus:opacity-100',
+          )}
+        >
+          <IconCloudUpload size='0.875rem' />
+        </button>
+      )}
       <button
         type='button'
         aria-label={`Remove ${book?.title ?? file.fileName}`}
-        title='Move the book to the Trash'
+        title={
+          inDrive
+            ? 'Move the book to the trash of Google Drive'
+            : 'Move the book to the Trash'
+        }
         onClick={() =>
           dispatch({
             _tag: 'OpenDialog',
@@ -221,7 +262,11 @@ const booksPanelView = ({
       <button
         type='button'
         aria-label='Add books'
-        title='Add EPUB books: copied into the folder new books go to'
+        title={
+          model.drive.token !== null
+            ? 'Add EPUB books: uploaded to Google Drive'
+            : 'Add EPUB books: copied into the folder new books go to'
+        }
         onClick={() => dispatch({ _tag: 'AddBooks', from: 'file' })}
         className={ICON_BUTTON}
       >
@@ -769,6 +814,69 @@ const libraryView = ({ model, dispatch }: Props) => {
   })
 }
 
+// Google Drive, storage for the books and never an account: connected once,
+// its token kept in the box of the sync key, so the other devices of the
+// key use it with no Google step
+const driveView = ({ model, dispatch }: Props) => {
+  const status = model.library?.drive ?? null
+  const connected = model.drive.token !== null
+  const count =
+    model.library?.files.filter((file) => file.source === 'drive').length ?? 0
+  return (
+    <div className={CARD}>
+      {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
+      {status !== null && !status.available ? (
+        <p className='text-theme-text-muted text-xs'>
+          Google Drive is not set up in this build of the app (it has no Google
+          client to connect with).
+        </p>
+      ) : connected ? (
+        <>
+          <p className='text-theme-text-muted text-xs'>
+            Connected: your books are in the Ebook Reader folder of your Google
+            Drive ({count === 1 ? '1 book' : `${count} books`}), and books you
+            add are uploaded there.{' '}
+            {model.sync._tag === 'KeyOn'
+              ? 'Every device of your sync key reads them, with no Google sign in of its own.'
+              : 'Turn on sync to read them on your other devices, with no Google sign in of their own.'}
+          </p>
+          {status?.error != null && (
+            <p className='text-theme-danger text-xs'>{status.error}</p>
+          )}
+          <button
+            type='button'
+            onClick={() => dispatch({ _tag: 'DisconnectDrive' })}
+            title='Every device of your sync key stops using Google Drive; the books stay in your Drive'
+            className={clsx(BUTTON, 'self-center')}
+          >
+            Disconnect on every device
+          </button>
+        </>
+      ) : (
+        <>
+          <p className='text-theme-text-muted text-xs'>
+            Keep your books in a folder of your own Google Drive, read on every
+            device of your sync key. Google Drive is only storage, not an
+            account: the app asks for the files it makes and nothing else (not
+            your name or email), and the access goes into your sync key,
+            encrypted.
+          </p>
+          <button
+            type='button'
+            onClick={() => dispatch({ _tag: 'ConnectDrive' })}
+            disabled={model.driveBusy}
+            className={clsx(SOLID, 'self-center disabled:opacity-50')}
+          >
+            {model.driveBusy
+              ? 'Waiting for Google in your browser…'
+              : 'Connect Google Drive'}
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
 // The sync key, which is the account: no login, everything it carries
 // encrypted on this device (`doc/account-model.md`)
 const syncView = ({ model, dispatch }: Props) =>
@@ -782,6 +890,7 @@ const syncView = ({ model, dispatch }: Props) =>
           onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
           texts: SYNC_TEXTS,
         })}
+        {driveView({ model, dispatch })}
       </div>
     ),
   })
@@ -818,9 +927,14 @@ const removeBookDialogView = ({
   const title =
     model.books.find((book) => book.id === id)?.title ?? file?.fileName
   const apple = file !== undefined && inAppleBooks(file.folder)
+  const inDrive = file?.source === 'drive'
   return dialogView({
-    title: 'Move this book to the Trash?',
-    description: `${title ?? 'This book'} goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
+    title: inDrive
+      ? 'Move this book to the trash of Google Drive?'
+      : 'Move this book to the Trash?',
+    description: inDrive
+      ? `${title ?? 'This book'} goes to the trash of your Google Drive, where you can take it back from, and leaves every device of your sync key.`
+      : `${title ?? 'This book'} goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
     onClose: close,
     actions: (
       <>
@@ -842,6 +956,41 @@ const removeBookDialogView = ({
   })
 }
 
+// A book of a library folder moved to Google Drive, with its place and the
+// chapters read
+const moveToDriveDialogView = ({
+  model,
+  dispatch,
+  id,
+}: Props & { id: string }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  const file = model.library?.files.find((each) => each.id === id)
+  const title =
+    model.books.find((book) => book.id === id)?.title ?? file?.fileName
+  const apple = file !== undefined && inAppleBooks(file.folder)
+  return dialogView({
+    title: 'Move this book to Google Drive?',
+    description: `${title ?? 'This book'} is uploaded to the Ebook Reader folder of your Google Drive, where every device of your sync key reads it, with the place you reached and the chapters you read. Its file here then goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
+    onClose: close,
+    actions: (
+      <>
+        <button type='button' onClick={close} className={BUTTON}>
+          Keep it here
+        </button>
+        <button
+          type='button'
+          autoFocus
+          onClick={() => dispatch({ _tag: 'MoveToDrive', id })}
+          className={BUTTON}
+        >
+          <IconCloudUpload size='0.875rem' />
+          Move to Google Drive
+        </button>
+      </>
+    ),
+  })
+}
+
 const dialogOf = ({ model, dispatch }: Props) => {
   switch (model.dialog?._tag) {
     case undefined:
@@ -856,6 +1005,8 @@ const dialogOf = ({ model, dispatch }: Props) => {
       })
     case 'RemoveBook':
       return removeBookDialogView({ model, dispatch, id: model.dialog.id })
+    case 'MoveToDrive':
+      return moveToDriveDialogView({ model, dispatch, id: model.dialog.id })
   }
 }
 

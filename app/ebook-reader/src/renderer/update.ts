@@ -6,12 +6,18 @@ import { initLayout, layoutUpdate } from 'reader-ui/layout/layout'
 import { initReading, readingUpdate } from 'reader-ui/reading/reading'
 import { pullSnapshot, pushSnapshot } from 'reader-ui/sync/remote'
 import {
+  type RunStep,
+  SYNC_DELAY_MS,
+  finishRun,
+  isTickDue,
+  pushedRun,
+  runErrorText,
+  startRun,
+} from 'reader-ui/sync/run'
+import {
   type SyncModel,
   type SyncMsg,
   initSync,
-  isSyncQueued,
-  isSyncing,
-  lastSyncedAt,
   syncUpdate,
 } from 'reader-ui/sync/sync'
 import { loadTheme, themeUpdate } from 'reader-ui/theme/theme'
@@ -19,6 +25,13 @@ import { Cmd, Task, Time } from 'tea-cup-fp'
 
 import { type LibraryFile, type LibraryState } from '../shared/api'
 import { LAYOUT, STORE } from './app'
+import {
+  type DriveConnection,
+  NO_DRIVE,
+  loadDrive,
+  sameDrive,
+  saveDrive,
+} from './drive'
 import { addDropped, readDropped } from './drop'
 import {
   type Epub,
@@ -78,13 +91,8 @@ import {
 
 // The place reached in a book is kept once the scrolling stops for this long
 export const POSITION_DELAY_MS = 1000
-// A sync starts this long after the last change, so a burst of changes
-// (reading one chapter after another) makes one sync
-export const SYNC_DELAY_MS = 15 * 1000
-// Now and then, and when the window comes back, a sync brings the changes
-// of the other devices, unless one ran this recently
-export const SYNC_EVERY_MS = 5 * 60 * 1000
-export const SYNC_FRESH_MS = 60 * 1000
+// When a sync runs: shared with the RSS reader (`reader-ui/sync/run`)
+export { SYNC_EVERY_MS } from 'reader-ui/sync/run'
 
 const SYNC_OFF: SyncModel = {
   _tag: 'Off',
@@ -96,6 +104,7 @@ const SYNC_OFF: SyncModel = {
 export const modelWith = (
   books: Book[] = [],
   sync: SyncModel = SYNC_OFF,
+  drive: DriveConnection = NO_DRIVE,
 ): Model => ({
   layout: initLayout(LAYOUT, STORE),
   reading: initReading(STORE),
@@ -114,14 +123,18 @@ export const modelWith = (
   history: FIRST_ENTRY,
   sync,
   syncSeq: 0,
+  drive,
+  driveBusy: false,
 })
 
 // With sync on, the window starts with a sync, which brings the changes the
 // other devices made meanwhile
 export const init = (): [Model, Cmd<Msg>] => {
+  const drive = loadDrive(STORE)
   const [model, cmd] = toLibrary(
-    modelWith(loadLibrary(STORE), initSync(SYNC_ENV)),
-    () => window.books.library(),
+    modelWith(loadLibrary(STORE), initSync(SYNC_ENV), drive),
+    // The app reaches Drive with the token of this device
+    () => withDrive(drive.token),
   )
   const [synced, syncCmd] = startSync(model)
   return [synced, Cmd.batch([cmd, syncCmd])]
@@ -141,6 +154,18 @@ const doneOrFailed =
   (what: string) =>
   (result: { match: <R>(ok: () => R, err: (e: unknown) => R) => R }): Msg =>
     result.match<Msg>(() => ({ _tag: 'NoOp' }), failed(what))
+
+// The library, once the app uses the token of Drive given
+const withDrive = async (token: string | null): Promise<LibraryState> => {
+  await window.books.useDrive(token)
+  return window.books.library()
+}
+
+const saveDriveCmd = (drive: DriveConnection): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromLambda(() => saveDrive(STORE, drive)),
+    doneOrFailed('Could not keep the connection of Google Drive'),
+  )
 
 const saveLibraryCmd = (books: Book[]): Cmd<Msg> =>
   Task.attempt(
@@ -346,6 +371,44 @@ const closeBook = (model: Model): [Model, Cmd<Msg>] => {
   return [{ ...model, opening: { _tag: 'None' }, layout }, freeImages(model)]
 }
 
+// The library as the app answered it: the books found that were never
+// read for their title are read, and the book the URL named on start opens
+const scanned = (
+  model: Model,
+  state: LibraryState,
+  seq: number,
+): [Model, Cmd<Msg>] => {
+  // An answer older than the last request is not the library any more
+  if (seq !== model.scanSeq) {
+    return [model, Cmd.none()]
+  }
+  // The books found that were never read for their title, and can be,
+  // and the ones kept before their chapters were counted (format 1)
+  const known = new Set(
+    model.books.filter((book) => book.chapters !== null).map((book) => book.id),
+  )
+  // A book of Drive not read here yet is downloaded only when opened
+  const fresh = state.files.filter(
+    (file) =>
+      file.cached && !known.has(file.id) && !(file.id in model.unreadable),
+  )
+  const at = Date.now()
+  const listed: Model = {
+    ...model,
+    library: state,
+    readingTitles: model.readingTitles + fresh.length,
+  }
+  const readCmd = Cmd.batch(fresh.map((file) => readBookCmd(file, at)))
+  // The book the URL named on start opens once it is found
+  if (model.opening._tag !== 'Wanted') {
+    return [listed, readCmd]
+  }
+  const [placed, placeCmd] = isReadable(listed, model.opening.id)
+    ? startOpening(listed, model.opening.id, model.opening.at)
+    : closeBook(listed)
+  return [placed, Cmd.batch([readCmd, placeCmd])]
+}
+
 export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
   switch (msg._tag) {
     case 'NoOp':
@@ -413,15 +476,12 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'DropAdded': {
       // The books added show; the ones that could not be are named
-      const [scanned, cmd] = update(
-        { _tag: 'Scanned', state: msg.state, seq: msg.seq },
-        model,
-      )
+      const [listed, cmd] = scanned(model, msg.state, msg.seq)
       return [
         msg.failed.length === 0
-          ? scanned
+          ? listed
           : {
-              ...scanned,
+              ...listed,
               notice: `${msg.failed.join(', ')} could not be added`,
             },
         cmd,
@@ -439,37 +499,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return toLibrary(model, () => window.books.setAddTo(msg.folder))
     case 'Rescan':
       return toLibrary(model, () => window.books.library())
-    case 'Scanned': {
-      // An answer older than the last request is not the library any more
-      if (msg.seq !== model.scanSeq) {
-        return [model, Cmd.none()]
-      }
-      // The books found that were never read for their title, and can be,
-      // and the ones kept before their chapters were counted (format 1)
-      const known = new Set(
-        model.books
-          .filter((book) => book.chapters !== null)
-          .map((book) => book.id),
-      )
-      const fresh = msg.state.files.filter(
-        (file) => !known.has(file.id) && !(file.id in model.unreadable),
-      )
-      const at = Date.now()
-      const scanned: Model = {
-        ...model,
-        library: msg.state,
-        readingTitles: model.readingTitles + fresh.length,
-      }
-      const readCmd = Cmd.batch(fresh.map((file) => readBookCmd(file, at)))
-      // The book the URL named on start opens once it is found
-      if (model.opening._tag !== 'Wanted') {
-        return [scanned, readCmd]
-      }
-      const [placed, placeCmd] = isReadable(scanned, model.opening.id)
-        ? startOpening(scanned, model.opening.id, model.opening.at)
-        : closeBook(scanned)
-      return [placed, Cmd.batch([readCmd, placeCmd])]
-    }
+    case 'Scanned':
+      return scanned(model, msg.state, msg.seq)
     case 'BookRead': {
       // A book read again keeps when it was added, its place and the
       // chapters read in it
@@ -538,10 +569,28 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       }
       // The chapters counted, from the book as it is now: for a book kept
       // before they were, and for a file changed since it was first read
-      const counted = withBook(model, msg.id, (each) => ({
-        ...each,
-        chapters: countedChapters(msg.epub),
-      }))
+      const counted = model.books.some((each) => each.id === msg.id)
+        ? withBook(model, msg.id, (each) => ({
+            ...each,
+            chapters: countedChapters(msg.epub),
+          }))
+        : // A book of Drive opened before it was read for its title
+          {
+            ...model,
+            books: [
+              ...model.books,
+              {
+                id: msg.id,
+                title: msg.epub.title,
+                author: msg.epub.author,
+                addedAt: Date.now(),
+                position: START,
+                read: [],
+                marks: {},
+                chapters: countedChapters(msg.epub),
+              },
+            ],
+          }
       return moveTo(counted, book, at.chapter, at.target)
     }
     case 'ShowChapter': {
@@ -784,28 +833,112 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return msg.seq === model.syncSeq ? startSync(model) : [model, Cmd.none()]
     case 'SyncNow':
       return startSync(model)
-    case 'SyncTick': {
-      const syncedAt = lastSyncedAt(model.sync)
-      const fresh = syncedAt !== null && msg.at - syncedAt < SYNC_FRESH_MS
-      return fresh || isSyncing(model.sync)
-        ? [model, Cmd.none()]
-        : startSync(model)
-    }
+    case 'SyncTick':
+      return isTickDue(model.sync, msg.at)
+        ? startSync(model)
+        : [model, Cmd.none()]
     case 'SyncPulled':
       return syncPulled(model, msg.pulled.snapshot, msg.pulled.version, msg.at)
     case 'SyncPushed':
-      if (model.sync._tag !== 'KeyOn') {
-        return [model, Cmd.none()]
-      }
       // Another device wrote first: merge with what it wrote, and try again
-      return msg.pushed._tag === 'Conflict'
-        ? [model, pullCmd(model.sync.key)]
-        : syncFinished(model, msg.at)
+      return runStep(model, pushedRun(model.sync, msg.pushed, msg.at, SYNC_ENV))
     case 'SyncRunFailed':
       return [
         syncStep(model, { _tag: 'SyncFailed', error: msg.error }),
         Cmd.none(),
       ]
+    case 'ConnectDrive':
+      return model.driveBusy
+        ? [model, Cmd.none()]
+        : [
+            { ...model, driveBusy: true },
+            Task.attempt(
+              Task.fromPromise(() => window.books.connectDrive()),
+              (result) =>
+                result.match<Msg>(
+                  (token) => ({
+                    _tag: 'DriveConnected',
+                    token,
+                    at: Date.now(),
+                  }),
+                  (error) => ({ _tag: 'DriveFailed', error: errorText(error) }),
+                ),
+            ),
+          ]
+    case 'DriveConnected':
+      return syncSoon(
+        withDriveConnection(
+          { ...model, driveBusy: false },
+          { token: msg.token, at: msg.at },
+        ),
+      )
+    case 'DriveFailed':
+      return [{ ...model, driveBusy: false, notice: msg.error }, Cmd.none()]
+    case 'MoveToDriveFailed':
+      // The move took the turn of the library: it is asked again, as an
+      // answer to a scan that ran meanwhile was not taken
+      return toLibrary({ ...model, driveBusy: false, notice: msg.error }, () =>
+        window.books.library(),
+      )
+    case 'DisconnectDrive': {
+      const drive: DriveConnection = { token: null, at: Date.now() }
+      const [asked, cmd] = toLibrary({ ...model, drive }, () =>
+        window.books.disconnectDrive(model.drive.token),
+      )
+      return syncSoon([asked, Cmd.batch([saveDriveCmd(drive), cmd])])
+    }
+    case 'MoveToDrive': {
+      const seq = model.scanSeq + 1
+      return [
+        { ...model, scanSeq: seq, dialog: null, driveBusy: true },
+        Task.attempt(
+          Task.fromPromise(() => window.books.moveToDrive(msg.id)),
+          (result) =>
+            result.match<Msg>(
+              ({ state, id, trashError }) => ({
+                _tag: 'MovedToDrive',
+                state,
+                from: msg.id,
+                to: id,
+                trashError,
+                seq,
+              }),
+              (error) => ({
+                _tag: 'MoveToDriveFailed',
+                error: `Could not move the book to Google Drive (${errorText(error)})`,
+              }),
+            ),
+        ),
+      ]
+    }
+    case 'MovedToDrive': {
+      // The place and the chapters read go with the book to its new id, and
+      // the book open stays open under it
+      const moved: Model = {
+        ...model,
+        driveBusy: false,
+        notice:
+          msg.trashError === null
+            ? model.notice
+            : `The book is in Google Drive, but its file here could not go to the Trash (${msg.trashError})`,
+        // A book the new id names already (read for its title from a scan
+        // that listed it during the upload) gives way to the moved one
+        books: model.books
+          .filter((book) => book.id !== msg.to)
+          .map((book) =>
+            book.id === msg.from ? { ...book, id: msg.to } : book,
+          ),
+        opening:
+          model.opening._tag === 'Open' && model.opening.book.id === msg.from
+            ? {
+                _tag: 'Open',
+                book: { ...model.opening.book, id: msg.to },
+              }
+            : model.opening,
+      }
+      const [listed, cmd] = scanned(moved, msg.state, msg.seq)
+      return syncSoon([listed, Cmd.batch([cmd, saveLibraryCmd(moved.books)])])
+    }
   }
 }
 
@@ -833,36 +966,23 @@ const syncSoonFor = (
   ) {
     return [model, cmd]
   }
-  const seq = model.syncSeq + 1
-  return [
-    { ...model, syncSeq: seq },
-    Cmd.batch([
-      cmd,
-      Task.perform(Time.in(SYNC_DELAY_MS), (): Msg => ({
-        _tag: 'SyncDue',
-        seq,
-      })),
-    ]),
-  ]
+  return syncSoon([model, cmd])
 }
+
+// A step of the sync run (`reader-ui/sync/run`) made true: its sync model,
+// and the pull it asks for
+const runStep = (model: Model, step: RunStep): [Model, Cmd<Msg>] => [
+  { ...model, sync: step.sync },
+  step.pull === null ? Cmd.none() : pullCmd(step.pull),
+]
 
 // Starts a sync, or asks for one more after the one running
-const startSync = (model: Model): [Model, Cmd<Msg>] => {
-  if (model.sync._tag !== 'KeyOn') {
-    return [model, Cmd.none()]
-  }
-  if (isSyncing(model.sync)) {
-    return [syncStep(model, { _tag: 'SyncQueued' }), Cmd.none()]
-  }
-  return [syncStep(model, { _tag: 'SyncStarted' }), pullCmd(model.sync.key)]
-}
+const startSync = (model: Model): [Model, Cmd<Msg>] =>
+  runStep(model, startRun(model.sync, SYNC_ENV))
 
 // A sync over: another one follows if something changed meanwhile
-const syncFinished = (model: Model, at: number): [Model, Cmd<Msg>] => {
-  const queued = isSyncQueued(model.sync)
-  const done = syncStep(model, { _tag: 'SyncSucceeded', at })
-  return queued ? startSync(done) : [done, Cmd.none()]
-}
+const syncFinished = (model: Model, at: number): [Model, Cmd<Msg>] =>
+  runStep(model, finishRun(model.sync, at, SYNC_ENV))
 
 // What the key holds, merged with this device and made true here, then sent
 // back when the merge changed it
@@ -880,15 +1000,19 @@ const syncPulled = (
   // nothing synced yet there is nothing to replace with, and it merges
   const replace = replacing && remote !== null
   const merged = mergeSnapshots(
-    replace ? EMPTY_SNAPSHOT : snapshotOf(model.books),
+    replace ? EMPTY_SNAPSHOT : snapshotOf(model.books, model.drive),
     remote ?? EMPTY_SNAPSHOT,
   )
   const books = booksOf(merged, model.books)
   const taken: Model = replacing
     ? syncStep({ ...model, books }, { _tag: 'Replaced' })
     : { ...model, books }
-  const [applied, applyCmd] = followOpenBook(taken)
-  const saved = Cmd.batch([applyCmd, saveLibraryCmd(applied.books)])
+  const [followed, followCmd] = followOpenBook(model, taken)
+  // Drive connected or disconnected on another device: the app takes it
+  const [applied, driveCmd] = sameDrive(merged.drive, model.drive)
+    ? [followed, Cmd.none<Msg>()]
+    : withDriveConnection(followed, merged.drive)
+  const saved = Cmd.batch([followCmd, driveCmd, saveLibraryCmd(applied.books)])
   // Nothing new for the server: the sync is over
   if (remote !== null && sameSnapshot(merged, remote)) {
     const [finished, finishCmd] = syncFinished(applied, at)
@@ -897,17 +1021,50 @@ const syncPulled = (
   return [applied, Cmd.batch([saved, pushCmd(key, merged, version)])]
 }
 
+// Another connection of Drive, kept here, and the library listed with it
+const withDriveConnection = (
+  model: Model,
+  drive: DriveConnection,
+): [Model, Cmd<Msg>] => {
+  const [listed, cmd] = toLibrary({ ...model, drive }, () =>
+    withDrive(drive.token),
+  )
+  return [listed, Cmd.batch([saveDriveCmd(drive), cmd])]
+}
+
+// A change of the connection of Drive to sync
+const syncSoon = ([model, cmd]: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] => {
+  if (model.sync._tag !== 'KeyOn') {
+    return [model, cmd]
+  }
+  const seq = model.syncSeq + 1
+  return [
+    { ...model, syncSeq: seq },
+    Cmd.batch([
+      cmd,
+      Task.perform(Time.in(SYNC_DELAY_MS), (): Msg => ({
+        _tag: 'SyncDue',
+        seq,
+      })),
+    ]),
+  ]
+}
+
 // The book open, read further on another device since: the reader goes to
-// the place reached there
-const followOpenBook = (model: Model): [Model, Cmd<Msg>] => {
+// the place reached there. A place the merge left as it was (the reader
+// still at the place a link went to included) moves nothing
+const followOpenBook = (before: Model, model: Model): [Model, Cmd<Msg>] => {
   const open = openBookOf(model)
-  const position = model.books.find((book) => book.id === open?.id)?.position
+  const positionIn = (each: Model) =>
+    each.books.find((book) => book.id === open?.id)?.position
+  const position = positionIn(model)
+  const was = positionIn(before)
   if (
     open === null ||
     position === undefined ||
-    (position.chapter === open.chapter &&
-      open.target._tag === 'Progress' &&
-      open.target.progress === position.progress)
+    (was !== undefined &&
+      was.chapter === position.chapter &&
+      was.progress === position.progress)
   ) {
     return [model, Cmd.none()]
   }
@@ -917,10 +1074,6 @@ const followOpenBook = (model: Model): [Model, Cmd<Msg>] => {
   })
 }
 
-// A failed sync in words: a fetch that could not reach the server says so
-const syncError = (error: unknown): string =>
-  error instanceof TypeError ? 'Cannot reach the sync server' : errorText(error)
-
 const pullCmd = (key: string): Cmd<Msg> =>
   Task.attempt(
     Task.fromPromise(() => pullSnapshot(SYNC_SERVER, key)),
@@ -929,7 +1082,7 @@ const pullCmd = (key: string): Cmd<Msg> =>
         (pulled) => ({ _tag: 'SyncPulled', pulled, at: Date.now() }),
         (error: unknown) => ({
           _tag: 'SyncRunFailed',
-          error: syncError(error),
+          error: runErrorText(error),
         }),
       ),
   )
@@ -946,7 +1099,7 @@ const pushCmd = (
         (pushed) => ({ _tag: 'SyncPushed', pushed, at: Date.now() }),
         (error: unknown) => ({
           _tag: 'SyncRunFailed',
-          error: syncError(error),
+          error: runErrorText(error),
         }),
       ),
   )

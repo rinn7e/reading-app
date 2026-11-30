@@ -6,6 +6,7 @@
 //! reaches it only through the commands below (`BooksApi` in
 //! `src/shared/api.ts`), allowed one by one in `capabilities/default.json`.
 
+mod drive;
 mod library;
 
 use std::collections::HashMap;
@@ -24,14 +25,16 @@ use tauri::{
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-use library::{LibraryFile, LibrarySettings};
+use drive::{DriveStatus, DriveStore};
+use library::{LibraryFile, LibrarySettings, Source};
 
-/// The library as the window sees it: the settings and the books, never a
-/// path of a book
+/// The library as the window sees it: the settings, the books of the library
+/// folders and of Google Drive, never a path of a book, and how Drive is
 #[derive(Serialize)]
 struct LibraryState {
     settings: LibrarySettings,
     files: Vec<LibraryFile>,
+    drive: DriveStatus,
 }
 
 struct App {
@@ -41,6 +44,9 @@ struct App {
     /// The path of each book of the last scan, by its id: the only books the
     /// window can read or move to the Trash
     paths: Mutex<HashMap<String, PathBuf>>,
+    /// Google Drive as storage for the books, with the token the window
+    /// gave from the box of the sync key
+    drive: DriveStore,
 }
 
 type Answer<T> = Result<T, String>;
@@ -77,10 +83,33 @@ impl App {
             .iter()
             .map(|book| (book.file.id.clone(), book.path.clone()))
             .collect();
+        let in_drive = self
+            .drive
+            .files(drive::LIST_EVERY)
+            .into_iter()
+            .map(|file| LibraryFile {
+                id: drive::book_id(&file.id),
+                cached: self.drive.is_cached(&file.id),
+                file_name: file.name,
+                folder: String::new(),
+                modified_at: file.modified_at,
+                source: Source::Drive,
+            });
         LibraryState {
             settings,
-            files: found.into_iter().map(|book| book.file).collect(),
+            files: found
+                .into_iter()
+                .map(|book| book.file)
+                .chain(in_drive)
+                .collect(),
+            drive: self.drive.status(),
         }
+    }
+
+    /// Whether books added go to Google Drive rather than the folder new
+    /// books go to
+    fn adds_to_drive(&self) -> bool {
+        self.drive.status().connected
     }
 
     fn change_settings(
@@ -162,6 +191,14 @@ async fn add_books(
             .filter_map(|file| file.into_path().ok())
             .collect();
         let app = app_of(&handle);
+        if app.adds_to_drive() {
+            for path in picked.iter().filter(|path| library::is_epub_path(path)) {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let bytes = library::read_book(path).map_err(failed)?;
+                app.drive.upload(&name, &bytes)?;
+            }
+            return Ok(app.scan());
+        }
         let settings = app.load_settings();
         if !picked.is_empty() && !settings.add_to.is_empty() {
             library::copy_into(Path::new(&settings.add_to), &picked).map_err(failed)?;
@@ -188,6 +225,11 @@ async fn add_book_file(handle: AppHandle, request: Request<'_>) -> Answer<Librar
     let bytes = bytes.clone();
     blocking(move || {
         let app = app_of(&handle);
+        if app.adds_to_drive() {
+            library::check_book_name(&name).map_err(failed)?;
+            app.drive.upload(&name, &bytes)?;
+            return Ok(app.scan());
+        }
         let settings = app.load_settings();
         if !settings.add_to.is_empty() {
             library::add_bytes(Path::new(&settings.add_to), &name, &bytes).map_err(failed)?;
@@ -249,11 +291,16 @@ async fn set_add_to(handle: AppHandle, folder: String) -> Answer<LibraryState> {
     .await?
 }
 
-/// The bytes of a book, as a binary answer (an `ArrayBuffer` in the window)
+/// The bytes of a book, as a binary answer (an `ArrayBuffer` in the window).
+/// A book of Drive is downloaded the first time, and kept
 #[tauri::command]
 async fn read_book(handle: AppHandle, id: String) -> Answer<Response> {
     blocking(move || {
-        let path = app_of(&handle).path_of(&id)?;
+        let app = app_of(&handle);
+        if let Some(file_id) = drive::file_id_of(&id) {
+            return app.drive.read(file_id).map(Response::new);
+        }
+        let path = app.path_of(&id)?;
         library::read_book(&path).map(Response::new).map_err(failed)
     })
     .await?
@@ -266,7 +313,15 @@ async fn read_book(handle: AppHandle, id: String) -> Answer<Response> {
 #[tauri::command]
 async fn book_path(handle: AppHandle, id: String) -> Answer<BookPath> {
     blocking(move || {
-        let path = app_of(&handle).path_of(&id)?;
+        let app = app_of(&handle);
+        let path = match drive::file_id_of(&id) {
+            // The copy of this device, once the book was read
+            Some(file_id) if app.drive.is_cached(file_id) => app.drive.cache_path(file_id),
+            Some(_) => {
+                return Err("This book of Google Drive is not on this computer yet".to_owned())
+            }
+            None => app.path_of(&id)?,
+        };
         Ok(BookPath {
             is_folder: path.is_dir(),
             path: path.display().to_string(),
@@ -284,14 +339,84 @@ struct BookPath {
     is_folder: bool,
 }
 
-/// Moves the file of a book to the Trash
+/// Moves the file of a book to the Trash, or a book of Drive to the trash
+/// of Drive, which removes it on every device
 #[tauri::command]
 async fn trash_book(handle: AppHandle, id: String) -> Answer<LibraryState> {
     blocking(move || {
         let app = app_of(&handle);
+        if let Some(file_id) = drive::file_id_of(&id) {
+            app.drive.trash(file_id)?;
+            return Ok(app.scan());
+        }
         let path = app.path_of(&id)?;
         move_to_trash(&path).map_err(failed)?;
         Ok(app.scan())
+    })
+    .await?
+}
+
+/// The refresh token of Google Drive to use, from the box of the sync key,
+/// or none when Drive is not connected
+#[tauri::command]
+async fn drive_use(handle: AppHandle, token: Option<String>) -> Answer<()> {
+    blocking(move || app_of(&handle).drive.use_token(token)).await
+}
+
+/// Connects Google Drive in the browser, and answers the refresh token for
+/// the window to keep in the box of the sync key
+#[tauri::command]
+async fn drive_connect(handle: AppHandle) -> Answer<String> {
+    blocking(move || {
+        let opener = handle.clone();
+        app_of(&handle)
+            .drive
+            .connect(|url| opener.opener().open_url(url, None::<&str>).map_err(failed))
+    })
+    .await?
+}
+
+/// Disconnects Google Drive: the token is revoked at Google, so every
+/// device of the key stops using it
+#[tauri::command]
+async fn drive_disconnect(handle: AppHandle, token: Option<String>) -> Answer<LibraryState> {
+    blocking(move || {
+        let app = app_of(&handle);
+        app.drive.disconnect(token.as_deref());
+        app.scan()
+    })
+    .await
+}
+
+/// A book of a library folder moved to Google Drive: uploaded, then its file
+/// moved to the Trash, and its new id, which the window moves its place to.
+/// A file that could not go to the Trash stays where it is, said in
+/// `trash_error`: the book is in Drive all the same
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MovedToDrive {
+    state: LibraryState,
+    id: String,
+    trash_error: Option<String>,
+}
+
+#[tauri::command]
+async fn move_to_drive(handle: AppHandle, id: String) -> Answer<MovedToDrive> {
+    blocking(move || {
+        let app = app_of(&handle);
+        let path = app.path_of(&id)?;
+        let name = format!(
+            "{}.epub",
+            path.file_stem().unwrap_or_default().to_string_lossy()
+        );
+        let bytes = library::read_book(&path).map_err(failed)?;
+        let file = app.drive.upload(&name, &bytes)?;
+        let trash_error = move_to_trash(&path).err().map(failed);
+        Ok(MovedToDrive {
+            state: app.scan(),
+            id: drive::book_id(&file.id),
+            trash_error,
+        })
     })
     .await?
 }
@@ -324,6 +449,32 @@ fn is_own_page(url: &Url, dev_url: Option<&Url>) -> bool {
         }
         None => url.scheme() == "tauri" && url.host_str() == Some("localhost"),
     }
+}
+
+/// Google Drive as this build reaches it: Google with the OAuth client of
+/// the build, or in a debug build a fake server
+/// (`EBOOK_READER_GOOGLE_URL`, `script/fake-google.ts`), to try Drive with
+/// no Google project
+fn drive_store(data: PathBuf) -> DriveStore {
+    let client = drive::OAuthClient::from_build();
+    #[cfg(debug_assertions)]
+    if let Some(base) = std::env::var("EBOOK_READER_GOOGLE_URL")
+        .ok()
+        .filter(|base| !base.is_empty())
+    {
+        return DriveStore::new(
+            data,
+            Box::new(drive::Network::new()),
+            drive::Endpoints::at(&base),
+            client.or_else(|| drive::OAuthClient::of(Some("fake-client"), None)),
+        );
+    }
+    DriveStore::new(
+        data,
+        Box::new(drive::Network::new()),
+        drive::Endpoints::google(),
+        client,
+    )
 }
 
 /// The data folder of the app; a debug build takes another one from
@@ -473,8 +624,10 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle();
+            let data = data_folder(handle)?;
             let state = App {
-                data: data_folder(handle)?,
+                drive: drive_store(data.clone()),
+                data,
                 home: handle.path().home_dir()?,
                 paths: Mutex::new(HashMap::new()),
             };
@@ -497,6 +650,10 @@ pub fn run() {
             read_book,
             book_path,
             trash_book,
+            drive_use,
+            drive_connect,
+            drive_disconnect,
+            move_to_drive,
         ])
         .build(tauri::generate_context!())
         .expect("the ebook reader could not start")

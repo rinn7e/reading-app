@@ -115,7 +115,10 @@ describe('books dropped on the window', () => {
         fileName: name,
         folder: '/b',
         modifiedAt: 0,
+        source: 'local' as const,
+        cached: true,
       })),
+      drive: { available: false, connected: false, error: null },
     })
     const written: string[] = []
     const books = {
