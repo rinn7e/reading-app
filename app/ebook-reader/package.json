@@ -7,7 +7,7 @@
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "electron-vite dev --watch",
     "build": "pnpm run check && electron-vite build",
     "start": "electron-vite preview",
     "package": "pnpm run build && electron-builder --mac",
