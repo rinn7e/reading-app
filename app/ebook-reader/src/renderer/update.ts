@@ -478,16 +478,22 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         return [model, Cmd.none()]
       }
       const chapter = chapterOf(book.epub, msg.path)
-      return chapter < 0
-        ? [model, Cmd.none()]
-        : moveTo(
-            model,
-            book,
-            chapter,
-            msg.fragment === null
-              ? { _tag: 'Top' }
-              : { _tag: 'Fragment', id: msg.fragment },
-          )
+      if (chapter < 0) {
+        return [model, Cmd.none()]
+      }
+      const target: Target =
+        msg.fragment === null
+          ? { _tag: 'Top' }
+          : { _tag: 'Fragment', id: msg.fragment }
+      if (msg.via === 'link') {
+        return moveTo(model, book, chapter, target)
+      }
+      // Picked in the table of contents: read, and kept at once
+      const read = withBook(model, book.id, (each) =>
+        withChapterRead(each, chapter, true),
+      )
+      const [moved, cmd] = moveTo(read, book, chapter, target)
+      return [moved, Cmd.batch([cmd, saveLibraryCmd(moved.books)])]
     }
     case 'ChapterLoaded': {
       const book = openBookOf(model)

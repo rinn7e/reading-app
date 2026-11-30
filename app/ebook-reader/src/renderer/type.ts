@@ -125,8 +125,15 @@ export type Msg =
   | { _tag: 'ShowChapter'; chapter: number; target: Target }
   // The Next button: the chapter left counts as read
   | { _tag: 'NextChapter' }
-  // A link or an entry of the contents: a file of the book and a place
-  | { _tag: 'GoTo'; path: string; fragment: string | null }
+  // A link or an entry of the table of contents: a file of the book and a
+  // place. A click on an entry reads its chapter, as opening an article in
+  // the RSS reader reads it; a link of the book does not
+  | {
+      _tag: 'GoTo'
+      path: string
+      fragment: string | null
+      via: 'contents' | 'link'
+    }
   | {
       _tag: 'ChapterLoaded'
       id: string

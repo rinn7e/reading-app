@@ -179,6 +179,7 @@ describe('the URL', () => {
       _tag: 'GoTo',
       path: 'c3.xhtml',
       fragment: 'note',
+      via: 'link',
     })
     expect(linked).toEqual({
       _tag: 'PushUrl',
@@ -218,7 +219,12 @@ describe('the URL', () => {
     ).toEqual({ _tag: 'ReplaceUrl', place: '?book=a&chapter=0&at=0.5' })
     // A link followed before the scroll was written keeps the place left
     expect(
-      stepUrl(later, { _tag: 'GoTo', path: 'c2.xhtml', fragment: null })[1],
+      stepUrl(later, {
+        _tag: 'GoTo',
+        path: 'c2.xhtml',
+        fragment: null,
+        via: 'link',
+      })[1],
     ).toEqual({
       _tag: 'PushUrl',
       left: '?book=a&chapter=0&at=0.5',
@@ -232,6 +238,7 @@ describe('the URL', () => {
       _tag: 'GoTo',
       path: 'c2.xhtml',
       fragment: 'note',
+      via: 'link',
     })
     // The jump of the move scrolls the chapter itself
     const [placed, during] = stepUrl(linked, { _tag: 'Placed', progress: 0.4 })
@@ -242,7 +249,12 @@ describe('the URL', () => {
     ).toEqual({ _tag: 'ReplaceUrl', place: '?book=a&chapter=2#note' })
     // The same link again is no new entry
     expect(
-      stepUrl(placed, { _tag: 'GoTo', path: 'c2.xhtml', fragment: 'note' })[1],
+      stepUrl(placed, {
+        _tag: 'GoTo',
+        path: 'c2.xhtml',
+        fragment: 'note',
+        via: 'link',
+      })[1],
     ).toBeNull()
     // A scroll of the reader leaves it
     const scrolled = step(placed, { _tag: 'Scrolled', progress: 0.6 })
@@ -274,6 +286,7 @@ describe('the URL', () => {
       _tag: 'GoTo',
       path: 'c3.xhtml',
       fragment: 'note',
+      via: 'link',
     })
     if (push?._tag !== 'PushUrl') {
       throw new Error('a link is a move')
@@ -483,13 +496,34 @@ describe('the chapters read', () => {
     expect(cmd).not.toEqual(Cmd.none())
   })
 
-  it('does not mark a chapter a jump of the contents lands near the end of', () => {
+  it('does not mark a chapter a link of the book lands near the end of', () => {
     const linked = step(opened(), {
       _tag: 'GoTo',
       path: 'c2.xhtml',
       fragment: 'last',
+      via: 'link',
     })
     expect(readOf(step(linked, { _tag: 'Placed', progress: 1 }))).toEqual([])
+  })
+
+  it('marks the chapter of an entry picked in the table of contents, as the RSS reader marks an article opened', () => {
+    const [picked, cmd] = update(
+      { _tag: 'GoTo', path: 'c3.xhtml', fragment: null, via: 'contents' },
+      opened(),
+    )
+    expect(readOf(picked)).toEqual([3])
+    expect(cmd).not.toEqual(Cmd.none())
+    // An entry with a place in its chapter reads the whole chapter too
+    expect(
+      readOf(
+        step(opened(), {
+          _tag: 'GoTo',
+          path: 'c2.xhtml',
+          fragment: 'last',
+          via: 'contents',
+        }),
+      ),
+    ).toEqual([2])
   })
 
   it('marks a chapter that fits on the screen once shown', () => {
@@ -500,7 +534,7 @@ describe('the chapters read', () => {
     expect(update({ _tag: 'ShownWhole' }, shown)).toEqual([shown, Cmd.none()])
   })
 
-  it('marks the chapter left with Next, not with Previous or the contents', () => {
+  it('marks the chapter left with Next, not with Previous or a link', () => {
     const book = opened()
     const next = step(book, { _tag: 'NextChapter' })
     expect(readOf(next)).toEqual([0])
@@ -522,7 +556,14 @@ describe('the chapters read', () => {
       ),
     ).toEqual([0])
     expect(
-      readOf(step(next, { _tag: 'GoTo', path: 'c3.xhtml', fragment: null })),
+      readOf(
+        step(next, {
+          _tag: 'GoTo',
+          path: 'c3.xhtml',
+          fragment: null,
+          via: 'link',
+        }),
+      ),
     ).toEqual([0])
   })
 

@@ -355,6 +355,7 @@ const tocView = ({
                     _tag: 'GoTo',
                     path: entry.path,
                     fragment: entry.fragment,
+                    via: 'contents',
                   })
                 }
                 style={indent}
@@ -537,7 +538,9 @@ const bookView = ({ model, dispatch }: Props) => {
       onScrolled={(progress) => dispatch({ _tag: 'Scrolled', progress })}
       onPlaced={(progress) => dispatch({ _tag: 'Placed', progress })}
       onShownWhole={() => dispatch({ _tag: 'ShownWhole' })}
-      onGoTo={(path, fragment) => dispatch({ _tag: 'GoTo', path, fragment })}
+      onGoTo={(path, fragment) =>
+        dispatch({ _tag: 'GoTo', path, fragment, via: 'link' })
+      }
       frame={(text) => (
         <article
           className={clsx(
