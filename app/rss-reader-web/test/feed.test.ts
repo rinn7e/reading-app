@@ -16,6 +16,7 @@ import {
 } from '../src/common/feed/fetch'
 import { parseOpml, toOpml } from '../src/common/feed/opml'
 import { discoverFeeds, parseFeed } from '../src/common/feed/parse'
+import netNewsWire from './fixture/netnewswire-export.opml?raw'
 
 const RSS = `<?xml version="1.0"?>
 <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
@@ -357,8 +358,17 @@ describe('fetching a feed', () => {
   })
 })
 
+// The feeds of an OPML file that must read
+const readOpml = (text: string) => {
+  const read = parseOpml(text)
+  if (typeof read === 'string') {
+    throw new Error(read)
+  }
+  return read
+}
+
 describe('OPML', () => {
-  it('reads the feeds of an export, folders flattened, each once', () => {
+  it('reads the feeds of an export in their folders, each once', () => {
     const opml = `<?xml version="1.0"?><opml version="1.1"><body>
       <outline text="Tech">
         <outline text="Lobsters" xmlUrl="https://lobste.rs/rss"/>
@@ -368,17 +378,117 @@ describe('OPML', () => {
       <outline text="Bad" xmlUrl="javascript:alert(1)"/>
     </body></opml>`
     expect(parseOpml(opml)).toEqual([
-      { url: 'https://lobste.rs/rss', title: 'Lobsters' },
-      { url: 'https://news.ycombinator.com/rss', title: 'HN' },
+      { url: 'https://lobste.rs/rss', title: 'Lobsters', folder: 'Tech' },
+      { url: 'https://news.ycombinator.com/rss', title: 'HN', folder: 'Tech' },
     ])
     expect(parseOpml('<html/>')).toBe('This file is not an OPML file')
   })
 
   it('writes an export that reads back the same', () => {
     const feeds = [
-      { url: 'https://a.example/rss?x=1&y=2', title: 'A "quoted" <feed>' },
+      // The folders come first in the file
+      {
+        url: 'https://b.example/rss',
+        title: 'B',
+        folder: 'R&D "lab" <x>',
+      },
+      {
+        url: 'https://a.example/rss?x=1&y=2',
+        title: 'A "quoted" <feed>',
+        folder: null,
+      },
     ]
     expect(parseOpml(toOpml(feeds))).toEqual(feeds)
+  })
+
+  it('reads an export of NetNewsWire, each feed in its folder', () => {
+    expect(parseOpml(netNewsWire)).toEqual([
+      {
+        url: 'https://daringfireball.net/feeds/main',
+        title: 'Daring Fireball',
+        folder: null,
+      },
+      {
+        url: 'https://feeds.bbci.co.uk/news/world/rss.xml',
+        title: 'BBC News - World',
+        folder: 'News',
+      },
+      {
+        url: 'https://www.theguardian.com/international/rss',
+        title: 'The Guardian',
+        folder: 'News',
+      },
+      {
+        url: 'https://feeds.arstechnica.com/arstechnica/index',
+        title: 'Ars Technica',
+        folder: 'Tech',
+      },
+      { url: 'https://lobste.rs/rss', title: 'Lobsters', folder: 'Tech' },
+      {
+        url: 'https://simonwillison.net/atom/everything/',
+        title: "Simon Willison's Weblog",
+        folder: 'Tech',
+      },
+      // The title wins over the text
+      {
+        url: 'https://feeds.kottke.org/main',
+        title: 'kottke.org',
+        folder: null,
+      },
+    ])
+  })
+
+  it('puts a feed of a folder nested deeper in the folder at the top', () => {
+    const opml = `<?xml version="1.0"?><opml version="2.0"><body>
+      <outline text="Work">
+        <outline text="Rust">
+          <outline text="Deep">
+            <outline text="This Week" xmlUrl="https://this-week.example/rss"/>
+          </outline>
+        </outline>
+        <outline text="Team" xmlUrl="https://team.example/rss"/>
+      </outline>
+      <outline text="  ">
+        <outline text="Nameless" xmlUrl="https://nameless.example/rss"/>
+        <outline title="" text="Inner">
+          <outline title="" text="Kept" xmlUrl="https://kept.example/rss"/>
+          <outline text="Feed" xmlUrl="https://outer.example/rss">
+            <outline text="Inside" xmlUrl="https://inside.example/rss"/>
+          </outline>
+        </outline>
+      </outline>
+    </body></opml>`
+    expect(parseOpml(opml)).toEqual([
+      {
+        url: 'https://this-week.example/rss',
+        title: 'This Week',
+        folder: 'Work',
+      },
+      { url: 'https://team.example/rss', title: 'Team', folder: 'Work' },
+      // A folder with no name is none
+      {
+        url: 'https://nameless.example/rss',
+        title: 'Nameless',
+        folder: null,
+      },
+      // The folder with a name at the top, its text when its title is empty
+      { url: 'https://kept.example/rss', title: 'Kept', folder: 'Inner' },
+      // A feed is never a folder
+      { url: 'https://outer.example/rss', title: 'Feed', folder: 'Inner' },
+      { url: 'https://inside.example/rss', title: 'Inside', folder: 'Inner' },
+    ])
+  })
+
+  it('writes the folders back, so an export reads back the same', () => {
+    const feeds = readOpml(netNewsWire)
+    const written = toOpml(feeds)
+    // The feeds of a folder inside its outline, the folders first
+    expect(written).toContain(
+      '    <outline text="News" title="News">\n      <outline type="rss" text="BBC News - World"',
+    )
+    const byUrl = (a: { url: string }, b: { url: string }) =>
+      a.url.localeCompare(b.url)
+    expect(readOpml(written).sort(byUrl)).toEqual([...feeds].sort(byUrl))
   })
 
   it('titles the export with the name of the profile', () => {
