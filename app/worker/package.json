@@ -1,0 +1,17 @@
+{
+  "name": "rss-reader-worker",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The feed proxy and sync server of the reader, a Cloudflare Worker.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./sync": "./src/sync.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "deploy": "pnpm dlx wrangler deploy"
+  }
+}

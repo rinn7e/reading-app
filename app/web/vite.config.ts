@@ -2,9 +2,8 @@
 /// <reference types="vitest/config" />
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { handleSync, memoryStore } from 'rss-reader-worker/sync'
 import { type Plugin, defineConfig } from 'vite'
-
-import { handleSync, memoryStore } from './worker/sync'
 
 // While developing, the dev server answers `/proxy?url=...` itself, the way
 // the Cloudflare Worker of `worker/` does once deployed: most feeds send no

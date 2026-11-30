@@ -1,0 +1,15 @@
+{
+  "name": "@rinn7e/reader-ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The reader UI shared by the apps (empty for now).",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "lint": "eslint ."
+  }
+}

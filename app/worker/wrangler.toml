@@ -1,9 +1,9 @@
 # The feed proxy and sync server of the reader, a Cloudflare Worker (free
-# plan). Deploy with `pnpm dlx wrangler deploy --config worker/wrangler.toml`,
+# plan). Deploy from this folder with `pnpm run deploy` (`wrangler deploy`),
 # then build the reader with `VITE_PROXY_URL=https://<name>.<account>.workers.dev`
 # (sync then goes to `<that>/sync`)
 name = "rss-reader-proxy"
-main = "index.ts"
+main = "src/index.ts"
 compatibility_date = "2026-11-01"
 
 [vars]
@@ -12,7 +12,7 @@ ALLOWED_ORIGINS = "https://rinn7e.github.io,http://localhost:5310"
 
 # The sync boxes. Create the database once with
 # `pnpm dlx wrangler d1 create rss-reader-sync`, put its id below, then
-# create its table (`worker/schema.sql`). Until then sync answers 503
+# create its table (`schema.sql`). Until then sync answers 503
 # [[d1_databases]]
 # binding = "SYNC_DB"
 # database_name = "rss-reader-sync"

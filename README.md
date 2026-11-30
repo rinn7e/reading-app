@@ -23,16 +23,24 @@ The words of the key go through PBKDF2 (on the device) to give three things: the
 
 ## Why a proxy
 
-A web page may read a feed of another site only when that site sends a CORS header, and most feeds do not. The reader fetches each feed directly first, and through a small proxy when the browser blocks it. The proxy is a Cloudflare Worker (`worker/`), free for a small community: it sees which feed addresses are fetched, nothing else. While developing, the dev server plays the proxy.
+A web page may read a feed of another site only when that site sends a CORS header, and most feeds do not. The reader fetches each feed directly first, and through a small proxy when the browser blocks it. The proxy is a Cloudflare Worker (`app/worker/`), free for a small community: it sees which feed addresses are fetched, nothing else. While developing, the dev server plays the proxy.
 
 ## Development
+
+The repository is a pnpm workspace:
+
+```
+app/web/       the reader, a web app (Vite, React)
+app/worker/    the feed proxy and sync server, a Cloudflare Worker
+package/ui/    the reader UI shared by the apps (empty until a second app needs it)
+```
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-Before calling a change done:
+Before calling a change done (each runs in every package):
 
 ```bash
 pnpm run check
@@ -41,13 +49,13 @@ pnpm run format:check
 pnpm test
 ```
 
-`pnpm run build` writes the site to `dist/`, with relative paths so it works under a GitHub Pages subpath.
+`pnpm run build` writes the site to `app/web/dist/`, with relative paths so it works under a GitHub Pages subpath.
 
 ## Deploying
 
-1. The sync database: `pnpm dlx wrangler d1 create rss-reader-sync`, put its id in the `[[d1_databases]]` part of `worker/wrangler.toml` (and uncomment it), then create its table with `pnpm dlx wrangler d1 execute rss-reader-sync --remote --file worker/schema.sql`. Without it the proxy still works, and sync answers that it is not set up.
-2. The proxy and sync server: `pnpm dlx wrangler deploy --config worker/wrangler.toml`, with the sites of the reader in `ALLOWED_ORIGINS`. Add a rate limiting rule for the Worker in the Cloudflare dashboard.
-3. The site: build with `VITE_PROXY_URL=https://<worker>.<account>.workers.dev pnpm run build` (sync goes to `<that>/sync`, or set `VITE_SYNC_URL`), and publish `dist/` on GitHub Pages.
+1. The sync database: `pnpm dlx wrangler d1 create rss-reader-sync`, put its id in the `[[d1_databases]]` part of `app/worker/wrangler.toml` (and uncomment it), then create its table with `pnpm dlx wrangler d1 execute rss-reader-sync --remote --file app/worker/schema.sql`. Without it the proxy still works, and sync answers that it is not set up.
+2. The proxy and sync server: `pnpm run deploy` in `app/worker/`, with the sites of the reader in `ALLOWED_ORIGINS`. Add a rate limiting rule for the Worker in the Cloudflare dashboard.
+3. The site: build with `VITE_PROXY_URL=https://<worker>.<account>.workers.dev pnpm run build` (sync goes to `<that>/sync`, or set `VITE_SYNC_URL`), and publish `app/web/dist/` on GitHub Pages.
 
 GitHub Pages serves a private repository only on a paid plan, and every project site of one account shares the origin `<account>.github.io` (and so its storage): a GitHub organization of its own gives the reader its own origin for free.
 

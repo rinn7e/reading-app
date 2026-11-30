@@ -7,6 +7,57 @@ settings:
 importers:
 
   .:
+    devDependencies:
+      '@eslint/js':
+        specifier: ^9.29.0
+        version: 9.39.5
+      '@trivago/prettier-plugin-sort-imports':
+        specifier: ^6.0.2
+        version: 6.0.3(prettier@3.10.1)
+      '@types/node':
+        specifier: ^24.19.0
+        version: 24.19.4
+      eslint:
+        specifier: ^9.29.0
+        version: 9.39.5(jiti@2.7.0)
+      eslint-plugin-import:
+        specifier: ^2.32.0
+        version: 2.32.0(@typescript-eslint/parser@8.74.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0))
+      eslint-plugin-react-dom:
+        specifier: ^1.52.2
+        version: 1.53.1(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)
+      eslint-plugin-react-hooks:
+        specifier: ^5.2.0
+        version: 5.2.0(eslint@9.39.5(jiti@2.7.0))
+      eslint-plugin-react-refresh:
+        specifier: ^0.5.7
+        version: 0.5.8(eslint@9.39.5(jiti@2.7.0))
+      eslint-plugin-react-x:
+        specifier: ^1.52.2
+        version: 1.53.1(eslint@9.39.5(jiti@2.7.0))(ts-api-utils@2.5.0(typescript@5.9.3))(typescript@5.9.3)
+      eslint-plugin-unused-imports:
+        specifier: ^4.4.1
+        version: 4.4.1(@typescript-eslint/eslint-plugin@8.74.0(@typescript-eslint/parser@8.74.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0))
+      globals:
+        specifier: ^16.2.0
+        version: 16.5.0
+      prettier:
+        specifier: ^3.8.1
+        version: 3.10.1
+      prettier-plugin-tailwindcss:
+        specifier: ^0.8.1
+        version: 0.8.1(@trivago/prettier-plugin-sort-imports@6.0.3(prettier@3.10.1))(prettier@3.10.1)
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
+      typescript-eslint:
+        specifier: ^8.34.1
+        version: 8.74.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)
+      vitest:
+        specifier: ^4.1.7
+        version: 4.1.12(@types/node@24.19.4)(jsdom@26.1.0)(vite@8.4.0(@types/node@24.19.4)(jiti@2.7.0))
+
+  app/web:
     dependencies:
       '@tabler/icons-react':
         specifier: ^3.35.0
@@ -42,18 +93,9 @@ importers:
         specifier: ^2.9.1
         version: 2.9.1
     devDependencies:
-      '@eslint/js':
-        specifier: ^9.29.0
-        version: 9.39.5
       '@tailwindcss/vite':
         specifier: ^4.1.18
         version: 4.3.5(vite@8.4.0(@types/node@24.19.4)(jiti@2.7.0))
-      '@trivago/prettier-plugin-sort-imports':
-        specifier: ^6.0.2
-        version: 6.0.3(prettier@3.10.1)
-      '@types/node':
-        specifier: ^24.19.0
-        version: 24.19.4
       '@types/react':
         specifier: ^19.1.8
         version: 19.3.3
@@ -63,60 +105,28 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.0.2
         version: 6.3.0(vite@8.4.0(@types/node@24.19.4)(jiti@2.7.0))
-      eslint:
-        specifier: ^9.29.0
-        version: 9.39.5(jiti@2.7.0)
-      eslint-plugin-import:
-        specifier: ^2.32.0
-        version: 2.32.0(@typescript-eslint/parser@8.74.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0))
-      eslint-plugin-react-dom:
-        specifier: ^1.52.2
-        version: 1.53.1(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)
-      eslint-plugin-react-hooks:
-        specifier: ^5.2.0
-        version: 5.2.0(eslint@9.39.5(jiti@2.7.0))
-      eslint-plugin-react-refresh:
-        specifier: ^0.5.7
-        version: 0.5.8(eslint@9.39.5(jiti@2.7.0))
-      eslint-plugin-react-x:
-        specifier: ^1.52.2
-        version: 1.53.1(eslint@9.39.5(jiti@2.7.0))(ts-api-utils@2.5.0(typescript@5.9.3))(typescript@5.9.3)
-      eslint-plugin-unused-imports:
-        specifier: ^4.4.1
-        version: 4.4.1(@typescript-eslint/eslint-plugin@8.74.0(@typescript-eslint/parser@8.74.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0))
       fake-indexeddb:
         specifier: ^6.0.0
         version: 6.2.8
-      globals:
-        specifier: ^16.2.0
-        version: 16.5.0
       jsdom:
         specifier: ^26.0.0
         version: 26.1.0
-      prettier:
-        specifier: ^3.8.1
-        version: 3.10.1
-      prettier-plugin-tailwindcss:
-        specifier: ^0.8.1
-        version: 0.8.1(@trivago/prettier-plugin-sort-imports@6.0.3(prettier@3.10.1))(prettier@3.10.1)
+      rss-reader-worker:
+        specifier: workspace:*
+        version: link:../worker
       tailwind-scrollbar:
         specifier: ^4.0.2
         version: 4.0.2(react@19.3.1)(tailwindcss@4.3.5)
       tailwindcss:
         specifier: ^4.1.18
         version: 4.3.5
-      typescript:
-        specifier: ~5.9.3
-        version: 5.9.3
-      typescript-eslint:
-        specifier: ^8.34.1
-        version: 8.74.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)
       vite:
         specifier: ^8.3.3
         version: 8.4.0(@types/node@24.19.4)(jiti@2.7.0)
-      vitest:
-        specifier: ^4.1.7
-        version: 4.1.12(@types/node@24.19.4)(jsdom@26.1.0)(vite@8.4.0(@types/node@24.19.4)(jiti@2.7.0))
+
+  app/worker: {}
+
+  package/ui: {}
 
 packages:
 

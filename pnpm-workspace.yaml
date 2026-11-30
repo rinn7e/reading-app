@@ -1,0 +1,4 @@
+# Apps that deploy on their own (app/) and packages they share (package/)
+packages:
+  - 'app/*'
+  - 'package/*'

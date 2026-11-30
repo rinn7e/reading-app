@@ -1,6 +1,6 @@
 # RSS Reader Code Convention
 
-The rules every change to RSS Reader follows, for humans and agents. Sections 2 to 5 say how the model is shaped and how the components talk: their point is that a state the app never reaches cannot be written at all.
+The rules every change to RSS Reader follows, for humans and agents. Paths are those of the reader, `app/web`, unless they say otherwise. Sections 2 to 5 say how the model is shaped and how the components talk: their point is that a state the app never reaches cannot be written at all.
 
 ## 1. Architecture (Elm Architecture with `react-tea-cup`)
 

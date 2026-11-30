@@ -1,0 +1,41 @@
+{
+  "name": "rss-reader-web",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The RSS reader: a web app that keeps your feeds on your device.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "check": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tabler/icons-react": "^3.35.0",
+    "clsx": "^2.1.1",
+    "dompurify": "^3.5.0",
+    "fp-ts": "^2.16.0",
+    "idb": "^8.0.0",
+    "io-ts": "^2.2.21",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-tea-cup": "5.1.3",
+    "tea-cup-fp": "1.1.1",
+    "tslib": "^2.9.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.18",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^6.0.2",
+    "fake-indexeddb": "^6.0.0",
+    "jsdom": "^26.0.0",
+    "rss-reader-worker": "workspace:*",
+    "tailwind-scrollbar": "^4.0.2",
+    "tailwindcss": "^4.1.18",
+    "vite": "^8.3.3"
+  }
+}

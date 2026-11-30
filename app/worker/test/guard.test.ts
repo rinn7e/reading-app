@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { allowedOrigins, isFeedLike, targetOf } from '../worker/guard'
+import { allowedOrigins, isFeedLike, targetOf } from '../src/guard'
 
 describe('the feed proxy', () => {
   it('fetches only public http and https addresses on the usual ports', () => {
