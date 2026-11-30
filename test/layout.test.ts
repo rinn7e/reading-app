@@ -196,19 +196,6 @@ describe('focus', () => {
     ).toEqual([])
   })
 
-  it('shows one floating panel of the top bar at a time', () => {
-    const feeds = step(step(base, { _tag: 'ToggleFocus' }), {
-      _tag: 'TogglePanel',
-      panel: 'feeds',
-    })
-    const theme = step(feeds, { _tag: 'ToggleFloating', panel: 'theme' })
-    expect(floatingSidesOf(theme)).toEqual([])
-    expect(theme.floating).toEqual(['theme'])
-    const back = step(theme, { _tag: 'TogglePanel', panel: 'feeds' })
-    expect(back.floating).toEqual([])
-    expect(floatingSidesOf(back)).toEqual(['feeds'])
-  })
-
   it('leaves the layout as it was', () => {
     const focused = step(base, { _tag: 'ToggleFocus' })
     expect(step(focused, { _tag: 'MoveBy', panel: 'feeds', step: 1 })).toBe(
@@ -224,13 +211,13 @@ describe('focus', () => {
 })
 
 describe('the floating panels', () => {
-  it('show and hide from the top bar, and Escape closes the one on top', () => {
-    const open = step(base, { _tag: 'ToggleFloating', panel: 'transfer' })
-    expect(open.floating).toEqual(['transfer'])
+  it('show and hide from their button, and Escape closes the one on top', () => {
+    const open = step(base, { _tag: 'ToggleFloating', panel: 'reading' })
+    expect(open.floating).toEqual(['reading'])
     expect(step(open, { _tag: 'CloseTopFloating' }).floating).toEqual([])
     expect(step(open, { _tag: 'CloseAllFloating' }).floating).toEqual([])
     expect(
-      step(open, { _tag: 'ToggleFloating', panel: 'transfer' }).floating,
+      step(open, { _tag: 'ToggleFloating', panel: 'reading' }).floating,
     ).toEqual([])
   })
 })

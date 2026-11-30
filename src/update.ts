@@ -295,7 +295,7 @@ const dialogOf = (request: DialogRequest): Dialog => {
     case 'AddFeed':
       return ADD_FEED_DIALOG
     case 'RemoveFeed':
-    case 'Sync':
+    case 'Settings':
       return request
   }
 }
@@ -804,6 +804,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [{ ...model, dialog: dialogOf(msg.dialog) }, Cmd.none()]
     case 'CloseDialog':
       return [{ ...model, dialog: null }, Cmd.none()]
+    case 'ShowSettingsTab':
+      return model.dialog?._tag === 'Settings'
+        ? [{ ...model, dialog: { ...model.dialog, tab: msg.tab } }, Cmd.none()]
+        : [model, Cmd.none()]
     case 'ToggleRead':
       return onLibrary(model, (library) => {
         const [next, changed] = withRead(

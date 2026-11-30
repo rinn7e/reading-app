@@ -11,12 +11,11 @@ import {
 import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import { SCROLLBAR } from '../common/style'
 import {
-  type FloatingPanel,
   type LayoutModel,
   type LayoutMsg,
   type NormalPanel,
-  TOP_BAR_FLOATING,
   floatingSidesOf,
   growingPanel,
   isFocused,
@@ -148,80 +147,26 @@ const focusView = ({ model, dispatch }: LayoutProps) => (
   </button>
 )
 
-// The icon of a floating panel of the top bar, and the panel itself, which
-// drops from it, its edge under the edge of the icon. It has no close
-// button: its icon, a press outside it or Escape closes it
-const floatingIconView = ({
-  model,
-  dispatch,
-  panel,
-  label,
-  render,
-}: LayoutProps & {
-  panel: FloatingPanel
-  label: PanelLabel
-  render: (panel: FloatingPanel) => React.ReactNode
-}) => (
-  <div key={panel} className='relative'>
-    <button
-      type='button'
-      aria-pressed={model.floating.includes(panel)}
-      aria-label={label.label}
-      aria-haspopup='dialog'
-      // Its own click toggles it, so it is not a click outside
-      data-floating=''
-      title={label.label}
-      onClick={() => dispatch({ _tag: 'ToggleFloating', panel })}
-      className={clsx(ICON, iconState(model.floating.includes(panel)))}
-    >
-      {label.icon}
-    </button>
-    {model.floating.includes(panel) && (
-      <section
-        aria-label={label.label}
-        data-floating=''
-        className='bg-theme-bg border-theme-line absolute top-[calc(100%+0.375rem)] right-0 z-30 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-3 rounded-xl border p-4 shadow-sm'
-      >
-        <h2 className='text-sm font-semibold'>{label.label}</h2>
-        {render(panel)}
-      </section>
-    )}
-  </div>
-)
-
 // The top bar. On a desktop its icons follow the order of the panels: the
 // icons of the first panels on its left, the icon of the last panel at its
-// right end, after the buttons that open a dialog and the floating panels.
-// On a phone it has a back button, the name of the panel shown, and those
+// right end, after the buttons that open a dialog (the settings). On a
+// phone it has a back button, the name of the panel shown, and those
 // buttons
 export const topBarView = ({
   model,
   dispatch,
   labels,
-  floatingLabels,
-  renderFloating,
   actions,
 }: LayoutProps & {
   labels: Record<NormalPanel, PanelLabel>
-  floatingLabels: Record<FloatingPanel, PanelLabel>
-  // What a floating panel of the top bar holds
-  renderFloating: (panel: FloatingPanel) => React.ReactNode
-  // Buttons of the top bar that open a dialog (syncing), at its right end
+  // Buttons of the top bar that open a dialog (the settings), at its right
+  // end
   actions?: React.ReactNode
 }) => {
   // The icons of every panel but the last on the left, the last on the right
   const last = model.order.length - 1
   const icon = (panel: NormalPanel) =>
     normalIconView({ model, dispatch, panel, label: labels[panel] })
-  const floating = TOP_BAR_FLOATING.map((panel) =>
-    floatingIconView({
-      model,
-      dispatch,
-      panel,
-      label: floatingLabels[panel],
-      render: renderFloating,
-    }),
-  )
   return (
     <header className='bg-theme-panel border-theme-line border-b px-2 py-1'>
       <nav
@@ -235,7 +180,6 @@ export const topBarView = ({
           {focusView({ model, dispatch })}
           {lockView({ model, dispatch })}
           {actions}
-          {floating}
           {model.order.slice(last).map(icon)}
         </div>
       </nav>
@@ -255,10 +199,7 @@ export const topBarView = ({
         <span className='text-sm font-semibold'>
           {labels[model.phoneView].label}
         </span>
-        <div className='flex justify-end gap-1'>
-          {actions}
-          {floating}
-        </div>
+        <div className='flex justify-end gap-1'>{actions}</div>
       </div>
     </header>
   )
@@ -501,7 +442,11 @@ export const dialogView = ({
       role='dialog'
       aria-modal='true'
       aria-labelledby='dialog-title'
-      className='bg-theme-bg border-theme-line relative flex w-[min(26rem,100%)] flex-col gap-4 rounded-xl border p-5 shadow-sm'
+      // A dialog taller than the window scrolls inside itself
+      className={clsx(
+        'bg-theme-bg border-theme-line relative flex max-h-full w-[min(26rem,100%)] flex-col gap-4 rounded-xl border p-5 shadow-sm',
+        SCROLLBAR,
+      )}
     >
       <h2 id='dialog-title' className='text-center font-semibold'>
         {title}

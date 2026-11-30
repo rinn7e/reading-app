@@ -4,13 +4,10 @@
  */
 import {
   IconAlertCircle,
-  IconArrowsExchange,
   IconArticle,
   IconCheck,
   IconCircle,
   IconCircleFilled,
-  IconCloud,
-  IconCloudCheck,
   IconCopy,
   IconDownload,
   IconExternalLink,
@@ -19,11 +16,11 @@ import {
   IconListDetails,
   IconLoader2,
   IconMinus,
-  IconPalette,
   IconPlus,
   IconRefresh,
   IconRestore,
   IconRss,
+  IconSettings,
   IconTrash,
   IconTypography,
   IconUpload,
@@ -40,12 +37,7 @@ import {
   articleContent,
   articleTime,
 } from './common/type/feed'
-import {
-  type FloatingPanel,
-  type LayoutMsg,
-  type NormalPanel,
-  isFocused,
-} from './layout/layout'
+import { type LayoutMsg, type NormalPanel, isFocused } from './layout/layout'
 import {
   type DragHandle,
   type PanelLabel,
@@ -76,6 +68,7 @@ import {
   type Model,
   type Msg,
   type Selection,
+  type SettingsTab,
 } from './type'
 import {
   feedOf,
@@ -96,14 +89,12 @@ const PANEL_LABELS: Record<NormalPanel, PanelLabel> = {
   content: { label: 'Reader', icon: <IconArticle size='1rem' /> },
 }
 
-const FLOATING_LABELS: Record<FloatingPanel, PanelLabel> = {
-  reading: { label: 'Reading', icon: <IconTypography size='1rem' /> },
-  theme: { label: 'Theme', icon: <IconPalette size='1rem' /> },
-  transfer: {
-    label: 'Import and export',
-    icon: <IconArrowsExchange size='1rem' />,
-  },
-}
+// The tabs of the settings dialog, in order
+const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
+  { tab: 'theme', label: 'Theme' },
+  { tab: 'sync', label: 'Sync' },
+  { tab: 'transfer', label: 'Import and export' },
+]
 
 const isSelected = (model: Model, selection: Selection) =>
   model.selection._tag === selection._tag &&
@@ -985,16 +976,75 @@ const removeFeedDialogView = ({
   })
 }
 
-const syncDialogView = ({ model, dispatch }: Props) =>
+// What a tab of the settings holds
+const settingsTabView = ({
+  model,
+  dispatch,
+  tab,
+}: Props & { tab: SettingsTab }) => {
+  switch (tab) {
+    case 'theme':
+      return themeView({ model, dispatch })
+    case 'sync':
+      return (
+        <div className='flex flex-col gap-3'>
+          <p className='text-theme-text-muted text-center text-xs'>
+            Your feeds and what you have read, on all your devices.
+          </p>
+          {syncDialogContentView({
+            model: model.sync,
+            dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
+            onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
+          })}
+        </div>
+      )
+    case 'transfer':
+      return transferView({ model, dispatch })
+  }
+}
+
+// The settings of the app: the theme, sync, and import and export, a tab
+// each
+const settingsDialogView = ({
+  model,
+  dispatch,
+  tab,
+}: Props & { tab: SettingsTab }) =>
   dialogView({
-    title: 'Sync',
-    description: 'Your feeds and what you have read, on all your devices.',
+    title: 'Settings',
     onClose: () => dispatch({ _tag: 'CloseDialog' }),
-    children: syncDialogContentView({
-      model: model.sync,
-      dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
-      onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
-    }),
+    children: (
+      <div className='flex flex-col gap-4'>
+        <div
+          role='tablist'
+          aria-label='Settings'
+          className='bg-theme-panel flex gap-1 rounded-lg p-1'
+        >
+          {SETTINGS_TABS.map((each) => (
+            <button
+              key={each.tab}
+              type='button'
+              role='tab'
+              aria-selected={each.tab === tab}
+              onClick={() =>
+                dispatch({ _tag: 'ShowSettingsTab', tab: each.tab })
+              }
+              className={clsx(
+                'flex-1 rounded-md px-2 py-1.5 text-xs',
+                each.tab === tab
+                  ? 'bg-theme-accent text-theme-bg font-medium'
+                  : 'hover:bg-theme-hover',
+              )}
+            >
+              {each.label}
+            </button>
+          ))}
+        </div>
+        <div role='tabpanel' aria-label={tab}>
+          {settingsTabView({ model, dispatch, tab })}
+        </div>
+      </div>
+    ),
     actions: (
       <button
         type='button'
@@ -1010,8 +1060,8 @@ const dialogOf = ({ model, dispatch }: Props) => {
   switch (model.dialog?._tag) {
     case undefined:
       return null
-    case 'Sync':
-      return syncDialogView({ model, dispatch })
+    case 'Settings':
+      return settingsDialogView({ model, dispatch, tab: model.dialog.tab })
     case 'AddFeed':
       return addFeedDialogView({ dispatch, form: model.dialog })
     case 'RemoveFeed':
@@ -1027,31 +1077,25 @@ export const appView = ({ model, dispatch }: Props) => {
         model: model.layout,
         dispatch: layoutDispatch,
         labels: PANEL_LABELS,
-        floatingLabels: FLOATING_LABELS,
-        renderFloating: (panel) =>
-          panel === 'theme'
-            ? themeView({ model, dispatch })
-            : transferView({ model, dispatch }),
         actions: (
           <button
             type='button'
-            aria-label='Sync'
-            title={model.sync._tag === 'KeyOn' ? 'Sync is on' : 'Sync'}
+            aria-label='Settings'
+            title='Settings: theme, sync, import and export'
             onClick={() =>
-              dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'Sync' } })
+              dispatch({
+                _tag: 'OpenDialog',
+                dialog: { _tag: 'Settings', tab: 'theme' },
+              })
             }
             className={clsx(
               'flex h-8 w-8 items-center justify-center rounded-md',
-              model.sync._tag === 'KeyOn'
+              model.dialog?._tag === 'Settings'
                 ? 'bg-theme-accent text-theme-bg'
                 : 'text-theme-text-main hover:bg-theme-hover',
             )}
           >
-            {model.sync._tag === 'KeyOn' ? (
-              <IconCloudCheck size='1rem' />
-            ) : (
-              <IconCloud size='1rem' />
-            )}
+            <IconSettings size='1rem' />
           </button>
         ),
       })}

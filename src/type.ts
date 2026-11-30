@@ -47,13 +47,18 @@ export type Load =
 export type Dialog =
   | { _tag: 'AddFeed'; url: string; adding: AddState }
   | { _tag: 'RemoveFeed'; url: string }
-  | { _tag: 'Sync' }
+  | { _tag: 'Settings'; tab: SettingsTab }
+
+// The parts of the settings of the app, one tab each in its dialog
+export type SettingsTab = 'theme' | 'sync' | 'transfer'
 
 export type AddFeedDialog = Extract<Dialog, { _tag: 'AddFeed' }>
 
 // Which dialog to open: `update` opens it, the form of a new feed empty
 export type DialogRequest =
-  { _tag: 'AddFeed' } | { _tag: 'RemoveFeed'; url: string } | { _tag: 'Sync' }
+  | { _tag: 'AddFeed' }
+  | { _tag: 'RemoveFeed'; url: string }
+  | { _tag: 'Settings'; tab: SettingsTab }
 
 export const ADD_FEED_DIALOG: AddFeedDialog = {
   _tag: 'AddFeed',
@@ -115,6 +120,8 @@ export type Msg =
   | { _tag: 'ArticleCopied'; id: string }
   | { _tag: 'OpenDialog'; dialog: DialogRequest }
   | { _tag: 'CloseDialog' }
+  // Another tab of the settings dialog
+  | { _tag: 'ShowSettingsTab'; tab: SettingsTab }
   | { _tag: 'ToggleRead'; id: string }
   // Every article on screen is read
   | { _tag: 'MarkAllRead' }

@@ -543,3 +543,18 @@ describe('syncing with the other devices', () => {
     expect(startsAt(synced({ _tag: 'Failed', error: 'x' }), 0)).toBe(true)
   })
 })
+
+describe('the settings dialog', () => {
+  it('opens on a tab, and moves between its tabs', () => {
+    const open = step(ready, {
+      _tag: 'OpenDialog',
+      dialog: { _tag: 'Settings', tab: 'theme' },
+    })
+    expect(open.dialog).toEqual({ _tag: 'Settings', tab: 'theme' })
+    expect(step(open, { _tag: 'ShowSettingsTab', tab: 'sync' }).dialog).toEqual(
+      { _tag: 'Settings', tab: 'sync' },
+    )
+    // With no settings open, a tab opens nothing
+    expect(step(ready, { _tag: 'ShowSettingsTab', tab: 'sync' })).toBe(ready)
+  })
+})

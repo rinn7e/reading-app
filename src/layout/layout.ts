@@ -32,23 +32,16 @@ export const NormalPanelCodec = t.union([
 ])
 export type NormalPanel = t.TypeOf<typeof NormalPanelCodec>
 
-export type FloatingPanel = 'reading' | 'theme' | 'transfer'
+// The floating panels: the settings of the reader, which the reader opens
+// from its header (the settings of the app are a dialog of the top bar)
+export type FloatingPanel = 'reading'
 
 export type Anchor = 'left' | 'middle' | 'right'
 
 // Where each floating panel floats
 export const FLOATING_ANCHOR: Record<FloatingPanel, Anchor> = {
   reading: 'middle',
-  // The floating panels of the top bar drop from their icons, one at a time
-  theme: 'right',
-  transfer: 'right',
 }
-
-export const FLOATING_PANELS: FloatingPanel[] = ['reading', 'theme', 'transfer']
-
-// The floating panels the top bar shows and hides; the others belong to a
-// panel, which opens them from its header (the settings of the reader)
-export const TOP_BAR_FLOATING: FloatingPanel[] = ['theme', 'transfer']
 
 // The order of the panels on a phone, and their default order on a desktop
 export const NORMAL_PANELS: NormalPanel[] = ['feeds', 'articles', 'content']
@@ -325,12 +318,6 @@ export const layoutUpdate = (
         return [
           {
             ...model,
-            // One floating panel of the top bar at a time
-            floating: sides.includes(msg.panel)
-              ? model.floating
-              : model.floating.filter(
-                  (panel) => !TOP_BAR_FLOATING.includes(panel),
-                ),
             focus: {
               _tag: 'Focused',
               floatingSides: sides.includes(msg.panel)
@@ -375,11 +362,6 @@ export const layoutUpdate = (
             ),
             msg.panel,
           ],
-          // A panel of the top bar takes the place of a panel floating in
-          // focus
-          focus: TOP_BAR_FLOATING.includes(msg.panel)
-            ? withoutFloatingSides(model.focus)
-            : model.focus,
         },
         Cmd.none(),
       ]
