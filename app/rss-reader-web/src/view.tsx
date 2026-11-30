@@ -8,8 +8,6 @@ import {
   IconCheck,
   IconChevronDown,
   IconChevronRight,
-  IconCircle,
-  IconCircleFilled,
   IconCopy,
   IconDots,
   IconDownload,
@@ -52,6 +50,13 @@ import {
   themeView,
 } from 'reader-ui/settings/view'
 import { SCROLLBAR } from 'reader-ui/style'
+import {
+  UNREAD_TITLE,
+  markIconView,
+  markLabel,
+  unreadCountView,
+  unreadDotView,
+} from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { APP_NAME, LAYOUT, type NormalPanel } from './app'
@@ -146,11 +151,6 @@ const BUTTON =
 const PANEL_HEADER =
   'border-theme-line flex h-12 shrink-0 cursor-grab items-center gap-2 border-b px-4 active:cursor-grabbing'
 
-const countView = (count: number) =>
-  count > 0 && (
-    <span className='text-theme-text-muted text-xs tabular-nums'>{count}</span>
-  )
-
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
   month: 'short',
@@ -198,7 +198,7 @@ const sideRowView = ({
     {icon}
     <span className='min-w-0 flex-1 truncate'>{label}</span>
     {detail}
-    {countView(count)}
+    {unreadCountView(count)}
   </button>
 )
 
@@ -639,14 +639,10 @@ const articleRowView = ({
         className='hover:bg-theme-hover flex w-full gap-2.5 py-3 pr-10 pl-3 text-left'
       >
         <span className='pt-1.5' aria-hidden='true'>
-          {article.read ? (
-            <IconCircle size='0.5rem' className='text-transparent' />
-          ) : (
-            <IconCircleFilled size='0.5rem' className='text-theme-accent' />
-          )}
+          {unreadDotView(article.read)}
         </span>
         <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
-          <span className={clsx('text-sm', !article.read && 'font-semibold')}>
+          <span className={clsx('text-sm', !article.read && UNREAD_TITLE)}>
             {article.title}
           </span>
           <span className='text-theme-text-muted text-xs'>
@@ -662,16 +658,12 @@ const articleRowView = ({
       </button>
       <button
         type='button'
-        aria-label={article.read ? 'Mark as unread' : 'Mark as read'}
-        title={article.read ? 'Mark as unread' : 'Mark as read'}
+        aria-label={markLabel(article.read)}
+        title={markLabel(article.read)}
         onClick={() => dispatch({ _tag: 'ToggleRead', id: article.id })}
         className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-2.5 right-2 flex h-7 w-7 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
       >
-        {article.read ? (
-          <IconCircleFilled size='0.75rem' />
-        ) : (
-          <IconCheck size='0.875rem' />
-        )}
+        {markIconView(article.read)}
       </button>
     </li>
   )

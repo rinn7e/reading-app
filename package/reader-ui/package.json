@@ -22,7 +22,8 @@
     "./layout/view": "./src/layout/view.tsx",
     "./settings/view": "./src/settings/view.tsx",
     "./storage/schema": "./src/storage/schema.ts",
-    "./storage/boot-screen": "./src/storage/boot-screen.tsx"
+    "./storage/boot-screen": "./src/storage/boot-screen.tsx",
+    "./unread": "./src/unread.tsx"
   },
   "scripts": {
     "check": "tsc --noEmit",
