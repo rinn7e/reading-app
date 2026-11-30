@@ -38,13 +38,20 @@ import {
 } from 'reader-ui/settings/view'
 import { formatText } from 'reader-ui/storage/schema'
 import { SCROLLBAR } from 'reader-ui/style'
+import {
+  UNREAD_TITLE,
+  markIconView,
+  markLabel,
+  unreadCountView,
+  unreadDotView,
+} from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { type LibraryFile } from '../shared/api'
 import { APP_NAME, LAYOUT, type Panel } from './app'
 import { ChapterMemo } from './chapter'
-import { type TocEntry } from './epub/epub'
-import { type Book } from './library'
+import { type TocEntry, chapterOf } from './epub/epub'
+import { type Book, isEntryUnread, unreadCount } from './library'
 import { logoView } from './logo'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { type Model, type Msg, type OpenBook, type SettingsTab } from './type'
@@ -162,6 +169,8 @@ const bookRowView = ({
                 : (book.author ?? '')}
           </span>
         </span>
+        {/* The chapters not read yet, as the unread count of a feed */}
+        {book !== null && unreadCountView(unreadCount(book) ?? 0)}
       </button>
       <button
         type='button'
@@ -265,7 +274,6 @@ const booksPanelView = ({
 
 // --- The contents panel
 
-// An entry is current when it is in the chapter on screen
 // The label of an entry with the bold and italic the book gives it
 const tocLabelView = (entry: TocEntry) => (
   <span className='min-w-0 flex-1'>
@@ -280,21 +288,41 @@ const tocLabelView = (entry: TocEntry) => (
   </span>
 )
 
+// The dot of an entry not read yet, on the first line of a long title and
+// said in words to a screen reader. Sized from the text of the contents,
+// the same on a heading (0.75em) as on an entry (0.875em)
+const tocDotView = (unread: boolean, size: string) => (
+  <>
+    <span aria-hidden='true' className='shrink-0 [&>svg]:inline'>
+      {unreadDotView(!unread, size)}
+    </span>
+    {unread && <span className='sr-only'>Not read: </span>}
+  </>
+)
+
 const tocView = ({
   entries,
   book,
+  read,
   dispatch,
   depth,
 }: {
   entries: TocEntry[]
   book: OpenBook
+  // None while what was read from the book is not kept yet (a book the URL
+  // opened before its title was read): nothing to mark then
+  read: number[] | null
   dispatch: Dispatcher<Msg>
   depth: number
 }): React.ReactNode => (
   <ul className='flex flex-col gap-0.5'>
     {entries.map((entry, index) => {
-      const current =
-        entry.path !== null && book.epub.chapters[book.chapter] === entry.path
+      const chapter =
+        entry.path === null ? -1 : chapterOf(book.epub, entry.path)
+      // An entry is current when it is in the chapter on screen
+      const current = chapter >= 0 && chapter === book.chapter
+      // A heading is not read while any entry under it is not
+      const unread = isEntryUnread(book.epub, read ?? [], entry)
       const indent = { paddingLeft: `${0.5 + depth * 1.25}rem` }
       // Numbered within its level, as the contents page of a book is
       const number = (
@@ -304,39 +332,70 @@ const tocView = ({
       )
       return (
         <li key={`${entry.path ?? 'heading'}#${entry.fragment ?? ''}-${index}`}>
-          {entry.path === null ? (
-            // A heading that only groups the entries under it
-            <span
-              style={indent}
-              className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-[0.75em] font-semibold'
-            >
-              {number}
-              {tocLabelView(entry)}
-            </span>
-          ) : (
-            <button
-              type='button'
-              aria-current={current ? 'location' : undefined}
-              onClick={() =>
-                entry.path !== null &&
-                dispatch({
-                  _tag: 'GoTo',
-                  path: entry.path,
-                  fragment: entry.fragment,
-                })
-              }
-              style={indent}
-              // The number on the first line of a long title
-              className={clsx(TOC_ROW, current && 'bg-theme-hover font-medium')}
-            >
-              {number}
-              {tocLabelView(entry)}
-            </button>
-          )}
+          {/* The row and its control only, so a hover shows the control of
+              this entry and not of the entries under it */}
+          <div className='group relative'>
+            {entry.path === null ? (
+              // A heading that only groups the entries under it
+              <span
+                style={indent}
+                className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-[0.75em] font-semibold'
+              >
+                {tocDotView(unread, `${(0.5 * 0.875) / 0.75}em`)}
+                {number}
+                {tocLabelView(entry)}
+              </span>
+            ) : (
+              <button
+                type='button'
+                aria-current={current ? 'location' : undefined}
+                onClick={() =>
+                  entry.path !== null &&
+                  dispatch({
+                    _tag: 'GoTo',
+                    path: entry.path,
+                    fragment: entry.fragment,
+                  })
+                }
+                style={indent}
+                // The number on the first line of a long title
+                className={clsx(
+                  TOC_ROW,
+                  chapter >= 0 && 'pr-[2.5em]',
+                  current && 'bg-theme-hover',
+                  // One weight: not read wins over the chapter on screen
+                  unread ? UNREAD_TITLE : current && 'font-medium',
+                )}
+              >
+                {tocDotView(unread, '0.5em')}
+                {number}
+                {tocLabelView(entry)}
+              </button>
+            )}
+            {chapter >= 0 && read !== null && (
+              // As the control of an article of the RSS reader; the entries
+              // in one chapter mark it together
+              <button
+                type='button'
+                // Named with its chapter, as a screen reader goes from one
+                // row to the next
+                aria-label={`${markLabel(!unread)}: ${entry.label}`}
+                title={markLabel(!unread)}
+                onClick={() =>
+                  dispatch({ _tag: 'MarkChapter', chapter, read: unread })
+                }
+                // Sized from the text of the contents, as its rows are
+                className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-[0.2em] right-1 flex h-[1.75em] w-[1.75em] items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+              >
+                {markIconView(!unread)}
+              </button>
+            )}
+          </div>
           {entry.children.length > 0 &&
             tocView({
               entries: entry.children,
               book,
+              read,
               dispatch,
               depth: depth + 1,
             })}
@@ -352,10 +411,37 @@ const tocPanelView = ({
   handle,
 }: Props & { handle: DragHandle }) => {
   const book = openBookOf(model)
+  // What is kept of the book open, none while its title is still being read
+  const kept =
+    book === null ? undefined : model.books.find((each) => each.id === book.id)
   return (
     <>
       <header {...handle} className={PANEL_HEADER}>
         <h2 className='flex-1 text-sm font-semibold'>Table of contents</h2>
+        {book !== null && (
+          <>
+            <button
+              type='button'
+              aria-label='Mark the book read'
+              title='Mark every chapter of the book read'
+              disabled={kept === undefined || unreadCount(kept) === 0}
+              onClick={() => dispatch({ _tag: 'MarkBook', read: true })}
+              className={ICON_BUTTON}
+            >
+              {markIconView(false)}
+            </button>
+            <button
+              type='button'
+              aria-label='Mark the book unread'
+              title='Mark every chapter of the book not read'
+              disabled={kept === undefined || kept.read.length === 0}
+              onClick={() => dispatch({ _tag: 'MarkBook', read: false })}
+              className={ICON_BUTTON}
+            >
+              {markIconView(true)}
+            </button>
+          </>
+        )}
       </header>
       <nav
         aria-label='Table of contents'
@@ -372,7 +458,13 @@ const tocPanelView = ({
           ? emptyView('The table of contents of the book open shows here.')
           : book.epub.toc.length === 0
             ? emptyView('This book has no table of contents.')
-            : tocView({ entries: book.epub.toc, book, dispatch, depth: 0 })}
+            : tocView({
+                entries: book.epub.toc,
+                book,
+                read: kept?.read ?? null,
+                dispatch,
+                depth: 0,
+              })}
       </nav>
     </>
   )
@@ -412,13 +504,7 @@ const chapterNavView = ({
     <button
       type='button'
       disabled={book.chapter >= book.epub.chapters.length - 1}
-      onClick={() =>
-        dispatch({
-          _tag: 'ShowChapter',
-          chapter: book.chapter + 1,
-          target: { _tag: 'Top' },
-        })
-      }
+      onClick={() => dispatch({ _tag: 'NextChapter' })}
       className={BUTTON}
     >
       Next
@@ -450,6 +536,7 @@ const bookView = ({ model, dispatch }: Props) => {
       sentenceLines={model.reading.sentenceLines}
       onScrolled={(progress) => dispatch({ _tag: 'Scrolled', progress })}
       onPlaced={(progress) => dispatch({ _tag: 'Placed', progress })}
+      onShownWhole={() => dispatch({ _tag: 'ShownWhole' })}
       onGoTo={(path, fragment) => dispatch({ _tag: 'GoTo', path, fragment })}
       frame={(text) => (
         <article
