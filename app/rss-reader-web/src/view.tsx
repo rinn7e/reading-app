@@ -51,6 +51,7 @@ import {
   FONT_SIZE,
   LINE_HEIGHT,
   POSITION,
+  READING_BASE_PX,
   READING_WIDTH,
   type ReadingFont,
   type ReadingMsg,
@@ -63,6 +64,7 @@ import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { syncDialogContentView } from './sync/view'
 import {
   type ColorScheme,
+  FONT_SIZE_PX,
   THEMES,
   type ThemeMsg,
   paletteOf,
@@ -103,7 +105,7 @@ const PANEL_LABELS: Record<NormalPanel, PanelLabel> = {
 // The tabs of the settings dialog, in order
 const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
   { tab: 'profile', label: 'Profile' },
-  { tab: 'theme', label: 'Theme' },
+  { tab: 'customize', label: 'Customize' },
 ]
 
 const isSelected = (model: Model, selection: Selection) =>
@@ -545,18 +547,18 @@ const articleView = ({ model }: { model: Model }) => {
           model.reading.font === 'serif' && 'reading-serif',
         )}
         style={{
-          '--reading-size': `${model.reading.fontSize}rem`,
+          '--reading-size': `${model.reading.fontSize * READING_BASE_PX}px`,
           '--reading-leading': model.reading.lineHeight,
         }}
       >
         <div
           className='flex w-full flex-col gap-5'
           style={{
-            maxWidth: `${READING_WIDTH[model.reading.width]}rem`,
+            maxWidth: `${READING_WIDTH[model.reading.width] * READING_BASE_PX}px`,
             // The room the column leaves, shared out by its position: all
             // on the right at 0, half on each side at 0.5
             // (each mode has its own position)
-            marginLeft: `calc((100% - min(100%, ${READING_WIDTH[model.reading.width]}rem)) * ${isFocused(model.layout) ? model.reading.focusPosition : model.reading.position})`,
+            marginLeft: `calc((100% - min(100%, ${READING_WIDTH[model.reading.width] * READING_BASE_PX}px)) * ${isFocused(model.layout) ? model.reading.focusPosition : model.reading.position})`,
           }}
         >
           <header className='flex flex-col gap-2'>
@@ -858,6 +860,20 @@ const themeView = ({ model, dispatch }: Props) => {
         value: model.theme.scheme,
         onChoose: (scheme) => send({ _tag: 'SetScheme', scheme }),
       })}
+      {stepperView({
+        label: 'Font size',
+        value: `${model.theme.fontSize}px`,
+        onLess: () =>
+          send({ _tag: 'SetFontSize', size: model.theme.fontSize - 1 }),
+        onMore: () =>
+          send({ _tag: 'SetFontSize', size: model.theme.fontSize + 1 }),
+        canLess: model.theme.fontSize > FONT_SIZE_PX.min,
+        canMore: model.theme.fontSize < FONT_SIZE_PX.max,
+      })}
+      <p className='text-theme-text-muted text-xs'>
+        The size of the text of the app, which the rest of it follows. The
+        reader has its own, in the Aa of its header.
+      </p>
     </div>
   )
 }
@@ -1074,7 +1090,7 @@ const settingsTabView = ({
   tab,
 }: Props & { tab: SettingsTab }) => {
   switch (tab) {
-    case 'theme':
+    case 'customize':
       return themeView({ model, dispatch })
     case 'profile':
       return profileView({ model, dispatch })
@@ -1168,7 +1184,7 @@ export const appView = ({ model, dispatch }: Props) => {
           <button
             type='button'
             aria-label={`Settings of ${displayName(model.profile)}`}
-            title='Settings: profile, import and export, sync, theme'
+            title='Settings: profile, import and export, sync, and customize the look'
             onClick={() =>
               dispatch({
                 _tag: 'OpenDialog',

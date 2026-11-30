@@ -77,7 +77,7 @@ button:disabled {
 /* The content of an article (sanitized HTML from a feed), for reading, in
    the size and line spacing of the settings of the reader */
 .article-content {
-  font-size: var(--reading-size, 1rem);
+  font-size: var(--reading-size, 16px);
   line-height: var(--reading-leading, 1.7);
   overflow-wrap: anywhere;
 }
@@ -103,7 +103,7 @@ button:disabled {
 
 /* The title of the article follows the size of its text */
 .reading-title {
-  font-size: calc(var(--reading-size, 1rem) * 1.5);
+  font-size: calc(var(--reading-size, 16px) * 1.5);
 }
 
 /* The serif font of the settings of the reader */
@@ -161,7 +161,7 @@ button:disabled {
   padding: 0.75em;
   border-radius: 0.5rem;
   background: var(--color-panel);
-  font-size: 0.875rem;
+  font-size: 0.875em;
 }
 
 .article-content table {

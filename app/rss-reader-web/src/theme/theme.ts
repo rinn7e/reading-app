@@ -141,14 +141,29 @@ export const themeOf = (id: ThemeId): Theme =>
 export interface ThemeModel {
   theme: ThemeId
   scheme: ColorScheme
+  // The font size of the app, in pixels: the size of plain text, which the
+  // rest of the interface is sized from (the root size, that 1rem is). The
+  // reader keeps its own size (`READING_BASE_PX`)
+  fontSize: number
 }
 
-export const DEFAULT_THEME: ThemeModel = { theme: 'plain', scheme: 'auto' }
+export const FONT_SIZE_PX = { min: 12, max: 20, default: 16 }
 
-const StoredThemeCodec = t.type({
-  theme: ThemeIdCodec,
-  scheme: ColorSchemeCodec,
-})
+export const DEFAULT_THEME: ThemeModel = {
+  theme: 'plain',
+  scheme: 'auto',
+  fontSize: FONT_SIZE_PX.default,
+}
+
+// A theme kept before the font size existed reads with the default size
+const StoredThemeCodec = t.intersection([
+  t.type({ theme: ThemeIdCodec, scheme: ColorSchemeCodec }),
+  t.partial({ fontSize: t.number }),
+])
+
+// A size within the limits, in whole pixels
+export const clampFontSize = (size: number): number =>
+  Math.min(FONT_SIZE_PX.max, Math.max(FONT_SIZE_PX.min, Math.round(size)))
 const STORAGE_KEY = 'rss-reader:theme:v1'
 
 export const decodeTheme = (raw: string | null): ThemeModel => {
@@ -157,7 +172,15 @@ export const decodeTheme = (raw: string | null): ThemeModel => {
   }
   try {
     const decoded = StoredThemeCodec.decode(JSON.parse(raw))
-    return isRight(decoded) ? decoded.right : DEFAULT_THEME
+    return isRight(decoded)
+      ? {
+          theme: decoded.right.theme,
+          scheme: decoded.right.scheme,
+          fontSize: clampFontSize(
+            decoded.right.fontSize ?? FONT_SIZE_PX.default,
+          ),
+        }
+      : DEFAULT_THEME
   } catch {
     return DEFAULT_THEME
   }
@@ -172,7 +195,10 @@ const systemIsDark = () =>
 export const resolveIsDark = (scheme: ColorScheme, systemDark: boolean) =>
   scheme === 'dark' || (scheme === 'auto' && systemDark)
 
-export const paletteOf = (model: ThemeModel, systemDark: boolean): Palette => {
+export const paletteOf = (
+  model: Pick<ThemeModel, 'theme' | 'scheme'>,
+  systemDark: boolean,
+): Palette => {
   const theme = themeOf(model.theme)
   return resolveIsDark(model.scheme, systemDark) ? theme.dark : theme.light
 }
@@ -187,6 +213,8 @@ export const injectTheme = (model: ThemeModel): void => {
     root.style.setProperty(`--color-${name}`, color)
   }
   root.style.colorScheme = dark ? 'dark' : 'light'
+  // The size the whole interface is measured from
+  root.style.fontSize = `${model.fontSize}px`
 }
 
 // In auto, the page follows the system when it turns light or dark. The
@@ -206,6 +234,7 @@ export const followSystemScheme = (): void => {
 export type ThemeMsg =
   | { _tag: 'SetTheme'; theme: ThemeId }
   | { _tag: 'SetScheme'; scheme: ColorScheme }
+  | { _tag: 'SetFontSize'; size: number }
   | { _tag: 'Applied' }
 
 // Keeps the choice, then writes it into the page
@@ -229,6 +258,10 @@ export const themeUpdate = (
     }
     case 'SetScheme': {
       const next = { ...model, scheme: msg.scheme }
+      return [next, applyCmd(next)]
+    }
+    case 'SetFontSize': {
+      const next = { ...model, fontSize: clampFontSize(msg.size) }
       return [next, applyCmd(next)]
     }
     case 'Applied':

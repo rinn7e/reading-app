@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DEFAULT_THEME,
+  FONT_SIZE_PX,
   THEMES,
   type ThemeModel,
   type ThemeMsg,
@@ -19,7 +20,11 @@ const step = (model: ThemeModel, msg: ThemeMsg) => themeUpdate(msg, model)[0]
 
 describe('the color theme', () => {
   it('starts on Plain, following the system', () => {
-    expect(DEFAULT_THEME).toEqual({ theme: 'plain', scheme: 'auto' })
+    expect(DEFAULT_THEME).toEqual({
+      theme: 'plain',
+      scheme: 'auto',
+      fontSize: 16,
+    })
   })
 
   it('picks the light or dark palette from the scheme and the system', () => {
@@ -44,16 +49,43 @@ describe('the color theme', () => {
     expect(step(gray, { _tag: 'SetScheme', scheme: 'dark' })).toEqual({
       theme: 'gray',
       scheme: 'dark',
+      fontSize: 16,
     })
   })
 
   it('comes back as kept, and falls back for a choice it cannot read', () => {
     expect(
       decodeTheme(JSON.stringify({ theme: 'cream', scheme: 'light' })),
-    ).toEqual({ theme: 'cream', scheme: 'light' })
+    ).toEqual({ theme: 'cream', scheme: 'light', fontSize: 16 })
     expect(
       decodeTheme(JSON.stringify({ theme: 'neon', scheme: 'light' })),
     ).toEqual(DEFAULT_THEME)
     expect(decodeTheme(null)).toEqual(DEFAULT_THEME)
+  })
+})
+
+describe('the font size of the app', () => {
+  it('reads one kept before it existed as the default size', () => {
+    expect(decodeTheme('{"theme":"cream","scheme":"dark"}')).toEqual({
+      theme: 'cream',
+      scheme: 'dark',
+      fontSize: FONT_SIZE_PX.default,
+    })
+  })
+
+  it('stays within its limits, in whole pixels', () => {
+    const [bigger] = themeUpdate(
+      { _tag: 'SetFontSize', size: 99 },
+      DEFAULT_THEME,
+    )
+    expect(bigger.fontSize).toBe(FONT_SIZE_PX.max)
+    const [smaller] = themeUpdate(
+      { _tag: 'SetFontSize', size: 13.4 },
+      DEFAULT_THEME,
+    )
+    expect(smaller.fontSize).toBe(13)
+    expect(
+      decodeTheme('{"theme":"plain","scheme":"auto","fontSize":3}').fontSize,
+    ).toBe(FONT_SIZE_PX.min)
   })
 })

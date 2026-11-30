@@ -66,7 +66,13 @@ export const POSITION = { min: 0, max: 1, step: 0.05 }
 export const FONT_SIZE = { min: 0.75, max: 1.75, step: 0.0625 }
 export const LINE_HEIGHT = { min: 1.2, max: 3, step: 0.1 }
 
-// The width of the column of each choice, in rem
+// The reader measures from a base of its own, not from the font size of
+// the app (the root size, `fontSize` of the theme), so only its own
+// settings change it: its text size and widths are counted in this many
+// pixels per unit
+export const READING_BASE_PX = 16
+
+// The width of the column of each choice, in units of `READING_BASE_PX`
 export const READING_WIDTH: Record<ReadingWidth, number> = {
   narrow: 34,
   medium: 42,

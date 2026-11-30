@@ -630,9 +630,9 @@ describe('the settings dialog', () => {
   it('opens on a tab, and moves between its tabs', () => {
     const open = step(ready, {
       _tag: 'OpenDialog',
-      dialog: { _tag: 'Settings', tab: 'theme' },
+      dialog: { _tag: 'Settings', tab: 'customize' },
     })
-    expect(open.dialog).toEqual({ _tag: 'Settings', tab: 'theme' })
+    expect(open.dialog).toEqual({ _tag: 'Settings', tab: 'customize' })
     expect(open.profile.introduced).toBe(true)
     // Opening the settings asks the Worker for its release, once it answers
     expect(open.workerVersion).toEqual({ _tag: 'Loading' })

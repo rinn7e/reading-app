@@ -52,7 +52,7 @@ export type Dialog =
   | { _tag: 'Settings'; tab: SettingsTab }
 
 // The parts of the settings of the app, one tab each in its dialog
-export type SettingsTab = 'theme' | 'profile'
+export type SettingsTab = 'profile' | 'customize'
 
 export type AddFeedDialog = Extract<Dialog, { _tag: 'AddFeed' }>
 

@@ -212,6 +212,7 @@ describe('the stored data of format 1', () => {
     expect(decodeTheme(storage.getItem('rss-reader:theme:v1'))).toEqual({
       theme: 'cream',
       scheme: 'dark',
+      fontSize: 16,
     })
     expect(decodeLayout(storage.getItem('rss-reader:layout:v1'))?.locked).toBe(
       true,
