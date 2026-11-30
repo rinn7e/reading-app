@@ -92,8 +92,7 @@ const PANEL_LABELS: Record<NormalPanel, PanelLabel> = {
 // The tabs of the settings dialog, in order
 const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
   { tab: 'theme', label: 'Theme' },
-  { tab: 'sync', label: 'Sync' },
-  { tab: 'transfer', label: 'Import and export' },
+  { tab: 'profile', label: 'Profile' },
 ]
 
 const isSelected = (model: Model, selection: Selection) =>
@@ -852,6 +851,45 @@ const themeView = ({ model, dispatch }: Props) => {
   )
 }
 
+// A part of a tab of the settings, under its own heading
+const settingsSectionView = ({
+  title,
+  children,
+}: {
+  title: string
+  children: React.ReactNode
+}) => (
+  <section className='flex flex-col gap-2'>
+    <h3 className='text-sm font-semibold'>{title}</h3>
+    {children}
+  </section>
+)
+
+// What is yours and goes with you: your feeds as a file, and sync
+const profileView = ({ model, dispatch }: Props) => (
+  <div className='flex flex-col gap-6'>
+    {settingsSectionView({
+      title: 'Import and export',
+      children: transferView({ model, dispatch }),
+    })}
+    {settingsSectionView({
+      title: 'Sync',
+      children: (
+        <>
+          <p className='text-theme-text-muted text-xs'>
+            Your feeds and what you have read, on all your devices.
+          </p>
+          {syncDialogContentView({
+            model: model.sync,
+            dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
+            onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
+          })}
+        </>
+      ),
+    })}
+  </div>
+)
+
 const transferView = ({ model, dispatch }: Props) => (
   <div className='flex flex-col gap-2'>
     <p className='text-theme-text-muted text-xs'>
@@ -985,26 +1023,13 @@ const settingsTabView = ({
   switch (tab) {
     case 'theme':
       return themeView({ model, dispatch })
-    case 'sync':
-      return (
-        <div className='flex flex-col gap-3'>
-          <p className='text-theme-text-muted text-center text-xs'>
-            Your feeds and what you have read, on all your devices.
-          </p>
-          {syncDialogContentView({
-            model: model.sync,
-            dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
-            onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
-          })}
-        </div>
-      )
-    case 'transfer':
-      return transferView({ model, dispatch })
+    case 'profile':
+      return profileView({ model, dispatch })
   }
 }
 
-// The settings of the app: the theme, sync, and import and export, a tab
-// each
+// The settings of the app: the theme, and the profile (import and export,
+// and sync), a tab each
 const settingsDialogView = ({
   model,
   dispatch,
@@ -1012,6 +1037,7 @@ const settingsDialogView = ({
 }: Props & { tab: SettingsTab }) =>
   dialogView({
     title: 'Settings',
+    wide: true,
     onClose: () => dispatch({ _tag: 'CloseDialog' }),
     children: (
       <div className='flex flex-col gap-4'>
@@ -1043,12 +1069,12 @@ const settingsDialogView = ({
           ))}
         </div>
         {/* One height for every tab, so the dialog keeps its size when the
-            tab changes: the height of the Sync tab with sync off, the
+            tab changes: the height of the Profile tab with sync off, the
             tallest but for sync turned on, which scrolls inside */}
         <div
           role='tabpanel'
           aria-label={tab}
-          className={clsx('h-[min(26rem,60dvh)]', SCROLLBAR)}
+          className={clsx('h-[min(34rem,65dvh)]', SCROLLBAR)}
         >
           {settingsTabView({ model, dispatch, tab })}
         </div>

@@ -551,10 +551,10 @@ describe('the settings dialog', () => {
       dialog: { _tag: 'Settings', tab: 'theme' },
     })
     expect(open.dialog).toEqual({ _tag: 'Settings', tab: 'theme' })
-    expect(step(open, { _tag: 'ShowSettingsTab', tab: 'sync' }).dialog).toEqual(
-      { _tag: 'Settings', tab: 'sync' },
-    )
+    expect(
+      step(open, { _tag: 'ShowSettingsTab', tab: 'profile' }).dialog,
+    ).toEqual({ _tag: 'Settings', tab: 'profile' })
     // With no settings open, a tab opens nothing
-    expect(step(ready, { _tag: 'ShowSettingsTab', tab: 'sync' })).toBe(ready)
+    expect(step(ready, { _tag: 'ShowSettingsTab', tab: 'profile' })).toBe(ready)
   })
 })

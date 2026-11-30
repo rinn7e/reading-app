@@ -445,12 +445,15 @@ export const dialogView = ({
   children,
   actions,
   onClose,
+  wide = false,
 }: {
   title: string
   description?: React.ReactNode
   children?: React.ReactNode
   actions?: React.ReactNode
   onClose: () => void
+  // Wider, for a dialog that holds a lot (the settings)
+  wide?: boolean
 }) => (
   <div className='fixed inset-0 z-50 flex items-center justify-center p-6'>
     <button
@@ -465,7 +468,8 @@ export const dialogView = ({
       aria-labelledby='dialog-title'
       // A dialog taller than the window scrolls inside itself
       className={clsx(
-        'bg-theme-bg border-theme-line relative flex max-h-full w-[min(26rem,100%)] flex-col gap-4 rounded-xl border p-5 shadow-sm',
+        'bg-theme-bg border-theme-line relative flex max-h-full flex-col gap-4 rounded-xl border p-5 shadow-sm',
+        wide ? 'w-[min(36rem,100%)]' : 'w-[min(26rem,100%)]',
         SCROLLBAR,
       )}
     >
