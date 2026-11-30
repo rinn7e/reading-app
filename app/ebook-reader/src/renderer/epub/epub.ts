@@ -17,8 +17,9 @@ export const BOOK_ORIGIN = 'https://book.invalid/'
 
 export interface TocEntry {
   label: string
-  // The file of the chapter, from the root of the zip, and the place in it
-  path: string
+  // The file of the chapter, from the root of the zip, and the place in it;
+  // none for a heading that only groups its entries (`January 2018`)
+  path: string | null
   fragment: string | null
   children: TocEntry[]
 }
@@ -91,8 +92,15 @@ const navToc = (files: Record<string, Uint8Array>, navPath: string) => {
         const children = sub === undefined ? [] : entriesOf(sub)
         const href = link?.getAttribute('href')
         if (link === undefined || href === null || href === undefined) {
-          // A heading with no link of its own: its entries in its place
-          return children
+          // A heading with no link of its own groups its entries under its
+          // label (`<span>January 2018</span>` before them)
+          const label = cleanText(
+            Array.from(li.children).find((c) => c.localName !== 'ol')
+              ?.textContent,
+          )
+          return label === ''
+            ? children
+            : [{ label, path: null, fragment: null, children }]
         }
         return [
           {
@@ -120,7 +128,16 @@ const ncxToc = (
         const src = byTag(point, 'content')[0]?.getAttribute('src')
         const children = entriesOf(point)
         if (src === null || src === undefined) {
-          return children
+          return cleanText(label) === ''
+            ? children
+            : [
+                {
+                  label: cleanText(label),
+                  path: null,
+                  fragment: null,
+                  children,
+                },
+              ]
         }
         return [
           { label: cleanText(label), ...resolvePath(ncxPath, src), children },

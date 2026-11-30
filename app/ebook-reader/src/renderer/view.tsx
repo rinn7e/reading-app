@@ -272,24 +272,40 @@ const tocView = ({
 }): React.ReactNode => (
   <ul className='flex flex-col gap-0.5'>
     {entries.map((entry, index) => {
-      const current = book.epub.chapters[book.chapter] === entry.path
+      const current =
+        entry.path !== null && book.epub.chapters[book.chapter] === entry.path
+      const indent = { paddingLeft: `${0.5 + depth * 0.875}rem` }
       return (
-        <li key={`${entry.path}#${entry.fragment ?? ''}-${index}`}>
-          <button
-            type='button'
-            aria-current={current ? 'location' : undefined}
-            onClick={() =>
-              dispatch({
-                _tag: 'GoTo',
-                path: entry.path,
-                fragment: entry.fragment,
-              })
-            }
-            style={{ paddingLeft: `${0.5 + depth * 0.875}rem` }}
-            className={clsx(SIDE_ROW, current && 'bg-theme-hover font-medium')}
-          >
-            <span className='min-w-0 flex-1'>{entry.label}</span>
-          </button>
+        <li key={`${entry.path ?? 'heading'}#${entry.fragment ?? ''}-${index}`}>
+          {entry.path === null ? (
+            // A heading that only groups the entries under it
+            <span
+              style={indent}
+              className='text-theme-text-muted block px-2 pt-2 pb-1 text-xs font-semibold'
+            >
+              {entry.label}
+            </span>
+          ) : (
+            <button
+              type='button'
+              aria-current={current ? 'location' : undefined}
+              onClick={() =>
+                entry.path !== null &&
+                dispatch({
+                  _tag: 'GoTo',
+                  path: entry.path,
+                  fragment: entry.fragment,
+                })
+              }
+              style={indent}
+              className={clsx(
+                SIDE_ROW,
+                current && 'bg-theme-hover font-medium',
+              )}
+            >
+              <span className='min-w-0 flex-1'>{entry.label}</span>
+            </button>
+          )}
           {entry.children.length > 0 &&
             tocView({
               entries: entry.children,

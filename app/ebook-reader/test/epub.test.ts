@@ -93,7 +93,7 @@ describe('opening an EPUB book', () => {
     ])
   })
 
-  it('reads the contents of an EPUB 3 nav page, headings with no link too', () => {
+  it('reads the contents of an EPUB 3 nav page, a heading with no link grouping its entries', () => {
     const { toc } = openEpub(epub3())
     expect(toc).toEqual([
       {
@@ -103,10 +103,17 @@ describe('opening an EPUB book', () => {
         children: [],
       },
       {
-        label: 'Two, later',
-        path: 'OEBPS/text/two b.xhtml',
-        fragment: 'later',
-        children: [],
+        label: 'Part two',
+        path: null,
+        fragment: null,
+        children: [
+          {
+            label: 'Two, later',
+            path: 'OEBPS/text/two b.xhtml',
+            fragment: 'later',
+            children: [],
+          },
+        ],
       },
     ])
   })
