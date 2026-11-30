@@ -29,15 +29,31 @@ pub struct LibrarySettings {
     pub add_to: String,
 }
 
-/// A book found in a library folder: an id made from its path (the window
-/// never sees the path itself, only the folder it is in)
+/// Where a book is kept
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Source {
+    /// A library folder of this computer
+    Local,
+    /// The folder of the books in Google Drive (`drive.rs`)
+    Drive,
+}
+
+/// A book found in a library folder, named by an id made from its path (the
+/// window never sees the path itself, only the folder it is in), or a book
+/// of Google Drive, named by its Drive file id
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryFile {
     pub id: String,
     pub file_name: String,
+    /// The library folder, empty for a book of Drive
     pub folder: String,
     pub modified_at: f64,
+    pub source: Source,
+    /// Whether the book can be read here with no download: always for a
+    /// book of a library folder, once read for a book of Drive
+    pub cached: bool,
 }
 
 /// A book found by a scan, with its path, which stays in this process
@@ -241,10 +257,14 @@ pub fn copy_into(folder: &Path, paths: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     Ok(copied)
 }
 
-/// Writes a book dropped on the window into a library folder, by the name of
-/// its file alone (never a path), never over a file there
-pub fn add_bytes(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
-    let file_name = Path::new(name)
+pub fn is_epub_path(path: &Path) -> bool {
+    path.file_name().is_some_and(is_epub)
+}
+
+/// The name of a dropped book as a file name alone (never a path) of an
+/// EPUB book
+pub fn check_book_name(name: &str) -> io::Result<&OsStr> {
+    Path::new(name)
         .file_name()
         .filter(|file_name| *file_name == OsStr::new(name) && is_epub(file_name))
         .ok_or_else(|| {
@@ -252,7 +272,13 @@ pub fn add_bytes(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf>
                 io::ErrorKind::InvalidInput,
                 format!("{name} is not the name of an EPUB book"),
             )
-        })?;
+        })
+}
+
+/// Writes a book dropped on the window into a library folder, by the name of
+/// its file alone (never a path), never over a file there
+pub fn add_bytes(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let file_name = check_book_name(name)?;
     fs::create_dir_all(folder)?;
     write_free(folder, file_name, bytes)
 }
@@ -363,6 +389,8 @@ pub fn scan_library(settings: &LibrarySettings) -> Vec<FoundBook> {
                         .into_owned(),
                     folder: folder.clone(),
                     modified_at: modified_ms(&path),
+                    source: Source::Local,
+                    cached: true,
                 },
                 path,
             });

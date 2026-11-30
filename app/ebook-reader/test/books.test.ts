@@ -22,7 +22,10 @@ const stateWith = (count: number): LibraryState => ({
     fileName: `${n}.epub`,
     folder: '/books',
     modifiedAt: 0,
+    source: 'local' as const,
+    cached: true,
   })),
+  drive: { available: false, connected: false, error: null },
 })
 
 // The name of each book the app was asked to write, in order

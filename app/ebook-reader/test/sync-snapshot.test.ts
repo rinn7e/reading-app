@@ -130,11 +130,14 @@ describe('the merge of two devices', () => {
     }
     const { title, ...rest } = entry
     expect(
-      sameSnapshot(merged, { v: 1, books: { [DRIVE]: { ...rest, title } } }),
+      sameSnapshot(merged, {
+        ...merged,
+        books: { [DRIVE]: { ...rest, title } },
+      }),
     ).toBe(true)
     expect(
       sameSnapshot(merged, {
-        v: 1,
+        ...merged,
         books: { [DRIVE]: { ...entry, title: 'Another' } },
       }),
     ).toBe(false)
@@ -186,5 +189,32 @@ describe('the books of this device after a sync', () => {
       bookWith({ position: { chapter: 2, progress: 0.5, at: 5 }, read: [1] }),
     ])
     expect(books).toEqual([bookWith()])
+  })
+})
+
+describe('the connection of Google Drive in the box', () => {
+  const connected = { token: 'refresh-1', at: 100 }
+
+  it('travels with the books, sealed in the box of the key', () => {
+    expect(snapshotOf([], connected).drive).toEqual(connected)
+    expect(EMPTY_SNAPSHOT.drive).toEqual({ token: null, at: 0 })
+  })
+
+  it('takes the later connection or disconnection, the same on every device', () => {
+    const disconnected = snapshotOf([], { token: null, at: 200 })
+    const here = snapshotOf([], connected)
+    expect(mergeSnapshots(here, disconnected).drive).toEqual({
+      token: null,
+      at: 200,
+    })
+    expect(mergeSnapshots(disconnected, here).drive).toEqual({
+      token: null,
+      at: 200,
+    })
+    // A device that never connected takes the connection of another
+    expect(mergeSnapshots(EMPTY_SNAPSHOT, here).drive).toEqual(connected)
+    const other = snapshotOf([], { token: 'refresh-2', at: 100 })
+    expect(mergeSnapshots(here, other)).toEqual(mergeSnapshots(other, here))
+    expect(sameSnapshot(here, other)).toBe(false)
   })
 })

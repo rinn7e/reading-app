@@ -9,15 +9,23 @@ import {
   type SnapshotStep,
 } from 'reader-ui/sync/snapshot'
 
+import {
+  type DriveConnection,
+  DriveConnectionCodec,
+  NO_DRIVE,
+  laterDrive,
+} from '../drive'
 import { type Book, type Position, START } from '../library'
 
-// What the devices of a sync key share in the ebook reader: for each book
-// named the same on every device (a book of Google Drive, `isSyncedId`),
-// what was read from it, the place reached in it and the chapters marked
-// read or not read. Books of a library folder have an id made from their
-// path on this computer, so they stay on it. Two snapshots merge with no
-// conflict to settle: the later place wins, and for each chapter the later
-// mark
+// What the devices of a sync key share in the ebook reader: the connection
+// of Google Drive, its refresh token included (sealed in the box, so only
+// the devices of the key read it), and for each book named the same on
+// every device (a book of Google Drive, `isSyncedId`), what was read from
+// it, the place reached in it and the chapters marked read or not read.
+// Books of a library folder have an id made from their path on this
+// computer, so they stay on it. Two snapshots merge with no conflict to
+// settle: the later connection wins, the later place, and for each chapter
+// the later mark
 
 // A book named by an id every device shares: its Google Drive file
 export const isSyncedId = (id: string): boolean => id.startsWith('drive:')
@@ -45,11 +53,12 @@ type BookEntry = t.TypeOf<typeof BookEntryCodec>
 
 export const SnapshotCodec = t.type({
   v: t.literal(1),
+  drive: DriveConnectionCodec,
   books: t.record(t.string, BookEntryCodec),
 })
 export type Snapshot = t.TypeOf<typeof SnapshotCodec>
 
-export const EMPTY_SNAPSHOT: Snapshot = { v: 1, books: {} }
+export const EMPTY_SNAPSHOT: Snapshot = { v: 1, drive: NO_DRIVE, books: {} }
 
 // The format of the snapshot, its `v`, apart from the one of the RSS
 // reader: bump it with each step, and `v` of `SnapshotCodec` with it;
@@ -80,9 +89,14 @@ const readOf = (book: Book): BookEntry['read'] => {
   return read
 }
 
-// The snapshot of this device: its books named the same everywhere
-export const snapshotOf = (books: Book[]): Snapshot => ({
+// The snapshot of this device: its connection of Drive, and its books named
+// the same everywhere
+export const snapshotOf = (
+  books: Book[],
+  drive: DriveConnection = NO_DRIVE,
+): Snapshot => ({
   v: 1,
+  drive,
   books: Object.fromEntries(
     books
       .filter((book) => isSyncedId(book.id))
@@ -178,7 +192,7 @@ export const mergeSnapshots = (a: Snapshot, b: Snapshot): Snapshot => {
       books[id] = merged
     }
   }
-  return { v: 1, books }
+  return { v: 1, drive: laterDrive(a.drive, b.drive), books }
 }
 
 const sortedObject = <A>(record: Record<string, A>): [string, A][] =>
@@ -186,7 +200,8 @@ const sortedObject = <A>(record: Record<string, A>): [string, A][] =>
 
 // Every field in one order, whatever the order its object was made in
 const canonical = (snapshot: Snapshot): string =>
-  JSON.stringify(
+  JSON.stringify([
+    [snapshot.drive.token, snapshot.drive.at],
     sortedObject(snapshot.books).map(([id, entry]) => [
       id,
       entry.title,
@@ -196,7 +211,7 @@ const canonical = (snapshot: Snapshot): string =>
       [entry.position.chapter, entry.position.progress, entry.position.at],
       sortedObject(entry.read),
     ]),
-  )
+  ])
 
 // The same snapshot, whatever the order of its keys: whether a merge
 // changed anything worth sending
