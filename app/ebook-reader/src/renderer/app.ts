@@ -53,3 +53,9 @@ export const TITLE_BAR: TitleBar | undefined = IN_MAC_WINDOW
       inset: 88,
     }
   : undefined
+
+// The key Command [ and ] are pressed with, named in the titles of back and
+// forward: Command on a Mac, Control elsewhere (`historyKey` takes both)
+export const HISTORY_KEY = navigator.userAgent.includes('Macintosh')
+  ? 'Command'
+  : 'Control'

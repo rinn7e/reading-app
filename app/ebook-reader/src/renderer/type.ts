@@ -14,7 +14,7 @@ import {
 import { type Panel } from './app'
 import { type Epub } from './epub/epub'
 import { type Book } from './library'
-import { type AppUrl } from './url'
+import { type AppUrl, type HistoryPlace } from './url'
 
 // Where the reader goes in a chapter once it shows: back to where it was
 // left, to a place of the contents, or to the top
@@ -98,6 +98,9 @@ export interface Model {
   // A newer release took over the stored data in another window: this one
   // saves nothing more and asks to be reloaded
   outdated: boolean
+  // Where the window is in its history, so back and forward show whether
+  // there is an entry that way
+  history: HistoryPlace
 }
 
 export type Msg =
@@ -166,7 +169,8 @@ export type Msg =
   | { _tag: 'CloseNotice' }
   | { _tag: 'PageOutdated' }
   | { _tag: 'ReloadPage' }
-  // Back and forward (`popstate`), and Command [ and ] or the side buttons
-  // of a mouse asking for them
-  | { _tag: 'UrlChanged'; appUrl: AppUrl }
+  // Back and forward (`popstate`), with the index of the entry landed on
+  // (none for an entry of the release before), and the buttons of the top
+  // bar, Command [ and ] or the side buttons of a mouse asking for them
+  | { _tag: 'UrlChanged'; appUrl: AppUrl; index: number | null }
   | { _tag: 'MoveInHistory'; by: -1 | 1 }

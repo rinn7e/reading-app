@@ -18,7 +18,7 @@ const CONFIG: LayoutConfig<Panel> = {
   storageKey: 'layout:v1',
 }
 
-const topBar = (titleBar?: TitleBar) => {
+const topBar = (titleBar?: TitleBar, navigation?: string) => {
   const html = renderToStaticMarkup(
     topBarView({
       model: layoutWith(null, CONFIG),
@@ -29,6 +29,7 @@ const topBar = (titleBar?: TitleBar) => {
         content: { label: 'Reader', icon: 'R' },
       },
       logo: 'LOGO',
+      navigation,
       titleBar,
     }),
   )
@@ -68,7 +69,30 @@ describe('the top bar', () => {
     )
     expect(header.getAttribute('data-tauri-drag-region')).toBe('deep')
     // The logo is not a place to move the window from
-    const logo = header.querySelector('[data-tauri-drag-region="false"]')
+    const logo = header.querySelector('nav > [data-tauri-drag-region="false"]')
     expect(logo?.textContent).toBe('LOGO')
+  })
+
+  it('shows back and forward first in the left column, never moving the window', () => {
+    const header = topBar({ height: 41, inset: 88 }, 'NAV')
+    const first = leftColumn(header).firstElementChild
+    expect(first?.textContent).toBe('NAV')
+    expect(first?.getAttribute('data-tauri-drag-region')).toBe('false')
+    // Before the icons of the panels, and the logo still in the middle
+    expect(leftColumn(header).textContent).toMatch(/^NAV/)
+    expect(
+      header.querySelector('nav > [data-tauri-drag-region="false"]')
+        ?.textContent,
+    ).toBe('LOGO')
+  })
+
+  it('leaves them out of a bar of an app without them, and out of the drag region without a title bar', () => {
+    expect(leftColumn(topBar()).textContent).not.toContain('NAV')
+    const plain = topBar(undefined, 'NAV')
+    expect(
+      leftColumn(plain).firstElementChild?.hasAttribute(
+        'data-tauri-drag-region',
+      ),
+    ).toBe(false)
   })
 })

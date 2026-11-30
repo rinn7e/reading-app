@@ -8,10 +8,17 @@ import { describe, expect, it } from 'vitest'
 import { type Epub } from '../src/renderer/epub/epub'
 import { START } from '../src/renderer/library'
 import { type Model, type Msg } from '../src/renderer/type'
-import { modelWith, showPlace, update } from '../src/renderer/update'
+import {
+  modelWith,
+  showPlace,
+  update,
+  updateWrapper,
+} from '../src/renderer/update'
 import {
   type UrlWrite,
   appUrlOf,
+  canGoBack,
+  canGoForward,
   decodeAppUrl,
   encodeAppUrl,
   urlWriteOf,
@@ -291,7 +298,11 @@ describe('the URL', () => {
     if (push?._tag !== 'PushUrl') {
       throw new Error('a link is a move')
     }
-    const back: Msg = { _tag: 'UrlChanged', appUrl: decodeAppUrl(push.left) }
+    const back: Msg = {
+      _tag: 'UrlChanged',
+      index: null,
+      appUrl: decodeAppUrl(push.left),
+    }
     const [returned, write] = stepUrl(linked, back)
     const open = returned.opening._tag === 'Open' ? returned.opening.book : null
     expect(open?.chapter).toBe(1)
@@ -305,6 +316,7 @@ describe('the URL', () => {
     // And forward again
     const forward: Msg = {
       _tag: 'UrlChanged',
+      index: null,
       appUrl: decodeAppUrl(push.place),
     }
     expect(placeOf(step(returned, forward))).toBe('?book=a&chapter=3#note')
@@ -314,6 +326,7 @@ describe('the URL', () => {
     const book = opened(scanned(['a', 'b'], ['a', 'b']), 'a')
     const [opening, write] = stepUrl(book, {
       _tag: 'UrlChanged',
+      index: null,
       appUrl: decodeAppUrl('?book=b&chapter=2&at=0.75'),
     })
     expect(write).toEqual({
@@ -329,7 +342,8 @@ describe('the URL', () => {
     })
     // Back to no book open closes it
     expect(
-      step(open, { _tag: 'UrlChanged', appUrl: { book: null } }).opening._tag,
+      step(open, { _tag: 'UrlChanged', index: null, appUrl: { book: null } })
+        .opening._tag,
     ).toBe('None')
   })
 
@@ -339,6 +353,7 @@ describe('the URL', () => {
     // Back and forward again before b is read: b opens at the place named
     const named = step(opening, {
       _tag: 'UrlChanged',
+      index: null,
       appUrl: decodeAppUrl('?book=b&chapter=3'),
     })
     expect(named.opening).toEqual({
@@ -358,6 +373,7 @@ describe('the URL', () => {
     })
     const [shown, write] = stepUrl(book, {
       _tag: 'UrlChanged',
+      index: null,
       appUrl: decodeAppUrl('?book=a'),
     })
     expect(shown.opening).toBe(book.opening)
@@ -376,6 +392,7 @@ describe('the URL', () => {
     // Back to it before the next scan answers
     const back = step(removed, {
       _tag: 'UrlChanged',
+      index: null,
       appUrl: decodeAppUrl('?book=a&chapter=0'),
     })
     expect(back.opening._tag).toBe('None')
@@ -385,6 +402,7 @@ describe('the URL', () => {
     const book = opened(scanned(['a', 'gone'], ['a']), 'a')
     const [shown, write] = stepUrl(book, {
       _tag: 'UrlChanged',
+      index: null,
       appUrl: decodeAppUrl('?book=gone&chapter=1'),
     })
     expect(shown.opening._tag).toBe('None')
@@ -400,6 +418,7 @@ describe('the URL', () => {
     expect(
       step(locked, {
         _tag: 'UrlChanged',
+        index: null,
         appUrl: decodeAppUrl('?book=locked&chapter=0'),
       }).opening._tag,
     ).toBe('None')
@@ -450,10 +469,66 @@ describe('the URL', () => {
     const book = opened(scanned(['a'], ['a']), 'a')
     const [shown, write] = stepUrl(book, {
       _tag: 'UrlChanged',
+      index: null,
       appUrl: decodeAppUrl('?book=a&chapter=99'),
     })
     expect(placeOf(shown)).toBe('?book=a&chapter=4')
     expect(write).toEqual({ _tag: 'ReplaceUrl', place: '?book=a&chapter=4' })
+  })
+
+  it('keeps the index of each entry, so back and forward know where to go', () => {
+    // Each step through the wrapper, with the history it keeps, and back or
+    // forward landing on the entry the push before gave
+    const wrapped = (model: Model, msg: Msg): Model =>
+      updateWrapper(msg, model)[0]
+    const land = (model: Model, place: Model): Model =>
+      wrapped(model, {
+        _tag: 'UrlChanged',
+        appUrl: appUrlOf(place),
+        index: place.history.index,
+      })
+    const library = scanned(['a'], ['a'])
+    expect(canGoBack(library.history)).toBe(false)
+    const book = wrapped(wrapped(library, { _tag: 'OpenBook', id: 'a' }), {
+      _tag: 'BookOpened',
+      id: 'a',
+      epub: epub(5),
+    })
+    const chapter = wrapped(book, {
+      _tag: 'ShowChapter',
+      chapter: 2,
+      target: { _tag: 'Top' },
+    })
+    const linked = wrapped(chapter, {
+      _tag: 'GoTo',
+      path: 'c4.xhtml',
+      fragment: 'note',
+      via: 'link',
+    })
+    expect(linked.history).toEqual({ index: 3, last: 3 })
+    expect(canGoBack(linked.history)).toBe(true)
+    expect(canGoForward(linked.history)).toBe(false)
+    // Back lands on each place in turn, back to the library
+    const toChapter = land(linked, chapter)
+    expect(placeOf(toChapter)).toBe('?book=a&chapter=2')
+    expect(toChapter.history).toEqual({ index: 2, last: 3 })
+    const toBook = land(toChapter, book)
+    expect(placeOf(toBook)).toBe('?book=a&chapter=0')
+    const toLibrary = land(toBook, library)
+    expect(placeOf(toLibrary)).toBe('')
+    expect(canGoBack(toLibrary.history)).toBe(false)
+    expect(canGoForward(toLibrary.history)).toBe(true)
+    // Forward again, to the link
+    const forward = land(land(land(toLibrary, book), chapter), linked)
+    expect(placeOf(forward)).toBe('?book=a&chapter=4#note')
+    expect(canGoForward(forward.history)).toBe(false)
+    // A move after going back drops the entries that were after it
+    const moved = wrapped(toBook, {
+      _tag: 'ShowChapter',
+      chapter: 1,
+      target: { _tag: 'Top' },
+    })
+    expect(moved.history).toEqual({ index: 2, last: 2 })
   })
 })
 
