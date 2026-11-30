@@ -14,6 +14,7 @@ import {
   OutdatedPageError,
   SCHEMA_KEY,
   type StorageLike,
+  formatText,
   prepareStorage,
   removeStored,
   storedAsJson,
@@ -64,6 +65,10 @@ const STEPS: MigrationStep[] = [
 ]
 
 describe('the steps of the stored format', () => {
+  it('show as f and the number', () => {
+    expect(formatText(2)).toBe('f2')
+  })
+
   it('go up one by one to the current version', () => {
     MIGRATION_STEPS.forEach((step, index) => expect(step.to).toBe(index + 2))
     expect(MIGRATION_STEPS.at(-1)?.to ?? 1).toBe(CURRENT_SCHEMA_VERSION)
@@ -191,9 +196,19 @@ describe('saving', () => {
 describe('the stored data of format 1', () => {
   const stored = format1 as Record<string, string>
 
-  it('needs no migration in this build and is read whole', () => {
+  it('is brought to the current format and read whole', () => {
     const storage = storageWith(stored)
-    expect(prepareStorage(storage)._tag).toBe('Current')
+    expect(prepareStorage(storage)).toEqual({
+      _tag: 'Migrated',
+      from: 1,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    // Format 2 changed the database only: every value is as it was
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== SCHEMA_KEY) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
     expect(decodeTheme(storage.getItem('rss-reader:theme:v1'))).toEqual({
       theme: 'cream',
       scheme: 'dark',

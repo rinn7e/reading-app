@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The format of what the page keeps in localStorage (the layout, the
-// reading settings, the theme, the sync key, the profile), as one schema
-// version for all of it. On boot, before the first render, stored data of
+// The data format: one number for everything the page keeps on the device,
+// in localStorage (the layout, the reading settings, the theme, the sync
+// key, the profile) and in IndexedDB (the feeds, whose database opens at
+// this same version, `src/storage/db.ts`). On boot, before the first render, stored data of
 // an older version goes through every migration step after it, in memory,
 // and is written once (`prepareStorage`). Every save goes through
 // `writeStored`, which refuses to write unless the stored version is the
@@ -15,9 +16,10 @@
 export const SCHEMA_KEY = 'rss-reader:schema'
 export const STORAGE_PREFIX = 'rss-reader:'
 
-// The format this build reads and writes. Bump it with each step of
-// `MIGRATION_STEPS`
-export const CURRENT_SCHEMA_VERSION = 1
+// The format this build reads and writes, shown as `f<version>` in the
+// settings. Bump it with each step of `MIGRATION_STEPS`, also for a change
+// of the database only (its `upgrade` block then does the work)
+export const CURRENT_SCHEMA_VERSION = 2
 
 // Every stored value by its key (without the schema version), as parsed
 // JSON; a value that is not JSON stays its raw text
@@ -32,9 +34,16 @@ export interface MigrationStep {
   migrate: (stored: StoredData) => StoredData
 }
 
-// Every step, in order; the last goes to `CURRENT_SCHEMA_VERSION`. Version
-// 1 is the first format, so there is none yet
-export const MIGRATION_STEPS: MigrationStep[] = []
+// Every step, in order; the last goes to `CURRENT_SCHEMA_VERSION`
+export const MIGRATION_STEPS: MigrationStep[] = [
+  // Format 2: the database joins the one number (it was already at version
+  // 2, and a version of IndexedDB never goes down); localStorage is
+  // unchanged
+  { to: 2, migrate: (stored) => stored },
+]
+
+// `f2`: a format, as the settings show it, next to the `v` of a release
+export const formatText = (version: number): string => `f${version}`
 
 export type SchemaCheck =
   // Nothing stored yet: the current version is written, nothing to migrate

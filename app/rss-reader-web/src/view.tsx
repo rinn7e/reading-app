@@ -58,8 +58,7 @@ import {
   canGrow,
   canShrink,
 } from './reading/reading'
-import { DB_VERSION } from './storage/db'
-import { CURRENT_SCHEMA_VERSION } from './storage/schema'
+import { CURRENT_SCHEMA_VERSION, formatText } from './storage/schema'
 import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { syncDialogContentView } from './sync/view'
 import {
@@ -938,10 +937,8 @@ const aboutView = (model: Model) => (
       'App version',
       `${versionText(APP_VERSION, APP_COMMIT)}, built ${new Date(BUILD_DATE).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`,
     )}
-    {aboutRowView(
-      'Data format',
-      `${CURRENT_SCHEMA_VERSION} (sync ${SNAPSHOT_VERSION}, database ${DB_VERSION})`,
-    )}
+    {aboutRowView('Data format', formatText(CURRENT_SCHEMA_VERSION))}
+    {aboutRowView('Sync format', formatText(SNAPSHOT_VERSION))}
     {aboutRowView('Worker version', workerVersionText(model.workerVersion))}
   </div>
 )

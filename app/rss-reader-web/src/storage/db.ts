@@ -13,6 +13,7 @@ import {
   FeedCodec,
 } from '../common/type/feed'
 import { type FeedRemoval, type ReadMark } from '../sync/snapshot'
+import { CURRENT_SCHEMA_VERSION } from './schema'
 
 // The feeds and their articles, kept on this device in IndexedDB. Records
 // read back are decoded: one that cannot be read (from an older build, or
@@ -31,8 +32,6 @@ const ReadMarkCodec = t.type({ id: t.string, read: t.boolean, at: t.number })
 const FeedRemovalCodec = t.type({ url: t.string, at: t.number })
 
 const DB_NAME = 'rss-reader'
-// The version of the database: one `upgrade` block per version
-export const DB_VERSION = 2
 
 // Fired on the window when a newer release, open in another tab, needs the
 // database: this page closes it and asks to be reloaded
@@ -47,7 +46,10 @@ declare global {
 let opened: Promise<IDBPDatabase<ReaderDb>> | null = null
 
 const db = (): Promise<IDBPDatabase<ReaderDb>> => {
-  opened ??= openDB<ReaderDb>(DB_NAME, DB_VERSION, {
+  // At the data format (`CURRENT_SCHEMA_VERSION`): one block per format that
+  // changed the database, run in order; a format that changed only
+  // localStorage has none
+  opened ??= openDB<ReaderDb>(DB_NAME, CURRENT_SCHEMA_VERSION, {
     upgrade(database, oldVersion) {
       if (oldVersion < 1) {
         database.createObjectStore('feeds', { keyPath: 'url' })
