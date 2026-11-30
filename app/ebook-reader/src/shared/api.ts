@@ -27,6 +27,13 @@ export interface LibraryState {
   files: LibraryFile[]
 }
 
+// Where a book is, file or folder (as Apple Books keeps the books added
+// to it)
+export interface BookPath {
+  path: string
+  isFolder: boolean
+}
+
 // What the window reaches the app through, `window.books`
 // (`src/renderer/books.ts`). Each change answers the library as it is after
 // it
@@ -44,6 +51,9 @@ export interface BooksApi {
   removeFolder: (folder: string) => Promise<LibraryState>
   setAddTo: (folder: string) => Promise<LibraryState>
   read: (id: string) => Promise<Uint8Array>
+  // Where a book is on this computer, for a reference an agent can follow
+  // (Copy reference); the only time the window learns a path
+  path: (id: string) => Promise<BookPath>
   // Moves the file of a book to the Trash
   trash: (id: string) => Promise<LibraryState>
   openUrl: (url: string) => Promise<void>

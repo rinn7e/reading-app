@@ -526,6 +526,20 @@ describe('the chapters read', () => {
     ).toEqual([2])
   })
 
+  it('copies a reference to the chapter on screen, done while the reader stays there', () => {
+    const book = opened()
+    const [same, cmd] = update({ _tag: 'CopyReference' }, book)
+    expect(same).toBe(book)
+    expect(cmd).not.toEqual(Cmd.none())
+    const copied = step(book, { _tag: 'ReferenceCopied', key: 'a:0' })
+    expect(copied.copiedReference).toBe('a:0')
+    // With no book open there is nothing to copy
+    expect(update({ _tag: 'CopyReference' }, modelWith())).toEqual([
+      modelWith(),
+      Cmd.none(),
+    ])
+  })
+
   it('marks a chapter that fits on the screen once shown', () => {
     const [shown, cmd] = update({ _tag: 'ShownWhole' }, opened())
     expect(readOf(shown)).toEqual([0])

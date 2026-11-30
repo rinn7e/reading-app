@@ -29,6 +29,7 @@ import {
   withBookRead,
   withChapterRead,
 } from './library'
+import { referenceKey, referenceText } from './reference'
 import {
   type Model,
   type Msg,
@@ -63,6 +64,7 @@ export const modelWith = (books: Book[] = []): Model => ({
   readingTitles: 0,
   scanSeq: 0,
   notice: null,
+  copiedReference: null,
   positionSeq: 0,
   outdated: false,
 })
@@ -177,6 +179,28 @@ const withPosition = (model: Model, id: string, position: Position): Model =>
 // The chapter on screen of the book open marked read
 const withChapterOnScreenRead = (model: Model, book: OpenBook): Model =>
   withBook(model, book.id, (each) => withChapterRead(each, book.chapter, true))
+
+// Asks the app where the book is, then copies the reference to it
+const copyReferenceCmd = (book: OpenBook): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(async () => {
+      const { path, isFolder } = await window.books.path(book.id)
+      await navigator.clipboard.writeText(
+        referenceText({
+          epub: book.epub,
+          chapter: book.chapter,
+          target: book.target,
+          path,
+          isFolder,
+        }),
+      )
+    }),
+    (result) =>
+      result.match<Msg>(
+        () => ({ _tag: 'ReferenceCopied', key: referenceKey(book) }),
+        failed('Could not copy the reference'),
+      ),
+  )
 
 const openBookOf = (model: Model): OpenBook | null =>
   model.opening._tag === 'Open' ? model.opening.book : null
@@ -568,6 +592,12 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       )
       return [marked, saveLibraryCmd(marked.books)]
     }
+    case 'CopyReference': {
+      const book = openBookOf(model)
+      return [model, book === null ? Cmd.none() : copyReferenceCmd(book)]
+    }
+    case 'ReferenceCopied':
+      return [{ ...model, copiedReference: msg.key }, Cmd.none()]
     case 'MarkBook': {
       const book = openBookOf(model)
       if (book === null) {

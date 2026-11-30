@@ -9,7 +9,9 @@ import {
   IconBook,
   IconBooks,
   IconBrandApple,
+  IconCheck,
   IconFolderPlus,
+  IconLink,
   IconList,
   IconLoader2,
   IconPlus,
@@ -53,6 +55,7 @@ import { ChapterMemo } from './chapter'
 import { type TocEntry, chapterOf } from './epub/epub'
 import { type Book, isEntryUnread, unreadCount } from './library'
 import { logoView } from './logo'
+import { referenceKey } from './reference'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { type Model, type Msg, type OpenBook, type SettingsTab } from './type'
 import { APP_COMMIT, APP_VERSION, BUILD_DATE, versionText } from './version'
@@ -573,6 +576,32 @@ const bookView = ({ model, dispatch }: Props) => {
   )
 }
 
+// Copy reference: the book file and the chapter in it, to paste to an AI
+// agent that reads the files of this computer; done (a check) while the
+// reader stays on the chapter it was copied for
+const referenceButtonView = ({ model, dispatch }: Props) => {
+  const book = openBookOf(model)
+  if (book === null) {
+    return null
+  }
+  const copied = model.copiedReference === referenceKey(book)
+  return (
+    <button
+      type='button'
+      aria-label='Copy a reference to this chapter'
+      title='Copy a reference to this chapter for an AI agent: the book file, and the chapter inside it'
+      onClick={() => dispatch({ _tag: 'CopyReference' })}
+      className='hover:bg-theme-hover rounded-md p-1.5'
+    >
+      {copied ? (
+        <IconCheck size='0.875rem' aria-label='Copied' />
+      ) : (
+        <IconLink size='0.875rem' />
+      )}
+    </button>
+  )
+}
+
 const contentPanelView = ({
   model,
   dispatch,
@@ -585,6 +614,7 @@ const contentPanelView = ({
         <h2 className='min-w-0 flex-1 truncate text-sm font-semibold'>
           {openBookOf(model)?.epub.title ?? 'Reader'}
         </h2>
+        {referenceButtonView({ model, dispatch })}
         {/* The settings of the reader belong to it: a floating panel it
             opens itself, closed like the others */}
         <button

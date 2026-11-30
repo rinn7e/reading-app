@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the window of the reader may call: the commands of the library, and on the top bar, which is the title bar on macOS, moving and zooming the window; nothing else (web links reach the browser through on_new_window and on_navigation)",
+  "description": "What the window of the reader may call: the commands of the library (the path of a book only for Copy reference), and on the top bar, which is the title bar on macOS, moving and zooming the window; nothing else (web links reach the browser through on_new_window and on_navigation)",
   "windows": ["main"],
   "permissions": [
     "allow-library",
@@ -11,6 +11,7 @@
     "allow-remove-folder",
     "allow-set-add-to",
     "allow-read-book",
+    "allow-book-path",
     "allow-trash-book",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize"

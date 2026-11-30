@@ -4,7 +4,7 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 
-import { type BooksApi, type LibraryState } from '../shared/api'
+import { type BookPath, type BooksApi, type LibraryState } from '../shared/api'
 
 // `BooksApi` on the commands of the app (`src-tauri/src/lib.rs`), each
 // allowed to the window in `src-tauri/capabilities/default.json`
@@ -45,6 +45,7 @@ export const books: BooksApi = {
   setAddTo: (folder) => library('set_add_to', { folder }),
   read: async (id) =>
     new Uint8Array(await invoke<ArrayBuffer>('read_book', { id })),
+  path: (id) => invoke<BookPath>('book_path', { id }),
   trash: (id) => library('trash_book', { id }),
   // Only web links, which the window hands to the browser
   // (`on_new_window` in `src-tauri/src/lib.rs`): the window must not open

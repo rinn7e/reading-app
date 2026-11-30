@@ -259,6 +259,31 @@ async fn read_book(handle: AppHandle, id: String) -> Answer<Response> {
     .await?
 }
 
+/// The full path of a book, file or folder, for a reference to it that an
+/// agent with the files of this computer can follow (Copy reference). The
+/// window asks it only when the reader copies one; the window never names a
+/// path itself
+#[tauri::command]
+async fn book_path(handle: AppHandle, id: String) -> Answer<BookPath> {
+    blocking(move || {
+        let path = app_of(&handle).path_of(&id)?;
+        Ok(BookPath {
+            is_folder: path.is_dir(),
+            path: path.display().to_string(),
+        })
+    })
+    .await?
+}
+
+/// Where a book is, and whether it is a folder (as Apple Books keeps the
+/// books added to it) rather than one EPUB file
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BookPath {
+    path: String,
+    is_folder: bool,
+}
+
 /// Moves the file of a book to the Trash
 #[tauri::command]
 async fn trash_book(handle: AppHandle, id: String) -> Answer<LibraryState> {
@@ -470,6 +495,7 @@ pub fn run() {
             remove_folder,
             set_add_to,
             read_book,
+            book_path,
             trash_book,
         ])
         .build(tauri::generate_context!())

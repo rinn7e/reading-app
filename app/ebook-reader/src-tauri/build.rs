@@ -13,6 +13,7 @@ fn main() {
             "remove_folder",
             "set_add_to",
             "read_book",
+            "book_path",
             "trash_book",
         ]),
     ))

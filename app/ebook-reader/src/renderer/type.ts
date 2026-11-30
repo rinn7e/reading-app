@@ -90,6 +90,9 @@ export interface Model {
   scanSeq: number
   // The last problem to tell, until the next one or until closed
   notice: string | null
+  // The place a reference was copied for (`referenceKey`), so the button
+  // shows it done while the reader stays there
+  copiedReference: string | null
   // Counts the scrolls, so only the last of a burst keeps the place
   positionSeq: number
   // A newer release took over the stored data in another window: this one
@@ -152,6 +155,9 @@ export type Msg =
   // Marks by hand, in the book open: a chapter, or every chapter
   | { _tag: 'MarkChapter'; chapter: number; read: boolean }
   | { _tag: 'MarkBook'; read: boolean }
+  // Copy reference: the book file and the chapter in it, for an AI agent
+  | { _tag: 'CopyReference' }
+  | { _tag: 'ReferenceCopied'; key: string }
   | { _tag: 'OpenDialog'; dialog: Dialog }
   | { _tag: 'CloseDialog' }
   | { _tag: 'ShowSettingsTab'; tab: SettingsTab }
