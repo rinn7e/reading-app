@@ -147,6 +147,20 @@ const focusView = ({ model, dispatch }: LayoutProps) => (
   </button>
 )
 
+// The logo of the reader, in the middle of the top bar (drawn in the logo
+// tool of the creative toolbox, exported to `public/`)
+const logoView = () => (
+  <img
+    src={`${import.meta.env.BASE_URL}favicon.svg`}
+    alt='RSS Reader'
+    title='RSS Reader'
+    width={24}
+    height={24}
+    className='h-6 w-6 select-none'
+    draggable={false}
+  />
+)
+
 // The top bar. On a desktop its icons follow the order of the panels: the
 // icons of the first panels on its left, the icon of the last panel at its
 // right end, after the buttons that open a dialog (the settings). On a
@@ -171,11 +185,14 @@ export const topBarView = ({
     <header className='bg-theme-panel border-theme-line border-b px-2 py-1'>
       <nav
         aria-label='Panels'
-        className='flex items-center justify-between max-md:hidden'
+        // Three columns, so the logo stays on the middle of the page however
+        // many icons each side holds
+        className='grid grid-cols-[1fr_auto_1fr] items-center max-md:hidden'
       >
         <div className='flex items-center gap-1'>
           {model.order.slice(0, last).map(icon)}
         </div>
+        {logoView()}
         <div className='flex items-center justify-end gap-1'>
           {focusView({ model, dispatch })}
           {lockView({ model, dispatch })}
