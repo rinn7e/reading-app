@@ -35,6 +35,7 @@ Open [reader.rinn7e.com/rss](https://reader.rinn7e.com/rss/) in your browser: th
 - **Copy an Article**: Copy the whole article, its title, link and text, to paste anywhere.
 - **Links to Where You Are**: The address follows what is on screen, so back, forward, reload and bookmarks all work.
 - **Safe With Strangers**: Feeds are written by anyone, so their content shows only through DOMPurify (no scripts, styles or frames), and only http and https links are kept.
+- **Stays Off Your Network**: The published reader does not reach your device or home network because of a feed: a feed at `localhost`, a `.local` or one-word name, or a private address (`192.168.x.x`, `10.x.x.x` and the like) is refused with a message, and an image or link in an article that points there is dropped (the link stays as plain text), so a feed cannot make the page probe the services around you. The check reads the address as it is written, so a public name that leads to a private address is not caught. Run the reader locally (`pnpm dev`) to follow a local feed.
 
 ---
 
