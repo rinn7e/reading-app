@@ -21,7 +21,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -801,10 +801,133 @@ pub struct DriveStatus {
     pub error: Option<String>,
 }
 
+// --- The books of Drive on this device
+
+/// The books of Drive this device knows, and only `apply` changes them: a
+/// list that came back, a book uploaded here, a book trashed. Requests run
+/// at the same time (a scan, a move to Drive, a removal), so each event
+/// says what it saw: a list carries the tick it started at, and an upload
+/// made after that tick stays although the list does not have it yet. Pure,
+/// so the orders that requests can end in are tested as sequences of
+/// events; what to save and which copies to forget come back as `Effects`
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shelf {
+    /// Every book, the last list and the uploads it did not know
+    files: Vec<DriveFile>,
+    /// The books uploaded here, with the tick of the upload, until a list
+    /// started after it shows them or leaves them out
+    uploads: Vec<(DriveFile, u64)>,
+    /// The books trashed here, with the tick of the trash, until a list
+    /// started after it: a list that started before still has them
+    trashes: Vec<(String, u64)>,
+    /// The start of the last list taken: an older list that comes back
+    /// later knows less, and is left
+    listed: u64,
+    /// Counts the events, to tell what a list may have missed
+    tick: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// A list of the folder that started at `started` (`start_list`)
+    Listed {
+        started: u64,
+        files: Vec<DriveFile>,
+    },
+    Uploaded(DriveFile),
+    Trashed(String),
+}
+
+/// What an event asks of the files of this device
+#[derive(Debug, Default, PartialEq)]
+pub struct Effects {
+    /// The books to keep in `drive.json`, to show offline
+    pub save: Option<Vec<DriveFile>>,
+    /// The copies that may stay, every other one forgotten
+    pub keep_only: Option<Vec<String>>,
+    /// Copies to forget
+    pub forget: Vec<String>,
+}
+
+impl Shelf {
+    pub fn with_files(files: Vec<DriveFile>) -> Shelf {
+        Shelf {
+            files,
+            ..Shelf::default()
+        }
+    }
+
+    pub fn files(&self) -> &[DriveFile] {
+        &self.files
+    }
+
+    pub fn has(&self, file_id: &str) -> bool {
+        self.files.iter().any(|file| file.id == file_id)
+    }
+
+    /// The tick a list starts at, given back with its answer
+    pub fn start_list(&mut self) -> u64 {
+        self.tick += 1;
+        self.tick
+    }
+
+    pub fn apply(&mut self, event: Event) -> Effects {
+        self.tick += 1;
+        match event {
+            Event::Listed { started, .. } if started < self.listed => Effects::default(),
+            Event::Listed { started, files } => {
+                self.listed = started;
+                // An upload after the start of the list stays until a later
+                // list; one the list should have seen and did not is gone
+                // from Drive (trashed on another device)
+                self.uploads.retain(|(upload, at)| {
+                    *at > started && !files.iter().any(|file| file.id == upload.id)
+                });
+                // A trash after the start of the list is not in it yet
+                self.trashes.retain(|(_, at)| *at > started);
+                let trashes = &self.trashes;
+                self.files = files
+                    .into_iter()
+                    .filter(|file| !trashes.iter().any(|(id, _)| *id == file.id))
+                    .collect();
+                self.files
+                    .extend(self.uploads.iter().map(|(upload, _)| upload.clone()));
+                Effects {
+                    save: Some(self.files.clone()),
+                    keep_only: Some(self.files.iter().map(|file| file.id.clone()).collect()),
+                    forget: Vec::new(),
+                }
+            }
+            Event::Uploaded(file) => {
+                if !self.has(&file.id) {
+                    self.files.push(file.clone());
+                }
+                self.uploads.push((file, self.tick));
+                Effects {
+                    save: Some(self.files.clone()),
+                    ..Effects::default()
+                }
+            }
+            Event::Trashed(file_id) => {
+                self.files.retain(|file| file.id != file_id);
+                self.uploads.retain(|(upload, _)| upload.id != file_id);
+                self.trashes.push((file_id.clone(), self.tick));
+                Effects {
+                    save: Some(self.files.clone()),
+                    keep_only: None,
+                    forget: vec![file_id],
+                }
+            }
+        }
+    }
+}
+
+// --- The storage of this device
+
 /// The state of Drive here. Times are of the wall clock (`SystemTime`): the
 /// clock of `Instant` stops while a Mac sleeps, and an access token expires
 /// all the same. `generation` counts the tokens given, so a request that
-/// ends after the token changed (a disconnect, another account) writes
+/// ends after the token changed (a disconnect, another account) changes
 /// nothing of the token before
 #[derive(Default)]
 struct State {
@@ -812,12 +935,8 @@ struct State {
     refresh: Option<String>,
     access: Option<(String, SystemTime)>,
     folder: Option<String>,
-    files: Vec<DriveFile>,
+    shelf: Shelf,
     listed_at: Option<SystemTime>,
-    /// The books uploaded here, with when, until a list started after them
-    /// shows them: a list that was on its way during an upload does not
-    /// know the book yet, and keeps it all the same
-    uploads: Vec<(DriveFile, SystemTime)>,
     error: Option<String>,
 }
 
@@ -831,19 +950,29 @@ struct Listing {
 }
 
 /// Drive on this device: the refresh token the window gave (from the box of
-/// the sync key), the books of the folder as last listed (kept in
-/// `drive.json`, so they show offline), and a copy of each book read (in
-/// `drive/` of the data folder)
+/// the sync key), the books of the folder (`Shelf`, kept in `drive.json`,
+/// so they show offline), and a copy of each book read (in `drive/` of the
+/// data folder). Every change of the books goes through `apply`, under the
+/// state lock, with its effects on the files; a copy is written apart under
+/// a name of its own and moved into place under the lock only while its
+/// book is still on the shelf; one download runs at a time per book
 pub struct DriveStore {
     data: PathBuf,
     http: Box<dyn Http>,
     endpoints: Endpoints,
     client: Option<OAuthClient>,
     state: Mutex<State>,
+    /// A lock per book being downloaded, so a second read of it waits for
+    /// the first and takes its copy
+    downloads: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 fn connect_error() -> String {
     "Google Drive is not connected".to_owned()
+}
+
+fn not_in_drive() -> String {
+    "This book is not in Google Drive".to_owned()
 }
 
 impl DriveStore {
@@ -859,6 +988,7 @@ impl DriveStore {
             endpoints,
             client,
             state: Mutex::new(State::default()),
+            downloads: Mutex::new(HashMap::new()),
         }
     }
 
@@ -884,9 +1014,10 @@ impl DriveStore {
         }
     }
 
-    /// The refresh token to use, from the box of the sync key, or none:
-    /// another token starts again with no list, and none forgets the books
-    /// of Drive kept on this device
+    /// The refresh token to use, from the box of the sync key, or none. The
+    /// first token of a run shows the books saved by the last one; another
+    /// token (maybe another account) starts with no books until it lists,
+    /// and none forgets the books of Drive kept on this device
     pub fn use_token(&self, refresh: Option<String>) {
         let mut state = self.state.lock().unwrap();
         if state.refresh == refresh {
@@ -901,13 +1032,21 @@ impl DriveStore {
         match refresh {
             // The list of the last run shows until Drive answers
             Some(_) if first => {
-                state.files = fs::read_to_string(self.listing_path())
-                    .ok()
-                    .and_then(|raw| serde_json::from_str::<Listing>(&raw).ok())
-                    .map(|listing| listing.files)
-                    .unwrap_or_default();
+                state.shelf = Shelf::with_files(
+                    fs::read_to_string(self.listing_path())
+                        .ok()
+                        .and_then(|raw| serde_json::from_str::<Listing>(&raw).ok())
+                        .map(|listing| listing.files)
+                        .unwrap_or_default(),
+                );
             }
-            Some(_) => {}
+            // Another token may be another account: its saved list is not
+            // the books of this one. Its copies cannot be read meanwhile
+            // (the shelf is empty), and the next list keeps the ones still
+            // in Drive, so a switch to the same account downloads nothing
+            Some(_) => {
+                let _ = fs::remove_file(self.listing_path());
+            }
             None => {
                 let _ = fs::remove_file(self.listing_path());
                 let _ = fs::remove_dir_all(self.cache());
@@ -935,6 +1074,53 @@ impl DriveStore {
             change(&mut state);
         }
         current
+    }
+
+    /// An event of the books, for the token of `generation`, with its
+    /// effects on the files of this device, all under the state lock
+    fn apply(&self, generation: u64, event: Event) {
+        self.change(generation, |state| {
+            let effects = state.shelf.apply(event);
+            self.run(&effects);
+        });
+    }
+
+    /// Runs the effects of an event; called with the state locked, so a
+    /// copy moved into place (`keep`) never falls between their steps
+    fn run(&self, effects: &Effects) {
+        if let Some(files) = &effects.save {
+            let _ = fs::create_dir_all(&self.data).and_then(|()| {
+                fs::write(
+                    self.listing_path(),
+                    serde_json::to_string(&Listing {
+                        files: files.clone(),
+                    })
+                    .map_err(io::Error::other)?,
+                )
+            });
+        }
+        for file_id in &effects.forget {
+            let _ = fs::remove_file(self.cache_path(file_id));
+        }
+        if let Some(keep) = &effects.keep_only {
+            let Ok(entries) = fs::read_dir(self.cache()) else {
+                return;
+            };
+            for entry in entries.filter_map(Result::ok) {
+                let path = entry.path();
+                // A copy being written is not one yet
+                if path.extension().is_none_or(|ext| ext != "epub") {
+                    continue;
+                }
+                let kept = path
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .is_some_and(|stem| keep.iter().any(|id| id == stem));
+                if !kept {
+                    let _ = fs::remove_file(path);
+                }
+            }
+        }
     }
 
     /// An access token and the folder of the books, asked again when they
@@ -982,14 +1168,14 @@ impl DriveStore {
     }
 
     /// Runs requests of Drive with an access token and the folder of the
-    /// books. An access token Drive refuses (expired early, or revoked) is
-    /// dropped, and the requests run once more with a new one. The error,
-    /// or none, is the one the status shows
+    /// books, for the token of `generation`. An access token Drive refuses
+    /// (expired early, or revoked) is dropped, and the requests run once
+    /// more with a new one. The error, or none, is the one the status shows
     fn with_drive<T>(
         &self,
+        generation: u64,
         work: impl Fn(&Drive<'_>, &str, &str) -> Result<T, String>,
-    ) -> (u64, Result<T, String>) {
-        let generation = self.state.lock().unwrap().generation;
+    ) -> Result<T, String> {
         let attempt = || {
             let (access, folder) = self.session(generation)?;
             work(&self.drive()?, &access, &folder)
@@ -1003,123 +1189,101 @@ impl DriveStore {
         };
         let error = result.as_ref().err().cloned();
         self.change(generation, |state| state.error = error);
-        (generation, result)
+        result
     }
 
     /// The books of Drive, listed again when the last list is older than
-    /// `every`. A list that fails keeps the last one and says why, and is
+    /// `every`. A list that fails keeps the books known and says why, and is
     /// tried again after `every` too, so a scan offline does not wait on the
     /// network each time
     pub fn files(&self, every: Duration) -> Vec<DriveFile> {
         let due = {
-            let state = self.state.lock().unwrap();
-            state.refresh.is_some()
+            let mut state = self.state.lock().unwrap();
+            let due = state.refresh.is_some()
                 && state
                     .listed_at
-                    .is_none_or(|at| at.elapsed().map_or(true, |since| since >= every))
+                    .is_none_or(|at| at.elapsed().map_or(true, |since| since >= every));
+            due.then(|| (state.generation, state.shelf.start_list()))
         };
-        if due {
-            let started = SystemTime::now();
-            let (generation, listed) =
-                self.with_drive(|drive, access, folder| drive.list(access, folder));
-            let mut known = Vec::new();
-            let kept = self.change(generation, |state| {
-                state.listed_at = Some(SystemTime::now());
-                if let Ok(files) = &listed {
-                    // An upload this list may have missed stays; one it
-                    // should have seen and did not was removed since
-                    state.uploads.retain(|(file, at)| {
-                        *at >= started && !files.iter().any(|f| f.id == file.id)
-                    });
-                    state.files = files.clone();
-                    state
-                        .files
-                        .extend(state.uploads.iter().map(|(file, _)| file.clone()));
-                    known = state.files.clone();
-                }
+        if let Some((generation, started)) = due {
+            let listed = self.with_drive(generation, |drive, access, folder| {
+                drive.list(access, folder)
             });
-            if let (true, Ok(files)) = (kept, listed) {
-                self.prune(generation, &known);
-                let _ = fs::create_dir_all(&self.data).and_then(|()| {
-                    fs::write(
-                        self.listing_path(),
-                        serde_json::to_string(&Listing { files }).map_err(io::Error::other)?,
-                    )
-                });
+            self.change(generation, |state| {
+                state.listed_at = Some(SystemTime::now())
+            });
+            if let Ok(files) = listed {
+                self.apply(generation, Event::Listed { started, files });
             }
         }
-        self.state.lock().unwrap().files.clone()
+        self.state.lock().unwrap().shelf.files().to_vec()
     }
 
     pub fn is_cached(&self, file_id: &str) -> bool {
         self.cache_path(file_id).is_file()
     }
 
-    /// Whether the last list has a book: the only books of Drive the window
-    /// can read or remove
+    /// Whether Drive has a book, as this device knows: the only books of
+    /// Drive the window can read or remove
     pub fn has(&self, file_id: &str) -> bool {
-        self.state
-            .lock()
-            .unwrap()
-            .files
-            .iter()
-            .any(|file| file.id == file_id)
+        self.state.lock().unwrap().shelf.has(file_id)
     }
 
     /// The bytes of a book of Drive: the copy of this device, or downloaded
-    /// once and kept, to read offline after
+    /// once and kept, to read offline after. A second read of a book being
+    /// downloaded waits for the first, then reads its copy
     pub fn read(&self, file_id: &str) -> Result<Vec<u8>, String> {
         if !self.has(file_id) {
-            return Err("This book is not in Google Drive".to_owned());
+            return Err(not_in_drive());
         }
-        let path = self.cache_path(file_id);
-        if let Ok(bytes) = fs::read(&path) {
+        let book = self
+            .downloads
+            .lock()
+            .unwrap()
+            .entry(file_id.to_owned())
+            .or_default()
+            .clone();
+        let read = {
+            let _alone = book.lock().unwrap();
+            self.read_alone(file_id)
+        };
+        // The last reader of the book takes its lock away
+        let mut downloads = self.downloads.lock().unwrap();
+        if Arc::strong_count(&book) == 2 {
+            downloads.remove(file_id);
+        }
+        read
+    }
+
+    fn read_alone(&self, file_id: &str) -> Result<Vec<u8>, String> {
+        if let Ok(bytes) = fs::read(self.cache_path(file_id)) {
             return Ok(bytes);
         }
-        let (generation, downloaded) =
-            self.with_drive(|drive, access, _| drive.download(access, file_id));
-        let bytes = downloaded?;
+        let generation = self.state.lock().unwrap().generation;
+        let bytes = self.with_drive(generation, |drive, access, _| {
+            drive.download(access, file_id)
+        })?;
         self.keep(generation, file_id, &bytes)
             .map_err(|e| e.to_string())?;
         Ok(bytes)
     }
 
-    /// Forgets the copies of books no longer in the folder of Drive (removed
-    /// on another device, or of the account before)
-    fn prune(&self, generation: u64, files: &[DriveFile]) {
-        self.change(generation, |_| {
-            let Ok(entries) = fs::read_dir(self.cache()) else {
-                return;
-            };
-            for entry in entries.filter_map(Result::ok) {
-                let path = entry.path();
-                // A copy being written is not one yet
-                if path.extension().is_some_and(|ext| ext == "part") {
-                    continue;
-                }
-                let listed = path
-                    .file_stem()
-                    .and_then(|stem| stem.to_str())
-                    .is_some_and(|stem| files.iter().any(|file| file.id == stem));
-                if !listed {
-                    let _ = fs::remove_file(path);
-                }
-            }
-        });
-    }
-
-    /// Writes the copy whole, or not at all, and only while the token of
-    /// `generation` is the one in use: the bytes are written apart, then
-    /// moved into place under the state, so a disconnect cannot fall between
-    /// the check and the copy, and the state is not held during the write
+    /// Writes the copy of a book whole, under a name of its own, then moves
+    /// it into place under the state lock, only while the token of
+    /// `generation` is in use and the book is still on the shelf (not
+    /// trashed meanwhile); otherwise the bytes written are dropped
     fn keep(&self, generation: u64, file_id: &str, bytes: &[u8]) -> io::Result<()> {
         fs::create_dir_all(self.cache())?;
-        let part = self.cache().join(format!("{file_id}.part"));
+        let suffix = URL_SAFE_NO_PAD.encode(random_bytes()?);
+        let part = self.cache().join(format!("{file_id}.{suffix}.part"));
         fs::write(&part, bytes)?;
         let mut moved = Ok(());
-        if !self.change(generation, |_| {
-            moved = fs::rename(&part, self.cache_path(file_id))
-        }) {
+        let placed = self.change(generation, |state| {
+            if state.shelf.has(file_id) {
+                moved = fs::rename(&part, self.cache_path(file_id));
+            }
+        });
+        if !placed || part.exists() {
             let _ = fs::remove_file(&part);
         }
         moved
@@ -1130,16 +1294,12 @@ impl DriveStore {
     /// so a move to Drive never leaves a book the other devices cannot read
     pub fn upload(&self, name: &str, bytes: &[u8]) -> Result<DriveFile, String> {
         fits_download(bytes.len())?;
-        let (generation, uploaded) =
-            self.with_drive(|drive, access, folder| drive.upload(access, folder, name, bytes));
-        let file = uploaded?;
-        let listed = file.clone();
-        if self.change(generation, |state| {
-            state.files.push(listed.clone());
-            state.uploads.push((listed, SystemTime::now()));
-        }) {
-            let _ = self.keep(generation, &file.id, bytes);
-        }
+        let generation = self.state.lock().unwrap().generation;
+        let file = self.with_drive(generation, |drive, access, folder| {
+            drive.upload(access, folder, name, bytes)
+        })?;
+        self.apply(generation, Event::Uploaded(file.clone()));
+        let _ = self.keep(generation, &file.id, bytes);
         Ok(file)
     }
 
@@ -1147,15 +1307,11 @@ impl DriveStore {
     /// copy here
     pub fn trash(&self, file_id: &str) -> Result<(), String> {
         if !self.has(file_id) {
-            return Err("This book is not in Google Drive".to_owned());
+            return Err(not_in_drive());
         }
-        let (generation, trashed) =
-            self.with_drive(|drive, access, _| drive.trash(access, file_id));
-        trashed?;
-        let _ = fs::remove_file(self.cache_path(file_id));
-        self.change(generation, |state| {
-            state.files.retain(|file| file.id != file_id)
-        });
+        let generation = self.state.lock().unwrap().generation;
+        self.with_drive(generation, |drive, access, _| drive.trash(access, file_id))?;
+        self.apply(generation, Event::Trashed(file_id.to_owned()));
         Ok(())
     }
 
@@ -1992,7 +2148,204 @@ mod tests {
         // The next list sees it in Drive, and the upload is no longer kept
         // apart from it
         assert_eq!(store.files(Duration::ZERO).len(), 2);
-        assert!(store.state.lock().unwrap().uploads.is_empty());
+        assert_eq!(store.state.lock().unwrap().shelf.uploads, []);
+    }
+
+    fn book(id: &str) -> DriveFile {
+        DriveFile {
+            id: id.into(),
+            name: format!("{id}.epub"),
+            modified_at: 0.0,
+        }
+    }
+
+    fn ids(shelf: &Shelf) -> Vec<&str> {
+        shelf.files().iter().map(|file| file.id.as_str()).collect()
+    }
+
+    #[test]
+    fn the_shelf_keeps_an_upload_a_list_on_its_way_did_not_see() {
+        let mut shelf = Shelf::default();
+        let started = shelf.start_list();
+        shelf.apply(Event::Uploaded(book("b")));
+        let effects = shelf.apply(Event::Listed {
+            started,
+            files: vec![book("a")],
+        });
+        assert_eq!(ids(&shelf), ["a", "b"]);
+        // Its copy stays, and it is kept to show offline
+        assert_eq!(effects.keep_only, Some(vec!["a".into(), "b".into()]));
+        assert_eq!(effects.save.map(|files| files.len()), Some(2));
+        // A list that started after the upload is the truth: the book is in
+        // it, or it was removed from Drive since
+        let later = shelf.start_list();
+        shelf.apply(Event::Listed {
+            started: later,
+            files: vec![book("a")],
+        });
+        assert_eq!(ids(&shelf), ["a"]);
+        assert_eq!(shelf.uploads, []);
+    }
+
+    #[test]
+    fn the_shelf_never_brings_back_a_book_trashed_during_a_list() {
+        let mut shelf = Shelf::default();
+        let started = shelf.start_list();
+        shelf.apply(Event::Uploaded(book("b")));
+        let trashed = shelf.apply(Event::Trashed("b".into()));
+        assert_eq!(trashed.forget, ["b"]);
+        shelf.apply(Event::Listed {
+            started,
+            files: vec![book("a")],
+        });
+        assert_eq!(ids(&shelf), ["a"]);
+    }
+
+    #[test]
+    fn the_shelf_leaves_a_list_older_than_the_one_it_took() {
+        let mut shelf = Shelf::default();
+        let first = shelf.start_list();
+        shelf.apply(Event::Uploaded(book("u")));
+        let second = shelf.start_list();
+        shelf.apply(Event::Listed {
+            started: second,
+            files: vec![book("u")],
+        });
+        // The first list comes back last, from before the upload
+        let effects = shelf.apply(Event::Listed {
+            started: first,
+            files: vec![book("gone")],
+        });
+        assert_eq!(effects, Effects::default());
+        assert_eq!(ids(&shelf), ["u"]);
+    }
+
+    #[test]
+    fn the_shelf_never_brings_back_a_listed_book_trashed_during_a_list() {
+        let mut shelf = Shelf::with_files(vec![book("x"), book("y")]);
+        let started = shelf.start_list();
+        shelf.apply(Event::Trashed("x".into()));
+        let effects = shelf.apply(Event::Listed {
+            started,
+            files: vec![book("x"), book("y")],
+        });
+        assert_eq!(ids(&shelf), ["y"]);
+        assert_eq!(effects.keep_only, Some(vec!["y".into()]));
+        // A list that started after the trash is the truth again
+        let later = shelf.start_list();
+        shelf.apply(Event::Listed {
+            started: later,
+            files: vec![book("y")],
+        });
+        assert_eq!(shelf.trashes, []);
+    }
+
+    #[test]
+    fn the_shelf_saves_every_change_to_show_offline() {
+        let mut shelf = Shelf::with_files(vec![book("a")]);
+        assert_eq!(
+            shelf.apply(Event::Uploaded(book("b"))).save,
+            Some(vec![book("a"), book("b")])
+        );
+        assert_eq!(
+            shelf.apply(Event::Trashed("a".into())).save,
+            Some(vec![book("b")])
+        );
+    }
+
+    #[test]
+    fn the_shelf_takes_a_list_that_has_the_upload_already_once() {
+        let mut shelf = Shelf::default();
+        let started = shelf.start_list();
+        shelf.apply(Event::Uploaded(book("b")));
+        shelf.apply(Event::Listed {
+            started,
+            files: vec![book("b")],
+        });
+        assert_eq!(ids(&shelf), ["b"]);
+        assert_eq!(shelf.uploads, []);
+    }
+
+    #[test]
+    fn two_reads_of_one_book_download_it_once_and_keep_it_whole() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = Arc::new(store(&dir, &drive));
+        store.use_token(Some("r".into()));
+        store.files(Duration::ZERO);
+        let folder = drive.0.lock().unwrap().files[0].0.clone();
+        let bytes = vec![7u8; 200_000];
+        let id = drive.add("Big.epub", &folder, false, &bytes);
+        store.files(Duration::ZERO);
+        let readers: Vec<_> = (0..4)
+            .map(|_| {
+                let (store, id) = (store.clone(), id.clone());
+                std::thread::spawn(move || store.read(&id).unwrap())
+            })
+            .collect();
+        for reader in readers {
+            assert_eq!(reader.join().unwrap(), bytes);
+        }
+        let downloads = drive
+            .0
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.starts_with(&format!("GET /drive/v3/files/{id}")))
+            .count();
+        assert_eq!(downloads, 1);
+        assert_eq!(fs::read(store.cache_path(&id)).unwrap(), bytes);
+        // The lock of each book goes with its last reader
+        assert!(store.downloads.lock().unwrap().is_empty());
+        // No copy left half written
+        let parts = fs::read_dir(dir.path().join("drive"))
+            .unwrap()
+            .filter(|entry| {
+                entry
+                    .as_ref()
+                    .unwrap()
+                    .path()
+                    .extension()
+                    .is_some_and(|ext| ext == "part")
+            })
+            .count();
+        assert_eq!(parts, 0);
+    }
+
+    #[test]
+    fn a_copy_of_a_book_trashed_meanwhile_is_not_kept() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = store(&dir, &drive);
+        store.use_token(Some("r".into()));
+        let file = store.upload("A.epub", b"a").unwrap();
+        fs::remove_file(store.cache_path(&file.id)).unwrap();
+        let generation = store.state.lock().unwrap().generation;
+        // Trashed while its download was on its way
+        store.trash(&file.id).unwrap();
+        store.keep(generation, &file.id, b"a").unwrap();
+        assert!(!store.is_cached(&file.id));
+        assert_eq!(fs::read_dir(dir.path().join("drive")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_book_uploaded_just_before_quitting_shows_on_the_next_start_offline() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = store(&dir, &drive);
+        store.use_token(Some("r".into()));
+        let file = store.upload("A.epub", b"a").unwrap();
+        // The next start, offline: the saved listing has the book
+        let offline = DriveStore::new(
+            dir.path().to_path_buf(),
+            Box::new(FakeDrive::default()),
+            Endpoints::at("http://fake"),
+            Some(client()),
+        );
+        offline.use_token(Some("r".into()));
+        assert!(offline.has(&file.id));
+        assert_eq!(offline.read(&file.id).unwrap(), b"a");
     }
 
     #[test]
@@ -2004,11 +2357,17 @@ mod tests {
         store.use_token(Some("one".into()));
         store.upload("A.epub", b"a").unwrap();
         assert_eq!(drive.grants(), 1);
+        let copy = store.state.lock().unwrap().shelf.files()[0].id.clone();
         store.use_token(Some("two".into()));
         assert!(store.status().connected);
-        // Listed again with an access token of its own
+        // No book of the token before until it lists, and no saved list of it
+        assert!(!store.has(&copy));
+        assert!(!dir.path().join("drive.json").exists());
+        // Listed again with an access token of its own, the copy of a book
+        // still in Drive kept
         assert_eq!(store.files(LIST_EVERY).len(), 1);
         assert_eq!(drive.grants(), 2);
+        assert!(store.is_cached(&copy));
     }
 
     #[test]
