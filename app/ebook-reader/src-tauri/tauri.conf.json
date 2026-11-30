@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Ebook Reader",
+  "version": "../package.json",
+  "identifier": "technology.rinn7e.ebook-reader",
+  "build": {
+    "frontendDist": "../out",
+    "devUrl": "http://localhost:5180",
+    "beforeDevCommand": "pnpm run vite",
+    "beforeBuildCommand": "pnpm run build"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' blob: data:",
+        "connect-src": "ipc: http://ipc.localhost",
+        "form-action": "'none'",
+        "base-uri": "'self'"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": [
+      "../build/icon-1024.png",
+      "../build/icon.icns",
+      "../build/icon.icon"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    }
+  }
+}

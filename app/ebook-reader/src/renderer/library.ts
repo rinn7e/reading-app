@@ -8,8 +8,8 @@ import { type Store } from 'reader-ui/store'
 
 // The books of the library: what was read from each file when it was added
 // (its title and author), and the place reached in it, kept on this device
-// (`library:v1`). The files themselves are kept by the main process, by
-// the id of each book
+// (`library:v1`). The files themselves are kept by the app (`src-tauri`),
+// by the id of each book
 
 // Where a book was left: the chapter (in reading order) and how far down
 // it, from 0 at its top to 1 at its end

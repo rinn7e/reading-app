@@ -1,0 +1,36 @@
+[package]
+name = "ebook-reader"
+version = "0.1.0"
+description = "The ebook reader: a desktop app that reads your EPUB books in the shared reader."
+authors = ["Moremi Vannak"]
+license = "MIT"
+repository = "https://github.com/rinn7e/reading-app"
+edition = "2021"
+rust-version = "1.85"
+
+[lib]
+name = "ebook_reader_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7.1", features = [] }
+
+[dependencies]
+tauri = { version = "2.12.1", features = [] }
+# The dialogs of the system for books and folders, opened from the commands
+tauri-plugin-dialog = "2.8"
+# Web links of a book open in the browser
+tauri-plugin-opener = "2.7.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The id of a book: the start of the SHA-256 of its path
+sha2 = "0.10"
+# A book kept as a folder is zipped into one EPUB
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# Removing a book moves its file to the Trash
+trash = "5"
+# The name of a dropped book comes in a header, percent encoded
+percent-encoding = "2"
+
+[dev-dependencies]
+tempfile = "3"

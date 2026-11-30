@@ -6,3 +6,6 @@ _site/
 app/*/test/fixture/
 # Icons exported by the logo tool of the maintainer, rewritten on every export
 app/*/build/
+# The build of Cargo and the schemas Tauri writes, in the ebook reader
+app/*/src-tauri/target/
+app/*/src-tauri/gen/

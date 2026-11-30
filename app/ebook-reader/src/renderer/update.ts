@@ -9,6 +9,7 @@ import { Cmd, Task, Time } from 'tea-cup-fp'
 
 import { type LibraryFile, type LibraryState } from '../shared/api'
 import { LAYOUT, STORE } from './app'
+import { addDropped, readDropped } from './drop'
 import {
   type Epub,
   chapterContent,
@@ -85,7 +86,7 @@ const saveLibraryCmd = (books: Book[]): Cmd<Msg> =>
     doneOrFailed('Could not keep the library'),
   )
 
-// A change of the library, through the main process: it answers the
+// A change of the library, through the app (`src-tauri`): it answers the
 // library as it is after it
 const libraryCmd = (
   seq: number,
@@ -208,7 +209,7 @@ const freeImages = (model: Model) =>
     (): Msg => ({ _tag: 'NoOp' }),
   )
 
-// A book the main process can read: found by the last scan, and not
+// A book the app can read: found by the last scan, and not
 // locked to another app
 const isReadable = (model: Model, id: string): boolean =>
   model.library !== null &&
@@ -267,8 +268,56 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           msg.from === 'apple-books' ? 'apple-books' : undefined,
         ),
       )
-    case 'FilesDropped':
-      return toLibrary(model, () => window.books.addFiles(msg.files))
+    case 'EntriesDropped':
+      return [
+        model,
+        Task.attempt(
+          Task.fromPromise(() => readDropped(msg.entries)),
+          (result) =>
+            result.match<Msg>(
+              ({ files, failed }) => ({ _tag: 'DropRead', files, failed }),
+              failed('Could not read the books dropped'),
+            ),
+        ),
+      ]
+    case 'DropRead': {
+      // Its answer is the one taken next, as for any change of the library
+      const seq = model.scanSeq + 1
+      return [
+        { ...model, scanSeq: seq },
+        Task.attempt(
+          Task.fromPromise(() =>
+            addDropped(window.books, msg.files, msg.failed),
+          ),
+          (result) =>
+            result.match<Msg>(
+              ({ state, failed: missed }) => ({
+                _tag: 'DropAdded',
+                state,
+                failed: missed,
+                seq,
+              }),
+              failed('Could not change the library'),
+            ),
+        ),
+      ]
+    }
+    case 'DropAdded': {
+      // The books added show; the ones that could not be are named
+      const [scanned, cmd] = update(
+        { _tag: 'Scanned', state: msg.state, seq: msg.seq },
+        model,
+      )
+      return [
+        msg.failed.length === 0
+          ? scanned
+          : {
+              ...scanned,
+              notice: `${msg.failed.join(', ')} could not be added`,
+            },
+        cmd,
+      ]
+    }
     case 'AddFolder':
       return toLibrary(model, () =>
         window.books.addFolder(

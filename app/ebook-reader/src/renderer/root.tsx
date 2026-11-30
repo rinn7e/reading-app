@@ -13,8 +13,12 @@ import {
 
 import { STORE } from './app'
 import './asset/index.css'
+import { books } from './books'
 import { AppProgram } from './program'
 import { EBOOK_SCHEMA } from './storage/schema'
+
+// The app behind the window
+window.books = books
 
 // The stored data first: brought to the format of this build, before
 // anything reads it

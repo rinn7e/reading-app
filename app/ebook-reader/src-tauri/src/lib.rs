@@ -1,0 +1,491 @@
+// Copyright (C) 2026 Moremi Vannak
+// SPDX-License-Identifier: MIT
+
+//! The ebook reader: one window with the shared reader, and this process,
+//! which keeps the library folders and reads the books in them. The window
+//! reaches it only through the commands below (`BooksApi` in
+//! `src/shared/api.ts`), allowed one by one in `capabilities/default.json`.
+
+mod library;
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use percent_encoding::percent_decode_str;
+use serde::Serialize;
+use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::menu::{Menu, MenuItem, Submenu};
+use tauri::webview::NewWindowResponse;
+use tauri::{
+    AppHandle, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+use library::{LibraryFile, LibrarySettings};
+
+/// The library as the window sees it: the settings and the books, never a
+/// path of a book
+#[derive(Serialize)]
+struct LibraryState {
+    settings: LibrarySettings,
+    files: Vec<LibraryFile>,
+}
+
+struct App {
+    /// The data folder of the app, which holds `library.json`
+    data: PathBuf,
+    home: PathBuf,
+    /// The path of each book of the last scan, by its id: the only books the
+    /// window can read or move to the Trash
+    paths: Mutex<HashMap<String, PathBuf>>,
+}
+
+type Answer<T> = Result<T, String>;
+
+fn failed(error: impl ToString) -> String {
+    error.to_string()
+}
+
+impl App {
+    fn settings_path(&self) -> PathBuf {
+        self.data.join("library.json")
+    }
+
+    fn load_settings(&self) -> LibrarySettings {
+        let raw = fs::read_to_string(self.settings_path()).ok();
+        library::decode_settings(raw.as_deref(), &self.home)
+    }
+
+    fn save_settings(&self, settings: &LibrarySettings) -> std::io::Result<()> {
+        fs::create_dir_all(&self.data)?;
+        let json = serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?;
+        fs::write(self.settings_path(), json)
+    }
+
+    fn scan(&self) -> LibraryState {
+        let settings = self.load_settings();
+        // The folder new books go to is made when missing (`~/Books` at
+        // first)
+        if !settings.add_to.is_empty() {
+            let _ = fs::create_dir_all(&settings.add_to);
+        }
+        let found = library::scan_library(&settings);
+        *self.paths.lock().unwrap() = found
+            .iter()
+            .map(|book| (book.file.id.clone(), book.path.clone()))
+            .collect();
+        LibraryState {
+            settings,
+            files: found.into_iter().map(|book| book.file).collect(),
+        }
+    }
+
+    fn change_settings(
+        &self,
+        change: impl FnOnce(&LibrarySettings) -> LibrarySettings,
+    ) -> Answer<LibraryState> {
+        self.save_settings(&change(&self.load_settings()))
+            .map_err(failed)?;
+        Ok(self.scan())
+    }
+
+    fn path_of(&self, id: &str) -> Answer<PathBuf> {
+        library::is_library_id(id)
+            .then(|| self.paths.lock().unwrap().get(id).cloned())
+            .flatten()
+            .ok_or_else(|| "This book is not in the library".to_owned())
+    }
+
+    /// Where Apple Books keeps the books added to it: with Books in iCloud
+    /// on, then on this Mac alone
+    fn apple_books_folder(&self) -> Option<PathBuf> {
+        [
+            "Library/Mobile Documents/iCloud~com~apple~iBooks/Documents",
+            "Library/Containers/com.apple.BKAgentService/Data/Documents/iBooks/Books",
+        ]
+        .into_iter()
+        .map(|inside| self.home.join(inside))
+        .find(|folder| folder.is_dir())
+    }
+}
+
+/// The file work of a command, away from the threads that answer the window
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Answer<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(failed)
+}
+
+fn app_of(handle: &AppHandle) -> State<'_, App> {
+    handle.state::<App>()
+}
+
+#[tauri::command]
+async fn library(handle: AppHandle) -> Answer<LibraryState> {
+    blocking(move || app_of(&handle).scan()).await
+}
+
+/// Asks for EPUB books with the dialog of the system and copies them into
+/// the folder new books go to. From Apple Books, the dialog opens in its
+/// folder
+#[tauri::command]
+async fn add_books(
+    handle: AppHandle,
+    window: WebviewWindow,
+    from: Option<String>,
+) -> Answer<LibraryState> {
+    let apple_books = from.as_deref() == Some("apple-books");
+    let start = apple_books
+        .then(|| app_of(&handle).apple_books_folder())
+        .flatten();
+    let mut dialog = handle
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title(if apple_books {
+            "Import from Apple Books"
+        } else {
+            "Add books"
+        })
+        .add_filter("EPUB books", &["epub"]);
+    if let Some(start) = start {
+        dialog = dialog.set_directory(start);
+    }
+    blocking(move || {
+        let picked: Vec<PathBuf> = dialog
+            .blocking_pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|file| file.into_path().ok())
+            .collect();
+        let app = app_of(&handle);
+        let settings = app.load_settings();
+        if !picked.is_empty() && !settings.add_to.is_empty() {
+            library::copy_into(Path::new(&settings.add_to), &picked).map_err(failed)?;
+        }
+        Ok(app.scan())
+    })
+    .await?
+}
+
+/// Writes a book dropped on the window into the folder new books go to. The
+/// bytes come as the body, the name of its file in the `x-file-name` header:
+/// the window never names a path
+#[tauri::command]
+async fn add_book_file(handle: AppHandle, request: Request<'_>) -> Answer<LibraryState> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("not the bytes of a book".to_owned());
+    };
+    let name = request
+        .headers()
+        .get("x-file-name")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| percent_decode_str(value).decode_utf8_lossy().into_owned())
+        .ok_or_else(|| "a book with no name".to_owned())?;
+    let bytes = bytes.clone();
+    blocking(move || {
+        let app = app_of(&handle);
+        let settings = app.load_settings();
+        if !settings.add_to.is_empty() {
+            library::add_bytes(Path::new(&settings.add_to), &name, &bytes).map_err(failed)?;
+        }
+        Ok(app.scan())
+    })
+    .await?
+}
+
+/// Asks for a folder to add to the library, its books read where they are;
+/// from Apple Books, the dialog opens in its folder
+#[tauri::command]
+async fn add_folder(
+    handle: AppHandle,
+    window: WebviewWindow,
+    from: Option<String>,
+) -> Answer<LibraryState> {
+    let start = (from.as_deref() == Some("apple-books"))
+        .then(|| app_of(&handle).apple_books_folder())
+        .flatten();
+    let mut dialog = handle
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Add a library folder")
+        .set_can_create_directories(true);
+    if let Some(start) = start {
+        dialog = dialog.set_directory(start);
+    }
+    blocking(move || {
+        let picked = dialog
+            .blocking_pick_folder()
+            .and_then(|folder| folder.into_path().ok());
+        let app = app_of(&handle);
+        match picked {
+            Some(folder) => {
+                let folder = folder.to_string_lossy().into_owned();
+                app.change_settings(|settings| library::with_folder(settings, &folder))
+            }
+            None => Ok(app.scan()),
+        }
+    })
+    .await?
+}
+
+#[tauri::command]
+async fn remove_folder(handle: AppHandle, folder: String) -> Answer<LibraryState> {
+    blocking(move || {
+        app_of(&handle).change_settings(|settings| library::without_folder(settings, &folder))
+    })
+    .await?
+}
+
+#[tauri::command]
+async fn set_add_to(handle: AppHandle, folder: String) -> Answer<LibraryState> {
+    blocking(move || {
+        app_of(&handle).change_settings(|settings| library::with_add_to(settings, &folder))
+    })
+    .await?
+}
+
+/// The bytes of a book, as a binary answer (an `ArrayBuffer` in the window)
+#[tauri::command]
+async fn read_book(handle: AppHandle, id: String) -> Answer<Response> {
+    blocking(move || {
+        let path = app_of(&handle).path_of(&id)?;
+        library::read_book(&path).map(Response::new).map_err(failed)
+    })
+    .await?
+}
+
+/// Moves the file of a book to the Trash
+#[tauri::command]
+async fn trash_book(handle: AppHandle, id: String) -> Answer<LibraryState> {
+    blocking(move || {
+        let app = app_of(&handle);
+        let path = app.path_of(&id)?;
+        move_to_trash(&path).map_err(failed)?;
+        Ok(app.scan())
+    })
+    .await?
+}
+
+fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
+    #[allow(unused_mut)]
+    let mut trash = trash::TrashContext::default();
+    // The way of the file manager of macOS, which asks no permission to
+    // control Finder
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        trash.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    trash.delete(path)
+}
+
+fn is_web_link(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+}
+
+/// The page of the app itself: the dev server in `tauri dev`, the bundled
+/// files otherwise, at the origin of the platform (`tauri://localhost` on
+/// macOS and Linux, `http://tauri.localhost` on Windows and Android)
+fn is_own_page(url: &Url, dev_url: Option<&Url>) -> bool {
+    match dev_url {
+        Some(dev) => url.origin() == dev.origin(),
+        None if cfg!(any(windows, target_os = "android")) => {
+            matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost")
+        }
+        None => url.scheme() == "tauri" && url.host_str() == Some("localhost"),
+    }
+}
+
+/// The data folder of the app; a debug build takes another one from
+/// `EBOOK_READER_DATA_DIR`, to try the app with sample books
+fn data_folder(handle: &AppHandle) -> tauri::Result<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(folder) = std::env::var_os("EBOOK_READER_DATA_DIR") {
+        return Ok(PathBuf::from(folder));
+    }
+    handle.path().app_data_dir()
+}
+
+fn create_window(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let dev_url = handle
+        .config()
+        .build
+        .dev_url
+        .clone()
+        .filter(|_| tauri::is_dev());
+    let opener = handle.clone();
+    let navigator = handle.clone();
+    let builder = WebviewWindowBuilder::new(handle, "main", WebviewUrl::default())
+        .title("Ebook Reader")
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(900.0, 560.0)
+        // Books dropped on the window reach the page as files and folders
+        // (`readDropped`), which sends their bytes, never their paths. The
+        // drop handler of Tauri stays off: it would take every drag over the
+        // window, the drags of the panels of the page too
+        .disable_drag_drop_handler()
+        // Links of a book never open inside the reader: web links go to the
+        // browser, anything else nowhere
+        .on_new_window(move |url, _features| {
+            if is_web_link(&url) {
+                let _ = opener.opener().open_url(url.as_str(), None::<&str>);
+            }
+            NewWindowResponse::Deny
+        })
+        .on_navigation(move |url| {
+            if is_own_page(url, dev_url.as_ref()) {
+                return true;
+            }
+            if is_web_link(url) {
+                let _ = navigator.opener().open_url(url.as_str(), None::<&str>);
+            }
+            false
+        });
+    // A debug build with another data folder keeps its localStorage apart
+    // too (macOS 14 and later), so a try with sample books leaves the places
+    // of the real library alone
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    let builder = match std::env::var_os("EBOOK_READER_DATA_DIR") {
+        Some(folder) => {
+            use sha2::{Digest, Sha256};
+            let digest = Sha256::digest(folder.as_encoded_bytes());
+            let mut id = [0u8; 16];
+            id.copy_from_slice(&digest[..16]);
+            builder.data_store_identifier(id)
+        }
+        None => builder,
+    };
+    builder.build()
+}
+
+/// The menu of the system, with Reload (Command R) first in its View menu,
+/// as the app had under Electron: the window opens again at the place of its
+/// URL. Where the menu has no View menu (outside macOS), one is added
+fn menu_with_reload<R: tauri::Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let menu = Menu::default(handle)?;
+    let reload = MenuItem::with_id(handle, "reload", "Reload", true, Some("CmdOrCtrl+R"))?;
+    for item in menu.items()? {
+        if let Some(submenu) = item.as_submenu() {
+            if submenu.text()? == "View" {
+                submenu.insert(&reload, 0)?;
+                return Ok(menu);
+            }
+        }
+    }
+    // Before the Window menu, where a View menu goes
+    let view = Submenu::with_items(handle, "View", true, &[&reload])?;
+    let items = menu.items()?;
+    let window_at = items.iter().position(|item| {
+        item.as_submenu()
+            .is_some_and(|submenu| submenu.text().is_ok_and(|text| text == "Window"))
+    });
+    match window_at {
+        Some(at) => menu.insert(&view, at)?,
+        None => menu.append(&view)?,
+    }
+    Ok(menu)
+}
+
+/// On macOS the app stays open with its window closed, as Mac apps do, and
+/// the Dock opens the window again
+fn on_run_event(handle: &AppHandle, event: RunEvent) {
+    #[cfg(target_os = "macos")]
+    match event {
+        RunEvent::ExitRequested {
+            code: None, api, ..
+        } => api.prevent_exit(),
+        RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } if handle.get_webview_window("main").is_none() => {
+            let _ = create_window(handle);
+        }
+        _ => {}
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (handle, event);
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .menu(menu_with_reload)
+        .on_menu_event(|handle, event| {
+            if event.id() == "reload" {
+                if let Some(window) = handle.get_webview_window("main") {
+                    let _ = window.reload();
+                }
+            }
+        })
+        .setup(|app| {
+            let handle = app.handle();
+            let state = App {
+                data: data_folder(handle)?,
+                home: handle.path().home_dir()?,
+                paths: Mutex::new(HashMap::new()),
+            };
+            // The first run starts with `~/Books`, kept so it shows in the
+            // settings
+            if !state.settings_path().exists() {
+                state.save_settings(&library::default_settings(&state.home))?;
+            }
+            app.manage(state);
+            create_window(handle)?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            library,
+            add_books,
+            add_book_file,
+            add_folder,
+            remove_folder,
+            set_add_to,
+            read_book,
+            trash_book,
+        ])
+        .build(tauri::generate_context!())
+        .expect("the ebook reader could not start")
+        .run(on_run_event);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_page_of_the_app_stays_in_the_window() {
+        let url = |s: &str| Url::parse(s).unwrap();
+        let dev = url("http://localhost:5180/");
+        assert!(is_own_page(
+            &url("http://localhost:5180/?book=x"),
+            Some(&dev)
+        ));
+        assert!(!is_own_page(&url("http://localhost:5181/"), Some(&dev)));
+        assert!(!is_own_page(&url("https://example.com/"), Some(&dev)));
+        assert!(!is_own_page(&url("https://example.com/"), None));
+        assert!(!is_own_page(&url("file:///etc/passwd"), None));
+        assert!(!is_own_page(&url("tauri://elsewhere/"), None));
+        // The bundled page has one origin a platform: a book cannot take the
+        // window to the other one (anything answering on loopback port 80)
+        let windows = cfg!(any(windows, target_os = "android"));
+        assert_eq!(
+            is_own_page(&url("tauri://localhost/index.html"), None),
+            !windows
+        );
+        assert_eq!(is_own_page(&url("http://tauri.localhost/x"), None), windows);
+    }
+
+    #[test]
+    fn only_web_links_open_in_the_browser() {
+        assert!(is_web_link(&Url::parse("https://example.com/").unwrap()));
+        assert!(!is_web_link(&Url::parse("file:///etc/passwd").unwrap()));
+        assert!(!is_web_link(&Url::parse("javascript:alert(1)").unwrap()));
+    }
+}

@@ -3,21 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-// The IPC channels between the preload and the main process. The main
-// process keeps the library folders and reads the books in them; the window
-// keeps what it read from each book (its title and author) and the place
-// reached in it
-export const CHANNEL = {
-  library: 'library:scan',
-  addBooks: 'library:add-books',
-  addPaths: 'library:add-paths',
-  addFolder: 'library:add-folder',
-  removeFolder: 'library:remove-folder',
-  setAddTo: 'library:set-add-to',
-  readBook: 'library:read',
-  trashBook: 'library:trash',
-  openUrl: 'open:url',
-} as const
+// What the window asks of the app (`src-tauri/`): the app keeps the
+// library folders and reads the books in them; the window keeps what it read
+// from each book (its title and author) and the place reached in it
 
 // The library folders, and the one the books added with the + go to
 export interface LibrarySettings {
@@ -39,8 +27,9 @@ export interface LibraryState {
   files: LibraryFile[]
 }
 
-// What the preload exposes to the renderer as `window.books`. Each change
-// answers the library as it is after it
+// What the window reaches the app through, `window.books`
+// (`src/renderer/books.ts`). Each change answers the library as it is after
+// it
 export interface BooksApi {
   library: () => Promise<LibraryState>
   // Asks for EPUB books with the dialog of the system and copies them into
