@@ -495,11 +495,15 @@ const startSync = (model: Model): [Model, Cmd<Msg>] => {
 }
 
 // The snapshot of this device
-export const localSnapshot = (library: Library): Snapshot =>
+export const localSnapshot = (
+  library: Library,
+  profile: ProfileModel,
+): Snapshot =>
   snapshotOf(
     library.feeds,
     Object.entries(library.feedRemovals).map(([url, at]) => ({ url, at })),
     Object.values(library.readMarks),
+    { name: profile.name, seed: profile.seed, at: profile.changedAt },
   )
 
 // A merged snapshot made true on this device: the feeds followed elsewhere
@@ -788,10 +792,12 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'Profile': {
       const [profile, cmd] = profileUpdate(msg.msg, model.profile)
-      return [
+      const next: [Model, Cmd<Msg>] = [
         { ...model, profile },
         cmd.map((profileMsg): Msg => ({ _tag: 'Profile', msg: profileMsg })),
       ]
+      // A name or picture chosen here goes to the other devices
+      return msg.msg._tag === 'Stamped' ? syncSoon(next) : next
     }
     case 'Sync': {
       const [sync, cmd] = syncUpdate(msg.msg, model.sync)
@@ -1007,11 +1013,28 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return onLibrary(model, (library) => {
         const remote = msg.pulled.snapshot
         const merged = mergeSnapshots(
-          localSnapshot(library),
+          localSnapshot(library, model.profile),
           remote ?? EMPTY_SNAPSHOT,
           msg.at,
         )
-        const [applied, applyCmd] = applySnapshot(model, library, merged)
+        const [withFeeds, feedsCmd] = applySnapshot(model, library, merged)
+        // The name and picture chosen last, on every device
+        const [applied, profileCmd] =
+          merged.profile === null
+            ? [withFeeds, Cmd.none<Msg>()]
+            : update(
+                {
+                  _tag: 'Profile',
+                  msg: {
+                    _tag: 'Synced',
+                    name: merged.profile.name,
+                    seed: merged.profile.seed,
+                    changedAt: merged.profile.at,
+                  },
+                },
+                withFeeds,
+              )
+        const applyCmd = Cmd.batch([feedsCmd, profileCmd])
         // Nothing new for the server: the sync is over
         if (remote !== null && sameSnapshot(merged, remote)) {
           const [finished, finishCmd] = syncFinished(applied, msg.at)

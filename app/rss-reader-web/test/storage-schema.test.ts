@@ -223,6 +223,7 @@ describe('the stored data of format 1', () => {
       name: 'Tidy Finch',
       seed: 1394592504,
       introduced: true,
+      changedAt: 0,
     })
     expect(decodeSync(storage.getItem('rss-reader:sync:v1'))._tag).toBe('KeyOn')
   })

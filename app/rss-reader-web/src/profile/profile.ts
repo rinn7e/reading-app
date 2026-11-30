@@ -20,6 +20,10 @@ export interface ProfileModel {
   // Whether the settings were opened once: until then the top bar says
   // "Settings", so a newcomer knows where they are, then the name
   introduced: boolean
+  // When the name or the picture was last chosen here, 0 for the random
+  // ones made on the first visit: when devices sync, the later choice wins,
+  // so a new device never sends its random name over a chosen one
+  changedAt: number
 }
 
 // The name when none is typed
@@ -30,12 +34,14 @@ export const DEFAULT_PROFILE: ProfileModel = {
   name: FALLBACK_NAME,
   seed: 1,
   introduced: false,
+  changedAt: 0,
 }
 
-// A profile kept before `introduced` existed reads as not introduced yet
+// A profile kept before `introduced` or `changedAt` existed reads as not
+// introduced yet, and never chosen
 const StoredProfileCodec = t.intersection([
   t.type({ name: t.string, seed: t.number }),
-  t.partial({ introduced: t.boolean }),
+  t.partial({ introduced: t.boolean, changedAt: t.number }),
 ])
 const STORAGE_KEY = 'rss-reader:profile:v1'
 
@@ -111,6 +117,7 @@ export const randomProfile = (): ProfileModel => ({
   name: randomName(),
   seed: randomSeed(),
   introduced: false,
+  changedAt: 0,
 })
 
 // Mulberry32: the same seed always gives the same numbers, so a picture is
@@ -180,6 +187,7 @@ export const decodeProfile = (raw: string | null): ProfileModel | null => {
           name: decoded.right.name,
           seed: decoded.right.seed,
           introduced: decoded.right.introduced ?? false,
+          changedAt: decoded.right.changedAt ?? 0,
         }
       : null
   } catch {
@@ -210,12 +218,26 @@ export type ProfileMsg =
   | { _tag: 'NewPicture' }
   | { _tag: 'SetSeed'; seed: number }
   | { _tag: 'SettingsOpened' }
+  // The time of a choice of the name or the picture, stamped in a `Cmd`
+  | { _tag: 'Stamped'; at: number }
+  // The name and picture another device chose, from sync
+  | { _tag: 'Synced'; name: string; seed: number; changedAt: number }
   | { _tag: 'Saved' }
 
 const saveCmd = (model: ProfileModel): Cmd<ProfileMsg> =>
   Task.attempt(
     Task.fromLambda(() => saveProfile(model)),
     (): ProfileMsg => ({ _tag: 'Saved' }),
+  )
+
+// The time is a side effect too: a choice is stamped once made
+const stampCmd = (): Cmd<ProfileMsg> =>
+  Task.perform(
+    Task.succeed(null).map((): ProfileMsg => ({
+      _tag: 'Stamped',
+      at: Date.now(),
+    })),
+    (msg) => msg,
   )
 
 // Randomness is a side effect: a new name or picture comes back as a step
@@ -232,10 +254,11 @@ export const profileUpdate = (
   model: ProfileModel,
 ): [ProfileModel, Cmd<ProfileMsg>] => {
   switch (msg._tag) {
-    case 'SetName': {
-      const next = { ...model, name: msg.name.slice(0, NAME_MAX_LENGTH) }
-      return [next, saveCmd(next)]
-    }
+    case 'SetName':
+      return [
+        { ...model, name: msg.name.slice(0, NAME_MAX_LENGTH) },
+        stampCmd(),
+      ]
     case 'NewName':
       return [model, randomCmd(() => ({ _tag: 'SetName', name: randomName() }))]
     case 'NewPicture':
@@ -247,8 +270,26 @@ export const profileUpdate = (
       const next = { ...model, introduced: true }
       return [next, saveCmd(next)]
     }
-    case 'SetSeed': {
-      const next = { ...model, seed: msg.seed }
+    case 'SetSeed':
+      return [{ ...model, seed: msg.seed }, stampCmd()]
+    case 'Stamped': {
+      const next = { ...model, changedAt: msg.at }
+      return [next, saveCmd(next)]
+    }
+    case 'Synced': {
+      if (
+        msg.name === model.name &&
+        msg.seed === model.seed &&
+        msg.changedAt === model.changedAt
+      ) {
+        return [model, Cmd.none()]
+      }
+      const next = {
+        ...model,
+        name: msg.name,
+        seed: msg.seed,
+        changedAt: msg.changedAt,
+      }
       return [next, saveCmd(next)]
     }
     case 'Saved':

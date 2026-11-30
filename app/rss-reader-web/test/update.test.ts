@@ -433,7 +433,7 @@ describe('syncing with the other devices', () => {
       pulled: {
         version: 3,
         snapshot: {
-          v: 1,
+          v: 2,
           feeds: {
             'https://new.example/feed': {
               title: 'New',
@@ -449,10 +449,17 @@ describe('syncing with the other devices', () => {
             },
           },
           read: { [articleIdOf(FEED, 'g1')]: [1, later - 1] },
+          profile: { name: 'Work', seed: 9, at: later - 2 },
         },
       },
     })
     const library = libraryOf(pulled)
+    // The name chosen on the other device, later than this one's
+    expect(pulled.profile).toMatchObject({
+      name: 'Work',
+      seed: 9,
+      changedAt: later - 2,
+    })
     expect(library.feeds.map((f) => f.url).sort()).toEqual(
       [FEED, 'https://new.example/feed'].sort(),
     )

@@ -1,21 +1,21 @@
 # Storage Migration
 
-The reader keeps everything on the device, so a change to the shape of what it stores must bring the data of every user along, or they lose their settings and feeds. This page says how, after the storage migration of Damn Center, adapted to a web page: no popup to confirm in, tabs that stay open across a deploy, and a sync box shared by devices on different releases.
+The reader keeps everything on the device, so a change to the shape of what it stores must bring the data of every user along, or they lose their settings and feeds. This page says how, after the storage migration of Damn Center, adapted to a web page: no popup to confirm in, tabs that stay open across a deploy, and data on the Worker shared by devices on different releases.
 
 ## What Is Stored
 
-| Where                     | What                                                                                                                  | Versioned by                                                        |
-| :------------------------ | :-------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------ |
-| localStorage              | `rss-reader:layout:v1`, `rss-reader:reading:v1`, `rss-reader:theme:v1`, `rss-reader:sync:v1`, `rss-reader:profile:v1` | `rss-reader:schema` (`src/storage/schema.ts`)                       |
-| IndexedDB `rss-reader`    | The stores `feeds`, `articles`, `readMarks` and `feedRemovals`                                                        | The data format too: the database opens at it (`src/storage/db.ts`) |
-| The sync box (the Worker) | The snapshot: feeds followed and removed, read marks                                                                  | `v` of the snapshot (`src/sync/snapshot.ts`)                        |
+| Where                  | What                                                                                                                  | Versioned by                                                        |
+| :--------------------- | :-------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------ |
+| localStorage           | `rss-reader:layout:v1`, `rss-reader:reading:v1`, `rss-reader:theme:v1`, `rss-reader:sync:v1`, `rss-reader:profile:v1` | `rss-reader:schema` (`src/storage/schema.ts`)                       |
+| IndexedDB `rss-reader` | The stores `feeds`, `articles`, `readMarks` and `feedRemovals`                                                        | The data format too: the database opens at it (`src/storage/db.ts`) |
+| The Worker (D1)        | The snapshot of each sync key: feeds followed and removed, read marks, the profile                                    | `v` of the snapshot (`src/sync/snapshot.ts`)                        |
 
 So there are two numbers, both shown in the About section of the Profile tab as `f<number>`:
 
-- The data format (`CURRENT_SCHEMA_VERSION`, now `f2`): everything kept on this device, localStorage and IndexedDB together, since both follow the same rules (migrated on boot, old tabs asked to reload).
-- The sync format (`SNAPSHOT_VERSION`, now `f1`): the box shared by all the devices of a sync key. It stays apart so a change of the local data alone never makes older devices stop syncing.
+- The app data format (`CURRENT_SCHEMA_VERSION`, now `f2`): everything kept in the browser of each device, localStorage and IndexedDB together, since both follow the same rules (migrated on boot, old tabs asked to reload).
+- The Worker data format (`SNAPSHOT_VERSION`, now `f2`): the snapshot the Worker keeps for a sync key, shared by all its devices. A device never stores it: it downloads it, merges it into its own data and uploads the result. It stays apart so a change of the local data alone never makes older devices stop syncing.
 
-The `:v1` of the localStorage keys is part of the name only: their format is the data format.
+The `:v1` of the localStorage keys is part of the name only: their format is the app data format.
 
 ## localStorage
 
@@ -35,20 +35,25 @@ A tab open from before a deploy runs the old code against data the new code may 
 
 ## IndexedDB
 
-IndexedDB has versions of its own, and an upgrade runs in one transaction. The database opens at the data format (`openDB` in `src/storage/db.ts` with `CURRENT_SCHEMA_VERSION`), and its `upgrade` callback has one block per format that changed the database (`if (oldVersion < N)`), run in order, so a database that missed several releases goes through every block. A format that changed only localStorage has no block, and a change of the database only still bumps the data format, with a step that changes nothing in localStorage (format 2 is one). The same rules as the steps hold: never edit a block that has shipped, add a new format instead.
+IndexedDB has versions of its own, and an upgrade runs in one transaction. The database opens at the app data format (`openDB` in `src/storage/db.ts` with `CURRENT_SCHEMA_VERSION`), and its `upgrade` callback has one block per format that changed the database (`if (oldVersion < N)`), run in order, so a database that missed several releases goes through every block. A format that changed only localStorage has no block, and a change of the database only still bumps the data format, with a step that changes nothing in localStorage (format 2 is one). The same rules as the steps hold: never edit a block that has shipped, add a new format instead.
 
 - When a newer release opens the database at a newer version while an old tab has it open, the old tab gets `blocking`: it closes the database, so the upgrade can run, and shows "This page is out of date" (`PAGE_OUTDATED_EVENT`).
 - A record that does not decode is skipped instead of breaking the page (`decodeAll`), so a change of a record shape needs an upgrade block that rewrites the records, or a decoder that reads both shapes.
 
-## The Sync Box
+## The Worker Data
 
-Devices on different releases share one box, so the snapshot carries its format, `v` (`SNAPSHOT_VERSION`):
+Devices on different releases share the snapshot the Worker keeps, so it carries its format, `v` (`SNAPSHOT_VERSION`):
 
 - `readSnapshot` reads `v` first. An older box goes through every step of `SNAPSHOT_STEPS` after it, then is decoded. A newer box is refused ("comes from a newer version of the app: reload the page to update it"), and since nothing is pushed after a failed pull, an older device never writes its older format over a newer box.
 - A device pushes the format of its build, so once a device on a newer release has synced, the older devices of the key stop syncing until they are reloaded. This is on purpose: syncing on would lose what the older format cannot hold.
 - To change the format: bump `SNAPSHOT_VERSION` and `v` of `SnapshotCodec`, add a step `{ to: <new version>, migrate }` at the end of `SNAPSHOT_STEPS`, and test it with a snapshot of the format before.
 
-## Adding a Data Format
+| Worker data format | What changed                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| 1                  | The first format: feeds followed and removed, read marks.                                                      |
+| 2                  | The profile (name, picture, when chosen); a box of format 1 reads with none, until a device of format 2 syncs. |
+
+## Adding a App Data Format
 
 1. Bump `CURRENT_SCHEMA_VERSION` and add a step `{ to: <new version>, migrate }` at the end of `MIGRATION_STEPS`. `migrate` gets every stored value (parsed JSON, by key) in the format before and returns them all in the new one; a key it leaves out is removed. It is pure: no storage calls. A test checks that the steps go up one by one to `CURRENT_SCHEMA_VERSION`.
 2. Teach the decoders the new shape, still reading the older ones (see above). For a change of the database, add its block `if (oldVersion < <new version>)` to `upgrade` in `src/storage/db.ts`.
@@ -57,10 +62,10 @@ Devices on different releases share one box, so the snapshot carries its format,
 
 ### Versions
 
-| Data format | Written by       | What changed                                                                                                        |
-| ----------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
-| 1           | The first format | The first format (the database was at its own version 2).                                                           |
-| 2           | v0.1.0 and later | The database joins the data format, which takes its version, 2; nothing changes in localStorage or in the database. |
+| App data format | Written by       | What changed                                                                                                            |
+| --------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 1               | The first format | The first format (the database was at its own version 2).                                                               |
+| 2               | v0.1.0 and later | The database joins the app data format, which takes its version, 2; nothing changes in localStorage or in the database. |
 
 ## Rules
 

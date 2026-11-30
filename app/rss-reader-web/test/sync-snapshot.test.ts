@@ -92,9 +92,9 @@ describe('the format of a synced snapshot', () => {
   const v1 = { v: 1, feeds: {}, read: { x: [1, 5] } }
 
   it('reads a box of a newer format as newer, so it is never overwritten', () => {
-    expect(readSnapshot('{"v":2,"feeds":{}}')).toEqual({
+    expect(readSnapshot('{"v":3,"feeds":{}}')).toEqual({
       _tag: 'Newer',
-      version: 2,
+      version: 3,
     })
   })
 
@@ -136,5 +136,48 @@ describe('the format of a synced snapshot', () => {
       _tag: 'Newer',
       version: 4,
     })
+  })
+})
+
+describe('the profile in a synced snapshot', () => {
+  const work = { name: 'Work', seed: 9, at: 50 }
+  const random = { name: 'Quiet Owl', seed: 3, at: 0 }
+  const withProfile = (profile: typeof work | null) =>
+    snapshotOf([], [], [], profile)
+
+  it('is the one chosen last, whichever device merges', () => {
+    const later = { name: 'Personal', seed: 1, at: 60 }
+    expect(
+      mergeSnapshots(withProfile(work), withProfile(later), NOW).profile,
+    ).toEqual(later)
+    expect(
+      mergeSnapshots(withProfile(later), withProfile(work), NOW).profile,
+    ).toEqual(later)
+  })
+
+  it('never takes a random name over a chosen one', () => {
+    expect(
+      mergeSnapshots(withProfile(random), withProfile(work), NOW).profile,
+    ).toEqual(work)
+  })
+
+  it('settles two random names on the same one on every device', () => {
+    const other = { name: 'Swift Raven', seed: 7, at: 0 }
+    expect(
+      mergeSnapshots(withProfile(random), withProfile(other), NOW).profile,
+    ).toEqual(
+      mergeSnapshots(withProfile(other), withProfile(random), NOW).profile,
+    )
+  })
+
+  it('comes as none from a box of format 1, until a device of format 2 syncs', () => {
+    const read = readSnapshot('{"v":1,"feeds":{},"read":{}}')
+    expect(read).toEqual({
+      _tag: 'Read',
+      snapshot: { v: 2, feeds: {}, read: {}, profile: null },
+    })
+    expect(
+      mergeSnapshots(withProfile(work), EMPTY_SNAPSHOT, NOW).profile,
+    ).toEqual(work)
   })
 })

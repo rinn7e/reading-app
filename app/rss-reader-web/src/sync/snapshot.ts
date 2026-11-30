@@ -35,25 +35,41 @@ const FeedEntryCodec = t.type({
 })
 type FeedEntry = t.TypeOf<typeof FeedEntryCodec>
 
+// The name and picture of the reader, and when they were chosen (0: the
+// random ones of a first visit, never chosen)
+const ProfileEntryCodec = t.type({
+  name: t.string,
+  seed: t.number,
+  at: t.number,
+})
+export type ProfileEntry = t.TypeOf<typeof ProfileEntryCodec>
+
 export const SnapshotCodec = t.type({
-  v: t.literal(1),
+  v: t.literal(2),
   feeds: t.record(t.string, FeedEntryCodec),
   // An article by its id: read (1) or unread (0), and when
   read: t.record(
     t.string,
     t.tuple([t.union([t.literal(0), t.literal(1)]), t.number]),
   ),
+  // None in a box from before format 2, until a device of format 2 syncs
+  profile: t.union([ProfileEntryCodec, t.null]),
 })
 export type Snapshot = t.TypeOf<typeof SnapshotCodec>
 
-export const EMPTY_SNAPSHOT: Snapshot = { v: 1, feeds: {}, read: {} }
+export const EMPTY_SNAPSHOT: Snapshot = {
+  v: 2,
+  feeds: {},
+  read: {},
+  profile: null,
+}
 
 // The format of the snapshot, its `v`. Devices on different releases share
 // one box, so a box says its format: a device reads an older one through
 // `SNAPSHOT_STEPS`, and stops syncing on a newer one rather than write its
 // older format over it. Bump it with each step, and `v` of `SnapshotCodec`
 // with it; never edit a step that has shipped (`doc/storage-migration.md`)
-export const SNAPSHOT_VERSION = 1
+export const SNAPSHOT_VERSION = 2
 
 // One step of the format of the snapshot, from `to - 1` to `to`, on the
 // parsed JSON
@@ -62,8 +78,11 @@ export interface SnapshotStep {
   migrate: (snapshot: Record<string, unknown>) => Record<string, unknown>
 }
 
-// Every step, in order; the last goes to `SNAPSHOT_VERSION`. None yet
-export const SNAPSHOT_STEPS: SnapshotStep[] = []
+// Every step, in order; the last goes to `SNAPSHOT_VERSION`
+export const SNAPSHOT_STEPS: SnapshotStep[] = [
+  // Format 2: the name and picture of the reader sync too
+  { to: 2, migrate: (snapshot) => ({ ...snapshot, profile: null }) },
+]
 
 export type SnapshotRead =
   | { _tag: 'Read'; snapshot: Snapshot }
@@ -123,6 +142,7 @@ export const snapshotOf = (
   feeds: Feed[],
   removals: FeedRemoval[],
   marks: ReadMark[],
+  profile: ProfileEntry | null = null,
 ): Snapshot => {
   const entries: Record<string, FeedEntry> = {}
   for (const removal of removals) {
@@ -145,7 +165,22 @@ export const snapshotOf = (
   for (const mark of marks) {
     read[mark.id] = [mark.read ? 1 : 0, mark.at]
   }
-  return { v: 1, feeds: entries, read }
+  return { v: 2, feeds: entries, read, profile }
+}
+
+// The profile chosen last; on a tie (two random ones, never chosen) the
+// same one whichever device merges, so every device ends with one name
+const laterProfile = (
+  a: ProfileEntry | null,
+  b: ProfileEntry | null,
+): ProfileEntry | null => {
+  if (a === null || b === null) {
+    return a ?? b
+  }
+  if (a.at !== b.at) {
+    return a.at > b.at ? a : b
+  }
+  return `${a.name}\n${a.seed}` >= `${b.name}\n${b.seed}` ? a : b
 }
 
 const later = (a: number | null, b: number | null): number | null =>
@@ -193,7 +228,7 @@ export const mergeSnapshots = (
       read[id] = newer
     }
   }
-  return { v: 1, feeds, read }
+  return { v: 2, feeds, read, profile: laterProfile(a.profile, b.profile) }
 }
 
 // The same snapshot, whatever the order of its keys: whether a merge
@@ -205,7 +240,11 @@ const sortedObject = <A>(record: Record<string, A>): [string, A][] =>
   Object.entries(record).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
 
 const canonical = (snapshot: Snapshot): string =>
-  JSON.stringify([sortedObject(snapshot.feeds), sortedObject(snapshot.read)])
+  JSON.stringify([
+    sortedObject(snapshot.feeds),
+    sortedObject(snapshot.read),
+    snapshot.profile,
+  ])
 
 // What a merged snapshot means for this device
 export interface SnapshotChanges {

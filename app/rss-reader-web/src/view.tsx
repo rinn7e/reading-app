@@ -937,9 +937,9 @@ const aboutView = (model: Model) => (
       'App version',
       `${versionText(APP_VERSION, APP_COMMIT)}, built ${new Date(BUILD_DATE).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`,
     )}
-    {aboutRowView('Data format', formatText(CURRENT_SCHEMA_VERSION))}
-    {aboutRowView('Sync format', formatText(SNAPSHOT_VERSION))}
+    {aboutRowView('App data format', formatText(CURRENT_SCHEMA_VERSION))}
     {aboutRowView('Worker version', workerVersionText(model.workerVersion))}
+    {aboutRowView('Worker data format', formatText(SNAPSHOT_VERSION))}
   </div>
 )
 
