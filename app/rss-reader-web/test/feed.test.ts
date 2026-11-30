@@ -2,12 +2,14 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   type FetchDeps,
+  LOCAL_FEED,
   PROXY_HEADER,
   PROXY_UNREACHABLE,
+  defaultDeps,
   fetchText,
   loadFeed,
   normalizeAddress,
@@ -206,10 +208,22 @@ const fakeFetch =
       : new Response(body, { status: 200, headers })
   }
 
-const deps = (fetchFn: typeof fetch): FetchDeps => ({
+const deps = (fetchFn: typeof fetch, allowLocal = false): FetchDeps => ({
   fetch: fetchFn,
   proxyUrl: PROXY,
+  allowLocal,
 })
+
+// A fetch that records every address asked
+const recording = (answers: Record<string, string>) => {
+  const asked: string[] = []
+  const inner = fakeFetch(answers)
+  const fetchFn: typeof fetch = (input, init) => {
+    asked.push(String(input))
+    return inner(input, init)
+  }
+  return { asked, fetchFn }
+}
 
 describe('fetching a feed', () => {
   it('goes through the proxy only when the browser blocks the feed', async () => {
@@ -258,6 +272,80 @@ describe('fetching a feed', () => {
     )
     expect(loaded.url).toBe('https://blog.example/feed.xml')
     expect(loaded.feed.title).toBe('Atom blog')
+  })
+
+  it('refuses a feed of the device or its network on a published page', async () => {
+    for (const feed of [
+      'http://localhost:5310/feed.xml',
+      'http://192.168.1.20/feed.xml',
+      'http://[::1]/feed.xml',
+      'http://nas.local/feed.xml',
+    ]) {
+      const { asked, fetchFn } = recording({ [feed]: RSS })
+      await expect(loadFeed(feed, deps(fetchFn))).rejects.toThrow(LOCAL_FEED)
+      expect(asked, feed).toEqual([])
+    }
+  })
+
+  it('reads a feed address against the page, as fetch does', async () => {
+    vi.stubGlobal('location', {
+      protocol: 'https:',
+      hostname: 'reader.example',
+      href: 'https://reader.example/rss/',
+    })
+    const { asked, fetchFn } = recording({})
+    await expect(
+      fetchText('//192.168.1.1/feed.xml', deps(fetchFn)),
+    ).rejects.toThrow(LOCAL_FEED)
+    expect(asked).toEqual([])
+  })
+
+  it('never follows a site to a feed of the device or its network', async () => {
+    const page = `<link rel="alternate" type="application/rss+xml" href="http://10.0.0.3/feed.xml">`
+    const { asked, fetchFn } = recording({
+      'https://blog.example/': page,
+      'http://10.0.0.3/feed.xml': RSS,
+    })
+    await expect(
+      loadFeed('https://blog.example/', deps(fetchFn)),
+    ).rejects.toThrow(LOCAL_FEED)
+    expect(asked).toEqual(['https://blog.example/'])
+  })
+
+  it('follows the first feed of a site that the page may reach', async () => {
+    const page = `<link rel="alternate" type="application/rss+xml" href="http://10.0.0.3/feed.xml"><link rel="alternate" type="application/rss+xml" href="/feed.xml">`
+    const { asked, fetchFn } = recording({
+      'https://blog.example/': page,
+      'https://blog.example/feed.xml': RSS,
+    })
+    const loaded = await loadFeed('https://blog.example/', deps(fetchFn))
+    expect(loaded.url).toBe('https://blog.example/feed.xml')
+    expect(asked).toEqual([
+      'https://blog.example/',
+      'https://blog.example/feed.xml',
+    ])
+  })
+
+  it('refuses local feeds by default only on a published page', () => {
+    vi.stubGlobal('location', {
+      protocol: 'https:',
+      hostname: 'reader.example',
+    })
+    expect(defaultDeps().allowLocal).toBe(false)
+    vi.stubGlobal('location', { protocol: 'http:', hostname: 'localhost' })
+    expect(defaultDeps().allowLocal).toBe(true)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('follows a local feed on a page served locally', async () => {
+    const feed = 'http://localhost:5310/feed.xml'
+    const { asked, fetchFn } = recording({ [feed]: RSS })
+    const loaded = await loadFeed(feed, deps(fetchFn, true))
+    expect(loaded.feed.title).toBe('Example & Co')
+    expect(asked).toEqual([feed])
   })
 
   it('reads a typed address as https, and refuses other schemes', () => {
