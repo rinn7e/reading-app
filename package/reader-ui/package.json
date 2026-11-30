@@ -9,6 +9,7 @@
     "./style": "./src/style.ts",
     "./store": "./src/store.ts",
     "./reader.css": "./src/reader.css",
+    "./html/address": "./src/html/address.ts",
     "./html/sanitize": "./src/html/sanitize.ts",
     "./html/sentences": "./src/html/sentences.ts",
     "./html/text": "./src/html/text.ts",

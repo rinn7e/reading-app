@@ -2,36 +2,13 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { isPrivateHost } from 'reader-ui/html/address'
 
 // What the feed proxy agrees to fetch and to pass back. A public "fetch any
 // address" service gets abused, so it fetches only public http or https
 // addresses and passes back only feeds, or pages that point to a feed (for
-// adding a site by its address)
-
-const PRIVATE_IPV4 = [
-  /^0\./,
-  /^10\./,
-  /^127\./,
-  /^169\.254\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^192\.168\./,
-  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./,
-]
-
-const isPrivateHost = (hostname: string): boolean => {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
-  return (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    PRIVATE_IPV4.some((range) => range.test(host)) ||
-    host === '::1' ||
-    host === '::' ||
-    /^f[cd][0-9a-f]{2}:/.test(host) ||
-    /^fe80:/.test(host)
-  )
-}
+// adding a site by its address). Which hosts are private is decided by the
+// rules the page uses too (`isPrivateHost` of the shared reader)
 
 // The address to fetch, or why not: http or https on its usual port, to a
 // public host
