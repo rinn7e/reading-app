@@ -17,7 +17,7 @@
         "script-src": "'self'",
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' blob: data:",
-        "connect-src": "ipc: http://ipc.localhost",
+        "connect-src": "ipc: http://ipc.localhost 'self' https://reader-api.rinn7e.com",
         "form-action": "'none'",
         "base-uri": "'self'"
       }

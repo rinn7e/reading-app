@@ -4,6 +4,8 @@
  */
 import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
 import { type Reading, type ReadingMsg } from 'reader-ui/reading/reading'
+import { type Pulled, type Pushed } from 'reader-ui/sync/remote'
+import { type SyncModel, type SyncMsg } from 'reader-ui/sync/sync'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
 
 import {
@@ -14,6 +16,7 @@ import {
 import { type Panel } from './app'
 import { type Epub } from './epub/epub'
 import { type Book } from './library'
+import { type Snapshot } from './sync/snapshot'
 import { type AppUrl, type HistoryPlace } from './url'
 
 // Where the reader goes in a chapter once it shows: back to where it was
@@ -63,7 +66,7 @@ export type Opening =
   | { _tag: 'Opening'; id: string; at: Place | null }
   | { _tag: 'Open'; book: OpenBook }
 
-export type SettingsTab = 'library' | 'customize' | 'about'
+export type SettingsTab = 'library' | 'sync' | 'customize' | 'about'
 
 export type Dialog =
   { _tag: 'Settings'; tab: SettingsTab } | { _tag: 'RemoveBook'; id: string }
@@ -101,6 +104,10 @@ export interface Model {
   // Where the window is in its history, so back and forward show whether
   // there is an entry that way
   history: HistoryPlace
+  // The sync key and how the last sync went (`reader-ui/sync/sync`)
+  sync: SyncModel
+  // Counts the changes to sync, so only the last of a burst starts one
+  syncSeq: number
 }
 
 export type Msg =
@@ -174,3 +181,12 @@ export type Msg =
   // bar, Command [ and ] or the side buttons of a mouse asking for them
   | { _tag: 'UrlChanged'; appUrl: AppUrl; index: number | null }
   | { _tag: 'MoveInHistory'; by: -1 | 1 }
+  // Sync: the sync key, a sync due after a burst of changes, asked for, or
+  // due now and then and when the window comes back, then its pull and push
+  | { _tag: 'Sync'; msg: SyncMsg }
+  | { _tag: 'SyncDue'; seq: number }
+  | { _tag: 'SyncNow' }
+  | { _tag: 'SyncTick'; at: number }
+  | { _tag: 'SyncPulled'; pulled: Pulled<Snapshot>; at: number }
+  | { _tag: 'SyncPushed'; pushed: Pushed; at: number }
+  | { _tag: 'SyncRunFailed'; error: string }

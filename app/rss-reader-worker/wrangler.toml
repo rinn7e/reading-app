@@ -12,8 +12,11 @@ workers_dev = false
 routes = [{ pattern = "reader-api.rinn7e.com", custom_domain = true }]
 
 [vars]
-# The sites of the reader allowed to use the proxy, comma separated
-ALLOWED_ORIGINS = "https://reader.rinn7e.com,http://localhost:5310"
+# The sites of the reader allowed to use the proxy and sync, comma
+# separated: the RSS reader, its dev server, and the window of the ebook
+# reader (`tauri://localhost` on macOS and Linux, `http://tauri.localhost`
+# on Windows and Android)
+ALLOWED_ORIGINS = "https://reader.rinn7e.com,http://localhost:5310,tauri://localhost,http://tauri.localhost"
 
 # The sync boxes, created with `pnpm exec wrangler d1 create rss-reader-sync`,
 # their table with `schema.sql`. Without it sync answers 503

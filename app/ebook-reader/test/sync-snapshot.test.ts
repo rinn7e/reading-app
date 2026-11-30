@@ -1,0 +1,190 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { readSnapshotOf } from 'reader-ui/sync/snapshot'
+import { describe, expect, it } from 'vitest'
+
+import { type Book, START } from '../src/renderer/library'
+import {
+  EMPTY_SNAPSHOT,
+  SNAPSHOT_FORMAT,
+  booksOf,
+  isSyncedId,
+  mergeSnapshots,
+  sameSnapshot,
+  snapshotOf,
+} from '../src/renderer/sync/snapshot'
+
+const DRIVE = 'drive:1AbC-dEf_2'
+
+const bookWith = (change: Partial<Book> = {}): Book => ({
+  id: DRIVE,
+  title: 'A Sample Book',
+  author: 'Ann Author',
+  addedAt: 100,
+  position: START,
+  read: [],
+  marks: {},
+  chapters: [0, 1, 2, 3],
+  ...change,
+})
+
+describe('the snapshot of the ebook reader', () => {
+  it('carries only the books named the same on every device', () => {
+    expect(isSyncedId(DRIVE)).toBe(true)
+    expect(isSyncedId('3fbfc531324635dbec7d027a4fd8553e')).toBe(false)
+    const snapshot = snapshotOf([
+      bookWith(),
+      bookWith({ id: '3fbfc531324635dbec7d027a4fd8553e' }),
+    ])
+    expect(Object.keys(snapshot.books)).toEqual([DRIVE])
+  })
+
+  it('keeps each chapter read, and each marked not read since', () => {
+    const snapshot = snapshotOf([
+      bookWith({ read: [0, 2], marks: { 2: 50, 3: 60 } }),
+    ])
+    expect(snapshot.books[DRIVE]?.read).toEqual({
+      0: [1, 0],
+      2: [1, 50],
+      3: [0, 60],
+    })
+  })
+
+  it('reads back what it wrote, and refuses a newer format', () => {
+    const snapshot = snapshotOf([bookWith({ read: [1] })])
+    expect(readSnapshotOf(SNAPSHOT_FORMAT, JSON.stringify(snapshot))).toEqual({
+      _tag: 'Read',
+      snapshot,
+    })
+    expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":2,"books":{}}')).toEqual({
+      _tag: 'Newer',
+      version: 2,
+    })
+    expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":1}')._tag).toBe('Broken')
+  })
+})
+
+describe('the merge of two devices', () => {
+  const here = snapshotOf([
+    bookWith({
+      position: { chapter: 2, progress: 0.5, at: 300 },
+      read: [0, 1],
+      marks: { 0: 100, 1: 400 },
+    }),
+  ])
+  const there = snapshotOf([
+    bookWith({
+      position: { chapter: 1, progress: 0.9, at: 200 },
+      read: [0, 3],
+      marks: { 0: 150, 1: 500, 3: 250 },
+      addedAt: 50,
+    }),
+  ])
+
+  it('takes the later place and, chapter by chapter, the later mark', () => {
+    const merged = mergeSnapshots(here, there)
+    expect(merged.books[DRIVE]?.position).toEqual({
+      chapter: 2,
+      progress: 0.5,
+      at: 300,
+    })
+    // Chapter 1 was marked not read there after it was read here
+    expect(merged.books[DRIVE]?.read).toEqual({
+      0: [1, 150],
+      1: [0, 500],
+      3: [1, 250],
+    })
+    expect(merged.books[DRIVE]?.addedAt).toBe(50)
+  })
+
+  it('ends the same whichever device merges', () => {
+    expect(
+      sameSnapshot(mergeSnapshots(here, there), mergeSnapshots(there, here)),
+    ).toBe(true)
+    // Two places made at the same time settle the same way everywhere
+    const a = snapshotOf([
+      bookWith({ position: { chapter: 1, progress: 0.2, at: 9 } }),
+    ])
+    const b = snapshotOf([
+      bookWith({ position: { chapter: 1, progress: 0.7, at: 9 } }),
+    ])
+    expect(mergeSnapshots(a, b)).toEqual(mergeSnapshots(b, a))
+    // What was read from the file too, even when a device has not counted
+    // its chapters yet
+    const uncounted = snapshotOf([bookWith({ chapters: null })])
+    expect(mergeSnapshots(uncounted, here)).toEqual(
+      mergeSnapshots(here, uncounted),
+    )
+    expect(mergeSnapshots(uncounted, here).books[DRIVE]?.chapters).toEqual([
+      0, 1, 2, 3,
+    ])
+  })
+
+  it('tells two snapshots apart by what they hold, not the order of it', () => {
+    const merged = mergeSnapshots(here, there)
+    const entry = merged.books[DRIVE]
+    if (entry === undefined) {
+      throw new Error('no book')
+    }
+    const { title, ...rest } = entry
+    expect(
+      sameSnapshot(merged, { v: 1, books: { [DRIVE]: { ...rest, title } } }),
+    ).toBe(true)
+    expect(
+      sameSnapshot(merged, {
+        v: 1,
+        books: { [DRIVE]: { ...entry, title: 'Another' } },
+      }),
+    ).toBe(false)
+  })
+
+  it('changes nothing merged again with itself', () => {
+    const merged = mergeSnapshots(here, there)
+    expect(sameSnapshot(mergeSnapshots(merged, there), merged)).toBe(true)
+    expect(sameSnapshot(mergeSnapshots(EMPTY_SNAPSHOT, merged), merged)).toBe(
+      true,
+    )
+  })
+})
+
+describe('the books of this device after a sync', () => {
+  it('take the place and chapters read of the merge', () => {
+    const local = [
+      bookWith({ addedAt: 7, chapters: null }),
+      bookWith({ id: 'local', position: { chapter: 4, progress: 0, at: 1 } }),
+    ]
+    const merged = snapshotOf([
+      bookWith({
+        position: { chapter: 3, progress: 0.25, at: 900 },
+        read: [0, 2],
+        marks: { 2: 800, 1: 700 },
+      }),
+    ])
+    const books = booksOf(merged, local)
+    expect(books.find((book) => book.id === DRIVE)).toEqual({
+      ...bookWith(),
+      // Kept from this device: when it came here, and its count
+      addedAt: 7,
+      chapters: [0, 1, 2, 3],
+      position: { chapter: 3, progress: 0.25, at: 900 },
+      read: [0, 2],
+      marks: { 1: 700, 2: 800 },
+    })
+    // A book of a library folder stays as it is
+    expect(books.find((book) => book.id === 'local')).toBe(local[1])
+  })
+
+  it('bring a book first read on another device', () => {
+    const books = booksOf(snapshotOf([bookWith({ read: [1] })]), [])
+    expect(books).toEqual([bookWith({ read: [1] })])
+  })
+
+  it('start again a synced book the key does not have, joined with Replace', () => {
+    const books = booksOf(EMPTY_SNAPSHOT, [
+      bookWith({ position: { chapter: 2, progress: 0.5, at: 5 }, read: [1] }),
+    ])
+    expect(books).toEqual([bookWith()])
+  })
+})
