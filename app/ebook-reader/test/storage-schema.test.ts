@@ -20,6 +20,7 @@ import {
   MIGRATION_STEPS,
 } from '../src/renderer/storage/schema'
 import format1 from './fixture/storage-format-1.json'
+import format2 from './fixture/storage-format-2.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -55,7 +56,27 @@ describe('the steps of the stored format', () => {
     })
     prepareStorage(storage, EBOOK_SCHEMA)
     expect(JSON.parse(storage.getItem(LIBRARY_KEY) ?? '')).toEqual({
-      books: [42, { id: 'a', read: [], chapters: null }],
+      books: [42, { id: 'a', read: [], marks: {}, chapters: null }],
+    })
+  })
+
+  it('stamp each place and leave the chapters read with no time', () => {
+    const storage = storageWith({
+      [schemaKey(EBOOK_SCHEMA)]: '2',
+      [LIBRARY_KEY]:
+        '{"books":["x",{"id":"a","position":{"chapter":1,"progress":0.5},"read":[0]}]}',
+    })
+    prepareStorage(storage, EBOOK_SCHEMA)
+    expect(JSON.parse(storage.getItem(LIBRARY_KEY) ?? '')).toEqual({
+      books: [
+        'x',
+        {
+          id: 'a',
+          position: { chapter: 1, progress: 0.5, at: 0 },
+          read: [0],
+          marks: {},
+        },
+      ],
     })
   })
 
@@ -81,7 +102,7 @@ describe('the stored data of format 1', () => {
       from: 1,
       to: CURRENT_SCHEMA_VERSION,
     })
-    // Format 2 changed the library only
+    // Formats 2 and 3 changed the library only
     for (const [key, value] of Object.entries(stored)) {
       if (key !== schemaKey(EBOOK_SCHEMA) && key !== LIBRARY_KEY) {
         expect(storage.getItem(key)).toBe(value)
@@ -109,8 +130,9 @@ describe('the stored data of format 1', () => {
         title: 'A Sample Book',
         author: 'Ann Author',
         addedAt: 1764460800000,
-        position: { chapter: 3, progress: 0.42 },
+        position: { chapter: 3, progress: 0.42, at: 0 },
         read: [],
+        marks: {},
         chapters: null,
       },
       {
@@ -118,8 +140,51 @@ describe('the stored data of format 1', () => {
         title: 'Short Stories',
         author: null,
         addedAt: 1764547200000,
-        position: { chapter: 0, progress: 0 },
+        position: { chapter: 0, progress: 0, at: 0 },
         read: [],
+        marks: {},
+        chapters: null,
+      },
+    ])
+  })
+})
+
+// What a release of format 2 stored: the chapters read and counted, which
+// format 3 keeps, with places and marks made at no known time
+describe('the stored data of format 2', () => {
+  const stored = format2 as Record<string, string>
+
+  it('is brought to the current format with its places and chapters read', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage, EBOOK_SCHEMA)).toEqual({
+      _tag: 'Migrated',
+      from: 2,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== schemaKey(EBOOK_SCHEMA) && key !== LIBRARY_KEY) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+    expect(decodeLibrary(storage.getItem(LIBRARY_KEY))).toEqual([
+      {
+        id: '3f2a9c1d0b7e4a65f0e1d2c3b4a59687',
+        title: 'A Sample Book',
+        author: 'Ann Author',
+        addedAt: 1764460800000,
+        position: { chapter: 3, progress: 0.42, at: 0 },
+        read: [0, 1, 2],
+        marks: {},
+        chapters: [0, 1, 2, 3, 4],
+      },
+      {
+        id: '9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e',
+        title: 'Short Stories',
+        author: null,
+        addedAt: 1764547200000,
+        position: { chapter: 0, progress: 0, at: 0 },
+        read: [],
+        marks: {},
         chapters: null,
       },
     ])

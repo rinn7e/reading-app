@@ -49,9 +49,44 @@ const chaptersRead = (stored: StoredData): StoredData => {
   }
 }
 
+// Format 3: each place and each mark of a chapter says when it was made,
+// so the later one wins when devices sync. What was kept before was made
+// at no known time (0), and loses to any place or mark made since
+const stampedPlaces = (stored: StoredData): StoredData => {
+  const library = stored[LIBRARY_KEY]
+  if (
+    typeof library !== 'object' ||
+    library === null ||
+    !('books' in library) ||
+    !Array.isArray(library.books)
+  ) {
+    return stored
+  }
+  return {
+    ...stored,
+    [LIBRARY_KEY]: {
+      ...library,
+      books: library.books.map((book: unknown) =>
+        typeof book === 'object' && book !== null
+          ? {
+              ...book,
+              ...('position' in book &&
+              typeof book.position === 'object' &&
+              book.position !== null
+                ? { position: { ...book.position, at: 0 } }
+                : {}),
+              marks: {},
+            }
+          : book,
+      ),
+    },
+  }
+}
+
 // Every step, in order; the last goes to the current version
 export const MIGRATION_STEPS: MigrationStep[] = [
   { to: 2, migrate: chaptersRead },
+  { to: 3, migrate: stampedPlaces },
 ]
 
 export const EBOOK_SCHEMA: Schema = {

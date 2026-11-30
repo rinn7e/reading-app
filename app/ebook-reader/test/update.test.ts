@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { Cmd } from 'tea-cup-fp'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { type Epub } from '../src/renderer/epub/epub'
 import { START } from '../src/renderer/library'
@@ -44,7 +44,12 @@ const book = (id: string) => ({
   addedAt: 0,
   position: START,
   read: [],
+  marks: {},
   chapters: [0, 1, 2, 3, 4],
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('the library', () => {
@@ -250,7 +255,10 @@ describe('the URL', () => {
     // The jump of the move scrolls the chapter itself
     const [placed, during] = stepUrl(linked, { _tag: 'Placed', progress: 0.4 })
     expect(during).toBeNull()
-    expect(placed.books[0]?.position).toEqual({ chapter: 2, progress: 0.4 })
+    expect(placed.books[0]?.position).toMatchObject({
+      chapter: 2,
+      progress: 0.4,
+    })
     expect(
       stepUrl(placed, { _tag: 'PositionDue', seq: placed.positionSeq })[1],
     ).toEqual({ _tag: 'ReplaceUrl', place: '?book=a&chapter=2#note' })
@@ -336,7 +344,7 @@ describe('the URL', () => {
     const open = step(opening, { _tag: 'BookOpened', id: 'b', epub: epub(5) })
     expect(placeOf(open)).toBe('?book=b&chapter=2&at=0.75')
     // It is kept as the place reached in it
-    expect(open.books.find((each) => each.id === 'b')?.position).toEqual({
+    expect(open.books.find((each) => each.id === 'b')?.position).toMatchObject({
       chapter: 2,
       progress: 0.75,
     })
@@ -665,6 +673,44 @@ describe('the chapters read', () => {
     expect(update({ _tag: 'NextChapter' }, last)).toEqual([last, Cmd.none()])
   })
 
+  it('keeps when each place and mark was made, for sync', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const book = opened()
+    // Opening a book where it was left is no move: its place keeps its time
+    expect(book.books[0]?.position).toEqual({
+      chapter: 0,
+      progress: 0,
+      at: 0,
+    })
+    vi.setSystemTime(2000)
+    const scrolled = step(book, { _tag: 'Scrolled', progress: 0.99 })
+    expect(scrolled.books[0]?.position).toEqual({
+      chapter: 0,
+      progress: 0.99,
+      at: 2000,
+    })
+    expect(scrolled.books[0]?.marks).toEqual({ 0: 2000 })
+    vi.setSystemTime(3000)
+    const moved = step(scrolled, {
+      _tag: 'ShowChapter',
+      chapter: 2,
+      target: { _tag: 'Top' },
+    })
+    expect(moved.books[0]?.position).toEqual({
+      chapter: 2,
+      progress: 0,
+      at: 3000,
+    })
+    // The scroll of the move itself keeps the time of the move
+    vi.setSystemTime(4000)
+    const placed = step(moved, { _tag: 'Placed', progress: 0.01 })
+    expect(placed.books[0]?.position).toEqual({
+      chapter: 2,
+      progress: 0.01,
+      at: 3000,
+    })
+  })
+
   it('marks a chapter and the whole book by hand', () => {
     const book = opened()
     const marked = step(book, { _tag: 'MarkChapter', chapter: 3, read: true })
@@ -717,8 +763,9 @@ describe('the chapters read', () => {
     const kept = {
       ...book('a'),
       addedAt: 5,
-      position: { chapter: 2, progress: 0.3 },
+      position: { chapter: 2, progress: 0.3, at: 4 },
       read: [0, 1],
+      marks: { 0: 3, 1: 4 },
       chapters: null,
     }
     const read = step(modelWith([kept]), {

@@ -13,9 +13,15 @@ import { type Epub, type TocEntry, chapterOf } from './epub/epub'
 // kept on this device (`library:v1`). The files themselves are kept by the
 // app (`src-tauri`), by the id of each book
 
-// Where a book was left: the chapter (in reading order) and how far down
-// it, from 0 at its top to 1 at its end
-export const PositionCodec = t.type({ chapter: t.number, progress: t.number })
+// Where a book was left: the chapter (in reading order), how far down it,
+// from 0 at its top to 1 at its end, and when the reader moved there (0
+// for a place kept before app data format 3), so the later place wins in
+// sync
+export const PositionCodec = t.type({
+  chapter: t.number,
+  progress: t.number,
+  at: t.number,
+})
 export type Position = t.TypeOf<typeof PositionCodec>
 
 export const BookCodec = t.type({
@@ -27,6 +33,10 @@ export const BookCodec = t.type({
   // The chapters read, by their index in the spine, in order (since app
   // data format 2)
   read: t.array(t.number),
+  // When each chapter was last marked, read or not read, by its index in
+  // the spine (since app data format 3), so the later mark wins in sync; a
+  // chapter read before has none
+  marks: t.record(t.string, t.number),
   // The chapters the count of the ones not read is over: the ones its
   // table of contents names, which show a dot (every chapter of a book
   // with none), so a book read through its contents shows as finished
@@ -37,7 +47,7 @@ export const BookCodec = t.type({
 })
 export type Book = t.TypeOf<typeof BookCodec>
 
-export const START: Position = { chapter: 0, progress: 0 }
+export const START: Position = { chapter: 0, progress: 0, at: 0 }
 
 const LIBRARY_KEY = 'library:v1'
 const StoredLibraryCodec = t.type({ books: t.array(BookCodec) })
@@ -77,11 +87,12 @@ export const READ_AT = 0.98
 export const isChapterRead = (book: Book, chapter: number): boolean =>
   book.read.includes(chapter)
 
-// The book with one chapter marked read or not read
+// The book with one chapter marked read or not read at `at`
 export const withChapterRead = (
   book: Book,
   chapter: number,
   read: boolean,
+  at: number,
 ): Book => {
   if (isChapterRead(book, chapter) === read) {
     return book
@@ -91,19 +102,36 @@ export const withChapterRead = (
     read: read
       ? [...book.read, chapter].sort((a, b) => a - b)
       : book.read.filter((each) => each !== chapter),
+    marks: { ...book.marks, [chapter]: at },
   }
 }
 
 // The book with every one of its chapters read, the ones the contents
-// skip too, or none
+// skip too, or none, at `at`
 export const withBookRead = (
   book: Book,
   chapters: number,
   read: boolean,
-): Book => ({
-  ...book,
-  read: read ? Array.from({ length: chapters }, (_, index) => index) : [],
-})
+  at: number,
+): Book =>
+  Array.from({ length: chapters }, (_, index) => index).reduce(
+    (each, chapter) => withChapterRead(each, chapter, read, at),
+    // A chapter past the end (a file changed since) is not read either
+    read ? book : { ...book, read: book.read.filter((c) => c < chapters) },
+  )
+
+// The book at a new place at `at`. The same place keeps when it was
+// reached: opening a book where it was left is not a move, so it never
+// wins over a later place of another device
+export const withPlace = (
+  book: Book,
+  place: { chapter: number; progress: number },
+  at: number,
+): Book =>
+  book.position.chapter === place.chapter &&
+  book.position.progress === place.progress
+    ? book
+    : { ...book, position: { ...place, at } }
 
 // The chapters the table of contents names, by their index in the spine,
 // in order; every chapter of a book whose contents name none

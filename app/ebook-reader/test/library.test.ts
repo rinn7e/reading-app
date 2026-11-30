@@ -16,6 +16,7 @@ import {
   unreadCount,
   withBookRead,
   withChapterRead,
+  withPlace,
 } from '../src/renderer/library'
 
 const bookWith = (
@@ -28,6 +29,7 @@ const bookWith = (
   addedAt: 0,
   position: START,
   read,
+  marks: {},
   chapters,
 })
 
@@ -55,19 +57,38 @@ const entry = (
 describe('the chapters read', () => {
   it('marks a chapter read or not read, in order and once', () => {
     const read = withChapterRead(
-      withChapterRead(bookWith([]), 2, true),
+      withChapterRead(bookWith([]), 2, true, 10),
       0,
       true,
+      20,
     )
     expect(read.read).toEqual([0, 2])
-    expect(withChapterRead(read, 2, true)).toBe(read)
-    expect(withChapterRead(read, 2, false).read).toEqual([0])
+    expect(withChapterRead(read, 2, true, 30)).toBe(read)
+    expect(withChapterRead(read, 2, false, 30).read).toEqual([0])
+  })
+
+  it('keeps when each chapter was last marked, read or not read', () => {
+    const read = withChapterRead(bookWith([]), 2, true, 10)
+    expect(read.marks).toEqual({ 2: 10 })
+    // The same mark again changes nothing, its time neither
+    expect(withChapterRead(read, 2, true, 20).marks).toEqual({ 2: 10 })
+    expect(withChapterRead(read, 2, false, 30).marks).toEqual({ 2: 30 })
   })
 
   it('marks every chapter of a book, the ones not counted too', () => {
-    const all = withBookRead(bookWith([1], [1, 2]), 4, true)
+    const all = withBookRead(bookWith([1], [1, 2]), 4, true, 10)
     expect(all.read).toEqual([0, 1, 2, 3])
-    expect(withBookRead(all, 4, false).read).toEqual([])
+    // Chapter 1 was read already: its mark keeps its time
+    expect(all.marks).toEqual({ 0: 10, 2: 10, 3: 10 })
+    const none = withBookRead(all, 4, false, 20)
+    expect(none.read).toEqual([])
+    expect(none.marks).toEqual({ 0: 20, 1: 20, 2: 20, 3: 20 })
+  })
+
+  it('keeps when a place was reached, unless it is the same place', () => {
+    const moved = withPlace(bookWith([]), { chapter: 2, progress: 0.5 }, 10)
+    expect(moved.position).toEqual({ chapter: 2, progress: 0.5, at: 10 })
+    expect(withPlace(moved, { chapter: 2, progress: 0.5 }, 20)).toBe(moved)
   })
 
   it('counts the chapters not read yet, once they are counted', () => {
