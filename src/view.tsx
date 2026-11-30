@@ -111,8 +111,10 @@ const BUTTON =
   'border-theme-line hover:bg-theme-hover flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
 // The header of a panel, also the handle that drags the panel elsewhere
 // (`DragHandle`)
+// One height for every panel header, so their bottom lines meet across the
+// page: whatever else a panel tells goes under its header
 const PANEL_HEADER =
-  'border-theme-line flex min-h-12 cursor-grab items-center gap-2 border-b px-4 py-2 active:cursor-grabbing'
+  'border-theme-line flex h-12 shrink-0 cursor-grab items-center gap-2 border-b px-4 active:cursor-grabbing'
 
 const countView = (count: number) =>
   count > 0 && (
@@ -338,16 +340,9 @@ const articlesPanelView = ({
   return (
     <>
       <header {...handle} className={PANEL_HEADER}>
-        <div className='flex min-w-0 flex-1 flex-col'>
-          <h2 className='truncate text-sm font-semibold'>
-            {selectionTitle(model, selection)}
-          </h2>
-          {feed?.error != null && (
-            <span className='text-theme-danger truncate text-xs'>
-              {feed.error}
-            </span>
-          )}
-        </div>
+        <h2 className='min-w-0 flex-1 truncate text-sm font-semibold'>
+          {selectionTitle(model, selection)}
+        </h2>
         <button
           type='button'
           aria-label='Mark all read'
@@ -375,6 +370,17 @@ const articlesPanelView = ({
           </button>
         )}
       </header>
+      {/* Why the feed could not be read, under the header */}
+      {feed?.error != null && (
+        <p
+          role='status'
+          title={feed.error}
+          className='text-theme-danger bg-theme-panel border-theme-line flex shrink-0 items-center gap-1.5 border-b px-4 py-1.5 text-xs'
+        >
+          <IconAlertCircle size='0.875rem' className='shrink-0' />
+          <span className='truncate'>{feed.error}</span>
+        </p>
+      )}
       <div className={clsx('min-h-0 flex-1', SCROLLBAR)}>
         {articleListView({ model, dispatch, articles })}
       </div>
