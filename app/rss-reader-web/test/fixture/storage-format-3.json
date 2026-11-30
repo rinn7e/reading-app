@@ -1,0 +1,8 @@
+{
+  "rss-reader:layout:v1": "{\"order\":[\"feeds\",\"articles\",\"content\"],\"hidden\":[],\"widths\":{\"feeds\":16,\"articles\":26,\"content\":40},\"locked\":true}",
+  "rss-reader:profile:v1": "{\"name\":\"Curious Otter\",\"seed\":2367780199,\"introduced\":true,\"changedAt\":0}",
+  "rss-reader:reading:v1": "{\"fontSize\":17,\"lineHeight\":1.7,\"width\":\"medium\",\"font\":\"serif\",\"sentenceLines\":true,\"position\":0.5,\"focusPosition\":0.5}",
+  "rss-reader:schema": "3",
+  "rss-reader:sync:v1": "{\"key\":\"undertone-produce-tag-quintuple-ducky-equivocal\"}",
+  "rss-reader:theme:v1": "{\"theme\":\"cream\",\"scheme\":\"dark\",\"fontSize\":16}"
+}

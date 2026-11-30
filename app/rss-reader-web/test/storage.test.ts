@@ -41,6 +41,25 @@ describe('the storage on this device', () => {
       articles: [],
       readMarks: [],
       feedRemovals: [],
+      folders: [],
+      folderRemovals: [],
     })
+  })
+})
+
+describe('the folders on this device', () => {
+  it('keeps folders and their removals, and removes a folder', async () => {
+    const news = { id: 'f-news', name: 'News', at: 1 }
+    const filed: Feed = { ...feed, folder: { id: news.id, at: 2 } }
+    await saveChanges({ feeds: [filed], folders: [news] })
+    expect((await loadAll()).folders).toEqual([news])
+    expect((await loadAll()).feeds).toEqual([filed])
+    await saveChanges({
+      removedFolderIds: [news.id],
+      folderRemovals: [{ id: news.id, at: 3 }],
+    })
+    const stored = await loadAll()
+    expect(stored.folders).toEqual([])
+    expect(stored.folderRemovals).toEqual([{ id: news.id, at: 3 }])
   })
 })

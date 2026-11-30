@@ -14,7 +14,8 @@ import { type Store } from 'reader-ui/store'
 
 // The app data format of the RSS reader: one number for everything it keeps
 // on the device, in localStorage (the layout, the reading settings, the
-// theme, the sync key, the profile) and in IndexedDB (the feeds, whose
+// theme, the sync key, the profile, the folders closed in the Feeds panel)
+// and in IndexedDB (the feeds and their folders, whose
 // database opens at this same version, `src/storage/db.ts`). The runner is
 // shared (`reader-ui/storage/schema`); this module holds the steps of the
 // RSS reader and binds the runner to them. See
@@ -63,6 +64,9 @@ export const MIGRATION_STEPS: MigrationStep[] = [
   // Format 3: the text size of the reader in pixels, not as a multiple of
   // its base of 16 pixels (`1.125` becomes `18`)
   { to: 3, migrate: readingSizeInPixels },
+  // Format 4: the folders of feeds, in two new stores of the database (its
+  // `upgrade` block); localStorage is unchanged
+  { to: 4, migrate: (stored) => stored },
 ]
 
 const schemaOf = (steps: MigrationStep[]): Schema => ({

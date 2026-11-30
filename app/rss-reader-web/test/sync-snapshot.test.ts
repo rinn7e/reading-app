@@ -4,11 +4,12 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { type Feed } from '../src/common/type/feed'
+import { type Feed, type Folder } from '../src/common/type/feed'
 import {
   EMPTY_SNAPSHOT,
   KEEP_MARKS_MS,
   changesOf,
+  isFollowed,
   mergeSnapshots,
   readSnapshot,
   sameSnapshot,
@@ -92,9 +93,9 @@ describe('the format of a synced snapshot', () => {
   const v1 = { v: 1, feeds: {}, read: { x: [1, 5] } }
 
   it('reads a box of a newer format as newer, so it is never overwritten', () => {
-    expect(readSnapshot('{"v":3,"feeds":{}}')).toEqual({
+    expect(readSnapshot('{"v":4,"feeds":{}}')).toEqual({
       _tag: 'Newer',
-      version: 3,
+      version: 4,
     })
   })
 
@@ -174,10 +175,311 @@ describe('the profile in a synced snapshot', () => {
     const read = readSnapshot('{"v":1,"feeds":{},"read":{}}')
     expect(read).toEqual({
       _tag: 'Read',
-      snapshot: { v: 2, feeds: {}, read: {}, profile: null },
+      snapshot: { v: 3, feeds: {}, read: {}, profile: null, folders: {} },
     })
     expect(
       mergeSnapshots(withProfile(work), EMPTY_SNAPSHOT, NOW).profile,
     ).toEqual(work)
+  })
+})
+
+describe('the folders in a synced snapshot', () => {
+  const news: Folder = { id: 'f-news', name: 'News', at: at(10) }
+  const withFolders = (
+    feeds: Feed[],
+    folders: Folder[],
+    removals: { id: string; at: number }[] = [],
+  ) => snapshotOf(feeds, [], [], null, { folders, removals })
+  const placed = (f: Feed, id: string | null, when: number): Feed => ({
+    ...f,
+    folder: { id, at: when },
+  })
+
+  it('come as none from a box of format 2, each feed in none', () => {
+    // A box as a device of format 2 pushed it
+    const v2 = {
+      v: 2,
+      feeds: {
+        a: { title: 'A', siteUrl: null, addedAt: 5, removedAt: null },
+      },
+      read: { x: [1, 6] },
+      profile: { name: 'Work', seed: 9, at: 7 },
+    }
+    const read = readSnapshot(JSON.stringify(v2))
+    expect(read).toEqual({
+      _tag: 'Read',
+      snapshot: {
+        v: 3,
+        feeds: {
+          a: {
+            title: 'A',
+            siteUrl: null,
+            addedAt: 5,
+            removedAt: null,
+            folder: null,
+            folderAt: 0,
+          },
+        },
+        read: { x: [1, 6] },
+        profile: { name: 'Work', seed: 9, at: 7 },
+        folders: {},
+      },
+    })
+    // A feed new here from that box is in no folder
+    const snapshot = read._tag === 'Read' ? read.snapshot : EMPTY_SNAPSHOT
+    expect(changesOf(snapshot, []).added).toEqual([
+      {
+        url: 'a',
+        title: 'A',
+        siteUrl: null,
+        addedAt: 5,
+        lastFetchedAt: null,
+        error: null,
+      },
+    ])
+  })
+
+  it('take the later name of a folder, whichever device merges', () => {
+    const renamed = { ...news, name: 'World news', at: at(20) }
+    const a = withFolders([], [news])
+    const b = withFolders([], [renamed])
+    expect(changesOf(mergeSnapshots(a, b, NOW), []).folders.folders).toEqual([
+      renamed,
+    ])
+    expect(
+      sameSnapshot(mergeSnapshots(a, b, NOW), mergeSnapshots(b, a, NOW)),
+    ).toBe(true)
+  })
+
+  it('keep a removal over an earlier name, and forget old removals', () => {
+    const removed = withFolders([], [], [{ id: news.id, at: at(30) }])
+    const merged = mergeSnapshots(withFolders([], [news]), removed, NOW)
+    expect(changesOf(merged, []).folders).toEqual({
+      folders: [],
+      removals: [{ id: news.id, at: at(30) }],
+    })
+    // Renamed after the removal: there again
+    const back = mergeSnapshots(
+      merged,
+      withFolders([], [{ ...news, at: at(40) }]),
+      NOW,
+    )
+    expect(changesOf(back, []).folders.folders).toEqual([
+      { ...news, at: at(40) },
+    ])
+    const old = withFolders([], [], [{ id: 'old', at: 1 }])
+    expect(mergeSnapshots(old, EMPTY_SNAPSHOT, NOW).folders).toEqual({})
+  })
+
+  it('put each feed in the folder it was placed in last', () => {
+    const phone = withFolders(
+      [placed(feed('a', at(1)), news.id, at(10))],
+      [news],
+    )
+    const laptop = withFolders([placed(feed('a', at(1)), null, at(20))], [news])
+    for (const merged of [
+      mergeSnapshots(phone, laptop, NOW),
+      mergeSnapshots(laptop, phone, NOW),
+    ]) {
+      expect(changesOf(merged, [feed('a', at(1))]).placements).toEqual({
+        a: { id: null, at: at(20) },
+      })
+    }
+    // A feed new here comes in its folder
+    expect(changesOf(phone, []).added[0]?.folder).toEqual({
+      id: news.id,
+      at: at(10),
+    })
+  })
+
+  it('read back as written', () => {
+    const snapshot = withFolders(
+      [placed(feed('a', at(1)), news.id, at(10))],
+      [news],
+      [{ id: 'gone', at: at(5) }],
+    )
+    expect(readSnapshot(JSON.stringify(snapshot))).toEqual({
+      _tag: 'Read',
+      snapshot,
+    })
+  })
+})
+
+describe('the folder of a feed removed and followed again', () => {
+  it('is none after a move made elsewhere before the removal was seen', () => {
+    // Removed on the laptop, moved into News on the phone after that
+    const removed = snapshotOf([], [{ url: 'a', at: at(10) }], [])
+    const moved = snapshotOf(
+      [{ ...feed('a', at(1)), folder: { id: 'f-news', at: at(20) } }],
+      [],
+      [],
+    )
+    const box = mergeSnapshots(removed, moved, NOW)
+    expect(changesOf(box, []).removals).toEqual([{ url: 'a', at: at(10) }])
+    // Followed again on the laptop, in no folder
+    const again = snapshotOf(
+      [feed('a', at(30))],
+      [{ url: 'a', at: at(10) }],
+      [],
+    )
+    for (const merged of [
+      mergeSnapshots(again, box, NOW),
+      mergeSnapshots(box, again, NOW),
+    ]) {
+      expect(changesOf(merged, [feed('a', at(30))]).placements['a']).toEqual({
+        id: null,
+        at: 0,
+      })
+    }
+  })
+
+  it('stays when another device follows the same feed later', () => {
+    const laptop = snapshotOf(
+      [{ ...feed('x', at(1)), folder: { id: 'f-news', at: at(2) } }],
+      [],
+      [],
+    )
+    // Added on the phone after the laptop placed it, never removed
+    const phone = snapshotOf([feed('x', at(5))], [], [])
+    for (const merged of [
+      mergeSnapshots(laptop, phone, NOW),
+      mergeSnapshots(phone, laptop, NOW),
+    ]) {
+      expect(changesOf(merged, [feed('x', at(1))]).placements['x']).toEqual({
+        id: 'f-news',
+        at: at(2),
+      })
+    }
+  })
+
+  it('is none, not the folder it was in before the removal', () => {
+    const news: Folder = { id: 'f-news', name: 'News', at: at(1) }
+    const filed: Feed = {
+      ...feed('a', at(1)),
+      folder: { id: news.id, at: at(2) },
+    }
+    // Synced in News, then removed: the box keeps the old placement
+    const box = mergeSnapshots(
+      snapshotOf([filed], [], [], null, { folders: [news], removals: [] }),
+      snapshotOf([], [{ url: 'a', at: at(3) }], [], null, {
+        folders: [news],
+        removals: [],
+      }),
+      NOW,
+    )
+    // Followed again here, in no folder
+    const again = snapshotOf(
+      [feed('a', at(4))],
+      [{ url: 'a', at: at(3) }],
+      [],
+      null,
+      {
+        folders: [news],
+        removals: [],
+      },
+    )
+    for (const merged of [
+      mergeSnapshots(again, box, NOW),
+      mergeSnapshots(box, again, NOW),
+    ]) {
+      expect(
+        changesOf(merged, [feed('a', at(4))]).placements['a']?.id ?? null,
+      ).toBeNull()
+    }
+  })
+})
+
+describe('the folder of a feed, over every order of changes on two devices', () => {
+  type Change = { device: 0 | 1; kind: 'add' | 'remove' | 'move' }
+  const KINDS = ['add', 'remove', 'move'] as const
+  const sequences = (length: number): Change[][] =>
+    length === 0
+      ? [[]]
+      : sequences(length - 1).flatMap((rest) =>
+          ([0, 1] as const).flatMap((device) =>
+            KINDS.map((kind) => [...rest, { device, kind }]),
+          ),
+        )
+
+  // What a device keeps after its own changes, none synced yet: both follow
+  // the feed from time 0, in no folder. A change a device cannot make (a move
+  // of a feed it does not follow) is left out
+  interface Device {
+    feed: Feed | null
+    removal: number | null
+  }
+  interface Played {
+    devices: [Device, Device]
+    made: { kind: Change['kind']; t: number }[]
+  }
+  const apply = (device: Device, kind: Change['kind'], t: number): Device => {
+    switch (kind) {
+      case 'add':
+        return device.feed !== null ? device : { ...device, feed: feed('a', t) }
+      case 'remove':
+        return device.feed === null ? device : { feed: null, removal: t }
+      case 'move':
+        return device.feed === null
+          ? device
+          : {
+              ...device,
+              feed: { ...device.feed, folder: { id: `f${t}`, at: t } },
+            }
+    }
+  }
+
+  it('is the last move after the last removal, while the feed is followed', () => {
+    for (const changes of [1, 2, 3, 4].flatMap(sequences)) {
+      const start: Device = { feed: feed('a', at(0)), removal: null }
+      // The devices after their changes, and the changes they really made
+      const { devices, made } = changes.reduce<Played>(
+        (state, change, index) => {
+          const t = at(index + 1)
+          const [a, b] = state.devices
+          const before = change.device === 0 ? a : b
+          const after = apply(before, change.kind, t)
+          return after === before
+            ? state
+            : {
+                devices: change.device === 0 ? [after, b] : [a, after],
+                made: [...state.made, { kind: change.kind, t }],
+              }
+        },
+        { devices: [start, start], made: [] },
+      )
+      const [one, two] = devices.map(({ feed: kept, removal }) =>
+        snapshotOf(
+          kept === null ? [] : [kept],
+          removal === null ? [] : [{ url: 'a', at: removal }],
+          [],
+        ),
+      )
+      // The rule, from the changes the devices made
+      const lastOf = (kind: Change['kind']) =>
+        Math.max(0, ...made.filter((c) => c.kind === kind).map((c) => c.t))
+      const removed = made.some((c) => c.kind === 'remove')
+      const followed = !removed || lastOf('add') > lastOf('remove')
+      const move = made
+        .filter(
+          (c) => c.kind === 'move' && (!removed || c.t > lastOf('remove')),
+        )
+        .at(-1)
+      const expected =
+        followed && move !== undefined
+          ? { id: `f${move.t}`, at: move.t }
+          : { id: null, at: 0 }
+      for (const merged of [
+        mergeSnapshots(one ?? EMPTY_SNAPSHOT, two ?? EMPTY_SNAPSHOT, NOW),
+        mergeSnapshots(two ?? EMPTY_SNAPSHOT, one ?? EMPTY_SNAPSHOT, NOW),
+      ]) {
+        const entry = merged.feeds['a']
+        // Inside the keep window, so a removal is never forgotten here
+        expect(entry !== undefined && isFollowed(entry)).toBe(followed)
+        expect(
+          { id: entry?.folder ?? null, at: entry?.folderAt ?? 0 },
+          JSON.stringify(changes),
+        ).toEqual(expected)
+      }
+    }
   })
 })
