@@ -7,6 +7,7 @@ import {
   IconFocusCentered,
   IconLock,
   IconLockOpen,
+  IconX,
 } from '@tabler/icons-react'
 import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
@@ -447,6 +448,7 @@ export const dialogView = ({
   actions,
   onClose,
   wide = false,
+  closeButton = false,
 }: {
   title: string
   description?: React.ReactNode
@@ -455,6 +457,9 @@ export const dialogView = ({
   onClose: () => void
   // Wider, for a dialog that holds a lot (the settings)
   wide?: boolean
+  // An X at its top right corner, for a dialog with no buttons of its own
+  // (the settings)
+  closeButton?: boolean
 }) => (
   <div className='fixed inset-0 z-50 flex items-center justify-center p-6'>
     <button
@@ -477,6 +482,17 @@ export const dialogView = ({
       <h2 id='dialog-title' className='text-center font-semibold'>
         {title}
       </h2>
+      {closeButton && (
+        <button
+          type='button'
+          aria-label='Close'
+          title='Close'
+          onClick={onClose}
+          className='hover:bg-theme-hover text-theme-text-muted absolute top-4 right-4 rounded-md p-1'
+        >
+          <IconX size='1rem' />
+        </button>
+      )}
       {description !== undefined && (
         <p className='text-theme-text-muted text-center text-sm'>
           {description}
