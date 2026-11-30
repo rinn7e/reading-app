@@ -11,12 +11,18 @@ import {
   type SyncMsg,
   createKey,
   decodeSync,
+  keyText,
   readKey,
   syncUpdate,
 } from '../src/sync/sync'
 import { keyOf } from './sync-key'
 
-const off: SyncModel = { _tag: 'Off', joinKey: '', joinError: null }
+const off: SyncModel = {
+  _tag: 'Off',
+  joinKey: '',
+  joinError: null,
+  confirmReplace: false,
+}
 
 const KEY = keyOf('acid-acorn-abacus-agent-alarm-album')
 const step = (model: SyncModel, msg: SyncMsg) => syncUpdate(msg, model)[0]
@@ -87,11 +93,44 @@ describe('the sync key', () => {
       _tag: 'JoinKeyChanged',
       key: '  Acid acorn, ABACUS agent alarm album ',
     })
-    expect(step(typed, { _tag: 'JoinSubmitted' })).toMatchObject({
+    expect(
+      step(typed, { _tag: 'JoinSubmitted', replace: false }),
+    ).toMatchObject({
       _tag: 'KeyOn',
       key: 'acid-acorn-abacus-agent-alarm-album',
       showKey: false,
     })
+  })
+
+  it('asks before a join with Replace, after checking the key', () => {
+    const bad = step(step(off, { _tag: 'JoinKeyChanged', key: 'acid acorn' }), {
+      _tag: 'ReplaceAsked',
+    })
+    expect(bad).toMatchObject({ confirmReplace: false })
+    const typed = step(off, {
+      _tag: 'JoinKeyChanged',
+      key: 'acid acorn abacus agent alarm album',
+    })
+    const asked = step(typed, { _tag: 'ReplaceAsked' })
+    expect(asked).toMatchObject({ confirmReplace: true })
+    expect(step(asked, { _tag: 'ReplaceCancelled' })).toMatchObject({
+      confirmReplace: false,
+    })
+    // Typing again takes the question back
+    expect(step(asked, { _tag: 'JoinKeyChanged', key: 'acid' })).toMatchObject({
+      confirmReplace: false,
+    })
+    const joined = step(asked, { _tag: 'JoinSubmitted', replace: true })
+    expect(joined).toMatchObject({ _tag: 'KeyOn', replacing: true })
+    expect(step(joined, { _tag: 'Replaced' })).toMatchObject({
+      replacing: false,
+    })
+  })
+
+  it('reads a key as words with spaces, the way it is copied', () => {
+    expect(keyText(keyOf('acid-acorn-abacus-agent-alarm-album'))).toBe(
+      'acid acorn abacus agent alarm album',
+    )
   })
 
   it('is a key only when its owner made it', () => {
@@ -107,6 +146,7 @@ describe('the sync key', () => {
       step(off, { _tag: 'JoinKeyChanged', key: 'acid acorn' }),
       {
         _tag: 'JoinSubmitted',
+        replace: false,
       },
     )
     expect(short).toMatchObject({

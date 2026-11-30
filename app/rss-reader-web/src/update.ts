@@ -107,7 +107,12 @@ export const SYNC_FRESH_MS = 60 * 1000
 export const modelWith = (
   layout: LayoutModel,
   reading: Reading = DEFAULT_READING,
-  sync: SyncModel = { _tag: 'Off', joinKey: '', joinError: null },
+  sync: SyncModel = {
+    _tag: 'Off',
+    joinKey: '',
+    joinError: null,
+    confirmReplace: false,
+  },
   theme: ThemeModel = DEFAULT_THEME,
   profile: ProfileModel = DEFAULT_PROFILE,
 ): Model => ({
@@ -497,13 +502,17 @@ const startSync = (model: Model): [Model, Cmd<Msg>] => {
 // The snapshot of this device
 export const localSnapshot = (
   library: Library,
-  profile: ProfileModel,
+  // None: this device sends no profile (a join with Replace takes the
+  // synced one)
+  profile: ProfileModel | null,
 ): Snapshot =>
   snapshotOf(
     library.feeds,
     Object.entries(library.feedRemovals).map(([url, at]) => ({ url, at })),
     Object.values(library.readMarks),
-    { name: profile.name, seed: profile.seed, at: profile.changedAt },
+    profile === null
+      ? null
+      : { name: profile.name, seed: profile.seed, at: profile.changedAt },
   )
 
 // A merged snapshot made true on this device: the feeds followed elsewhere
@@ -513,6 +522,9 @@ export const applySnapshot = (
   model: Model,
   library: Library,
   snapshot: Snapshot,
+  // Clear what is kept on the device before writing (a join with Replace,
+  // whose `library` is then empty)
+  clear = false,
 ): [Model, Cmd<Msg>] => {
   const changes = changesOf(snapshot, library.feeds)
   const removedUrls = new Set(changes.removed.map((removal) => removal.url))
@@ -564,6 +576,7 @@ export const applySnapshot = (
     changes.added.map((feed) => feed.url),
   )
   const anythingToSave =
+    clear ||
     changes.added.length > 0 ||
     changedArticles.length > 0 ||
     newMarks.length > 0 ||
@@ -577,6 +590,7 @@ export const applySnapshot = (
             articles: changedArticles,
             readMarks: newMarks,
             feedRemovals: newRemovals,
+            clear,
           })
         : Cmd.none(),
       ...changes.removed.map((removal) => removeFeedCmd(removal.url)),
@@ -1009,15 +1023,36 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         return [model, Cmd.none()]
       }
       const key = model.sync.key
+      const replacing = model.sync.replacing
       // A sync starts only with the library read (`startSync`)
       return onLibrary(model, (library) => {
         const remote = msg.pulled.snapshot
+        // Joined with Replace: this device starts empty, so the merge is the
+        // synced data alone, its profile included; with nothing synced yet
+        // there is nothing to replace with, and it merges
+        const replace = replacing && remote !== null
+        const base: Model = replace
+          ? {
+              ...withLibrary(model, EMPTY_LIBRARY),
+              selection: { _tag: 'All' },
+              selectedArticle: null,
+            }
+          : model
+        const baseLibrary = replace ? EMPTY_LIBRARY : library
         const merged = mergeSnapshots(
-          localSnapshot(library, model.profile),
+          localSnapshot(baseLibrary, replace ? null : model.profile),
           remote ?? EMPTY_SNAPSHOT,
           msg.at,
         )
-        const [withFeeds, feedsCmd] = applySnapshot(model, library, merged)
+        const [replaced, feedsCmd] = applySnapshot(
+          base,
+          baseLibrary,
+          merged,
+          replace,
+        )
+        const withFeeds = replacing
+          ? syncStep(replaced, { _tag: 'Replaced' })
+          : replaced
         // The name and picture chosen last, on every device
         const [applied, profileCmd] =
           merged.profile === null

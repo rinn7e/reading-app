@@ -19,6 +19,7 @@ import {
   type SyncModel,
   type SyncMsg,
   type SyncStatus,
+  keyText,
 } from './sync'
 
 const BUTTON =
@@ -106,9 +107,7 @@ const keyOnView = ({
       and what you have read there.
     </p>
     <code className='bg-theme-panel rounded-md px-3 py-2 text-center text-sm break-words'>
-      {model.showKey
-        ? model.key.split('-').join(' ')
-        : '•••• •••• •••• •••• •••• ••••'}
+      {model.showKey ? keyText(model.key) : '•••• •••• •••• •••• •••• ••••'}
     </code>
     <div className='flex justify-center gap-2'>
       <button
@@ -188,9 +187,10 @@ const keyOffView = ({
     </button>
     <form
       className='flex flex-col gap-1.5'
+      // Enter merges, the choice that loses nothing
       onSubmit={(event) => {
         event.preventDefault()
-        dispatch({ _tag: 'JoinSubmitted' })
+        dispatch({ _tag: 'JoinSubmitted', replace: false })
       }}
     >
       <label
@@ -213,13 +213,53 @@ const keyOffView = ({
           className='border-theme-line focus:border-theme-text-muted min-w-0 flex-1 rounded-md border bg-transparent px-2 py-1 text-sm outline-none'
         />
         <button type='submit' className={BUTTON}>
-          Join
+          Merge
+        </button>
+        <button
+          type='button'
+          onClick={() => dispatch({ _tag: 'ReplaceAsked' })}
+          className={BUTTON}
+        >
+          Replace
         </button>
       </div>
+      <p className='text-theme-text-muted text-center text-xs'>
+        Merge combines the feeds of this device with the synced ones, on all
+        your devices. Replace drops the ones of this device and takes only the
+        synced ones.
+      </p>
       {model.joinError !== null && (
         <p className='text-theme-danger text-center text-xs'>
           {model.joinError}
         </p>
+      )}
+      {model.confirmReplace && (
+        <div
+          role='alert'
+          className='border-theme-danger flex flex-col items-center gap-2 rounded-md border p-3 text-center text-xs'
+        >
+          <p>
+            Replace the feeds, articles and read marks of this device with the
+            synced ones? What is only on this device is lost, and this cannot be
+            undone. Nothing is cleared until the synced data arrives.
+          </p>
+          <div className='flex gap-1.5'>
+            <button
+              type='button'
+              onClick={() => dispatch({ _tag: 'ReplaceCancelled' })}
+              className={BUTTON}
+            >
+              Cancel
+            </button>
+            <button
+              type='button'
+              onClick={() => dispatch({ _tag: 'JoinSubmitted', replace: true })}
+              className={clsx(BUTTON, 'text-theme-danger')}
+            >
+              Replace this device
+            </button>
+          </div>
+        </div>
       )}
     </form>
   </div>

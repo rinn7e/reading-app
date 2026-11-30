@@ -103,26 +103,32 @@ export const loadAll = async (): Promise<Stored> => {
 }
 
 // Writes feeds, articles, read marks and removals, and removes articles, in
-// one transaction
+// one transaction. With `clear`, everything kept is cleared first, in the
+// same transaction (the requests of a transaction run in order), so a
+// replace never leaves the device half cleared
 export const saveChanges = async ({
   feeds = [],
   articles = [],
   removedArticleIds = [],
   readMarks = [],
   feedRemovals = [],
+  clear = false,
 }: {
   feeds?: Feed[]
   articles?: Article[]
   removedArticleIds?: string[]
   readMarks?: ReadMark[]
   feedRemovals?: FeedRemoval[]
+  clear?: boolean
 }): Promise<void> => {
   const database = await db()
   const tx = database.transaction(
     ['feeds', 'articles', 'readMarks', 'feedRemovals'],
     'readwrite',
   )
+  const stores = ['feeds', 'articles', 'readMarks', 'feedRemovals'] as const
   await Promise.all([
+    ...(clear ? stores.map((store) => tx.objectStore(store).clear()) : []),
     ...feeds.map((feed) => tx.objectStore('feeds').put(feed)),
     ...articles.map((article) => tx.objectStore('articles').put(article)),
     ...removedArticleIds.map((id) => tx.objectStore('articles').delete(id)),

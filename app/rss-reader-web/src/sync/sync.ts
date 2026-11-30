@@ -49,6 +49,8 @@ export type SyncModel =
       // A key typed to join another device, and why it was refused
       joinKey: string
       joinError: string | null
+      // Replace was pressed: it asks before it clears this device
+      confirmReplace: boolean
     }
   | {
       _tag: 'KeyOn'
@@ -58,13 +60,22 @@ export type SyncModel =
       copied: boolean
       status: SyncStatus
       deletion: Deletion
+      // Joined with Replace: the first pull replaces the feeds and read
+      // marks of this device with the synced ones, instead of merging. Only
+      // then is anything cleared, so a key that fails to pull loses nothing
+      replacing: boolean
     }
 
 export type SyncMsg =
   | { _tag: 'TurnOnKey' }
   | { _tag: 'KeyCreated'; key: SyncKey }
   | { _tag: 'JoinKeyChanged'; key: string }
-  | { _tag: 'JoinSubmitted' }
+  // Merge keeps the feeds of this device, Replace clears them first
+  | { _tag: 'JoinSubmitted'; replace: boolean }
+  | { _tag: 'ReplaceAsked' }
+  | { _tag: 'ReplaceCancelled' }
+  // From the page, once the first pull replaced this device
+  | { _tag: 'Replaced' }
   | { _tag: 'ToggleShowKey' }
   | { _tag: 'CopyKey' }
   | { _tag: 'Copied' }
@@ -82,17 +93,27 @@ export type SyncMsg =
 const StoredSyncCodec = t.type({ key: t.string })
 const STORAGE_KEY = 'rss-reader:sync:v1'
 
-const off: SyncModel = { _tag: 'Off', joinKey: '', joinError: null }
+const off: SyncModel = {
+  _tag: 'Off',
+  joinKey: '',
+  joinError: null,
+  confirmReplace: false,
+}
 
 // A key turned on: shown when it was just created, hidden when it came in
-const keyOn = (key: SyncKey, showKey = true): SyncModel => ({
+const keyOn = (key: SyncKey, showKey = true, replacing = false): SyncModel => ({
   _tag: 'KeyOn',
   key,
   showKey,
   copied: false,
   status: { _tag: 'Idle' },
   deletion: { _tag: 'None' },
+  replacing,
 })
+
+// A key as people read and type it: its words, with spaces (it is kept with
+// dashes, the spelling its keys are derived from)
+export const keyText = (key: SyncKey): string => key.split('-').join(' ')
 
 // A key as typed, words on one line and lower case, or why it is not one
 export const readKey = (typed: string): SyncKey | { error: string } => {
@@ -238,7 +259,15 @@ export const syncUpdate = (
       return [keyOn(msg.key), saveCmd(msg.key)]
     case 'JoinKeyChanged':
       return model._tag === 'Off'
-        ? [{ ...model, joinKey: msg.key, joinError: null }, Cmd.none()]
+        ? [
+            {
+              ...model,
+              joinKey: msg.key,
+              joinError: null,
+              confirmReplace: false,
+            },
+            Cmd.none(),
+          ]
         : [model, Cmd.none()]
     case 'JoinSubmitted': {
       if (model._tag !== 'Off') {
@@ -246,16 +275,32 @@ export const syncUpdate = (
       }
       const key = readKey(model.joinKey)
       return typeof key === 'string'
-        ? [keyOn(key, false), saveCmd(key)]
+        ? [keyOn(key, false, msg.replace), saveCmd(key)]
         : [{ ...model, joinError: key.error }, Cmd.none()]
     }
+    case 'ReplaceAsked': {
+      if (model._tag !== 'Off') {
+        return [model, Cmd.none()]
+      }
+      // A key that is not one is said at once, before asking
+      const key = readKey(model.joinKey)
+      return typeof key === 'string'
+        ? [{ ...model, confirmReplace: true }, Cmd.none()]
+        : [{ ...model, joinError: key.error }, Cmd.none()]
+    }
+    case 'ReplaceCancelled':
+      return model._tag === 'Off'
+        ? [{ ...model, confirmReplace: false }, Cmd.none()]
+        : [model, Cmd.none()]
+    case 'Replaced':
+      return withKeyOn(model, (on) => ({ ...on, replacing: false }))
     case 'ToggleShowKey':
       return model._tag === 'KeyOn'
         ? [{ ...model, showKey: !model.showKey }, Cmd.none()]
         : [model, Cmd.none()]
     case 'CopyKey':
       return model._tag === 'KeyOn'
-        ? [model, copyCmd(model.key)]
+        ? [model, copyCmd(keyText(model.key))]
         : [model, Cmd.none()]
     case 'Copied':
       return model._tag === 'KeyOn'

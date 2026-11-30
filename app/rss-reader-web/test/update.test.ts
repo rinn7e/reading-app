@@ -422,8 +422,81 @@ describe('syncing with the other devices', () => {
       copied: false,
       status: { _tag: 'Syncing', again: false },
       deletion: { _tag: 'None' },
+      replacing: false,
     },
   }
+
+  it('replaces this device with the synced data after a join with Replace', () => {
+    const later = Date.now() + 1000
+    const joining: Model = {
+      ...syncing,
+      sync: { ...syncing.sync, replacing: true } as Model['sync'],
+    }
+    const pulled = step(joining, {
+      _tag: 'SyncPulled',
+      at: later,
+      pulled: {
+        version: 1,
+        snapshot: {
+          v: 2,
+          feeds: {
+            'https://new.example/feed': {
+              title: 'New',
+              siteUrl: null,
+              addedAt: later - 10,
+              removedAt: null,
+            },
+          },
+          read: {},
+          profile: { name: 'Work', seed: 9, at: 5 },
+        },
+      },
+    })
+    const library = libraryOf(pulled)
+    // Only the synced feed: the ones of this device are gone, articles too
+    expect(library.feeds.map((f) => f.url)).toEqual([
+      'https://new.example/feed',
+    ])
+    expect(library.articles).toEqual([])
+    expect(pulled.profile).toMatchObject({ name: 'Work', seed: 9 })
+    expect(pulled.sync).toMatchObject({ replacing: false })
+  })
+
+  it('takes the synced name with Replace, even a random one', () => {
+    const joining: Model = {
+      ...syncing,
+      profile: { name: 'Mine', seed: 1, introduced: true, changedAt: 999 },
+      sync: { ...syncing.sync, replacing: true } as Model['sync'],
+    }
+    const pulled = step(joining, {
+      _tag: 'SyncPulled',
+      at: Date.now(),
+      pulled: {
+        version: 1,
+        snapshot: {
+          v: 2,
+          feeds: {},
+          read: {},
+          profile: { name: 'Gentle Tiger', seed: 4, at: 0 },
+        },
+      },
+    })
+    expect(pulled.profile).toMatchObject({ name: 'Gentle Tiger', seed: 4 })
+  })
+
+  it('merges a join with Replace when nothing is synced yet', () => {
+    const joining: Model = {
+      ...syncing,
+      sync: { ...syncing.sync, replacing: true } as Model['sync'],
+    }
+    const pulled = step(joining, {
+      _tag: 'SyncPulled',
+      at: Date.now(),
+      pulled: { version: null, snapshot: null },
+    })
+    expect(libraryOf(pulled).feeds).toEqual(libraryOf(ready).feeds)
+    expect(pulled.sync).toMatchObject({ replacing: false })
+  })
 
   it('takes in the feeds, removals and marks of the others', () => {
     const later = Date.now() + 1000
@@ -517,6 +590,7 @@ describe('syncing with the other devices', () => {
         copied: false,
         status: { _tag: 'Idle' },
         deletion: { _tag: 'None' },
+        replacing: false,
       },
       syncSeq: 2,
     }
@@ -536,6 +610,7 @@ describe('syncing with the other devices', () => {
         copied: false,
         status,
         deletion: { _tag: 'None' },
+        replacing: false,
       },
     })
     const startsAt = (model: Model, at: number) =>
