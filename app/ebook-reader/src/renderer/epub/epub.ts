@@ -15,8 +15,20 @@ import { unzipSync } from 'fflate'
 // the reader goes to that chapter instead of opening it
 export const BOOK_ORIGIN = 'https://book.invalid/'
 
+// A piece of the label of an entry, with the emphasis the book gives it
+export interface LabelRun {
+  text: string
+  bold: boolean
+  italic: boolean
+}
+
 export interface TocEntry {
   label: string
+  // The label in pieces, keeping only bold and italic (`<b>`, `<strong>`,
+  // `<i>`, `<em>`) of the nav page, so the contents can show them without
+  // taking any HTML of the book; one plain piece from an NCX file, whose
+  // labels are text only
+  runs: LabelRun[]
   // The file of the chapter, from the root of the zip, and the place in it;
   // none for a heading that only groups its entries (`January 2018`)
   path: string | null
@@ -69,6 +81,59 @@ export const resolvePath = (
 const cleanText = (text: string | null | undefined): string =>
   (text ?? '').replace(/\s+/g, ' ').trim()
 
+const BOLD = new Set(['b', 'strong'])
+const ITALIC = new Set(['i', 'em'])
+
+// The text of an element in pieces by emphasis, spaces collapsed as in
+// `cleanText`, so the pieces joined are its label
+export const labelRuns = (element: Element | undefined): LabelRun[] => {
+  const raw: LabelRun[] = []
+  const walk = (node: Node, bold: boolean, italic: boolean) => {
+    if (node.nodeType === 3) {
+      raw.push({ text: node.textContent ?? '', bold, italic })
+    } else if (node.nodeType === 1) {
+      const name = (node as Element).localName
+      for (const child of Array.from(node.childNodes)) {
+        walk(child, bold || BOLD.has(name), italic || ITALIC.has(name))
+      }
+    }
+  }
+  if (element !== undefined) {
+    walk(element, false, false)
+  }
+  const runs: LabelRun[] = []
+  for (const run of raw) {
+    const last = runs.at(-1)
+    let text = run.text.replace(/\s+/g, ' ')
+    if ((last?.text.endsWith(' ') ?? true) && text.startsWith(' ')) {
+      text = text.slice(1)
+    }
+    if (text === '') {
+      continue
+    }
+    if (
+      last !== undefined &&
+      last.bold === run.bold &&
+      last.italic === run.italic
+    ) {
+      last.text += text
+    } else {
+      runs.push({ ...run, text })
+    }
+  }
+  const last = runs.at(-1)
+  if (last !== undefined) {
+    last.text = last.text.trimEnd()
+    if (last.text === '') {
+      runs.pop()
+    }
+  }
+  return runs
+}
+
+const plainRuns = (label: string): LabelRun[] =>
+  label === '' ? [] : [{ text: label, bold: false, italic: false }]
+
 // EPUB 3: the `<nav epub:type="toc">` of the nav page, its nested lists
 const navToc = (files: Record<string, Uint8Array>, navPath: string) => {
   const doc = new DOMParser().parseFromString(
@@ -94,17 +159,26 @@ const navToc = (files: Record<string, Uint8Array>, navPath: string) => {
         if (link === undefined || href === null || href === undefined) {
           // A heading with no link of its own groups its entries under its
           // label (`<span>January 2018</span>` before them)
-          const label = cleanText(
-            Array.from(li.children).find((c) => c.localName !== 'ol')
-              ?.textContent,
+          const heading = Array.from(li.children).find(
+            (c) => c.localName !== 'ol',
           )
+          const label = cleanText(heading?.textContent)
           return label === ''
             ? children
-            : [{ label, path: null, fragment: null, children }]
+            : [
+                {
+                  label,
+                  runs: labelRuns(heading),
+                  path: null,
+                  fragment: null,
+                  children,
+                },
+              ]
         }
         return [
           {
             label: cleanText(link.textContent),
+            runs: labelRuns(link),
             ...resolvePath(navPath, href),
             children,
           },
@@ -133,6 +207,7 @@ const ncxToc = (
             : [
                 {
                   label: cleanText(label),
+                  runs: plainRuns(cleanText(label)),
                   path: null,
                   fragment: null,
                   children,
@@ -140,7 +215,12 @@ const ncxToc = (
               ]
         }
         return [
-          { label: cleanText(label), ...resolvePath(ncxPath, src), children },
+          {
+            label: cleanText(label),
+            runs: plainRuns(cleanText(label)),
+            ...resolvePath(ncxPath, src),
+            children,
+          },
         ]
       })
   return map === undefined ? [] : entriesOf(map)

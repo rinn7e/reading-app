@@ -138,9 +138,12 @@ button:disabled {
   font-size: calc(var(--reading-size, 16px) * 1.5);
 }
 
-/* The serif font of the settings of the reader */
+/* The serif font of the settings of the reader, also for what an app sets
+   in the font of the text (`.reading-font`, such as the contents of a book) */
 .reading-serif .article-content,
-.reading-serif .reading-title {
+.reading-serif .reading-title,
+.reading-serif.reading-font,
+.reading-serif .reading-font {
   font-family:
     'Iowan Old Style', 'Charter', 'Source Serif Pro', Georgia,
     'Times New Roman', serif;

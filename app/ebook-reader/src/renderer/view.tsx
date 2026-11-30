@@ -69,8 +69,10 @@ const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
 
 const SIDE_ROW =
   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-theme-hover'
+// The contents a step larger than the other side panels, for long titles
+// read at a glance
 const TOC_ROW =
-  'flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-theme-hover'
+  'flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-base hover:bg-theme-hover'
 const BUTTON =
   'border-theme-line hover:bg-theme-hover flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
 // One height for every panel header, so their bottom lines meet across the
@@ -262,6 +264,20 @@ const booksPanelView = ({
 // --- The contents panel
 
 // An entry is current when it is in the chapter on screen
+// The label of an entry with the bold and italic the book gives it
+const tocLabelView = (entry: TocEntry) => (
+  <span className='min-w-0 flex-1'>
+    {entry.runs.map((run, index) => (
+      <span
+        key={index}
+        className={clsx(run.bold && 'font-semibold', run.italic && 'italic')}
+      >
+        {run.text}
+      </span>
+    ))}
+  </span>
+)
+
 const tocView = ({
   entries,
   book,
@@ -290,10 +306,10 @@ const tocView = ({
             // A heading that only groups the entries under it
             <span
               style={indent}
-              className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-xs font-semibold'
+              className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-sm font-semibold'
             >
               {number}
-              <span className='min-w-0 flex-1'>{entry.label}</span>
+              {tocLabelView(entry)}
             </span>
           ) : (
             <button
@@ -312,7 +328,7 @@ const tocView = ({
               className={clsx(TOC_ROW, current && 'bg-theme-hover font-medium')}
             >
               {number}
-              <span className='min-w-0 flex-1'>{entry.label}</span>
+              {tocLabelView(entry)}
             </button>
           )}
           {entry.children.length > 0 &&
@@ -341,7 +357,12 @@ const tocPanelView = ({
       </header>
       <nav
         aria-label='Contents'
-        className={clsx('flex min-h-0 flex-1 flex-col p-2', SCROLLBAR)}
+        // In the font of the book, sans or serif as the reading settings say
+        className={clsx(
+          'reading-font flex min-h-0 flex-1 flex-col p-2',
+          model.reading.font === 'serif' && 'reading-serif',
+          SCROLLBAR,
+        )}
       >
         {book === null
           ? emptyView('The contents of the book open show here.')

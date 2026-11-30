@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import {
   chapterContent,
   chapterOf,
+  labelRuns,
   openEpub,
   resolvePath,
 } from '../src/renderer/epub/epub'
@@ -43,7 +44,7 @@ const epub3 = () =>
     'OEBPS/nav.xhtml': strToU8(`<?xml version="1.0"?>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
   <nav epub:type="toc"><ol>
-    <li><a href="text/one.xhtml">One</a></li>
+    <li><a href="text/one.xhtml">One <b>(4)</b></a></li>
     <li><span>Part two</span><ol>
       <li><a href="text/two%20b.xhtml#later">Two, later</a></li>
     </ol></li>
@@ -97,18 +98,24 @@ describe('opening an EPUB book', () => {
     const { toc } = openEpub(epub3())
     expect(toc).toEqual([
       {
-        label: 'One',
+        label: 'One (4)',
+        runs: [
+          { text: 'One ', bold: false, italic: false },
+          { text: '(4)', bold: true, italic: false },
+        ],
         path: 'OEBPS/text/one.xhtml',
         fragment: null,
         children: [],
       },
       {
         label: 'Part two',
+        runs: [{ text: 'Part two', bold: false, italic: false }],
         path: null,
         fragment: null,
         children: [
           {
             label: 'Two, later',
+            runs: [{ text: 'Two, later', bold: false, italic: false }],
             path: 'OEBPS/text/two b.xhtml',
             fragment: 'later',
             children: [],
@@ -123,6 +130,9 @@ describe('opening an EPUB book', () => {
     expect(book.title).toBe('Old Book')
     expect(book.author).toBeNull()
     expect(book.toc.map((entry) => entry.label)).toEqual(['Chapter 1'])
+    expect(book.toc[0]?.runs).toEqual([
+      { text: 'Chapter 1', bold: false, italic: false },
+    ])
     expect(chapterOf(book, book.toc[0]?.path ?? '')).toBe(0)
   })
 
@@ -131,6 +141,32 @@ describe('opening an EPUB book', () => {
     expect(() => openEpub(zipSync({ 'a.txt': strToU8('hello') }))).toThrow(
       'META-INF/container.xml',
     )
+  })
+})
+
+describe('the label of an entry of the contents', () => {
+  const runsOf = (html: string) =>
+    labelRuns(
+      new DOMParser().parseFromString(`<a>${html}</a>`, 'text/html').body
+        .firstElementChild ?? undefined,
+    )
+
+  it('keeps bold and italic, nested too, and nothing else', () => {
+    expect(
+      runsOf('A <strong>big <em>day</em></strong> <span class="x">out</span>'),
+    ).toEqual([
+      { text: 'A ', bold: false, italic: false },
+      { text: 'big ', bold: true, italic: false },
+      { text: 'day', bold: true, italic: true },
+      { text: ' out', bold: false, italic: false },
+    ])
+  })
+
+  it('collapses spaces across the pieces, as the plain label does', () => {
+    expect(runsOf('  Title \n <b> (4) </b>  ')).toEqual([
+      { text: 'Title ', bold: false, italic: false },
+      { text: '(4)', bold: true, italic: false },
+    ])
   })
 })
 
