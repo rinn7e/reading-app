@@ -34,7 +34,12 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { ArticleContentMemo } from './article-content'
 import { SCROLLBAR } from './common/style'
-import { type Article, articleContent, articleTime } from './common/type/feed'
+import {
+  type Article,
+  type Feed,
+  articleContent,
+  articleTime,
+} from './common/type/feed'
 import {
   type FloatingPanel,
   type LayoutMsg,
@@ -329,6 +334,27 @@ const emptyView = (text: string) => (
   <p className='text-theme-text-muted p-8 text-center text-sm'>{text}</p>
 )
 
+// The site of a feed (or the feed itself when it names none), after its
+// name: short, cut off when long, opened in a new tab
+const feedLinkView = (feed: Feed) => {
+  const href = feed.siteUrl ?? feed.url
+  return (
+    <span className='text-theme-text-muted flex min-w-0 text-xs'>
+      (
+      <a
+        href={href}
+        target='_blank'
+        rel='noreferrer'
+        title={href}
+        className='truncate hover:underline'
+      >
+        {href.replace(/^https?:\/\//, '').replace(/\/$/, '')}
+      </a>
+      )
+    </span>
+  )
+}
+
 const articlesPanelView = ({
   model,
   dispatch,
@@ -340,9 +366,12 @@ const articlesPanelView = ({
   return (
     <>
       <header {...handle} className={PANEL_HEADER}>
-        <h2 className='min-w-0 flex-1 truncate text-sm font-semibold'>
-          {selectionTitle(model, selection)}
-        </h2>
+        <div className='flex min-w-0 flex-1 items-baseline gap-1.5'>
+          <h2 className='max-w-[70%] shrink-0 truncate text-sm font-semibold'>
+            {selectionTitle(model, selection)}
+          </h2>
+          {feed != null && feedLinkView(feed)}
+        </div>
         <button
           type='button'
           aria-label='Mark all read'

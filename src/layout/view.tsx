@@ -356,10 +356,11 @@ const dragHandleOf = (
         draggable: true,
         title: 'Drag to move this panel',
         onDragStart: (event) => {
-          // A drag that starts on a button of the header is no move
+          // A drag that starts on a button or a link of the header is no
+          // move
           if (
             event.target instanceof Element &&
-            event.target.closest('button')
+            event.target.closest('button, a')
           ) {
             event.preventDefault()
             return
