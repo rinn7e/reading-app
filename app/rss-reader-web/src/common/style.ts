@@ -10,11 +10,17 @@ import clsx from 'clsx'
 // its `scrollbar-thumb-*` classes clash with the ones of Tailwind itself,
 // which set the standard `scrollbar-color` and make Chrome draw its
 // full-size bar
-export const SCROLLBAR = clsx(
-  'scrollbar scrollbar-w-[0.625rem] overflow-y-auto',
+const SCROLLBAR_LOOK = clsx(
+  'scrollbar overflow-y-auto',
   '[--scrollbar-thumb-radius:9999px] [--scrollbar-track:transparent]',
   // A soft blend of the line and muted text colors of the theme, a little
   // stronger while the pointer is over the area
   '[--scrollbar-thumb:color-mix(in_srgb,var(--color-text-muted)_6%,var(--color-line))]',
   'hover:[--scrollbar-thumb:color-mix(in_srgb,var(--color-text-muted)_20%,var(--color-line))]',
 )
+
+export const SCROLLBAR = clsx(SCROLLBAR_LOOK, 'scrollbar-w-[0.625rem]')
+
+// A smaller one, for dialogs, where a full bar looks heavy next to the
+// rounded edge
+export const SCROLLBAR_SMALL = clsx(SCROLLBAR_LOOK, 'scrollbar-w-[0.375rem]')

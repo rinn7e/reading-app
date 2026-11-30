@@ -11,7 +11,7 @@ import {
 import clsx from 'clsx'
 import { type Dispatcher } from 'tea-cup-fp'
 
-import { SCROLLBAR } from '../common/style'
+import { SCROLLBAR_SMALL } from '../common/style'
 import {
   type LayoutModel,
   type LayoutMsg,
@@ -471,7 +471,7 @@ export const dialogView = ({
       className={clsx(
         'bg-theme-bg border-theme-line relative flex max-h-full flex-col gap-4 rounded-xl border p-5 shadow-sm',
         wide ? 'w-[min(36rem,100%)]' : 'w-[min(26rem,100%)]',
-        SCROLLBAR,
+        SCROLLBAR_SMALL,
       )}
     >
       <h2 id='dialog-title' className='text-center font-semibold'>
