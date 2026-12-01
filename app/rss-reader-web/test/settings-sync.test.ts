@@ -5,9 +5,15 @@
 import { layoutWith } from 'reader-ui/layout/layout'
 import { EMPTY_SETTINGS_SYNC, type SettingsBox } from 'reader-ui/sync/settings'
 import { type Cmd } from 'tea-cup-fp'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LAYOUT } from '../src/app'
+import {
+  CURRENT_SCHEMA_VERSION,
+  SCHEMA_KEY,
+  STORAGE_PREFIX,
+} from '../src/storage/schema'
+import { storageMsg } from '../src/subscription'
 import { EMPTY_SNAPSHOT, type Snapshot } from '../src/sync/snapshot'
 import { type Model, type Msg } from '../src/type'
 import { modelWith, update } from '../src/update'
@@ -28,6 +34,15 @@ vi.mock('../src/sync/remote', async (importOriginal) => ({
 // The settings of the sync account in the RSS reader: a change here goes
 // to the box, the box comes back here, a setting kept for this device
 // stays, and a device takes the layout of another
+
+// The localStorage of the browser at the format of this build, as the page
+// writes it on boot, and empty again after each test
+beforeEach(() => {
+  localStorage.setItem(SCHEMA_KEY, String(CURRENT_SCHEMA_VERSION))
+})
+afterEach(() => {
+  localStorage.clear()
+})
 
 const LAPTOP = { id: 'laptop-id', name: 'MacBook' }
 
@@ -281,5 +296,65 @@ describe('another sync key in the RSS reader', () => {
     expect(created.settingsSync.account).toEqual({})
     expect(created.settingsSync.devices).toEqual({})
     expect(created.settingsSync.own).toEqual(['scheme'])
+  })
+})
+
+describe('two tabs of the RSS reader', () => {
+  const THEME = `${STORAGE_PREFIX}theme:v1`
+  const SETTINGS = `${STORAGE_PREFIX}settings-sync:v1`
+
+  // What the browser tells the other tab after a write of this one
+  const told = (tab: Model, key: string) =>
+    update(storageMsg(key, localStorage.getItem(key)), tab)
+
+  it('follow a setting changed in the other, writing nothing back', async () => {
+    const changed = await settle(keyOn, {
+      _tag: 'Theme',
+      msg: { _tag: 'SetTheme', theme: 'cream' },
+    })
+    expect(JSON.parse(localStorage.getItem(THEME) ?? '{}')).toMatchObject({
+      theme: 'cream',
+    })
+    const writes = vi.spyOn(Storage.prototype, 'setItem')
+    const [themed, themeCmd] = told(keyOn, THEME)
+    const [followed, settingsCmd] = told(themed, SETTINGS)
+    await settingsMsgsOf(themeCmd)
+    await settingsMsgsOf(settingsCmd)
+    expect(followed.theme.theme).toBe('cream')
+    expect(followed.settingsSync.account.theme).toEqual(
+      changed.settingsSync.account.theme,
+    )
+    // Nothing stamped or sent: the change is the one of the other tab
+    expect(followed.syncSeq).toBe(keyOn.syncSeq)
+    expect(writes).not.toHaveBeenCalled()
+    writes.mockRestore()
+    // A change in this tab keeps what the other one chose
+    await settle(followed, {
+      _tag: 'Theme',
+      msg: { _tag: 'SetScheme', scheme: 'dark' },
+    })
+    expect(JSON.parse(localStorage.getItem(THEME) ?? '{}')).toMatchObject({
+      theme: 'cream',
+      scheme: 'dark',
+    })
+  })
+
+  it('follow the layout of the other, and stamp nothing', async () => {
+    await settle(keyOn, { _tag: 'Layout', msg: { _tag: 'ToggleLock' } })
+    const [followed] = told(keyOn, `${STORAGE_PREFIX}layout:v1`)
+    expect(followed.layout.locked).toBe(true)
+    expect(followed.syncSeq).toBe(keyOn.syncSeq)
+  })
+
+  it('learn that a newer release took over, or that this device was cleared', () => {
+    expect(storageMsg(SCHEMA_KEY, String(CURRENT_SCHEMA_VERSION + 1))).toEqual({
+      _tag: 'PageOutdated',
+    })
+    // Log out or Delete account in the other tab removes the format
+    expect(storageMsg(SCHEMA_KEY, null)).toEqual({ _tag: 'PageOutdated' })
+    // and the settings it removes are not followed
+    expect(storageMsg(`${STORAGE_PREFIX}theme:v1`, null)).toEqual({
+      _tag: 'NoOp',
+    })
   })
 })

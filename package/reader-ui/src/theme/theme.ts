@@ -194,7 +194,9 @@ const StoredThemeCodec = t.intersection([
 // A size within the limits, in whole pixels
 export const clampFontSize = (size: number): number =>
   Math.min(FONT_SIZE_PX.max, Math.max(FONT_SIZE_PX.min, Math.round(size)))
-const STORAGE_KEY = 'theme:v1'
+// Where the theme is kept, in the store of the app
+export const THEME_KEY = 'theme:v1'
+const STORAGE_KEY = THEME_KEY
 
 export const decodeTheme = (raw: string | null): ThemeModel => {
   if (raw === null) {
@@ -283,6 +285,8 @@ export type ThemeMsg =
   | { _tag: 'Reset' }
   // The settings of the account, from the box of the sync key
   | { _tag: 'Synced'; theme: ThemeModel }
+  // Another tab stored this theme: shown here, not written again
+  | { _tag: 'Followed'; theme: ThemeModel }
   | { _tag: 'Applied' }
 
 // Keeps the choice, then writes it into the page
@@ -323,6 +327,14 @@ export const themeUpdate = (
       const next = { ...msg.theme, fontSize: clampFontSize(msg.theme.fontSize) }
       return [next, applyCmd(store, next)]
     }
+    case 'Followed':
+      return [
+        msg.theme,
+        Task.attempt(
+          Task.fromLambda(() => injectTheme(msg.theme)),
+          (): ThemeMsg => ({ _tag: 'Applied' }),
+        ),
+      ]
     case 'Applied':
       return [model, Cmd.none()]
   }

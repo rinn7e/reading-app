@@ -31,6 +31,7 @@
     "./storage/clear": "./src/storage/clear.ts",
     "./storage/boot-screen": "./src/storage/boot-screen.tsx",
     "./storage/steps": "./src/storage/steps.ts",
+    "./storage/follow": "./src/storage/follow.ts",
     "./unread": "./src/unread.tsx",
     "./sync/words": "./src/sync/words.ts",
     "./sync/crypto": "./src/sync/crypto.ts",

@@ -633,7 +633,9 @@ const closeBook = (model: Model): [Model, Cmd<Msg>] => {
 // taken from another device is stamped by its step
 const layoutStep = (model: Model, msg: LayoutMsg<Panel>): [Model, Cmd<Msg>] => {
   const step = layoutStepOf(model, msg)
-  return msg._tag !== 'Restore' && layoutSaved(model.layout, step[0].layout)
+  return msg._tag !== 'Restore' &&
+    msg._tag !== 'Followed' &&
+    layoutSaved(model.layout, step[0].layout)
     ? andThen(step, (moved) =>
         update({ _tag: 'SettingsSync', msg: { _tag: 'LayoutChanged' } }, moved),
       )
@@ -810,7 +812,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         { ...model, reading },
         cmd.map((readingMsg): Msg => ({ _tag: 'Reading', msg: readingMsg })),
       ]
-      return msg.msg._tag === 'Synced' ? next : settingsChanged(model, next)
+      // Taken from the box or another tab: no change made here
+      return msg.msg._tag === 'Synced' || msg.msg._tag === 'Followed'
+        ? next
+        : settingsChanged(model, next)
     }
     case 'Theme': {
       const [theme, cmd] = themeUpdate(msg.msg, model.theme, STORE)
@@ -818,7 +823,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         { ...model, theme },
         cmd.map((themeMsg): Msg => ({ _tag: 'Theme', msg: themeMsg })),
       ]
-      return msg.msg._tag === 'Synced' ? next : settingsChanged(model, next)
+      // Taken from the box or another tab: no change made here
+      return msg.msg._tag === 'Synced' || msg.msg._tag === 'Followed'
+        ? next
+        : settingsChanged(model, next)
     }
     case 'SettingsSync':
       return settingsSyncStep(

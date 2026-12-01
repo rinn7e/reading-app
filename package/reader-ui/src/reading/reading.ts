@@ -127,7 +127,9 @@ export const READING_WIDTH: Record<ReadingWidth, number> = {
   wide: 56,
 }
 
-const STORAGE_KEY = 'reading:v1'
+// Where the reading settings are kept, in the store of the app
+export const READING_SETTINGS_KEY = 'reading:v1'
+const STORAGE_KEY = READING_SETTINGS_KEY
 
 // The kept settings, or the defaults for none or one that cannot be read
 export const decodeReading = (raw: string | null): Reading => {
@@ -183,6 +185,8 @@ export type ReadingMsg =
   | { _tag: 'Reset' }
   // The settings of the account, from the box of the sync key
   | { _tag: 'Synced'; reading: Reading }
+  // Another tab stored these settings: shown here, not written again
+  | { _tag: 'Followed'; reading: Reading }
   | { _tag: 'Saved' }
 
 const saveCmd = (store: Store, reading: Reading): Cmd<ReadingMsg> =>
@@ -228,6 +232,8 @@ export const readingUpdate = (
       return changed(DEFAULT_READING)
     case 'Synced':
       return changed(msg.reading)
+    case 'Followed':
+      return [clampReading(msg.reading), Cmd.none()]
     case 'Saved':
       return [model, Cmd.none()]
   }

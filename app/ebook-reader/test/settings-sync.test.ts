@@ -5,8 +5,13 @@
 import { EMPTY_SETTINGS_SYNC, type SettingsBox } from 'reader-ui/sync/settings'
 import { type SyncModel, readKey } from 'reader-ui/sync/sync'
 import { type Cmd } from 'tea-cup-fp'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import {
+  CURRENT_SCHEMA_VERSION,
+  STORAGE_PREFIX,
+} from '../src/renderer/storage/schema'
+import { storageMsg } from '../src/renderer/subscription'
 import { EMPTY_SNAPSHOT, type Snapshot } from '../src/renderer/sync/snapshot'
 import { type Model, type Msg } from '../src/renderer/type'
 import { modelWith, update } from '../src/renderer/update'
@@ -27,6 +32,17 @@ vi.mock('reader-ui/sync/remote', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   pushSnapshot,
 }))
+
+const SCHEMA_KEY = `${STORAGE_PREFIX}schema`
+
+// The localStorage of the window at the format of this build, as the app
+// writes it on start, and empty again after each test
+beforeEach(() => {
+  localStorage.setItem(SCHEMA_KEY, String(CURRENT_SCHEMA_VERSION))
+})
+afterEach(() => {
+  localStorage.clear()
+})
 
 const MAC = { id: 'mac-id', name: 'Mac' }
 const KEY = (() => {
@@ -180,5 +196,34 @@ describe('the settings of the sync account in the ebook reader', () => {
     expect(joined.theme.darkerText).toBe(false)
     const sent = await pushedOf(cmd)
     expect(sent?.settings.account).toEqual({ theme: ['gray', 10] })
+  })
+})
+
+describe('two windows of the ebook reader', () => {
+  // What the system tells the other window after a write of this one
+  const told = (other: Model, key: string) =>
+    update(storageMsg(key, localStorage.getItem(key)), other)
+
+  it('follow the reading settings and the layout of the other, writing nothing back', async () => {
+    await settle(here(), {
+      _tag: 'Reading',
+      msg: { _tag: 'SetFont', font: 'sans' },
+    })
+    await settle(here(), { _tag: 'Layout', msg: { _tag: 'ToggleLock' } })
+    const writes = vi.spyOn(Storage.prototype, 'setItem')
+    const [read] = told(here(), `${STORAGE_PREFIX}reading:v1`)
+    const [laid, cmd] = told(read, `${STORAGE_PREFIX}layout:v1`)
+    await settingsMsgsOf(cmd)
+    expect(laid.reading.font).toBe('sans')
+    expect(laid.layout.locked).toBe(true)
+    expect(laid.syncSeq).toBe(here().syncSeq)
+    expect(writes).not.toHaveBeenCalled()
+    writes.mockRestore()
+  })
+
+  it('learn that a newer release took over', () => {
+    expect(storageMsg(SCHEMA_KEY, String(CURRENT_SCHEMA_VERSION + 1))).toEqual({
+      _tag: 'PageOutdated',
+    })
   })
 })

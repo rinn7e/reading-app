@@ -11,8 +11,10 @@ import {
   openFloatingOf,
 } from 'reader-ui/layout/layout'
 import { overlaySubscriptions, screenChanges } from 'reader-ui/overlay/overlay'
+import { type FollowedSetting, followedSetting } from 'reader-ui/storage/follow'
 import { Sub, Time } from 'tea-cup-fp'
 
+import { LAYOUT } from './app'
 import { CURRENT_SCHEMA_VERSION, STORAGE_PREFIX } from './storage/schema'
 import { type Dialog, type Model, type Msg, dialogOf } from './type'
 import { SYNC_EVERY_MS } from './update'
@@ -20,6 +22,42 @@ import { decodeAppUrl, readEntryState } from './url'
 
 const documentEvents = new DocumentEvents<Msg>()
 const windowEvents = new WindowEvents<Msg>()
+
+// What another tab stored: a newer format (or none: this device cleared)
+// makes this page out of date, and a setting is followed
+export const storageMsg = (key: string | null, value: string | null): Msg =>
+  key === `${STORAGE_PREFIX}schema` && value !== String(CURRENT_SCHEMA_VERSION)
+    ? { _tag: 'PageOutdated' }
+    : followedMsg(
+        followedSetting(STORAGE_PREFIX, LAYOUT.storageKey, key, value),
+      )
+
+// A setting another tab stored, taken by its component with no write back
+// (`reader-ui/storage/follow`)
+export const followedMsg = (followed: FollowedSetting | null): Msg => {
+  if (followed === null) {
+    return { _tag: 'NoOp' }
+  }
+  switch (followed._tag) {
+    case 'Theme':
+      return { _tag: 'Theme', msg: { _tag: 'Followed', theme: followed.theme } }
+    case 'Reading':
+      return {
+        _tag: 'Reading',
+        msg: { _tag: 'Followed', reading: followed.reading },
+      }
+    case 'Layout':
+      return {
+        _tag: 'Layout',
+        msg: { _tag: 'Followed', layout: followed.layout },
+      }
+    case 'SettingsSync':
+      return {
+        _tag: 'SettingsSync',
+        msg: { _tag: 'Followed', model: followed.model },
+      }
+  }
+}
 
 // Command (or Control) with [ and ] go back and forward, as in a browser
 export const historyKey = (
@@ -78,11 +116,8 @@ export const subscriptions = (model: Model): Sub<Msg> =>
     // remove the format)
     model.outdated
       ? Sub.none()
-      : windowEvents.on('storage', (event): Msg =>
-          event.key === `${STORAGE_PREFIX}schema` &&
-          event.newValue !== String(CURRENT_SCHEMA_VERSION)
-            ? { _tag: 'PageOutdated' }
-            : { _tag: 'NoOp' },
+      : windowEvents.on('storage', (event) =>
+          storageMsg(event.key, event.newValue),
         ),
     // Back and forward (the writes of the window itself fire no popstate)
     // read the place and the index from the state of the entry, kept by the

@@ -291,6 +291,8 @@ export type LayoutMsg<P extends string> =
   // (`StoredLayout`), taken by "Set up like" (`reader-ui/sync/settings`);
   // one this release cannot read leaves the layout as it is
   | { _tag: 'Restore'; layout: unknown }
+  // Another tab stored this layout: shown here, not written again
+  | { _tag: 'Followed'; layout: unknown }
 
 // A kept layout, if it names every panel once: one from an older build
 // falls back to the default
@@ -935,7 +937,8 @@ export const layoutUpdate = <P extends string>(
       return withFloating([model, Cmd.none()], config, msg.name, msg.msg)
     case 'ScreenChanged':
       return screenChanged(model, config, msg.screen)
-    case 'Restore': {
+    case 'Restore':
+    case 'Followed': {
       const stored = decodeLayout(JSON.stringify(msg.layout), config)
       if (stored === null) {
         return [model, Cmd.none()]
@@ -953,7 +956,7 @@ export const layoutUpdate = <P extends string>(
         dragging: null,
         resizing: null,
       }
-      return [next, save(next)]
+      return [next, msg._tag === 'Restore' ? save(next) : Cmd.none()]
     }
   }
 }
