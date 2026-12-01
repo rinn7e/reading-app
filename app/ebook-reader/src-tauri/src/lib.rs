@@ -16,7 +16,7 @@ use std::sync::Mutex;
 
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
-use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::ipc::{Channel, InvokeBody, Request, Response};
 #[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::webview::NewWindowResponse;
@@ -109,6 +109,7 @@ impl App {
                 id: drive::book_id(&file.id),
                 cached: self.drive.is_cached(&file.id),
                 imported: file.imported,
+                size: file.size,
                 file_name: file.name,
                 folder: String::new(),
                 subfolder: String::new(),
@@ -427,17 +428,71 @@ async fn set_add_to_drive(handle: AppHandle) -> Answer<LibraryState> {
     blocking(move || app_of(&handle).change_settings(library::with_add_to_drive)).await?
 }
 
-/// The bytes of a book, as a binary answer (an `ArrayBuffer` in the window).
-/// A book of Drive is downloaded the first time, and kept
+/// Downloads a book of Drive the first time it is read, and keeps it,
+/// telling the window how far it is (`drive::Progress`) on `on_progress`;
+/// a book already here, or of a library folder, needs nothing
 #[tauri::command]
-async fn read_book(handle: AppHandle, id: String) -> Answer<Response> {
+async fn download_book(
+    handle: AppHandle,
+    id: String,
+    on_progress: Channel<drive::Progress>,
+) -> Answer<()> {
     blocking(move || {
         let app = app_of(&handle);
-        if let Some(file_id) = drive::file_id_of(&id) {
-            return app.drive.read(file_id).map(Response::new);
+        match drive::file_id_of(&id) {
+            Some(file_id) => app.drive.fetch(file_id, &mut |progress| {
+                let _ = on_progress.send(progress);
+            }),
+            None => app.path_of(&id).map(drop),
         }
-        let path = app.path_of(&id)?;
-        library::read_book(&path).map(Response::new).map_err(failed)
+    })
+    .await?
+}
+
+/// Stops the download of a book of Drive on its way: its `download_book`
+/// answers `drive::CANCELLED`, and no copy is left
+#[tauri::command]
+fn cancel_download(handle: AppHandle, id: String) {
+    if let Some(file_id) = drive::file_id_of(&id) {
+        app_of(&handle).drive.cancel(file_id);
+    }
+}
+
+impl App {
+    /// Where a book is read from: its file or folder, or the copy of a book
+    /// of Drive, once downloaded (`download_book`)
+    fn readable_path(&self, id: &str) -> Answer<PathBuf> {
+        match drive::file_id_of(id) {
+            Some(file_id) if self.drive.has(file_id) && self.drive.is_cached(file_id) => {
+                Ok(self.drive.cache_path(file_id))
+            }
+            Some(_) => Err("This book of Google Drive is not downloaded yet".to_owned()),
+            None => self.path_of(id),
+        }
+    }
+}
+
+/// The names of the files of a book (`library::book_entries`), so the
+/// window reads only the ones it needs
+#[tauri::command]
+async fn book_entries(handle: AppHandle, id: String) -> Answer<Vec<String>> {
+    blocking(move || {
+        let path = app_of(&handle).readable_path(&id)?;
+        library::book_entries(&path).map_err(failed)
+    })
+    .await?
+}
+
+/// One file of a book by its name (`library::book_entry`), as a binary
+/// answer (an `ArrayBuffer` in the window): the window reads a chapter and
+/// its images when it shows them, never the whole book
+#[tauri::command]
+async fn book_entry(handle: AppHandle, id: String, name: String) -> Answer<Response> {
+    blocking(move || {
+        let path = app_of(&handle).readable_path(&id)?;
+        library::book_entry(&path, &name)
+            .map(Response::new)
+            .map_err(failed)
     })
     .await?
 }
@@ -900,7 +955,10 @@ pub fn run() {
             remove_folder,
             set_add_to,
             set_add_to_drive,
-            read_book,
+            download_book,
+            cancel_download,
+            book_entries,
+            book_entry,
             book_path,
             trash_book,
             drive_use,
@@ -1033,6 +1091,58 @@ mod tests {
             .filter(|file| file.source == Source::Local)
             .map(|file| file.file_name.as_str())
             .collect()
+    }
+
+    /// The bytes of an EPUB zip with these files
+    fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, bytes) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_book_is_read_one_file_at_a_time_once_here() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let app = app_with_drive(&dir, &drive);
+        let book = zip_of(&[("mimetype", b"application/epub+zip"), ("c1.xhtml", b"one")]);
+        // A book of a library folder, found by a scan
+        let books = dir.path().join("home/Books");
+        fs::create_dir_all(&books).unwrap();
+        fs::write(books.join("Here.epub"), &book).unwrap();
+        // A book of Drive, read only once downloaded
+        let state = app.add_named("Cloud.epub", &book).unwrap();
+        let cloud = state
+            .files
+            .iter()
+            .find(|f| f.source == Source::Drive)
+            .unwrap();
+        assert_eq!(cloud.size, Some(book.len() as u64));
+        let file_id = drive::file_id_of(&cloud.id).unwrap().to_owned();
+        fs::remove_file(app.drive.cache_path(&file_id)).unwrap();
+        assert!(app.readable_path(&cloud.id).is_err());
+        app.drive.fetch(&file_id, &mut |_| {}).unwrap();
+        let state = app.scan();
+        let here = state
+            .files
+            .iter()
+            .find(|f| f.file_name == "Here.epub")
+            .unwrap();
+        for id in [&here.id, &cloud.id] {
+            let path = app.readable_path(id).unwrap();
+            assert_eq!(
+                library::book_entries(&path).unwrap(),
+                ["mimetype", "c1.xhtml"]
+            );
+            assert_eq!(library::book_entry(&path, "c1.xhtml").unwrap(), b"one");
+        }
+        // Nothing else of the computer
+        assert!(app.readable_path("not-a-book").is_err());
     }
 
     #[test]

@@ -20,11 +20,13 @@ import { basename } from 'node:path'
 // (`script/fake-picker.js`, served as `/js/api.js`). Run it, then the app
 // with `EBOOK_READER_GOOGLE_URL` pointing at it (`src-tauri/src/drive.rs`):
 //
-//   node script/fake-google.ts [--port 5390] [--email <email>] [book.epub ...] [--elsewhere book.epub ...]
+//   node script/fake-google.ts [--port 5390] [--email <email>] [--rate <MB/s>] [book.epub ...] [--elsewhere book.epub ...]
 //
 // The books named first are put in the folder of the books once the app
 // makes it; the books after `--elsewhere` are in My Drive from the start,
-// files of the user the app sees only once they are picked
+// files of the user the app sees only once they are picked. `--rate` sends
+// a book at that many MB a second, so the progress of a download can be
+// watched (all at once by default)
 
 interface FakeFile {
   name: string
@@ -51,6 +53,9 @@ const valueOf = (flag: string): string | undefined => {
 }
 const port = Number(valueOf('--port') ?? 5390)
 const email = valueOf('--email') ?? 'reader@example.com'
+// A rate that is not a positive number sends a book at once
+const rateGiven = Number(valueOf('--rate') ?? 0)
+const rate = Number.isFinite(rateGiven) && rateGiven > 0 ? rateGiven : 0
 const elsewhereAt = args.indexOf('--elsewhere')
 // The books of the folder: the arguments before `--elsewhere` that are not
 // a flag or its value
@@ -123,7 +128,37 @@ const fileJson = (id: string, file: FakeFile) => ({
   modifiedTime: file.modifiedTime,
   parents: [file.parent],
   trashed: file.trashed,
+  // Drive tells a size as a string, and none for a folder
+  ...(file.folder ? {} : { size: String(file.bytes.length) }),
 })
+
+// The bytes of a book, at `rate` MB a second when set, in pieces of a
+// tenth of a second each; stopped when the app goes away (a cancel)
+const sendBook = (res: ServerResponse, bytes: Buffer) => {
+  res.statusCode = 200
+  res.setHeader('Content-Type', EPUB_TYPE)
+  res.setHeader('Content-Length', bytes.length)
+  if (rate <= 0) {
+    res.end(bytes)
+    return
+  }
+  const piece = Math.max(1, Math.round((rate * 1_000_000) / 10))
+  let at = 0
+  const more = () => {
+    if (res.destroyed) {
+      return
+    }
+    const end = Math.min(bytes.length, at + piece)
+    res.write(bytes.subarray(at, end))
+    at = end
+    if (at < bytes.length) {
+      setTimeout(more, 100)
+    } else {
+      res.end()
+    }
+  }
+  more()
+}
 
 const authorized = (req: IncomingMessage) =>
   accessTokens.has((req.headers.authorization ?? '').replace(/^Bearer /, ''))
@@ -311,9 +346,7 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
     return
   }
   if (method === 'GET' && url.searchParams.get('alt') === 'media') {
-    res.statusCode = 200
-    res.setHeader('Content-Type', EPUB_TYPE)
-    res.end(file.bytes)
+    sendBook(res, file.bytes)
     return
   }
   if (method === 'GET') {

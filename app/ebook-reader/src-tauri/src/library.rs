@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Cursor, Write};
+use std::io::{self, Cursor, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -20,7 +20,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipWriter};
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 /// The library folders, and where the books added with the + go: at least
 /// one folder, `add_to` one of them, and whether Google Drive takes them
@@ -93,6 +93,10 @@ pub struct LibraryFile {
     /// A book of Drive picked elsewhere in Drive (Import from Google Drive),
     /// not in the folder of the books: removing it leaves the file there
     pub imported: bool,
+    /// The size of a book of Drive in bytes, as Drive tells it, so the
+    /// window shows how much a download is and asks first on a phone for a
+    /// large one; none for a book of a library folder
+    pub size: Option<u64>,
 }
 
 /// A book found by a scan, with its path, which stays in this process
@@ -259,6 +263,78 @@ pub fn read_book(path: &Path) -> io::Result<Vec<u8>> {
     } else {
         fs::read(path)
     }
+}
+
+/// The largest file of a book the window reads (a chapter, an image)
+const MAX_ENTRY: u64 = 256 * 1024 * 1024;
+
+fn no_entry(name: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::NotFound,
+        format!("The book has no file {name}"),
+    )
+}
+
+/// A book file read as a zip, its directory only
+fn open_zip(path: &Path) -> io::Result<ZipArchive<File>> {
+    ZipArchive::new(File::open(path)?).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "This file is not an EPUB book (it is not a zip)",
+        )
+    })
+}
+
+/// The names of the files of a book, file or folder, from its root
+/// (`OEBPS/content.opf`), with no folder; read from the directory at the end
+/// of the zip, with none of its bytes
+pub fn book_entries(path: &Path) -> io::Result<Vec<String>> {
+    if fs::metadata(path)?.is_dir() {
+        let mut files = Vec::new();
+        files_under(path, path, &mut files)?;
+        return Ok(files.into_iter().map(|(name, _)| name).collect());
+    }
+    let zip = open_zip(path)?;
+    Ok(zip
+        .file_names()
+        .filter(|name| !name.ends_with('/'))
+        .map(str::to_owned)
+        .collect())
+}
+
+/// One file of a book, file or folder, by its name from the root of the
+/// book, as `book_entries` names it: the window reads a chapter and its
+/// images when it shows them, never the whole book. A folder book answers
+/// only the files found under it, so a name cannot reach out of it
+pub fn book_entry(path: &Path, name: &str) -> io::Result<Vec<u8>> {
+    if fs::metadata(path)?.is_dir() {
+        let mut files = Vec::new();
+        files_under(path, path, &mut files)?;
+        let (_, file) = files
+            .into_iter()
+            .find(|(inside, _)| inside == name)
+            .ok_or_else(|| no_entry(name))?;
+        return read_capped(File::open(file)?, MAX_ENTRY, name);
+    }
+    let mut zip = open_zip(path)?;
+    let entry = match zip.by_name(name) {
+        Ok(entry) => entry,
+        Err(zip::result::ZipError::FileNotFound) => return Err(no_entry(name)),
+        Err(error) => return Err(io::Error::other(error)),
+    };
+    read_capped(entry, MAX_ENTRY, name)
+}
+
+/// The bytes of one file of a book, refused past `cap`
+fn read_capped(reader: impl Read, cap: u64, name: &str) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader.take(cap + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > cap {
+        return Err(io::Error::other(format!(
+            "The file {name} of the book is too big"
+        )));
+    }
+    Ok(bytes)
 }
 
 /// A new file in a folder, never over one there: `book.epub`, then
@@ -540,6 +616,7 @@ pub fn scan_library(settings: &LibrarySettings) -> Vec<FoundBook> {
                     source: Source::Local,
                     cached: true,
                     imported: false,
+                    size: None,
                 },
                 path,
             });
@@ -718,6 +795,60 @@ mod tests {
         );
         // Two copies of one book are two books, one in each folder
         assert_ne!(found[1].file.id, found[3].file.id);
+    }
+
+    fn sorted(mut names: Vec<String>) -> Vec<String> {
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_book_file_answers_its_names_and_one_file_at_a_time() {
+        let dir = TempDir::new().unwrap();
+        let folder = dir.path().join("Apple.epub");
+        folder_book(&folder);
+        write(&folder.join("OEBPS/c1.xhtml"), b"<p>one</p>");
+        let file = dir.path().join("Book.epub");
+        fs::write(&file, zip_epub_folder(&folder).unwrap()).unwrap();
+        let all = [
+            "META-INF/container.xml",
+            "OEBPS/c1.xhtml",
+            "OEBPS/content.opf",
+            "mimetype",
+        ];
+        let not_zip = dir.path().join("Not.epub");
+        fs::write(&not_zip, b"plain text").unwrap();
+        assert!(book_entries(&not_zip)
+            .unwrap_err()
+            .to_string()
+            .contains("not a zip"));
+        // The same names and files, kept as a file or as a folder
+        for book in [&file, &folder] {
+            assert_eq!(sorted(book_entries(book).unwrap()), all);
+            assert_eq!(book_entry(book, "OEBPS/c1.xhtml").unwrap(), b"<p>one</p>");
+            let missing = book_entry(book, "OEBPS/c2.xhtml").unwrap_err();
+            assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+        }
+    }
+
+    #[test]
+    fn a_file_of_a_book_past_the_limit_is_refused() {
+        assert_eq!(read_capped(&b"12345"[..], 5, "a").unwrap(), b"12345");
+        let refused = read_capped(&b"123456"[..], 5, "c1.xhtml").unwrap_err();
+        assert!(refused
+            .to_string()
+            .contains("c1.xhtml of the book is too big"));
+    }
+
+    #[test]
+    fn a_folder_book_answers_no_file_outside_it() {
+        let dir = TempDir::new().unwrap();
+        write(&dir.path().join("secret.txt"), b"secret");
+        let folder = dir.path().join("Apple.epub");
+        folder_book(&folder);
+        for name in ["../secret.txt", "/etc/hosts", "OEBPS/../../secret.txt", ""] {
+            assert!(book_entry(&folder, name).is_err(), "{name}");
+        }
     }
 
     #[test]
