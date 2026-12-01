@@ -2,6 +2,11 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { NullableEq, UndefinableEq } from '@rinn7e/tea-cup-prelude'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as N from 'fp-ts/number'
+import * as S from 'fp-ts/string'
 import * as t from 'io-ts'
 
 // The folder a feed is in, none (`id` null) once taken out, and when it was
@@ -11,6 +16,11 @@ export const FeedFolderCodec = t.type({
   at: t.number,
 })
 export type FeedFolder = t.TypeOf<typeof FeedFolderCodec>
+
+export const FeedFolderEq: EqClass.Eq<FeedFolder> = EqClass.struct<FeedFolder>({
+  id: NullableEq(S.Eq),
+  at: N.Eq,
+})
 
 // A feed the user follows
 const FeedFieldsCodec = t.type({
@@ -31,6 +41,16 @@ export const FeedCodec = t.intersection([
 ])
 export type Feed = t.TypeOf<typeof FeedCodec>
 
+export const FeedEq: EqClass.Eq<Feed> = EqClass.struct<Feed>({
+  url: S.Eq,
+  title: S.Eq,
+  siteUrl: NullableEq(S.Eq),
+  addedAt: N.Eq,
+  lastFetchedAt: NullableEq(N.Eq),
+  error: NullableEq(S.Eq),
+  folder: UndefinableEq(FeedFolderEq),
+})
+
 // The folder of a feed, if any. A folder removed on another device may still
 // be named here until the placement of the feed syncs: the views take a
 // feed whose folder is not there as in none (`folderOfFeed`)
@@ -46,6 +66,12 @@ export const FolderCodec = t.type({
   at: t.number,
 })
 export type Folder = t.TypeOf<typeof FolderCodec>
+
+export const FolderEq: EqClass.Eq<Folder> = EqClass.struct<Folder>({
+  id: S.Eq,
+  name: S.Eq,
+  at: N.Eq,
+})
 
 // One item of a feed. Its content came later: an article stored before has
 // none (`articleContent`)
@@ -67,6 +93,18 @@ export const ArticleCodec = t.intersection([
   t.partial({ content: t.string }),
 ])
 export type Article = t.TypeOf<typeof ArticleCodec>
+
+export const ArticleEq: EqClass.Eq<Article> = EqClass.struct<Article>({
+  id: S.Eq,
+  feedUrl: S.Eq,
+  title: S.Eq,
+  link: NullableEq(S.Eq),
+  summary: S.Eq,
+  published: NullableEq(N.Eq),
+  fetchedAt: N.Eq,
+  read: B.Eq,
+  content: UndefinableEq(S.Eq),
+})
 
 // The content of an article, empty when the feed gave none
 export const articleContent = (article: Article): string =>

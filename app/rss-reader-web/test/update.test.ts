@@ -15,6 +15,7 @@ import {
   type Folder,
   articleIdOf,
 } from '../src/common/type/feed'
+import { feedsPanelProps } from '../src/panel/feeds'
 import { type SyncStatus, isSyncing } from '../src/sync/sync'
 import { ADD_FEED_DIALOG, type Model, type Msg } from '../src/type'
 import {
@@ -26,12 +27,11 @@ import {
   exportedFeeds,
   feedDragOf,
   feedsIn,
-  folderUnreadCount,
   isStale,
   libraryOf,
   mergeFetched,
   modelWith,
-  unreadCount,
+  unreadCounts,
   update,
   visibleArticles,
 } from '../src/update'
@@ -39,6 +39,10 @@ import { keyOf } from './sync-key'
 
 const FEED = 'https://a.example/feed.xml'
 const OTHER = 'https://b.example/feed.xml'
+
+// The unread articles of a feed, as its row of the Feeds panel counts them
+const unreadOf = (model: Model, url: string): number =>
+  unreadCounts(libraryOf(model)).get(url) ?? 0
 
 const item = (n: number, published: number | null = n * 1000): ParsedItem => ({
   guid: `g${n}`,
@@ -201,8 +205,8 @@ describe('reading articles', () => {
     const id = articleIdOf(FEED, 'g1')
     const opened = step(ready, { _tag: 'SelectArticle', id })
     expect(opened.selectedArticle).toEqual({ id, copied: false })
-    expect(unreadCount(opened, FEED)).toBe(0)
-    expect(unreadCount(step(opened, { _tag: 'ToggleRead', id }), FEED)).toBe(1)
+    expect(unreadOf(opened, FEED)).toBe(0)
+    expect(unreadOf(step(opened, { _tag: 'ToggleRead', id }), FEED)).toBe(1)
   })
 
   it('in focus, floats the articles of a picked feed, and closes on an article', () => {
@@ -255,8 +259,8 @@ describe('reading articles', () => {
       selection: { _tag: 'Feed', url: FEED },
     })
     const done = step(oneFeed, { _tag: 'MarkAllRead' })
-    expect(unreadCount(done, FEED)).toBe(0)
-    expect(unreadCount(done, OTHER)).toBe(1)
+    expect(unreadOf(done, FEED)).toBe(0)
+    expect(unreadOf(done, OTHER)).toBe(1)
   })
 })
 
@@ -357,7 +361,7 @@ describe('following feeds', () => {
     expect(libraryOf(added).feeds.map((f) => f.title)).toEqual(['A', 'Aa', 'B'])
     expect(added.selection).toEqual({ _tag: 'Feed', url })
     expect(added.dialog).toBeNull()
-    expect(unreadCount(added, url)).toBe(1)
+    expect(unreadOf(added, url)).toBe(1)
   })
 
   it('keeps a feed that failed, with its reason', () => {
@@ -804,8 +808,14 @@ describe('folders', () => {
       FEED,
       FEED,
     ])
-    expect(folderUnreadCount(filed, news.id)).toBe(1)
-    expect(folderUnreadCount(filed, tech.id)).toBe(0)
+    const panel = feedsPanelProps(filed, { draggable: false }, () => undefined)
+    expect(
+      panel.folders.map((row) => ({ id: row.folder.id, count: row.count })),
+    ).toEqual([
+      { id: news.id, count: 1 },
+      { id: tech.id, count: 0 },
+    ])
+    expect(panel.unread).toBe(unreadOf(filed, FEED) + unreadOf(filed, OTHER))
   })
 
   it('moves a feed into a folder and out of any', () => {

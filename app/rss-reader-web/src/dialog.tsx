@@ -1,0 +1,461 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
+import {
+  IconDownload,
+  IconEdit,
+  IconFolderPlus,
+  IconPlus,
+  IconTrash,
+  IconUpload,
+} from '@tabler/icons-react'
+import clsx from 'clsx'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as S from 'fp-ts/string'
+import { memo } from 'react'
+import { dialogView } from 'reader-ui/layout/view'
+import { type ProfileModel, ProfileModelEq } from 'reader-ui/profile/profile'
+import { ProfileContentMemo } from 'reader-ui/profile/view'
+import { type WorkerVersion, WorkerVersionEq } from 'reader-ui/settings/version'
+import {
+  ThemeSettingsMemo,
+  aboutView,
+  settingsDialogShellView,
+  settingsSectionView,
+  systemIsDark,
+} from 'reader-ui/settings/view'
+import { type SyncModel, SyncModelEq } from 'reader-ui/sync/sync'
+import { type ThemeModel, ThemeModelEq } from 'reader-ui/theme/theme'
+import { type Dispatcher } from 'tea-cup-fp'
+
+import { APP_NAME } from './app'
+import { CURRENT_SCHEMA_VERSION } from './storage/schema'
+import { BUTTON } from './style'
+import { SNAPSHOT_VERSION } from './sync/snapshot'
+import { syncDialogContentView } from './sync/view'
+import {
+  type AddFeedDialog,
+  AddFeedDialogEq,
+  type Model,
+  type Msg,
+  type NameFolderDialog,
+  NameFolderDialogEq,
+  type SettingsTab,
+} from './type'
+import { feedOf, folderOf, libraryOf } from './update'
+import { APP_COMMIT, APP_VERSION, BUILD_DATE } from './version'
+
+// The dialog open over the page, as a memo component: typing in its form
+// redraws it alone
+
+// What the open dialog shows: its case of `Dialog`, with what it reads of
+// the rest of the model (the name of the feed or folder it asks about, the
+// models of the settings)
+export type DialogShown =
+  | AddFeedDialog
+  | { _tag: 'RemoveFeed'; url: string; title: string | null }
+  | NameFolderDialog
+  | { _tag: 'RemoveFolder'; id: string; name: string | null }
+  | {
+      _tag: 'Settings'
+      tab: SettingsTab
+      profile: ProfileModel
+      sync: SyncModel
+      theme: ThemeModel
+      workerVersion: WorkerVersion
+      // For the tiles of the Customize tab (`systemIsDark`)
+      systemDark: boolean
+      // Whether there are feeds to export
+      hasFeeds: boolean
+    }
+
+type RemoveFeedShown = Extract<DialogShown, { _tag: 'RemoveFeed' }>
+type RemoveFolderShown = Extract<DialogShown, { _tag: 'RemoveFolder' }>
+type SettingsShown = Extract<DialogShown, { _tag: 'Settings' }>
+
+const RemoveFeedShownEq: EqClass.Eq<RemoveFeedShown> =
+  EqClass.struct<RemoveFeedShown>({
+    _tag: S.Eq,
+    url: S.Eq,
+    title: NullableEq(S.Eq),
+  })
+
+const RemoveFolderShownEq: EqClass.Eq<RemoveFolderShown> =
+  EqClass.struct<RemoveFolderShown>({
+    _tag: S.Eq,
+    id: S.Eq,
+    name: NullableEq(S.Eq),
+  })
+
+const SettingsShownEq: EqClass.Eq<SettingsShown> =
+  EqClass.struct<SettingsShown>({
+    _tag: S.Eq,
+    tab: S.Eq,
+    profile: ProfileModelEq,
+    sync: SyncModelEq,
+    theme: ThemeModelEq,
+    workerVersion: WorkerVersionEq,
+    systemDark: B.Eq,
+    hasFeeds: B.Eq,
+  })
+
+export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
+  (x, y) => {
+    switch (x._tag) {
+      case 'AddFeed':
+        return y._tag === 'AddFeed' && AddFeedDialogEq.equals(x, y)
+      case 'RemoveFeed':
+        return y._tag === 'RemoveFeed' && RemoveFeedShownEq.equals(x, y)
+      case 'NameFolder':
+        return y._tag === 'NameFolder' && NameFolderDialogEq.equals(x, y)
+      case 'RemoveFolder':
+        return y._tag === 'RemoveFolder' && RemoveFolderShownEq.equals(x, y)
+      case 'Settings':
+        return y._tag === 'Settings' && SettingsShownEq.equals(x, y)
+    }
+  },
+)
+
+export interface DialogProps {
+  dialog: DialogShown
+  dispatch: Dispatcher<Msg>
+}
+
+export const DialogPropsEq: EqClass.Eq<DialogProps> =
+  EqClass.struct<DialogProps>({
+    dialog: DialogShownEq,
+    dispatch: EqAlways,
+  })
+
+// The tabs of the settings dialog, in order
+const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
+  { tab: 'profile', label: 'Profile' },
+  { tab: 'customize', label: 'Customize' },
+]
+
+type Send = { dispatch: Dispatcher<Msg> }
+
+// The form of a new feed, in its dialog
+const addFeedDialogView = ({
+  dispatch,
+  form,
+}: Send & { form: AddFeedDialog }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogView({
+    title: 'Add a feed',
+    description: 'The address of a feed, or of a site that has one.',
+    onClose: close,
+    children: (
+      <form
+        className='flex flex-col gap-3'
+        onSubmit={(event) => {
+          event.preventDefault()
+          dispatch({ _tag: 'AddSubmitted' })
+        }}
+      >
+        <input
+          type='text'
+          inputMode='url'
+          autoComplete='off'
+          // The dialog opens to type in it
+          autoFocus
+          aria-label='The address of a feed or a site'
+          placeholder='example.com/feed'
+          value={form.url}
+          onChange={(event) =>
+            dispatch({ _tag: 'AddUrlChanged', url: event.target.value })
+          }
+          className='border-theme-line focus:border-theme-text-muted rounded-md border bg-transparent px-3 py-2 text-sm outline-none'
+        />
+        {form.adding._tag === 'Failed' && (
+          <p className='text-theme-danger text-center text-xs'>
+            {form.adding.error}
+          </p>
+        )}
+        <div className='flex justify-center gap-2'>
+          <button type='button' onClick={close} className={BUTTON}>
+            Cancel
+          </button>
+          <button
+            type='submit'
+            disabled={form.adding._tag === 'Adding'}
+            className={BUTTON}
+          >
+            <IconPlus size='0.875rem' />
+            {form.adding._tag === 'Adding' ? 'Adding…' : 'Add'}
+          </button>
+        </div>
+      </form>
+    ),
+  })
+}
+
+const removeFeedDialogView = ({
+  dispatch,
+  shown,
+}: Send & { shown: RemoveFeedShown }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogView({
+    title: 'Stop following this feed?',
+    description: `${shown.title ?? 'This feed'} and its articles will be removed from this device.`,
+    onClose: close,
+    actions: (
+      <>
+        <button type='button' onClick={close} className={BUTTON}>
+          Keep it
+        </button>
+        <button
+          type='button'
+          // The answer that changes something waits for a choice, so the
+          // dialog opens on it
+          autoFocus
+          onClick={() => dispatch({ _tag: 'RemoveFeed', url: shown.url })}
+          className={clsx(BUTTON, 'text-theme-danger')}
+        >
+          <IconTrash size='0.875rem' />
+          Remove
+        </button>
+      </>
+    ),
+  })
+}
+
+// The name of a new folder, or of one renamed, in its dialog
+const nameFolderDialogView = ({
+  dispatch,
+  form,
+}: Send & { form: NameFolderDialog }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogView({
+    title: form.id === null ? 'New folder' : 'Rename the folder',
+    description:
+      form.id === null
+        ? 'Drag feeds into it, or move them from their menu.'
+        : 'Its feeds stay in it.',
+    onClose: close,
+    children: (
+      <form
+        className='flex flex-col gap-3'
+        onSubmit={(event) => {
+          event.preventDefault()
+          dispatch({ _tag: 'FolderSubmitted' })
+        }}
+      >
+        <input
+          type='text'
+          autoComplete='off'
+          // The dialog opens to type in it
+          autoFocus
+          aria-label='The name of the folder'
+          placeholder='News'
+          value={form.name}
+          onChange={(event) =>
+            dispatch({ _tag: 'FolderNameChanged', name: event.target.value })
+          }
+          className='border-theme-line focus:border-theme-text-muted rounded-md border bg-transparent px-3 py-2 text-sm outline-none'
+        />
+        {form.error !== null && (
+          <p className='text-theme-danger text-center text-xs'>{form.error}</p>
+        )}
+        <div className='flex justify-center gap-2'>
+          <button type='button' onClick={close} className={BUTTON}>
+            Cancel
+          </button>
+          <button type='submit' className={BUTTON}>
+            {form.id === null ? (
+              <IconFolderPlus size='0.875rem' />
+            ) : (
+              <IconEdit size='0.875rem' />
+            )}
+            {form.id === null ? 'Create' : 'Rename'}
+          </button>
+        </div>
+      </form>
+    ),
+  })
+}
+
+const removeFolderDialogView = ({
+  dispatch,
+  shown,
+}: Send & { shown: RemoveFolderShown }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogView({
+    title: 'Delete this folder?',
+    description: `${shown.name ?? 'This folder'} goes; its feeds stay, out of any folder.`,
+    onClose: close,
+    actions: (
+      <>
+        <button type='button' onClick={close} className={BUTTON}>
+          Keep it
+        </button>
+        <button
+          type='button'
+          // The answer that changes something waits for a choice, so the
+          // dialog opens on it
+          autoFocus
+          onClick={() => dispatch({ _tag: 'RemoveFolder', id: shown.id })}
+          className={clsx(BUTTON, 'text-theme-danger')}
+        >
+          <IconTrash size='0.875rem' />
+          Delete
+        </button>
+      </>
+    ),
+  })
+}
+
+const transferView = ({ dispatch, hasFeeds }: Send & { hasFeeds: boolean }) => (
+  <div className='flex flex-col gap-2'>
+    <p className='text-theme-text-muted text-xs'>
+      Move your feeds as an OPML file, which every reader can export (in
+      NetNewsWire: File, Export Subscriptions) and import.
+    </p>
+    <div className='flex gap-1.5'>
+      <label className={BUTTON}>
+        <IconUpload size='0.875rem' />
+        Import
+        <input
+          type='file'
+          accept='.opml,.xml,text/xml,text/x-opml,application/xml'
+          className='sr-only'
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file !== undefined) {
+              dispatch({ _tag: 'ImportOpml', file })
+            }
+          }}
+        />
+      </label>
+      <button
+        type='button'
+        onClick={() => dispatch({ _tag: 'ExportOpml' })}
+        disabled={!hasFeeds}
+        className={BUTTON}
+      >
+        <IconDownload size='0.875rem' />
+        Export
+      </button>
+    </div>
+  </div>
+)
+
+// What is yours and goes with you: who this reader is, your feeds as a
+// file, and sync
+const profileTabView = ({
+  dispatch,
+  shown,
+}: Send & { shown: SettingsShown }) => (
+  <div className='divide-theme-line flex flex-col divide-y'>
+    {settingsSectionView({
+      title: 'Profile',
+      children: (
+        <ProfileContentMemo
+          profile={shown.profile}
+          appName={APP_NAME}
+          hint='Shown in the title of the page and in the name of an exported file, to tell your readers apart (one for work, one for personal).'
+          dispatch={(msg) => dispatch({ _tag: 'Profile', msg })}
+        />
+      ),
+    })}
+    {settingsSectionView({
+      title: 'Import and export',
+      children: transferView({ dispatch, hasFeeds: shown.hasFeeds }),
+    })}
+    {settingsSectionView({
+      title: 'Sync',
+      children: (
+        <>
+          <p className='text-theme-text-muted text-xs'>
+            Your feeds and what you have read, on all your devices.
+          </p>
+          {syncDialogContentView({
+            model: shown.sync,
+            dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
+            onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
+          })}
+        </>
+      ),
+    })}
+    {settingsSectionView({
+      title: 'About',
+      children: aboutView({
+        app: { version: APP_VERSION, commit: APP_COMMIT, builtAt: BUILD_DATE },
+        appFormat: CURRENT_SCHEMA_VERSION,
+        worker: shown.workerVersion,
+        workerFormat: SNAPSHOT_VERSION,
+      }),
+    })}
+  </div>
+)
+
+// The settings of the app: the profile (who this reader is, import and
+// export, and sync) and the customizing of its look, a tab each
+const settingsDialogView = ({
+  dispatch,
+  shown,
+}: Send & { shown: SettingsShown }) =>
+  settingsDialogShellView({
+    tabs: SETTINGS_TABS,
+    current: shown.tab,
+    onTab: (each) => dispatch({ _tag: 'ShowSettingsTab', tab: each }),
+    onClose: () => dispatch({ _tag: 'CloseDialog' }),
+    content:
+      shown.tab === 'customize' ? (
+        <ThemeSettingsMemo
+          theme={shown.theme}
+          readerHint='The reader has its own, in the Aa of its header.'
+          systemDark={shown.systemDark}
+          dispatch={(msg) => dispatch({ _tag: 'Theme', msg })}
+        />
+      ) : (
+        profileTabView({ dispatch, shown })
+      ),
+  })
+
+const DialogView = ({ dialog, dispatch }: DialogProps) => {
+  switch (dialog._tag) {
+    case 'Settings':
+      return settingsDialogView({ dispatch, shown: dialog })
+    case 'AddFeed':
+      return addFeedDialogView({ dispatch, form: dialog })
+    case 'RemoveFeed':
+      return removeFeedDialogView({ dispatch, shown: dialog })
+    case 'NameFolder':
+      return nameFolderDialogView({ dispatch, form: dialog })
+    case 'RemoveFolder':
+      return removeFolderDialogView({ dispatch, shown: dialog })
+  }
+}
+
+export const DialogMemo = memo(DialogView, DialogPropsEq.equals)
+
+// What the open dialog shows of the model, none when no dialog is open
+export const dialogShown = (model: Model): DialogShown | null => {
+  const dialog = model.dialog
+  switch (dialog?._tag) {
+    case undefined:
+      return null
+    case 'AddFeed':
+    case 'NameFolder':
+      return dialog
+    case 'RemoveFeed':
+      return { ...dialog, title: feedOf(model, dialog.url)?.title ?? null }
+    case 'RemoveFolder':
+      return { ...dialog, name: folderOf(model, dialog.id)?.name ?? null }
+    case 'Settings':
+      return {
+        ...dialog,
+        profile: model.profile,
+        sync: model.sync,
+        theme: model.theme,
+        workerVersion: model.workerVersion,
+        systemDark: systemIsDark(),
+        hasFeeds: libraryOf(model).feeds.length > 0,
+      }
+  }
+}

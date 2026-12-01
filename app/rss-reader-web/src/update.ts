@@ -355,19 +355,16 @@ export const visibleArticles = (model: Model): Article[] => {
     .sort(newestFirst)
 }
 
-export const unreadCount = (model: Model, feedUrl?: string): number =>
-  libraryOf(model).articles.filter(
-    (article) =>
-      !article.read && (feedUrl === undefined || article.feedUrl === feedUrl),
-  ).length
-
-// The unread articles of all the feeds of a folder
-export const folderUnreadCount = (model: Model, id: string): number => {
-  const feeds = new Set(feedsIn(libraryOf(model), id).map((feed) => feed.url))
-  return libraryOf(model).articles.filter(
-    (article) => !article.read && feeds.has(article.feedUrl),
-  ).length
-}
+// The unread articles of each feed, by its address, in one walk over the
+// articles (the Feeds panel adds them up for a folder and for all)
+export const unreadCounts = (library: Library): Map<string, number> =>
+  library.articles.reduce(
+    (counts, article) =>
+      article.read
+        ? counts
+        : counts.set(article.feedUrl, (counts.get(article.feedUrl) ?? 0) + 1),
+    new Map<string, number>(),
+  )
 
 export const feedOf = (model: Model, url: string): Feed | undefined =>
   libraryOf(model).feeds.find((feed) => feed.url === url)
