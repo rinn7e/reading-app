@@ -1352,7 +1352,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
       // A layout changed here goes in the entry of this device; one taken
       // from another device is stamped by its step
-      if (msg.msg._tag === 'Restore' || !layoutSaved(model.layout, layout)) {
+      if (
+        msg.msg._tag === 'Restore' ||
+        msg.msg._tag === 'Followed' ||
+        !layoutSaved(model.layout, layout)
+      ) {
         return next
       }
       const [stamped, stampCmd] = update(
@@ -1367,7 +1371,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         { ...model, reading },
         cmd.map((readingMsg): Msg => ({ _tag: 'Reading', msg: readingMsg })),
       ]
-      return msg.msg._tag === 'Synced' ? next : settingsChanged(model, next)
+      // Taken from the box or another tab: no change made here
+      return msg.msg._tag === 'Synced' || msg.msg._tag === 'Followed'
+        ? next
+        : settingsChanged(model, next)
     }
     case 'Theme': {
       const [theme, cmd] = themeUpdate(msg.msg, model.theme, STORE)
@@ -1375,7 +1382,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         { ...model, theme },
         cmd.map((themeMsg): Msg => ({ _tag: 'Theme', msg: themeMsg })),
       ]
-      return msg.msg._tag === 'Synced' ? next : settingsChanged(model, next)
+      // Taken from the box or another tab: no change made here
+      return msg.msg._tag === 'Synced' || msg.msg._tag === 'Followed'
+        ? next
+        : settingsChanged(model, next)
     }
     case 'SettingsSync':
       return settingsSyncStep(

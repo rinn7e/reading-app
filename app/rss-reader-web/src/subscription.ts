@@ -5,16 +5,58 @@
 import { DocumentEvents, WindowEvents } from 'react-tea-cup'
 import { floatingSidesOf, openFloatingOf } from 'reader-ui/layout/layout'
 import { screenChanges } from 'reader-ui/overlay/overlay'
+import { type FollowedSetting, followedSetting } from 'reader-ui/storage/follow'
 import { Sub, Time } from 'tea-cup-fp'
 
+import { LAYOUT } from './app'
 import { PAGE_OUTDATED_EVENT } from './storage/db'
-import { CURRENT_SCHEMA_VERSION, SCHEMA_KEY } from './storage/schema'
+import {
+  CURRENT_SCHEMA_VERSION,
+  SCHEMA_KEY,
+  STORAGE_PREFIX,
+} from './storage/schema'
 import { type Model, type Msg } from './type'
 import { SYNC_EVERY_MS, menuOf } from './update'
 import { decodeAppUrl } from './url'
 
 const documentEvents = new DocumentEvents<Msg>()
 const windowEvents = new WindowEvents<Msg>()
+
+// What another tab stored: a newer format (or none: this device cleared)
+// makes this page out of date, and a setting is followed
+export const storageMsg = (key: string | null, value: string | null): Msg =>
+  key === SCHEMA_KEY && value !== String(CURRENT_SCHEMA_VERSION)
+    ? { _tag: 'PageOutdated' }
+    : followedMsg(
+        followedSetting(STORAGE_PREFIX, LAYOUT.storageKey, key, value),
+      )
+
+// A setting another tab stored, taken by its component with no write back
+// (`reader-ui/storage/follow`)
+export const followedMsg = (followed: FollowedSetting | null): Msg => {
+  if (followed === null) {
+    return { _tag: 'NoOp' }
+  }
+  switch (followed._tag) {
+    case 'Theme':
+      return { _tag: 'Theme', msg: { _tag: 'Followed', theme: followed.theme } }
+    case 'Reading':
+      return {
+        _tag: 'Reading',
+        msg: { _tag: 'Followed', reading: followed.reading },
+      }
+    case 'Layout':
+      return {
+        _tag: 'Layout',
+        msg: { _tag: 'Followed', layout: followed.layout },
+      }
+    case 'SettingsSync':
+      return {
+        _tag: 'SettingsSync',
+        msg: { _tag: 'Followed', model: followed.model },
+      }
+  }
+}
 
 // Escape closes the dialog, else the menu of the Feeds panel, else the
 // floating panel on top, and a press outside the menu or the floating panels
@@ -29,11 +71,8 @@ export const subscriptions = (model: Model): Sub<Msg> =>
     model.outdated
       ? Sub.none()
       : Sub.batch([
-          windowEvents.on('storage', (event): Msg =>
-            event.key === SCHEMA_KEY &&
-            event.newValue !== String(CURRENT_SCHEMA_VERSION)
-              ? { _tag: 'PageOutdated' }
-              : { _tag: 'NoOp' },
+          windowEvents.on('storage', (event) =>
+            storageMsg(event.key, event.newValue),
           ),
           windowEvents.on(PAGE_OUTDATED_EVENT, (): Msg => ({
             _tag: 'PageOutdated',

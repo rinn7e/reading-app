@@ -538,6 +538,8 @@ export type SettingsSyncMsg =
   // Take the layout and the settings of another device of the key
   | { _tag: 'SetUpLike'; id: string }
   | { _tag: 'SetUpLikeAt'; id: string; at: number }
+  // Another tab stored this state: taken here, not written again
+  | { _tag: 'Followed'; model: SettingsSyncModel }
   | { _tag: 'Saved' }
 
 // What a step made true: the settings to show here when it changed them,
@@ -722,6 +724,8 @@ export const settingsSyncUpdate = (
         ),
         devices: {},
       })
+    case 'Followed':
+      return { ...none, model: msg.model }
     case 'Saved':
       return none
   }
