@@ -1,5 +1,6 @@
 # Checks every package of the workspace on each push and pull request, and
-# the Rust side of the ebook reader, for Linux, macOS and iOS
+# the Rust side of the ebook reader, all on Linux (the lints of the code for
+# macOS and for the iPhone need a Mac and run locally, see AGENTS.md)
 name: CI
 
 on:
@@ -60,8 +61,8 @@ jobs:
               - '.github/workflows/ci.yml'
 
   # The Rust side on Linux: formatting, lints and the tests. Linux runners
-  # start at once, while a macOS runner can wait in the queue for many
-  # minutes, so everything that does not need macOS runs here
+  # start at once, while a macOS runner can wait in the queue until GitHub
+  # cancels it, so CI uses no Mac
   ebook-reader-rust:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
@@ -89,27 +90,3 @@ jobs:
       # The Apple development team comes from the environment of whoever
       # builds, and is never committed to this public repository
       - run: '! grep -n DEVELOPMENT_TEAM gen/apple/ebook-reader.xcodeproj/project.pbxproj'
-
-  # What only macOS can check: the code for macOS (`cfg(target_os = "macos")`,
-  # the window of the Mac) and the iPhone app, which needs the SDK of Xcode
-  ebook-reader-apple:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: macos-15
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: app/ebook-reader/src-tauri
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-          # The iPhone app compiles the same crate for iOS
-          targets: aarch64-apple-ios
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: app/ebook-reader/src-tauri
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      # The iPhone app: what a phone does not have is left out with `cfg`
-      - run: cargo clippy --target aarch64-apple-ios --all-targets --locked -- -D warnings
