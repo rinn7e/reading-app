@@ -165,7 +165,13 @@ const settings: Shown<'Settings'> = {
   _tag: 'Settings',
   tab: 'profile',
   profile: DEFAULT_PROFILE,
-  sync: { _tag: 'Off', joinKey: '', joinError: null, confirmReplace: false },
+  sync: {
+    _tag: 'Off',
+    joinKey: '',
+    joinError: null,
+    confirmReplace: false,
+    leaving: { _tag: 'None' },
+  },
   theme: DEFAULT_THEME,
   workerVersion: { _tag: 'Loading' },
   systemDark: false,
@@ -454,6 +460,7 @@ describe('the Eq of the props of each memoized view', () => {
           joinKey: 'acid',
           joinError: null,
           confirmReplace: false,
+          leaving: { _tag: 'None' },
         },
       ],
       theme: [

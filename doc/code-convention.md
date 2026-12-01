@@ -53,7 +53,7 @@ type SyncStatus = { _tag: 'Idle' } | { _tag: 'Syncing'; again: boolean } | ...
 Two fields that look alike are not always a copy. Keep them when each says something the other cannot, and say why in one line next to the field:
 
 - `Article.read` is the state of an article kept here; `Library.readMarks` is the log of the changes, for sync: forgotten after `KEEP_MARKS_MS`, and also for articles not read from the web on this device yet.
-- `deletion` of `SyncModel` `KeyOn` (a `Deletion`: none, deleting, or failed with its error) is apart from `status`, not one of its cases: a sync that started before the delete still runs, and its status counts, a sync queued after it included.
+- `leaving` of `SyncModel` (a `Leaving`: Log out or Delete account asked, its last sync, the delete of the box, the clearing, or why it failed) is apart from `status`, not one of its cases: a sync that started before still runs, and its status counts, a sync queued after it included.
 
 ### When a component gains a capability, reshape its model
 

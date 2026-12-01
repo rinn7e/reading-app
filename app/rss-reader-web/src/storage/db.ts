@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { isRight } from 'fp-ts/Either'
-import { type DBSchema, type IDBPDatabase, openDB } from 'idb'
+import { type DBSchema, type IDBPDatabase, deleteDB, openDB } from 'idb'
 import * as t from 'io-ts'
 
 import {
@@ -55,7 +55,19 @@ declare global {
 
 let opened: Promise<IDBPDatabase<ReaderDb>> | null = null
 
+// The database was deleted (`clearDatabase`, here or in another tab), or a
+// newer release needs it: this page opens it no more, so a save or sync on
+// its way does not make it again before the page reloads
+let closed = false
+
 const db = (): Promise<IDBPDatabase<ReaderDb>> => {
+  if (closed) {
+    return Promise.reject(
+      new Error(
+        'This page no longer reaches the data of this device: reload it',
+      ),
+    )
+  }
   // At the data format (`CURRENT_SCHEMA_VERSION`): one block per format that
   // changed the database, run in order; a format that changed only
   // localStorage has none
@@ -77,11 +89,12 @@ const db = (): Promise<IDBPDatabase<ReaderDb>> => {
         database.createObjectStore('folderRemovals', { keyPath: 'id' })
       }
     },
-    // A newer release opened it at a newer version: let it upgrade, and
-    // stop using it here
+    // A newer release opened it at a newer version, or another tab deletes
+    // it (Log out, Delete account): let it, and stop using it here
     blocking() {
       void opened?.then((database) => database.close())
       opened = null
+      closed = true
       window.dispatchEvent(new Event(PAGE_OUTDATED_EVENT))
     },
   })
@@ -187,4 +200,23 @@ export const removeFeed = async (url: string): Promise<void> => {
     ...ids.map((id) => tx.objectStore('articles').delete(id)),
     tx.done,
   ])
+}
+
+// Deletes the database, for Log out and Delete account: closed here first,
+// and in the other tabs, which are told by `blocking`, stop using it and ask
+// to be reloaded
+export const clearDatabase = async (): Promise<void> => {
+  closed = true
+  const open = opened
+  opened = null
+  const database = open === null ? null : await open.catch(() => null)
+  database?.close()
+  try {
+    await deleteDB(DB_NAME)
+  } catch (error) {
+    // Not deleted: the page keeps using it, and the clearing can be tried
+    // again
+    closed = false
+    throw error
+  }
 }

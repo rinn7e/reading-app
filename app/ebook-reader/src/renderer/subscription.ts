@@ -67,12 +67,13 @@ export const escapeMsg = (model: Model): Msg =>
 // the library is looked at again when the window comes back
 export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
-    // A newer release in another window migrated the stored settings
+    // A newer release in another window migrated the stored settings, or
+    // another window cleared this device (Log out, Delete account, which
+    // remove the format)
     model.outdated
       ? Sub.none()
       : windowEvents.on('storage', (event): Msg =>
           event.key === `${STORAGE_PREFIX}schema` &&
-          event.newValue !== null &&
           event.newValue !== String(CURRENT_SCHEMA_VERSION)
             ? { _tag: 'PageOutdated' }
             : { _tag: 'NoOp' },
@@ -90,7 +91,7 @@ export const subscriptions = (model: Model): Sub<Msg> =>
     windowEvents.on('focus', (): Msg => ({ _tag: 'Rescan' })),
     // With sync on, now and then and when the window comes back, the
     // changes of the other devices come in
-    model.sync._tag === 'KeyOn'
+    model.sync._tag === 'KeyOn' && !model.outdated
       ? Sub.batch([
           Time.every(SYNC_EVERY_MS, (): Msg => ({
             _tag: 'SyncTick',

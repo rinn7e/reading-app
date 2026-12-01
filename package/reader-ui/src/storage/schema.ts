@@ -164,19 +164,33 @@ export class OutdatedPageError extends Error {
   }
 }
 
+// The prefixes this page cleared (`clearStored`), or saw cleared by another
+// tab (the format gone, `checkCurrent`): it writes none of their keys
+// again before it reloads, also once a fresh start in another tab writes
+// the format again, so a save or sync on its way never brings back what
+// was cleared
+const cleared = new Set<string>()
+
 const checkCurrent = (storage: StorageLike, schema: Schema) => {
   const current = currentVersion(schema)
-  const stored = storedSchemaVersion(storage, schema)
+  if (cleared.has(schema.prefix)) {
+    throw new OutdatedPageError(current, null)
+  }
+  // The page wrote the format on boot (`prepareStorage`), so none stored
+  // means another tab cleared this device (Log out, Delete account): this
+  // page writes none of it back, also once a fresh start of that tab
+  // writes the format again
+  const stored = storage.getItem(schemaKey(schema))
   if (stored === null) {
-    // Nothing stored yet: this write starts the current format
-    storage.setItem(schemaKey(schema), String(current))
-  } else if (stored !== current) {
-    throw new OutdatedPageError(current, stored)
+    cleared.add(schema.prefix)
+  }
+  if (stored !== String(current)) {
+    throw new OutdatedPageError(current, storedSchemaVersion(storage, schema))
   }
 }
 
 // Every save goes through these two: they write only while the stored
-// format is the one of this build (or nothing is stored yet)
+// format is the one of this build
 export const writeStored = (
   schema: Schema,
   key: string,
@@ -194,6 +208,21 @@ export const removeStored = (
 ): void => {
   checkCurrent(storage, schema)
   storage.removeItem(key)
+}
+
+// Forgets every key of the app, its version too, as Log out and Delete account
+// do; the page then reloads, and starts as on a first visit. From
+// then on this page writes none of them (`checkCurrent`)
+export const clearStored = (
+  schema: Schema,
+  storage: StorageLike = localStorage,
+): void => {
+  cleared.add(schema.prefix)
+  // The format first: another tab refuses every write from then on
+  storage.removeItem(schemaKey(schema))
+  for (const key of storedKeys(storage, schema)) {
+    storage.removeItem(key)
+  }
 }
 
 // What is stored, as a file to keep, for when a migration fails

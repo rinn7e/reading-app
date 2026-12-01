@@ -175,12 +175,6 @@ describe('saving', () => {
     expect(storage.getItem('rss-reader:theme:v1')).toBeNull()
   })
 
-  it('starts the current format when nothing is stored', () => {
-    const storage = storageWith()
-    writeStored('rss-reader:theme:v1', {}, storage)
-    expect(storage.getItem(SCHEMA_KEY)).toBe(String(CURRENT_SCHEMA_VERSION))
-  })
-
   it('refuses to write over data a newer release migrated', () => {
     const storage = storageWith({
       [SCHEMA_KEY]: String(CURRENT_SCHEMA_VERSION + 1),
