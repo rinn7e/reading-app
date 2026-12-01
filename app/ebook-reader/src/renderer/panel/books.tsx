@@ -7,6 +7,7 @@ import {
   IconBook,
   IconBrandApple,
   IconBrandGoogleDrive,
+  IconCloudDownload,
   IconCloudUpload,
   IconLoader2,
   IconPlus,
@@ -174,6 +175,10 @@ export interface BooksPanelProps {
   // Books found are being read for their title
   adding: boolean
   driveConnected: boolean
+  // Books can be imported from Google Drive: connected, in a build with the
+  // Picker; offered, and disabled while something waits on Drive
+  canImport: boolean
+  driveBusy: boolean
   dispatch: Dispatcher<Msg>
 }
 
@@ -183,6 +188,8 @@ export const BooksPanelPropsEq: EqClass.Eq<BooksPanelProps> =
     rows: NullableEq(A.getEq(BookRowEq)),
     adding: B.Eq,
     driveConnected: B.Eq,
+    canImport: B.Eq,
+    driveBusy: B.Eq,
     dispatch: EqAlways,
   })
 
@@ -191,6 +198,8 @@ const BooksPanelView = ({
   rows,
   adding,
   driveConnected,
+  canImport,
+  driveBusy,
   dispatch,
 }: BooksPanelProps) => (
   <>
@@ -216,6 +225,18 @@ const BooksPanelView = ({
       >
         <IconPlus size='0.875rem' />
       </button>
+      {canImport && (
+        <button
+          type='button'
+          aria-label='Import from Google Drive'
+          title='Import from Google Drive: pick EPUB books anywhere in your Drive, read where they are'
+          onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
+          disabled={driveBusy}
+          className={clsx(ICON_BUTTON, 'disabled:opacity-50')}
+        >
+          <IconCloudDownload size='0.875rem' />
+        </button>
+      )}
       <button
         type='button'
         aria-label='Look for new books'
@@ -317,5 +338,8 @@ export const booksPanelProps = (
   rows: model.library === null ? null : bookRowsOf(model),
   adding: model.readingTitles > 0,
   driveConnected: model.drive.token !== null,
+  canImport:
+    model.drive.token !== null && model.library?.drive.canImport === true,
+  driveBusy: model.driveBusy,
   dispatch,
 })

@@ -3,11 +3,13 @@
 
 // The commands of the app get a permission each (`allow-<command>`), so the
 // capabilities of the window name every one it may call. The OAuth client
-// of Google Drive is read at build time (`option_env!` in `src/drive.rs`):
-// a change of it builds the app again
+// of Google Drive and the keys of the Google Picker are read at build time
+// (`option_env!` in `src/drive.rs`): a change of them builds the app again
 fn main() {
     println!("cargo:rerun-if-env-changed=EBOOK_READER_GOOGLE_CLIENT_ID");
     println!("cargo:rerun-if-env-changed=EBOOK_READER_GOOGLE_CLIENT_SECRET");
+    println!("cargo:rerun-if-env-changed=EBOOK_READER_GOOGLE_API_KEY");
+    println!("cargo:rerun-if-env-changed=EBOOK_READER_GOOGLE_APP_ID");
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "library",
@@ -22,6 +24,8 @@ fn main() {
             "drive_use",
             "drive_connect",
             "drive_disconnect",
+            "drive_import",
+            "drive_email",
             "move_to_drive",
         ]),
     ))

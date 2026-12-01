@@ -15,7 +15,7 @@ import { type Pulled, type Pushed } from 'reader-ui/sync/remote'
 import { type SyncModel, type SyncMsg } from 'reader-ui/sync/sync'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
 
-import { type LibraryState } from '../shared/api'
+import { type ImportedFromDrive, type LibraryState } from '../shared/api'
 import { type Panel } from './app'
 import { type DriveConnection } from './drive'
 import { type Epub } from './epub/epub'
@@ -138,7 +138,8 @@ export interface Model {
   // The connection of Google Drive, kept on this device and in the box of
   // the sync key (`drive.ts`)
   drive: DriveConnection
-  // Google Drive is being connected in the browser, or a book moved to it
+  // Google Drive is being connected in the browser, books are being picked
+  // in the Google Picker, or a book moved to it
   driveBusy: boolean
   // The release of the Worker, the sync server, asked when the settings
   // open, for the About section
@@ -247,11 +248,23 @@ export type Msg =
   // disconnected, and a book of a library folder moved to it (uploaded, its
   // file moved to the Trash) with its place and chapters read
   | { _tag: 'ConnectDrive' }
-  | { _tag: 'DriveConnected'; token: string; at: number }
+  | {
+      _tag: 'DriveConnected'
+      token: string
+      email: string | null
+      at: number
+    }
   | { _tag: 'DriveFailed'; error: string }
   | { _tag: 'MoveToDriveFailed'; error: string }
   | { _tag: 'DisconnectDrive' }
   | { _tag: 'MoveToDrive'; id: string }
+  // Books picked anywhere in Drive in the Google Picker, which join the
+  // library where they are
+  | { _tag: 'ImportFromDrive' }
+  | { _tag: 'ImportedFromDrive'; imported: ImportedFromDrive }
+  | { _tag: 'ImportFromDriveFailed'; error: string }
+  // The email of the account of a connection kept before it was asked
+  | { _tag: 'DriveEmailRead'; token: string; email: string | null }
   | {
       _tag: 'MovedToDrive'
       state: LibraryState

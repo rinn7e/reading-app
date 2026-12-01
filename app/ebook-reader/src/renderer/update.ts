@@ -40,9 +40,11 @@ import { LAYOUT, PROFILE_ENV, STORE } from './app'
 import {
   type DriveConnection,
   NO_DRIVE,
+  emailOf,
   loadDrive,
   sameDrive,
   saveDrive,
+  withEmail,
 } from './drive'
 import { addDropped, readDropped } from './drop'
 import {
@@ -181,6 +183,24 @@ const doneOrFailed =
 const withDrive = async (token: string | null): Promise<LibraryState> => {
   await window.books.useDrive(token)
   return window.books.library()
+}
+
+// The email of the account of a connection kept before it was asked, read
+// by the app from Drive (once per token) for the token it uses; asked once
+// a scan answered, so the app uses the token of the connection by then,
+// and none asked for a connection that has one, or none
+const driveEmailCmd = (drive: DriveConnection): Cmd<Msg> => {
+  const token = drive.token
+  return token === null || emailOf(drive) !== null
+    ? Cmd.none()
+    : Task.attempt(
+        Task.fromPromise(() => window.books.driveEmail(token)),
+        (result) =>
+          result.match<Msg>(
+            (email) => ({ _tag: 'DriveEmailRead', token, email }),
+            () => ({ _tag: 'NoOp' }),
+          ),
+      )
 }
 
 const saveDriveCmd = (drive: DriveConnection): Cmd<Msg> =>
@@ -418,7 +438,14 @@ const scanned = (
     library: state,
     readingTitles: model.readingTitles + fresh.length,
   }
-  const readCmd = Cmd.batch(fresh.map((file) => readBookCmd(file, at)))
+  const readCmd = Cmd.batch([
+    ...fresh.map((file) => readBookCmd(file, at)),
+    // Asked of Drive only once it answers (no error): offline, a scan
+    // makes no request for it
+    state.drive.connected && state.drive.error === null
+      ? driveEmailCmd(model.drive)
+      : Cmd.none<Msg>(),
+  ])
   // The book the URL named on start opens once it is found
   if (model.opening._tag !== 'Wanted') {
     return [listed, readCmd]
@@ -914,9 +941,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
               Task.fromPromise(() => window.books.connectDrive()),
               (result) =>
                 result.match<Msg>(
-                  (token) => ({
+                  ({ token, email }) => ({
                     _tag: 'DriveConnected',
                     token,
+                    email,
                     at: Date.now(),
                   }),
                   (error) => ({ _tag: 'DriveFailed', error: errorText(error) }),
@@ -927,7 +955,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return syncSoon(
         withDriveConnection(
           { ...model, driveBusy: false },
-          { token: msg.token, at: msg.at },
+          { token: msg.token, email: msg.email, at: msg.at },
         ),
       )
     case 'DriveFailed':
@@ -968,6 +996,55 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
             ),
         ),
       ]
+    }
+    case 'ImportFromDrive':
+      return model.driveBusy
+        ? [model, Cmd.none()]
+        : [
+            { ...model, dialog: null, driveBusy: true },
+            Task.attempt(
+              Task.fromPromise(() => window.books.importFromDrive()),
+              (result) =>
+                result.match<Msg>(
+                  (imported) => ({ _tag: 'ImportedFromDrive', imported }),
+                  (error) => ({
+                    _tag: 'ImportFromDriveFailed',
+                    error: `Could not import from Google Drive (${errorText(error)})`,
+                  }),
+                ),
+            ),
+          ]
+    case 'ImportedFromDrive': {
+      // The user picked in the browser meanwhile, and the scans asked when
+      // the window came back were answered before the books joined: the
+      // library is asked again
+      const { failed } = msg.imported
+      return syncSoon(
+        toLibrary(
+          {
+            ...model,
+            driveBusy: false,
+            notice:
+              failed.length === 0
+                ? model.notice
+                : `${msg.imported.count === 1 ? '1 book' : `${msg.imported.count} books`} imported from Google Drive; not imported: ${failed.join('; ')}`,
+          },
+          () => window.books.library(),
+        ),
+      )
+    }
+    case 'ImportFromDriveFailed':
+      // Books may have joined before it failed
+      return toLibrary({ ...model, driveBusy: false, notice: msg.error }, () =>
+        window.books.library(),
+      )
+    case 'DriveEmailRead': {
+      // A connection kept before the email was asked takes the one of its
+      // own token, and syncs it to the other devices
+      const drive = withEmail(model.drive, msg.token, msg.email)
+      return drive === model.drive
+        ? [model, Cmd.none()]
+        : syncSoon([{ ...model, drive }, saveDriveCmd(drive)])
     }
     case 'MovedToDrive': {
       // The place and the chapters read go with the book to its new id, and

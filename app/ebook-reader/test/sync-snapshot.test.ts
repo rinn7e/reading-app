@@ -5,6 +5,7 @@
 import { readSnapshotOf } from 'reader-ui/sync/snapshot'
 import { describe, expect, it } from 'vitest'
 
+import { DriveConnectionCodec } from '../src/renderer/drive'
 import { type Book, START } from '../src/renderer/library'
 import {
   EMPTY_SNAPSHOT,
@@ -216,6 +217,19 @@ describe('the connection of Google Drive in the box', () => {
     const other = snapshotOf([], { token: 'refresh-2', at: 100 })
     expect(mergeSnapshots(here, other)).toEqual(mergeSnapshots(other, here))
     expect(sameSnapshot(here, other)).toBe(false)
+  })
+
+  it('carries the email of the account, and a connection kept before it was asked still reads', () => {
+    const withEmail = { ...connected, email: 'reader@example.com' }
+    const here = snapshotOf([], connected)
+    const told = snapshotOf([], withEmail)
+    // The same connection: the one that knows the account wins, on every
+    // device, and the change is worth sending
+    expect(mergeSnapshots(here, told).drive).toEqual(withEmail)
+    expect(mergeSnapshots(told, here).drive).toEqual(withEmail)
+    expect(sameSnapshot(here, told)).toBe(false)
+    expect(DriveConnectionCodec.is({ token: 'r', at: 1 })).toBe(true)
+    expect(DriveConnectionCodec.is(withEmail)).toBe(true)
   })
 })
 

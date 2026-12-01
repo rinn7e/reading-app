@@ -90,6 +90,7 @@ impl App {
             .map(|file| LibraryFile {
                 id: drive::book_id(&file.id),
                 cached: self.drive.is_cached(&file.id),
+                imported: file.imported,
                 file_name: file.name,
                 folder: String::new(),
                 modified_at: file.modified_at,
@@ -364,9 +365,10 @@ async fn drive_use(handle: AppHandle, token: Option<String>) -> Answer<()> {
 }
 
 /// Connects Google Drive in the browser, and answers the refresh token for
-/// the window to keep in the box of the sync key
+/// the window to keep in the box of the sync key, with the email of its
+/// account
 #[tauri::command]
-async fn drive_connect(handle: AppHandle) -> Answer<String> {
+async fn drive_connect(handle: AppHandle) -> Answer<drive::Connected> {
     blocking(move || {
         let opener = handle.clone();
         app_of(&handle)
@@ -374,6 +376,30 @@ async fn drive_connect(handle: AppHandle) -> Answer<String> {
             .connect(|url| opener.opener().open_url(url, None::<&str>).map_err(failed))
     })
     .await?
+}
+
+/// Imports books from anywhere in the Drive connected: the Google Picker
+/// opens in the browser, and the books picked join the library where they
+/// are in Drive. Answers what the import did; the window then asks for the
+/// library, as scans it asked meanwhile (the user was in the browser) were
+/// answered before the books joined
+#[tauri::command]
+async fn drive_import(handle: AppHandle) -> Answer<drive::Imported> {
+    blocking(move || {
+        let opener = handle.clone();
+        app_of(&handle)
+            .drive
+            .import(|url| opener.opener().open_url(url, None::<&str>).map_err(failed))
+    })
+    .await?
+}
+
+/// The email of the Google account of a refresh token, while the app uses
+/// that token, for the window to keep with a connection made before the
+/// email was asked
+#[tauri::command]
+async fn drive_email(handle: AppHandle, token: String) -> Answer<Option<String>> {
+    blocking(move || app_of(&handle).drive.email_for(&token)).await
 }
 
 /// Disconnects Google Drive: the token is revoked at Google, so every
@@ -457,6 +483,7 @@ fn is_own_page(url: &Url, dev_url: Option<&Url>) -> bool {
 /// no Google project
 fn drive_store(data: PathBuf) -> DriveStore {
     let client = drive::OAuthClient::from_build();
+    let picker = drive::PickerKeys::from_build();
     #[cfg(debug_assertions)]
     if let Some(base) = std::env::var("EBOOK_READER_GOOGLE_URL")
         .ok()
@@ -467,7 +494,8 @@ fn drive_store(data: PathBuf) -> DriveStore {
             Box::new(drive::Network::new()),
             drive::Endpoints::at(&base),
             client.or_else(|| drive::OAuthClient::of(Some("fake-client"), None)),
-        );
+        )
+        .with_picker(picker.or_else(|| drive::PickerKeys::of(Some("fake-key"), Some("0"))));
     }
     DriveStore::new(
         data,
@@ -475,6 +503,7 @@ fn drive_store(data: PathBuf) -> DriveStore {
         drive::Endpoints::google(),
         client,
     )
+    .with_picker(picker)
 }
 
 /// The data folder of the app; a debug build takes another one from
@@ -658,6 +687,8 @@ pub fn run() {
             drive_use,
             drive_connect,
             drive_disconnect,
+            drive_import,
+            drive_email,
             move_to_drive,
         ])
         .build(tauri::generate_context!())

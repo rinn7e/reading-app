@@ -5,12 +5,15 @@
 //! key is the account (`doc/account-model.md`). One device connects with
 //! OAuth for native apps (PKCE, the answer of Google on a loopback address
 //! on a desktop, a deep link on a phone later) and asks only `drive.file`
-//! (the files this app made: the "Ebook Reader" folder of My Drive) and
-//! `drive.appdata` (its hidden folder), never the profile or the email. The
-//! refresh token goes back to the window, which keeps it in the encrypted
-//! box of the sync key, so every device of the key uses the same storage
-//! without a Google step. A book of Drive is named by its Drive file id, the
-//! same on every device, and a copy of it is kept on this one once read.
+//! (the files this app made, the "R7E Ebook Reader" folder of My Drive and
+//! its books, and the files the user picked for it in the Google Picker)
+//! and `drive.appdata` (its hidden folder), never the profile. Drive itself
+//! tells the email of the account (`about`), which the settings show so the
+//! user knows which Drive is connected. The refresh token goes back to the
+//! window, which keeps it in the encrypted box of the sync key, so every
+//! device of the key uses the same storage without a Google step. A book of
+//! Drive is named by its Drive file id, the same on every device, and a copy
+//! of it is kept on this one once read.
 //!
 //! The requests go through `Http`, so the tests run on a fake Drive with no
 //! network, and a debug build can talk to a fake server
@@ -31,14 +34,25 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use url::Url;
 
-/// What the app may do in the Drive of the user: the files it made, and its
-/// hidden folder. Both are non-sensitive scopes, and neither reads the
-/// profile or the email
+/// What the app may do in the Drive of the user: the files it made or the
+/// user picked for it, and its hidden folder. Both are non-sensitive scopes,
+/// and neither reads the profile
 pub const SCOPES: &str =
     "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata";
 
-/// The folder of My Drive that holds the books
-pub const FOLDER_NAME: &str = "Ebook Reader";
+/// The name the folder of the books is made with, in My Drive. It is found
+/// by its mark (`MARK_KEY`), so a user may rename it or move it
+pub const FOLDER_NAME: &str = "R7E Ebook Reader";
+/// The name the folder had before it was marked: a folder of that name the
+/// app made is renamed and marked, with its books
+pub const OLD_FOLDER_NAME: &str = "Ebook Reader";
+/// The property the app sets on its files (`appProperties`, private to the
+/// app): `library` on the folder of the books, `book` on a book picked
+/// elsewhere in Drive (Import from Google Drive), so every device of the key
+/// lists it with the folder
+pub const MARK_KEY: &str = "r7EbookReader";
+pub const FOLDER_MARK: &str = "library";
+pub const BOOK_MARK: &str = "book";
 const FOLDER_TYPE: &str = "application/vnd.google-apps.folder";
 const EPUB_TYPE: &str = "application/epub+zip";
 
@@ -108,6 +122,35 @@ impl OAuthClient {
     }
 }
 
+/// What the Google Picker needs besides the OAuth client, given to the
+/// build like it: an API key (restricted to the Picker API) and the app id
+/// (the number of the Google Cloud project, which lets the picked files be
+/// opened under `drive.file`). None in a build without both: Import from
+/// Google Drive is then not offered
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PickerKeys {
+    pub api_key: String,
+    pub app_id: String,
+}
+
+impl PickerKeys {
+    /// The keys named at build time (`EBOOK_READER_GOOGLE_API_KEY` and
+    /// `EBOOK_READER_GOOGLE_APP_ID`)
+    pub fn from_build() -> Option<PickerKeys> {
+        Self::of(
+            option_env!("EBOOK_READER_GOOGLE_API_KEY"),
+            option_env!("EBOOK_READER_GOOGLE_APP_ID"),
+        )
+    }
+
+    pub fn of(api_key: Option<&str>, app_id: Option<&str>) -> Option<PickerKeys> {
+        Some(PickerKeys {
+            api_key: non_empty(api_key)?,
+            app_id: non_empty(app_id)?,
+        })
+    }
+}
+
 /// Where the requests go: Google, or a fake server on one address
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Endpoints {
@@ -116,6 +159,8 @@ pub struct Endpoints {
     pub revoke: String,
     pub api: String,
     pub upload: String,
+    /// The script of the Google Picker, which the page of the Picker loads
+    pub picker: String,
 }
 
 impl Endpoints {
@@ -126,6 +171,7 @@ impl Endpoints {
             revoke: "https://oauth2.googleapis.com/revoke".into(),
             api: "https://www.googleapis.com/drive/v3".into(),
             upload: "https://www.googleapis.com/upload/drive/v3".into(),
+            picker: "https://apis.google.com/js/api.js".into(),
         }
     }
 
@@ -138,6 +184,7 @@ impl Endpoints {
             revoke: format!("{base}/revoke"),
             api: format!("{base}/drive/v3"),
             upload: format!("{base}/upload/drive/v3"),
+            picker: format!("{base}/js/api.js"),
         }
     }
 }
@@ -335,6 +382,323 @@ fn answer_redirect(
     answer
 }
 
+// --- The Google Picker
+
+/// How long the user has to pick books in the browser
+const PICK_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// The longest answer of the page of the Picker (the ids picked)
+const MAX_PICKED_BODY: usize = 256 * 1024;
+
+/// A value put in a script of a page: JSON, with `<` escaped so no text can
+/// end the script
+fn script_value(value: &Value) -> String {
+    value.to_string().replace('<', "\\u003c")
+}
+
+/// The page of the Picker, served on the loopback for one import: it loads
+/// the Picker of Google with the access token of the app (the Picker then
+/// shows the Drive of the account the app is connected with), shows only
+/// EPUB files, sends the ids picked back to the loopback (`/picked`), none
+/// when the user cancels or closes the tab, and says what the import did
+pub fn picker_page(script: &str, keys: &PickerKeys, access: &str, state: &str) -> String {
+    let config = script_value(&json!({
+        "token": access,
+        "apiKey": keys.api_key,
+        "appId": keys.app_id,
+        "state": state,
+        "type": EPUB_TYPE,
+    }));
+    let script = script_value(&json!(script));
+    format!(
+        r#"<!doctype html><meta charset=utf-8><title>Import from Google Drive</title>
+<body style="font-family:system-ui;text-align:center;padding-top:20vh">
+<p id=status>Opening Google Drive…</p>
+<script>
+const config = {config};
+const say = (text) => {{ document.getElementById('status').textContent = text }};
+const picked = '/picked?state=' + encodeURIComponent(config.state);
+let sent = false;
+// The answer comes once the books picked joined the library
+const send = (ids) => {{
+  sent = true;
+  if (ids.length > 0) say('Importing…');
+  fetch(picked, {{ method: 'POST', body: JSON.stringify({{ ids }}) }})
+    .then((response) => (response.ok ? response.json() : Promise.reject()))
+    .then(
+      ({{ count, failed }}) => say(
+        (ids.length === 0 ? 'Nothing was imported.'
+          : count === 1 ? '1 book joined your library.'
+          : count + ' books joined your library.')
+        + (failed.length === 0 ? '' : ' Not imported: ' + failed.join('; ') + '.')
+        + ' You can close this tab and go back to Ebook Reader.'),
+      () => say('Ebook Reader did not answer. You can close this tab.'),
+    );
+}};
+// A tab closed with nothing picked ends the wait of the app
+addEventListener('pagehide', () => {{
+  if (!sent) navigator.sendBeacon(picked, JSON.stringify({{ ids: [] }}));
+}});
+const open = () => gapi.load('picker', () => {{
+  const view = new google.picker.DocsView(google.picker.ViewId.DOCS)
+    .setMimeTypes(config.type)
+    .setIncludeFolders(true)
+    .setSelectFolderEnabled(false);
+  new google.picker.PickerBuilder()
+    .addView(view)
+    .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+    .setOAuthToken(config.token)
+    .setDeveloperKey(config.apiKey)
+    .setAppId(config.appId)
+    .setTitle('Import books into Ebook Reader')
+    .setCallback((data) => {{
+      if (data.action === google.picker.Action.PICKED) {{
+        send(data.docs.map((doc) => doc.id));
+      }} else if (data.action === google.picker.Action.CANCEL) {{
+        send([]);
+      }}
+    }})
+    .build()
+    .setVisible(true);
+}});
+const loader = document.createElement('script');
+loader.src = {script};
+loader.onload = open;
+loader.onerror = () => say('Google Drive could not be reached. You can close this tab.');
+document.head.appendChild(loader);
+</script>"#
+    )
+}
+
+/// A request of the browser on the loopback, read whole
+struct LoopbackRequest {
+    method: String,
+    url: Url,
+    body: Vec<u8>,
+}
+
+/// One line of a request, until the time runs out
+fn read_line(stream: &mut TcpStream, until: Instant) -> Option<String> {
+    let mut line = Vec::new();
+    let mut byte = [0u8; 1];
+    while line.len() < MAX_REQUEST_LINE {
+        let left = until.checked_duration_since(Instant::now())?;
+        stream
+            .set_read_timeout(Some(left.max(Duration::from_millis(1))))
+            .ok()?;
+        match stream.read(&mut byte) {
+            Ok(1) if byte[0] == b'\n' => {
+                return String::from_utf8(line)
+                    .ok()
+                    .map(|line| line.trim_end_matches('\r').to_owned())
+            }
+            Ok(1) => line.push(byte[0]),
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// A request with its headers and its body (at most `MAX_PICKED_BODY`),
+/// read before `until`
+fn read_request(stream: &mut TcpStream, port: u16, until: Instant) -> Option<LoopbackRequest> {
+    stream.set_nonblocking(false).ok()?;
+    let first = read_line(stream, until)?;
+    let mut parts = first.split_whitespace();
+    let method = parts.next()?.to_owned();
+    let url = Url::parse(&format!("http://127.0.0.1:{port}{}", parts.next()?)).ok()?;
+    let mut length = 0usize;
+    for _ in 0..100 {
+        let header = read_line(stream, until)?;
+        if header.is_empty() {
+            if length > MAX_PICKED_BODY {
+                return None;
+            }
+            let mut body = vec![0u8; length];
+            let left = until.checked_duration_since(Instant::now())?;
+            stream.set_read_timeout(Some(left)).ok()?;
+            stream.read_exact(&mut body).ok()?;
+            return Some(LoopbackRequest { method, url, body });
+        }
+        if let Some((name, value)) = header.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse().ok()?;
+            }
+        }
+    }
+    None
+}
+
+fn reply(stream: &mut TcpStream, status: &str, kind: &str, body: &str) {
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+}
+
+/// The ids in the answer of the page of the Picker; an id of another shape
+/// is left out
+fn picked_ids(body: &[u8]) -> Vec<String> {
+    serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|value| value.get("ids").and_then(Value::as_array).cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|id| id.as_str().filter(|id| is_file_id(id)).map(str::to_owned))
+        .fold(Vec::new(), |mut ids, id| {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+            ids
+        })
+}
+
+/// What an import did: how many books joined the library, and why each
+/// other one picked did not
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Imported {
+    pub count: usize,
+    pub failed: Vec<String>,
+}
+
+/// The most connections to the page of the Picker at a time: a browser
+/// opens a few; any more come from another program
+const MAX_CONNECTIONS: usize = 32;
+
+/// The ids picked, with where to send what the import did
+type Picked = (Vec<String>, std::sync::mpsc::Sender<Imported>);
+
+/// The connections being served, so they can all be closed once the wait
+/// is over
+type Open = Arc<Mutex<HashMap<u64, TcpStream>>>;
+
+/// Serves the page of the Picker on a loopback address (`/?state=...`),
+/// waits for the ids picked (`POST /picked?state=...`, none when the user
+/// cancels or closes the tab), runs `import` on them and answers the page
+/// with what it did. A request without the state (another program,
+/// `/favicon.ico`) is answered with nothing, and the wait goes on until
+/// `timeout`. Each connection is served on a thread of its own, waited on
+/// until the wait is over: a browser opens connections ahead and sends a
+/// request on one of them later (the ids, once the user picked), so a
+/// connection that is idle now is never answered nor closed early; every
+/// one left is closed when the wait ends
+pub fn wait_for_picked(
+    listener: &TcpListener,
+    state: &str,
+    page: &str,
+    timeout: Duration,
+    import: impl FnOnce(Vec<String>) -> Imported,
+) -> Result<Imported, String> {
+    let open: Open = Arc::default();
+    let result = serve_until_picked(listener, state, page, timeout, &open, import);
+    for stream in open.lock().unwrap().values() {
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+    }
+    result
+}
+
+fn serve_until_picked(
+    listener: &TcpListener,
+    state: &str,
+    page: &str,
+    timeout: Duration,
+    open: &Open,
+    import: impl FnOnce(Vec<String>) -> Imported,
+) -> Result<Imported, String> {
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let until = Instant::now() + timeout;
+    let (send_picked, picked) = std::sync::mpsc::channel::<Picked>();
+    let mut next = 0u64;
+    loop {
+        if let Ok((ids, answer)) = picked.try_recv() {
+            let imported = import(ids);
+            let _ = answer.send(imported.clone());
+            return Ok(imported);
+        }
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let Ok(kept) = stream.try_clone() else {
+                    continue;
+                };
+                let taken = {
+                    let mut open = open.lock().unwrap();
+                    // Any more are dropped
+                    let room = open.len() < MAX_CONNECTIONS;
+                    if room {
+                        next += 1;
+                        open.insert(next, kept);
+                    }
+                    room
+                };
+                if taken {
+                    let (key, open, send_picked) = (next, open.clone(), send_picked.clone());
+                    let (state, page) = (state.to_owned(), page.to_owned());
+                    std::thread::spawn(move || {
+                        serve_picker(stream, port, &state, &page, until, &send_picked, || {
+                            open.lock().unwrap().remove(&key);
+                        });
+                        open.lock().unwrap().remove(&key);
+                    });
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+        if Instant::now() >= until {
+            return Err("No book was picked in time".to_owned());
+        }
+    }
+}
+
+/// One connection to the page of the Picker: the page, or the ids picked,
+/// sent to `picked`, answered with what the import did. `keep` takes the
+/// connection out of the ones closed when the wait ends, so the answer of
+/// the import still reaches it
+fn serve_picker(
+    mut stream: TcpStream,
+    port: u16,
+    state: &str,
+    page: &str,
+    until: Instant,
+    picked: &std::sync::mpsc::Sender<Picked>,
+    keep: impl FnOnce(),
+) {
+    // A connection closed with nothing sent, or left idle until the end
+    let Some(request) = read_request(&mut stream, port, until) else {
+        return;
+    };
+    let ours = request
+        .url
+        .query_pairs()
+        .any(|(key, value)| key == "state" && value == state);
+    match (ours, request.method.as_str(), request.url.path()) {
+        (true, "GET", "/") => reply(&mut stream, "200 OK", "text/html", page),
+        (true, "POST", "/picked") => {
+            keep();
+            let (answer, imported) = std::sync::mpsc::channel();
+            if picked.send((picked_ids(&request.body), answer)).is_err() {
+                return;
+            }
+            match imported.recv() {
+                Ok(imported) => reply(
+                    &mut stream,
+                    "200 OK",
+                    "application/json",
+                    &serde_json::to_string(&imported).unwrap_or_default(),
+                ),
+                // Another answer of the page was taken first
+                Err(_) => reply(&mut stream, "409 Conflict", "text/plain", ""),
+            }
+        }
+        _ => reply(&mut stream, "404 Not Found", "text/plain", ""),
+    }
+}
+
 // --- The requests
 
 pub struct Request {
@@ -458,7 +822,8 @@ impl Http for Network {
 
 // --- The client of Drive
 
-/// A file of the folder of the books
+/// A book of Drive: a file of the folder of the books, or one picked
+/// elsewhere in Drive (`imported`)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DriveFile {
@@ -466,6 +831,10 @@ pub struct DriveFile {
     pub name: String,
     /// Milliseconds since 1970
     pub modified_at: f64,
+    /// Picked in the Google Picker where it is, outside the folder of the
+    /// books: removing it from the library leaves the file in Drive
+    #[serde(default)]
+    pub imported: bool,
 }
 
 pub struct AccessToken {
@@ -548,7 +917,19 @@ fn millis_of(time: &str) -> f64 {
     parse().unwrap_or(0.0)
 }
 
+/// A file as Drive answers it, `imported` when it is not in the folder of
+/// the books (`folder`, none when the answer does not say)
 fn file_of(value: &Value) -> Option<DriveFile> {
+    file_in(value, None)
+}
+
+fn file_in(value: &Value, folder: Option<&str>) -> Option<DriveFile> {
+    let imported = folder.is_some_and(|folder| {
+        !value
+            .get("parents")
+            .and_then(Value::as_array)
+            .is_some_and(|parents| parents.iter().any(|parent| parent.as_str() == Some(folder)))
+    });
     Some(DriveFile {
         id: value
             .get("id")?
@@ -560,6 +941,7 @@ fn file_of(value: &Value) -> Option<DriveFile> {
             .get("modifiedTime")
             .and_then(Value::as_str)
             .map_or(0.0, millis_of),
+        imported,
     })
 }
 
@@ -569,10 +951,32 @@ fn is_epub_name(name: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
 }
 
+/// A book as Drive answers it, `imported` when it is not in the folder of
+/// the books: an EPUB by its type (the Picker shows that type, whatever the
+/// name) or by its name
+fn book_in(value: &Value, folder: &str) -> Option<DriveFile> {
+    let kind = value.get("mimeType").and_then(Value::as_str);
+    let book = file_in(value, Some(folder))?;
+    (kind != Some(FOLDER_TYPE) && (kind == Some(EPUB_TYPE) || is_epub_name(&book.name)))
+        .then_some(book)
+}
+
 /// A value of a query of Drive, in single quotes
 fn quoted(value: &str) -> String {
     format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"))
 }
+
+/// The query term of the files that carry a mark of the app
+fn marked(value: &str) -> String {
+    format!(
+        "appProperties has {{ key={} and value={} }}",
+        quoted(MARK_KEY),
+        quoted(value)
+    )
+}
+
+/// The fields of a book Drive answers
+const BOOK_FIELDS: &str = "id, name, mimeType, modifiedTime, parents, trashed";
 
 impl Drive<'_> {
     fn client_pairs(&self) -> Vec<(&str, &str)> {
@@ -652,34 +1056,86 @@ impl Drive<'_> {
         url.into()
     }
 
-    /// The folder of the books, made when this app has none yet. With
-    /// `drive.file`, Drive shows the app only the files it made, so the
-    /// folder found is the one a device of this app made
-    pub fn folder(&self, access: &str) -> Result<String, String> {
-        let query = format!(
-            "name = {} and mimeType = {} and 'root' in parents and trashed = false",
-            quoted(FOLDER_NAME),
-            quoted(FOLDER_TYPE)
-        );
+    /// The first file of a query, with its id only
+    fn find(&self, access: &str, query: &str, what: &str) -> Result<Option<String>, String> {
         let url = self.files_url(&[
-            ("q", &query),
+            ("q", query),
             ("spaces", "drive"),
             ("fields", "files(id)"),
             ("orderBy", "createdTime"),
         ]);
         let found = json_of(&ok_drive(
-            "Drive refused to find the folder of the books",
+            what,
             self.http.send(Request::new("GET", url).bearer(access))?,
         )?);
-        if let Some(id) = found.pointer("/files/0/id").and_then(Value::as_str) {
-            return Ok(id.to_owned());
+        Ok(found
+            .pointer("/files/0/id")
+            .and_then(Value::as_str)
+            .map(str::to_owned))
+    }
+
+    /// Changes the metadata of a file (its name, its marks, trashed)
+    fn patch(
+        &self,
+        access: &str,
+        file_id: &str,
+        fields: &str,
+        change: &Value,
+    ) -> Result<Value, String> {
+        let mut url = Url::parse(&format!("{}/files/{file_id}", self.endpoints.api))
+            .expect("the address of Drive is a URL");
+        url.query_pairs_mut().append_pair("fields", fields);
+        Ok(json_of(&ok_drive(
+            "Drive refused to change a file",
+            self.http.send(
+                Request::new("PATCH", url.into())
+                    .bearer(access)
+                    .json(change),
+            )?,
+        )?))
+    }
+
+    /// The folder of the books, found by its mark wherever the user moved it
+    /// and whatever they named it, and made when this app has none yet. With
+    /// `drive.file`, Drive shows the app only the files it made or was given,
+    /// so a folder of the old name (`OLD_FOLDER_NAME`) is one a device of
+    /// this app made before folders were marked: it is renamed and marked,
+    /// with its books
+    pub fn folder(&self, access: &str) -> Result<String, String> {
+        let what = "Drive refused to find the folder of the books";
+        let mark = marked(FOLDER_MARK);
+        let query = format!(
+            "{mark} and mimeType = {} and trashed = false",
+            quoted(FOLDER_TYPE)
+        );
+        if let Some(id) = self.find(access, &query, what)? {
+            return Ok(id);
+        }
+        let marks = json!({ MARK_KEY: FOLDER_MARK });
+        let old = format!(
+            "name = {} and mimeType = {} and trashed = false",
+            quoted(OLD_FOLDER_NAME),
+            quoted(FOLDER_TYPE)
+        );
+        if let Some(id) = self.find(access, &old, what)? {
+            self.patch(
+                access,
+                &id,
+                "id",
+                &json!({ "name": FOLDER_NAME, "appProperties": marks }),
+            )?;
+            return Ok(id);
         }
         let made = json_of(&ok_drive(
             "Drive refused to make the folder of the books",
             self.http.send(
                 Request::new("POST", self.files_url(&[("fields", "id")]))
                     .bearer(access)
-                    .json(&json!({ "name": FOLDER_NAME, "mimeType": FOLDER_TYPE })),
+                    .json(&json!({
+                        "name": FOLDER_NAME,
+                        "mimeType": FOLDER_TYPE,
+                        "appProperties": marks,
+                    })),
             )?,
         )?);
         made.get("id")
@@ -688,9 +1144,30 @@ impl Drive<'_> {
             .ok_or_else(|| "Drive made no folder".to_owned())
     }
 
-    /// The books of the folder, every page of them
+    /// The email of the account the access is of. Drive tells it with the
+    /// scopes the app has (`about`), so the app asks for no other scope
+    pub fn email(&self, access: &str) -> Result<Option<String>, String> {
+        let url = format!("{}/about?fields=user(emailAddress)", self.endpoints.api);
+        let about = json_of(&ok_drive(
+            "Drive refused to tell its account",
+            self.http.send(Request::new("GET", url).bearer(access))?,
+        )?);
+        Ok(about
+            .pointer("/user/emailAddress")
+            .and_then(Value::as_str)
+            .filter(|email| !email.is_empty())
+            .map(str::to_owned))
+    }
+
+    /// The books: the files of the folder, and the files marked as books
+    /// wherever they are (picked in the Google Picker), every page of them
     pub fn list(&self, access: &str, folder: &str) -> Result<Vec<DriveFile>, String> {
-        let query = format!("{} in parents and trashed = false", quoted(folder));
+        let query = format!(
+            "({} in parents or {}) and trashed = false",
+            quoted(folder),
+            marked(BOOK_MARK)
+        );
+        let fields = format!("nextPageToken, files({BOOK_FIELDS})");
         let mut files = Vec::new();
         let mut page: Option<String> = None;
         loop {
@@ -698,10 +1175,7 @@ impl Drive<'_> {
                 ("q", query.as_str()),
                 ("spaces", "drive"),
                 ("pageSize", "1000"),
-                (
-                    "fields",
-                    "nextPageToken, files(id, name, mimeType, modifiedTime)",
-                ),
+                ("fields", fields.as_str()),
             ];
             if let Some(token) = &page {
                 pairs.push(("pageToken", token));
@@ -716,17 +1190,66 @@ impl Drive<'_> {
                     .and_then(Value::as_array)
                     .into_iter()
                     .flatten()
-                    .filter(|file| {
-                        file.get("mimeType").and_then(Value::as_str) != Some(FOLDER_TYPE)
-                    })
-                    .filter_map(file_of)
-                    .filter(|file| is_epub_name(&file.name)),
+                    .filter_map(|file| book_in(file, folder)),
             );
             match body.get("nextPageToken").and_then(Value::as_str) {
                 Some(token) => page = Some(token.to_owned()),
                 None => return Ok(files),
             }
         }
+    }
+
+    /// Marks a file the user picked as a book, so every device lists it. A
+    /// file that is not an EPUB book (or in the trash) is left as it is, and
+    /// said so in the inner error: a refusal of that file, not a failure of
+    /// Drive
+    pub fn import(
+        &self,
+        access: &str,
+        folder: &str,
+        file_id: &str,
+    ) -> Result<Result<DriveFile, String>, String> {
+        let mut url = Url::parse(&format!("{}/files/{file_id}", self.endpoints.api))
+            .expect("the address of Drive is a URL");
+        url.query_pairs_mut().append_pair("fields", BOOK_FIELDS);
+        let file = json_of(&ok_drive(
+            "Drive refused to open the book picked",
+            self.http
+                .send(Request::new("GET", url.into()).bearer(access))?,
+        )?);
+        let name = file.get("name").and_then(Value::as_str).unwrap_or(file_id);
+        if book_in(&file, folder).is_none() {
+            return Ok(Err(format!("{name} is not an EPUB book")));
+        }
+        // It would never be listed
+        if file.get("trashed").and_then(Value::as_bool) == Some(true) {
+            return Ok(Err(format!("{name} is in the trash of Google Drive")));
+        }
+        let marked = match self.patch(
+            access,
+            file_id,
+            BOOK_FIELDS,
+            &json!({ "appProperties": { MARK_KEY: BOOK_MARK } }),
+        ) {
+            Ok(marked) => marked,
+            // The access, asked again by `with_drive`
+            Err(error) if error == ACCESS_REFUSED => return Err(error),
+            // A book shared with the user to view only cannot be marked
+            Err(error) => return Ok(Err(format!("{name}: {error}"))),
+        };
+        Ok(book_in(&marked, folder).ok_or_else(|| format!("{name} is not an EPUB book")))
+    }
+
+    /// Takes the mark of a book picked elsewhere in Drive away: it leaves the
+    /// library of every device, and stays where it is in Drive
+    pub fn forget(&self, access: &str, file_id: &str) -> Result<(), String> {
+        self.patch(
+            access,
+            file_id,
+            "id",
+            &json!({ "appProperties": { MARK_KEY: null } }),
+        )
+        .map(drop)
     }
 
     pub fn download(&self, access: &str, file_id: &str) -> Result<Vec<u8>, String> {
@@ -790,6 +1313,15 @@ impl Drive<'_> {
 
 // --- The storage of this device
 
+/// A connection made: the refresh token, which the window keeps in the box
+/// of the sync key, and the email of its account, kept with it
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Connected {
+    pub token: String,
+    pub email: Option<String>,
+}
+
 /// How Drive is, as the window shows it
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -797,6 +1329,8 @@ pub struct DriveStatus {
     /// Whether this build has an OAuth client to connect with
     pub available: bool,
     pub connected: bool,
+    /// Whether this build can open the Google Picker (`PickerKeys`)
+    pub can_import: bool,
     /// Why the last request to Drive failed
     pub error: Option<String>,
 }
@@ -804,7 +1338,8 @@ pub struct DriveStatus {
 // --- The books of Drive on this device
 
 /// The books of Drive this device knows, and only `apply` changes them: a
-/// list that came back, a book uploaded here, a book trashed. Requests run
+/// list that came back, a book uploaded or imported here, a book trashed or
+/// taken out of the library. Requests run
 /// at the same time (a scan, a move to Drive, a removal), so each event
 /// says what it saw: a list carries the tick it started at, and an upload
 /// made after that tick stays although the list does not have it yet. Pure,
@@ -814,11 +1349,12 @@ pub struct DriveStatus {
 pub struct Shelf {
     /// Every book, the last list and the uploads it did not know
     files: Vec<DriveFile>,
-    /// The books uploaded here, with the tick of the upload, until a list
-    /// started after it shows them or leaves them out
+    /// The books uploaded or imported here, with the tick it happened at,
+    /// until a list started after it shows them or leaves them out
     uploads: Vec<(DriveFile, u64)>,
-    /// The books trashed here, with the tick of the trash, until a list
-    /// started after it: a list that started before still has them
+    /// The books trashed or taken out here, with the tick it happened at,
+    /// until a list started after it: a list that started before still has
+    /// them
     trashes: Vec<(String, u64)>,
     /// The start of the last list taken: an older list that comes back
     /// later knows less, and is left
@@ -830,12 +1366,11 @@ pub struct Shelf {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// A list of the folder that started at `started` (`start_list`)
-    Listed {
-        started: u64,
-        files: Vec<DriveFile>,
-    },
-    Uploaded(DriveFile),
-    Trashed(String),
+    Listed { started: u64, files: Vec<DriveFile> },
+    /// Uploaded into the folder, or imported from elsewhere in Drive
+    Added(DriveFile),
+    /// Trashed, or an imported book taken out of the library
+    Removed(String),
 }
 
 /// What an event asks of the files of this device
@@ -898,17 +1433,18 @@ impl Shelf {
                     forget: Vec::new(),
                 }
             }
-            Event::Uploaded(file) => {
-                if !self.has(&file.id) {
-                    self.files.push(file.clone());
-                }
+            Event::Added(file) => {
+                // A book added again (picked once more) is kept once
+                self.files.retain(|each| each.id != file.id);
+                self.files.push(file.clone());
+                self.uploads.retain(|(upload, _)| upload.id != file.id);
                 self.uploads.push((file, self.tick));
                 Effects {
                     save: Some(self.files.clone()),
                     ..Effects::default()
                 }
             }
-            Event::Trashed(file_id) => {
+            Event::Removed(file_id) => {
                 self.files.retain(|file| file.id != file_id);
                 self.uploads.retain(|(upload, _)| upload.id != file_id);
                 self.trashes.push((file_id.clone(), self.tick));
@@ -937,6 +1473,9 @@ struct State {
     folder: Option<String>,
     shelf: Shelf,
     listed_at: Option<SystemTime>,
+    /// The email of the account, asked once per token (`email_asked`)
+    email: Option<String>,
+    email_asked: bool,
     error: Option<String>,
 }
 
@@ -961,10 +1500,13 @@ pub struct DriveStore {
     http: Box<dyn Http>,
     endpoints: Endpoints,
     client: Option<OAuthClient>,
+    picker: Option<PickerKeys>,
     state: Mutex<State>,
     /// A lock per book being downloaded, so a second read of it waits for
     /// the first and takes its copy
     downloads: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Held while the folder of the books is found or made
+    folder_lock: Mutex<()>,
 }
 
 fn connect_error() -> String {
@@ -987,9 +1529,17 @@ impl DriveStore {
             http,
             endpoints,
             client,
+            picker: None,
             state: Mutex::new(State::default()),
             downloads: Mutex::new(HashMap::new()),
+            folder_lock: Mutex::new(()),
         }
+    }
+
+    /// The keys of the Google Picker, which Import from Google Drive needs
+    pub fn with_picker(mut self, picker: Option<PickerKeys>) -> DriveStore {
+        self.picker = picker;
+        self
     }
 
     fn listing_path(&self) -> PathBuf {
@@ -1010,6 +1560,7 @@ impl DriveStore {
         DriveStatus {
             available: self.client.is_some(),
             connected: state.refresh.is_some(),
+            can_import: self.client.is_some() && self.picker.is_some(),
             error: state.error.clone(),
         }
     }
@@ -1127,7 +1678,7 @@ impl DriveStore {
     /// are old or not known yet, for the token of `generation`
     fn session(&self, generation: u64) -> Result<(String, String), String> {
         let drive = self.drive()?;
-        let (refresh, access, folder) = {
+        let (refresh, access, folder, email_asked) = {
             let state = self.state.lock().unwrap();
             if state.generation != generation {
                 return Err(connect_error());
@@ -1141,6 +1692,7 @@ impl DriveStore {
                 state.refresh.clone().ok_or_else(connect_error)?,
                 access,
                 state.folder.clone(),
+                state.email_asked,
             )
         };
         let access = match access {
@@ -1158,12 +1710,38 @@ impl DriveStore {
         let folder = match folder {
             Some(folder) => folder,
             None => {
-                let folder = drive.folder(&access)?;
-                let kept = folder.clone();
-                self.change(generation, |state| state.folder = Some(kept));
-                folder
+                // One lookup at a time, so two requests at start (a scan, the
+                // email) never make two folders
+                let _alone = self.folder_lock.lock().unwrap();
+                let known = {
+                    let state = self.state.lock().unwrap();
+                    // Another token since: its folder is not this one
+                    if state.generation != generation {
+                        return Err(connect_error());
+                    }
+                    state.folder.clone()
+                };
+                match known {
+                    Some(folder) => folder,
+                    None => {
+                        let folder = drive.folder(&access)?;
+                        let kept = folder.clone();
+                        self.change(generation, |state| state.folder = Some(kept));
+                        folder
+                    }
+                }
             }
         };
+        // Which account, for the settings to show, asked once: a failure
+        // asks again next time, and stops nothing else
+        if !email_asked {
+            if let Ok(email) = drive.email(&access) {
+                self.change(generation, |state| {
+                    state.email = email;
+                    state.email_asked = true;
+                });
+            }
+        }
         Ok((access, folder))
     }
 
@@ -1298,20 +1876,31 @@ impl DriveStore {
         let file = self.with_drive(generation, |drive, access, folder| {
             drive.upload(access, folder, name, bytes)
         })?;
-        self.apply(generation, Event::Uploaded(file.clone()));
+        self.apply(generation, Event::Added(file.clone()));
         let _ = self.keep(generation, &file.id, bytes);
         Ok(file)
     }
 
     /// Moves a book to the trash of Drive, on every device, and forgets its
-    /// copy here
+    /// copy here. A book imported from elsewhere in Drive is not the app's to
+    /// trash: it only leaves the library, and stays where it is in Drive
     pub fn trash(&self, file_id: &str) -> Result<(), String> {
-        if !self.has(file_id) {
-            return Err(not_in_drive());
-        }
+        let imported = {
+            let state = self.state.lock().unwrap();
+            match state.shelf.files().iter().find(|file| file.id == file_id) {
+                Some(file) => file.imported,
+                None => return Err(not_in_drive()),
+            }
+        };
         let generation = self.state.lock().unwrap().generation;
-        self.with_drive(generation, |drive, access, _| drive.trash(access, file_id))?;
-        self.apply(generation, Event::Trashed(file_id.to_owned()));
+        self.with_drive(generation, |drive, access, _| {
+            if imported {
+                drive.forget(access, file_id)
+            } else {
+                drive.trash(access, file_id)
+            }
+        })?;
+        self.apply(generation, Event::Removed(file_id.to_owned()));
         Ok(())
     }
 
@@ -1320,7 +1909,10 @@ impl DriveStore {
     /// refresh token, which the window keeps in the box of the sync key. A
     /// phone would take the answer from a deep link instead, with the same
     /// `authorize_url`, `code_of` and `exchange`
-    pub fn connect(&self, open: impl FnOnce(&str) -> Result<(), String>) -> Result<String, String> {
+    pub fn connect(
+        &self,
+        open: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<Connected, String> {
         let drive = self.drive()?;
         let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -1337,7 +1929,90 @@ impl DriveStore {
         let code = wait_for_redirect(&listener, &state, CONNECT_TIMEOUT)?;
         let refresh = drive.exchange(&code, &proof.verifier, &redirect_uri)?;
         self.use_token(Some(refresh.clone()));
-        Ok(refresh)
+        // The account, kept with the connection in the box: a device given
+        // the key shows it before it reaches Drive. A failure here leaves
+        // Drive connected, and the window asks again (`email_for`)
+        let email = self.email_for(&refresh);
+        Ok(Connected {
+            token: refresh,
+            email,
+        })
+    }
+
+    /// The email of the account of a refresh token, only while that token is
+    /// the one in use (asked of Drive once per token, `session`), so an email
+    /// never goes with another token than its own
+    pub fn email_for(&self, refresh: &str) -> Option<String> {
+        let generation = {
+            let state = self.state.lock().unwrap();
+            if state.refresh.as_deref() != Some(refresh) {
+                return None;
+            }
+            if state.email_asked {
+                return state.email.clone();
+            }
+            state.generation
+        };
+        let _ = self.session(generation);
+        let state = self.state.lock().unwrap();
+        (state.generation == generation)
+            .then(|| state.email.clone())
+            .flatten()
+    }
+
+    /// Imports books from anywhere in the Drive connected: opens the page of
+    /// the Google Picker in the browser (`open`), served on a loopback
+    /// address with the access token of the app, so the Picker shows the
+    /// Drive of the same account, and marks each EPUB book picked
+    /// (`Drive::import`), which joins the library where it is, with no copy.
+    /// Under `drive.file` the app sees only the files picked. Answers what
+    /// the import did
+    pub fn import(
+        &self,
+        open: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<Imported, String> {
+        let keys = self
+            .picker
+            .clone()
+            .ok_or_else(|| "Import from Google Drive is not set up in this build".to_owned())?;
+        let generation = self.state.lock().unwrap().generation;
+        // The Picker uses the access token of the page as long as the user
+        // picks: one that runs out sooner is asked again
+        self.change(generation, |state| {
+            let lasts = SystemTime::now() + PICK_TIMEOUT;
+            if state
+                .access
+                .as_ref()
+                .is_some_and(|(_, until)| *until < lasts)
+            {
+                state.access = None;
+            }
+        });
+        let access = self.with_drive(generation, |_, access, _| Ok(access.to_owned()))?;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let state = URL_SAFE_NO_PAD.encode(random_bytes().map_err(|e| e.to_string())?);
+        let page = picker_page(&self.endpoints.picker, &keys, &access, &state);
+        open(&format!("http://127.0.0.1:{port}/?state={state}"))?;
+        wait_for_picked(&listener, &state, &page, PICK_TIMEOUT, |picked| {
+            // Each book on its own: one that fails leaves the others
+            let mut imported = Imported::default();
+            for file_id in picked {
+                match self
+                    .with_drive(generation, |drive, access, folder| {
+                        drive.import(access, folder, &file_id)
+                    })
+                    .and_then(|book| book)
+                {
+                    Ok(book) => {
+                        self.apply(generation, Event::Added(book));
+                        imported.count += 1;
+                    }
+                    Err(error) => imported.failed.push(error),
+                }
+            }
+            imported
+        })
     }
 
     /// Disconnects Drive: the token is revoked at Google, so no device can
@@ -1367,6 +2042,13 @@ pub mod fake {
         pub folder: bool,
         pub bytes: Vec<u8>,
         pub trashed: bool,
+        /// The `appProperties` of the app
+        pub marks: HashMap<String, String>,
+        /// Whether the app may see it (`drive.file`): made by the app, or
+        /// picked for it in the Picker
+        pub granted: bool,
+        /// Shared with the user to view only: it cannot be changed
+        pub read_only: bool,
     }
 
     #[derive(Default)]
@@ -1381,11 +2063,39 @@ pub mod fake {
         access: u32,
         /// The files of one page of a list, all of them when none
         pub page_size: Option<usize>,
+        /// The email of the account, none when Drive does not tell it
+        pub email: Option<String>,
         next: u32,
     }
 
     #[derive(Clone, Default)]
     pub struct FakeDrive(pub Arc<Mutex<FakeState>>);
+
+    fn json_of_file(id: &str, file: &FakeFile) -> Value {
+        json!({
+            "id": id,
+            "name": file.name,
+            "mimeType": if file.folder {
+                FOLDER_TYPE
+            } else if file.name.ends_with(".txt") {
+                "text/plain"
+            } else {
+                EPUB_TYPE
+            },
+            "modifiedTime": "2026-11-30T10:00:00.000Z",
+            "parents": [file.parent],
+            "trashed": file.trashed,
+        })
+    }
+
+    fn marks_of(body: &Value) -> HashMap<String, String> {
+        body["appProperties"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
+            .collect()
+    }
 
     fn access_of(n: u32) -> String {
         format!("fake-access-{n}")
@@ -1409,7 +2119,25 @@ pub mod fake {
             drive
         }
 
+        /// A file the app made, so it sees it
         pub fn add(&self, name: &str, parent: &str, folder: bool, bytes: &[u8]) -> String {
+            self.put(name, parent, folder, bytes, true)
+        }
+
+        /// A file of the user the app did not make: it sees it only once
+        /// picked (`pick`)
+        pub fn add_of_user(&self, name: &str, parent: &str, bytes: &[u8]) -> String {
+            self.put(name, parent, false, bytes, false)
+        }
+
+        fn put(
+            &self,
+            name: &str,
+            parent: &str,
+            folder: bool,
+            bytes: &[u8],
+            granted: bool,
+        ) -> String {
             let mut state = self.0.lock().unwrap();
             state.next += 1;
             let id = format!("file{}", state.next);
@@ -1421,9 +2149,24 @@ pub mod fake {
                     folder,
                     bytes: bytes.into(),
                     trashed: false,
+                    marks: HashMap::new(),
+                    granted,
+                    read_only: false,
                 },
             ));
             id
+        }
+
+        /// The Picker gives the app the files picked
+        pub fn pick(&self, id: &str) {
+            self.change(id, |file| file.granted = true);
+        }
+
+        pub fn change(&self, id: &str, change: impl FnOnce(&mut FakeFile)) {
+            let mut state = self.0.lock().unwrap();
+            if let Some((_, file)) = state.files.iter_mut().find(|(each, _)| each == id) {
+                change(file);
+            }
         }
 
         /// Every access token given so far stops working, as when they
@@ -1507,28 +2250,31 @@ pub mod fake {
                     answer(200, json!({}))
                 }
                 _ if !authorized => answer(401, json!({ "error": { "message": "no access" } })),
+                ("GET", "/drive/v3/about") => {
+                    let email = self.0.lock().unwrap().email.clone();
+                    answer(200, json!({ "user": { "emailAddress": email } }))
+                }
                 ("GET", "/drive/v3/files") => {
                     let q = query.get("q").cloned().unwrap_or_default();
                     let state = self.0.lock().unwrap();
+                    let has = |file: &FakeFile, value: &str| {
+                        file.marks.get(MARK_KEY).map(String::as_str) == Some(value)
+                    };
                     let files: Vec<Value> = state
                         .files
                         .iter()
-                        .filter(|(_, file)| !file.trashed)
+                        .filter(|(_, file)| !file.trashed && file.granted)
                         .filter(|(_, file)| {
-                            if q.starts_with("name = ") {
-                                file.folder && file.name == FOLDER_NAME && file.parent == "root"
+                            if q.contains(&marked(FOLDER_MARK)) {
+                                file.folder && has(file, FOLDER_MARK)
+                            } else if q.starts_with("name = ") {
+                                file.folder && q.contains(&quoted(&file.name))
                             } else {
                                 q.contains(&format!("'{}' in parents", file.parent))
+                                    || (q.contains(&marked(BOOK_MARK)) && has(file, BOOK_MARK))
                             }
                         })
-                        .map(|(id, file)| {
-                            json!({
-                                "id": id,
-                                "name": file.name,
-                                "mimeType": if file.folder { FOLDER_TYPE } else { EPUB_TYPE },
-                                "modifiedTime": "2026-11-30T10:00:00.000Z",
-                            })
-                        })
+                        .map(|(id, file)| json_of_file(id, file))
                         .collect();
                     // One page from the offset of `pageToken`
                     let from: usize = query
@@ -1550,6 +2296,7 @@ pub mod fake {
                     let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
                     let name = body["name"].as_str().unwrap_or_default().to_owned();
                     let id = self.add(&name, "root", true, b"");
+                    self.change(&id, |file| file.marks = marks_of(&body));
                     answer(200, json!({ "id": id }))
                 }
                 ("POST", "/upload/drive/v3/files") => {
@@ -1577,26 +2324,57 @@ pub mod fake {
                 }
                 ("GET", files) if files.starts_with("/drive/v3/files/") => {
                     let id = files.trim_start_matches("/drive/v3/files/");
-                    match self.file(id) {
+                    match self.file(id).filter(|file| file.granted) {
                         Some(file) if query.get("alt").map(String::as_str) == Some("media") => {
                             Ok(Response {
                                 status: 200,
                                 body: file.bytes,
                             })
                         }
-                        _ => answer(404, json!({ "error": { "message": "File not found" } })),
+                        Some(file) => answer(200, json_of_file(id, &file)),
+                        None => answer(404, json!({ "error": { "message": "File not found" } })),
                     }
                 }
                 ("PATCH", files) if files.starts_with("/drive/v3/files/") => {
                     let id = files.trim_start_matches("/drive/v3/files/").to_owned();
-                    let mut state = self.0.lock().unwrap();
-                    match state.files.iter_mut().find(|(each, _)| *each == id) {
-                        Some((_, file)) => {
-                            file.trashed = true;
-                            answer(200, json!({ "id": id }))
+                    let change: Value =
+                        serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+                    match self.file(&id) {
+                        Some(file) if file.read_only => {
+                            return answer(
+                                403,
+                                json!({ "error": { "message": "The user does not have sufficient permissions" } }),
+                            )
                         }
-                        None => answer(404, json!({ "error": { "message": "File not found" } })),
+                        Some(file) if file.granted => {}
+                        _ => {
+                            return answer(404, json!({ "error": { "message": "File not found" } }))
+                        }
                     }
+                    self.change(&id, |file| {
+                        if change["trashed"] == json!(true) {
+                            file.trashed = true;
+                        }
+                        if let Some(name) = change["name"].as_str() {
+                            file.name = name.to_owned();
+                        }
+                        if let Some(marks) = change["appProperties"].as_object() {
+                            for (key, value) in marks {
+                                match value.as_str() {
+                                    Some(value) => {
+                                        file.marks.insert(key.clone(), value.to_owned());
+                                    }
+                                    None => {
+                                        file.marks.remove(key);
+                                    }
+                                }
+                            }
+                        }
+                    });
+                    answer(
+                        200,
+                        json_of_file(&id, &self.file(&id).expect("changed above")),
+                    )
                 }
                 _ => answer(404, json!({ "error": { "message": "No such route" } })),
             }
@@ -1870,7 +2648,7 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        assert_eq!(refresh, "fake-refresh");
+        assert_eq!(refresh.token, "fake-refresh");
         assert!(store.status().connected);
     }
 
@@ -2053,8 +2831,8 @@ mod tests {
             .iter()
             .filter(|r| *r == "GET /drive/v3/files")
             .count();
-        // The folder, then three pages
-        assert_eq!(lists, 4);
+        // The folder (by its mark, then by its old name), then three pages
+        assert_eq!(lists, 5);
     }
 
     /// What runs once in the middle of the list
@@ -2156,6 +2934,7 @@ mod tests {
             id: id.into(),
             name: format!("{id}.epub"),
             modified_at: 0.0,
+            imported: false,
         }
     }
 
@@ -2167,7 +2946,7 @@ mod tests {
     fn the_shelf_keeps_an_upload_a_list_on_its_way_did_not_see() {
         let mut shelf = Shelf::default();
         let started = shelf.start_list();
-        shelf.apply(Event::Uploaded(book("b")));
+        shelf.apply(Event::Added(book("b")));
         let effects = shelf.apply(Event::Listed {
             started,
             files: vec![book("a")],
@@ -2191,8 +2970,8 @@ mod tests {
     fn the_shelf_never_brings_back_a_book_trashed_during_a_list() {
         let mut shelf = Shelf::default();
         let started = shelf.start_list();
-        shelf.apply(Event::Uploaded(book("b")));
-        let trashed = shelf.apply(Event::Trashed("b".into()));
+        shelf.apply(Event::Added(book("b")));
+        let trashed = shelf.apply(Event::Removed("b".into()));
         assert_eq!(trashed.forget, ["b"]);
         shelf.apply(Event::Listed {
             started,
@@ -2205,7 +2984,7 @@ mod tests {
     fn the_shelf_leaves_a_list_older_than_the_one_it_took() {
         let mut shelf = Shelf::default();
         let first = shelf.start_list();
-        shelf.apply(Event::Uploaded(book("u")));
+        shelf.apply(Event::Added(book("u")));
         let second = shelf.start_list();
         shelf.apply(Event::Listed {
             started: second,
@@ -2224,7 +3003,7 @@ mod tests {
     fn the_shelf_never_brings_back_a_listed_book_trashed_during_a_list() {
         let mut shelf = Shelf::with_files(vec![book("x"), book("y")]);
         let started = shelf.start_list();
-        shelf.apply(Event::Trashed("x".into()));
+        shelf.apply(Event::Removed("x".into()));
         let effects = shelf.apply(Event::Listed {
             started,
             files: vec![book("x"), book("y")],
@@ -2244,20 +3023,34 @@ mod tests {
     fn the_shelf_saves_every_change_to_show_offline() {
         let mut shelf = Shelf::with_files(vec![book("a")]);
         assert_eq!(
-            shelf.apply(Event::Uploaded(book("b"))).save,
+            shelf.apply(Event::Added(book("b"))).save,
             Some(vec![book("a"), book("b")])
         );
         assert_eq!(
-            shelf.apply(Event::Trashed("a".into())).save,
+            shelf.apply(Event::Removed("a".into())).save,
             Some(vec![book("b")])
         );
+    }
+
+    #[test]
+    fn the_shelf_keeps_a_book_added_twice_once() {
+        let mut shelf = Shelf::default();
+        let started = shelf.start_list();
+        shelf.apply(Event::Added(book("b")));
+        shelf.apply(Event::Added(book("b")));
+        assert_eq!(ids(&shelf), ["b"]);
+        shelf.apply(Event::Listed {
+            started,
+            files: vec![book("a")],
+        });
+        assert_eq!(ids(&shelf), ["a", "b"]);
     }
 
     #[test]
     fn the_shelf_takes_a_list_that_has_the_upload_already_once() {
         let mut shelf = Shelf::default();
         let started = shelf.start_list();
-        shelf.apply(Event::Uploaded(book("b")));
+        shelf.apply(Event::Added(book("b")));
         shelf.apply(Event::Listed {
             started,
             files: vec![book("b")],
@@ -2381,5 +3174,519 @@ mod tests {
         assert_eq!(millis_of("1970-01-01T00:00:01.500Z"), 1500.0);
         assert_eq!(millis_of("2026-11-30T10:00:00.000Z"), 1_796_032_800_000.0);
         assert_eq!(millis_of("not a time"), 0.0);
+    }
+
+    fn folders(drive: &FakeDrive) -> Vec<(String, fake::FakeFile)> {
+        drive
+            .0
+            .lock()
+            .unwrap()
+            .files
+            .iter()
+            .filter(|(_, file)| file.folder)
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn the_folder_is_made_marked_and_found_by_its_mark_once_renamed() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = store(&dir, &drive);
+        store.use_token(Some("r".into()));
+        let book = store.upload("A.epub", b"a").unwrap();
+        let [(folder, made)] = folders(&drive).try_into().ok().unwrap();
+        assert_eq!(made.name, FOLDER_NAME);
+        assert_eq!(made.marks[MARK_KEY], FOLDER_MARK);
+        // The user renames it and moves it into a folder of their own
+        drive.change(&folder, |file| {
+            file.name = "My books".into();
+            file.parent = "elsewhere".into();
+        });
+        let other = DriveStore::new(
+            dir.path().join("other"),
+            Box::new(drive.clone()),
+            Endpoints::at("http://fake"),
+            Some(client()),
+        );
+        other.use_token(Some("r".into()));
+        assert_eq!(other.files(Duration::ZERO), [book]);
+        assert_eq!(folders(&drive).len(), 1);
+    }
+
+    /// Answers through a fake Drive, the lookups of the folder slowly, so
+    /// two requests look for it at the same time
+    struct SlowFolder(FakeDrive);
+
+    impl Http for SlowFolder {
+        fn send(&self, request: Request) -> Result<Response, String> {
+            let lookup = request.url.contains("appProperties") && !request.url.contains("pageSize");
+            // Drive answers, and the answer is slow to come back
+            let answer = self.0.send(request);
+            if lookup {
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            answer
+        }
+    }
+
+    #[test]
+    fn two_requests_at_start_make_one_folder() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = Arc::new(DriveStore::new(
+            dir.path().to_path_buf(),
+            Box::new(SlowFolder(drive.clone())),
+            Endpoints::at("http://fake"),
+            Some(client()),
+        ));
+        store.use_token(Some("r".into()));
+        // The scan and the email of the window, at once
+        let scan = {
+            let store = store.clone();
+            std::thread::spawn(move || store.files(Duration::ZERO))
+        };
+        let email = {
+            let store = store.clone();
+            std::thread::spawn(move || store.email_for("r"))
+        };
+        scan.join().unwrap();
+        email.join().unwrap();
+        let made = drive
+            .0
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| *r == "POST /drive/v3/files")
+            .count();
+        assert_eq!(made, 1);
+        assert_eq!(folders(&drive).len(), 1);
+    }
+
+    #[test]
+    fn the_folder_of_the_old_name_is_renamed_and_marked_with_its_books() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        // Moved out of My Drive by the user
+        let old = drive.add(OLD_FOLDER_NAME, "a-folder-of-the-user", true, b"");
+        let book = drive.add("Old.epub", &old, false, b"o");
+        // A folder of that name the user made is not the app's to see
+        drive.add_of_user(OLD_FOLDER_NAME, "root", b"");
+        let store = store(&dir, &drive);
+        store.use_token(Some("r".into()));
+        let files = store.files(Duration::ZERO);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].id, book);
+        assert!(!files[0].imported);
+        let renamed = drive.file(&old).unwrap();
+        assert_eq!(renamed.name, FOLDER_NAME);
+        assert_eq!(renamed.marks[MARK_KEY], FOLDER_MARK);
+        assert_eq!(folders(&drive).iter().filter(|(_, f)| f.granted).count(), 1);
+    }
+
+    #[test]
+    fn the_email_of_the_account_is_asked_once_and_only_for_its_token() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        drive.0.lock().unwrap().refresh_tokens.push("other".into());
+        let store = store(&dir, &drive);
+        store.use_token(Some("r".into()));
+        let abouts = |drive: &FakeDrive| {
+            drive
+                .0
+                .lock()
+                .unwrap()
+                .requests
+                .iter()
+                .filter(|r| *r == "GET /drive/v3/about")
+                .count()
+        };
+        // Drive does not tell it: nothing else stops, and it is not asked
+        // again for every request
+        store.files(Duration::ZERO);
+        assert_eq!(store.email_for("r"), None);
+        assert_eq!(store.status().error, None);
+        store.files(Duration::ZERO);
+        assert_eq!(abouts(&drive), 1);
+        // A token in use again asks again, and an email is answered only
+        // for the token in use
+        drive.0.lock().unwrap().email = Some("reader@example.com".into());
+        store.use_token(Some("other".into()));
+        assert_eq!(store.email_for("r"), None);
+        assert_eq!(
+            store.email_for("other").as_deref(),
+            Some("reader@example.com")
+        );
+        store.files(Duration::ZERO);
+        assert_eq!(abouts(&drive), 2);
+        store.use_token(None);
+        assert_eq!(store.email_for("other"), None);
+    }
+
+    #[test]
+    fn connecting_answers_the_email_of_the_account() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::default();
+        drive.0.lock().unwrap().email = Some("reader@example.com".into());
+        let store = store(&dir, &drive);
+        let fake = drive.clone();
+        let connected = store
+            .connect(|address| {
+                let url = Url::parse(address).unwrap();
+                let pairs: HashMap<_, _> = url.query_pairs().into_owned().collect();
+                fake.0
+                    .lock()
+                    .unwrap()
+                    .codes
+                    .insert("the-code".into(), pairs["code_challenge"].clone());
+                let port = Url::parse(&pairs["redirect_uri"]).unwrap().port().unwrap();
+                let state = pairs["state"].clone();
+                std::thread::spawn(move || get(port, &format!("/?code=the-code&state={state}")));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            connected,
+            Connected {
+                token: "fake-refresh".into(),
+                email: Some("reader@example.com".into()),
+            }
+        );
+    }
+
+    fn post(port: u16, path: &str, body: &str) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    /// What the browser saw: the answer to a request with no state, the
+    /// page, and the answer to the ids picked
+    type Browser = Arc<Mutex<Option<std::thread::JoinHandle<(String, String, String)>>>>;
+
+    /// The browser on the page of the Picker: it loads the page, the user
+    /// picks `picked` (which Google then lets the app see), and the page
+    /// sends their ids back. Join it for what it saw
+    fn picking(
+        drive: &FakeDrive,
+        picked: Vec<String>,
+    ) -> (impl FnOnce(&str) -> Result<(), String>, Browser) {
+        let browser: Browser = Arc::default();
+        let (drive, kept) = (drive.clone(), browser.clone());
+        let open = move |address: &str| {
+            let url = Url::parse(address).unwrap();
+            let port = url.port().unwrap();
+            let query = url.query().unwrap().to_owned();
+            *kept.lock().unwrap() = Some(std::thread::spawn(move || {
+                let stranger = get(port, "/");
+                let page = get(port, &format!("/?{query}"));
+                for id in &picked {
+                    drive.pick(id);
+                }
+                let ids = serde_json::to_string(&picked).unwrap();
+                let answer = post(
+                    port,
+                    &format!("/picked?{query}"),
+                    &format!("{{\"ids\":{ids}}}"),
+                );
+                (stranger, page, answer)
+            }));
+            Ok(())
+        };
+        (open, browser)
+    }
+
+    fn seen(browser: &Browser) -> (String, String, String) {
+        browser.lock().unwrap().take().unwrap().join().unwrap()
+    }
+
+    fn with_picker(dir: &TempDir, drive: &FakeDrive) -> DriveStore {
+        store(dir, drive).with_picker(PickerKeys::of(Some("the-key"), Some("1234")))
+    }
+
+    #[test]
+    fn books_picked_anywhere_in_drive_join_the_library_where_they_are() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = with_picker(&dir, &drive);
+        store.use_token(Some("r".into()));
+        assert!(store.status().can_import);
+        let picked = drive.add_of_user("Picked.epub", "some-folder", b"picked");
+        let notes = drive.add_of_user("notes.txt", "some-folder", b"n");
+        let left = drive.add_of_user("Left.epub", "some-folder", b"left");
+        // Not seen before it is picked
+        assert!(store.files(Duration::ZERO).is_empty());
+        let (open, browser) = picking(&drive, vec![picked.clone(), notes.clone()]);
+        assert_eq!(
+            store.import(open).unwrap(),
+            Imported {
+                count: 1,
+                failed: vec!["notes.txt is not an EPUB book".into()],
+            }
+        );
+        let (stranger, page, answer) = seen(&browser);
+        // Another program, with no state, is turned away
+        assert!(stranger.starts_with("HTTP/1.1 404"));
+        // The page says what the import did, once it is done
+        assert!(answer.starts_with("HTTP/1.1 200") && answer.contains(r#""count":1"#));
+        assert!(page.starts_with("HTTP/1.1 200") && page.contains("http://fake/js/api.js"));
+        assert!(page.contains("\"apiKey\":\"the-key\"") && page.contains("\"appId\":\"1234\""));
+        // Where it was, with no copy, marked so every device lists it
+        let file = drive.file(&picked).unwrap();
+        assert_eq!(file.parent, "some-folder");
+        assert_eq!(file.marks[MARK_KEY], BOOK_MARK);
+        assert_eq!(drive.0.lock().unwrap().files.len(), 4);
+        assert!(drive.file(&notes).unwrap().marks.is_empty());
+        let other = DriveStore::new(
+            dir.path().join("other"),
+            Box::new(drive.clone()),
+            Endpoints::at("http://fake"),
+            Some(client()),
+        );
+        other.use_token(Some("r".into()));
+        let books = other.files(Duration::ZERO);
+        assert_eq!(books.len(), 1);
+        assert_eq!(
+            (books[0].id.as_str(), books[0].imported),
+            (picked.as_str(), true)
+        );
+        assert!(!other.has(&left));
+        assert_eq!(other.read(&picked).unwrap(), b"picked");
+    }
+
+    #[test]
+    fn an_imported_book_removed_leaves_the_library_and_stays_in_drive() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = with_picker(&dir, &drive);
+        store.use_token(Some("r".into()));
+        let picked = drive.add_of_user("Picked.epub", "root", b"p");
+        let (open, _) = picking(&drive, vec![picked.clone()]);
+        store.import(open).unwrap();
+        store.trash(&picked).unwrap();
+        let file = drive.file(&picked).unwrap();
+        assert!(!file.trashed);
+        assert!(file.marks.is_empty());
+        assert!(store.files(Duration::ZERO).is_empty());
+    }
+
+    #[test]
+    fn cancelling_the_picker_imports_nothing() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = with_picker(&dir, &drive);
+        store.use_token(Some("r".into()));
+        let (open, _) = picking(&drive, Vec::new());
+        assert_eq!(store.import(open).unwrap(), Imported::default());
+    }
+
+    #[test]
+    fn a_book_that_cannot_be_imported_leaves_the_others() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = with_picker(&dir, &drive);
+        store.use_token(Some("r".into()));
+        let first = drive.add_of_user("First.epub", "root", b"1");
+        let gone = drive.add_of_user("Gone.epub", "root", b"g");
+        // An EPUB by its type, whatever its name
+        let named = drive.add_of_user("Dune", "root", b"d");
+        // Trashed in Drive while the user was picking
+        drive.change(&gone, |file| file.trashed = true);
+        let (open, _) = picking(&drive, vec![first.clone(), gone, named.clone()]);
+        let imported = store.import(open).unwrap();
+        assert_eq!(imported.count, 2);
+        assert_eq!(
+            imported.failed,
+            ["Gone.epub is in the trash of Google Drive"]
+        );
+        assert!(store.has(&first) && store.has(&named));
+        assert_eq!(drive.file(&named).unwrap().marks[MARK_KEY], BOOK_MARK);
+    }
+
+    #[test]
+    fn the_wait_for_the_picker_answers_only_its_own_request() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let raw = move |request: &str| {
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream.write_all(request.as_bytes()).unwrap();
+            let mut answer = String::new();
+            let _ = stream.read_to_string(&mut answer);
+            answer
+        };
+        let browser = std::thread::spawn(move || {
+            let idle = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let answers = (
+                // The ids with another state
+                post(port, "/picked?state=other", r#"{"ids":["x"]}"#),
+                // Not a request line
+                raw("nonsense\r\n\r\n"),
+                // A body longer than any list of ids
+                raw(&format!(
+                    "POST /picked?state=s1 HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
+                    MAX_PICKED_BODY + 1
+                )),
+                // A length that is not a number
+                raw("POST /picked?state=s1 HTTP/1.1\r\nContent-Length: many\r\n\r\n"),
+                post(port, "/picked?state=s1", r#"{"ids":["1Ab"]}"#),
+            );
+            (answers, idle)
+        });
+        let imported = wait_for_picked(&listener, "s1", "page", Duration::from_secs(20), |ids| {
+            assert_eq!(ids, ["1Ab"]);
+            Imported {
+                count: 1,
+                failed: Vec::new(),
+            }
+        });
+        assert_eq!(
+            imported,
+            Ok(Imported {
+                count: 1,
+                failed: Vec::new()
+            })
+        );
+        let ((other, nonsense, long, many, ours), mut idle) = browser.join().unwrap();
+        assert!(other.starts_with("HTTP/1.1 404"));
+        assert_eq!(
+            (nonsense, long, many),
+            (String::new(), String::new(), String::new())
+        );
+        assert!(ours.starts_with("HTTP/1.1 200"));
+        // A connection left idle is closed once the wait is over
+        idle.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        assert_eq!(idle.read(&mut [0u8; 1]).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_build_without_the_keys_of_the_picker_cannot_import() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = store(&dir, &drive);
+        store.use_token(Some("r".into()));
+        assert!(!store.status().can_import);
+        assert!(store.import(|_| Ok(())).is_err());
+        assert_eq!(PickerKeys::of(Some("key"), None), None);
+    }
+
+    #[test]
+    fn the_page_of_the_picker_keeps_its_values_inside_its_script() {
+        let keys = PickerKeys::of(Some("</script><b>"), Some("1")).unwrap();
+        let html = picker_page("https://apis.google.com/js/api.js", &keys, "token", "s");
+        assert!(!html.contains("</script><b>"));
+        assert!(html.contains("\\u003c/script>\\u003cb>"));
+    }
+
+    #[test]
+    fn the_picked_ids_come_on_a_connection_the_browser_opened_ahead() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let browser = std::thread::spawn(move || {
+            // Opened ahead with the page, used only once the user picked
+            let mut ahead = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            assert!(get(port, "/?state=s1").contains("Import from Google Drive"));
+            std::thread::sleep(REQUEST_TIMEOUT + Duration::from_millis(500));
+            let body = r#"{"ids":["1Ab"]}"#;
+            write!(
+                ahead,
+                "POST /picked?state=s1 HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            let mut answer = String::new();
+            ahead.read_to_string(&mut answer).unwrap();
+            answer
+        });
+        let page = "<title>Import from Google Drive</title>";
+        assert_eq!(
+            wait_for_picked(&listener, "s1", page, Duration::from_secs(20), |ids| {
+                Imported {
+                    count: ids.len(),
+                    failed: ids,
+                }
+            }),
+            Ok(Imported {
+                count: 1,
+                failed: vec!["1Ab".to_owned()],
+            })
+        );
+        assert!(browser.join().unwrap().starts_with("HTTP/1.1 200"));
+    }
+
+    #[test]
+    fn the_picker_gets_an_access_token_that_lasts_the_pick() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = with_picker(&dir, &drive);
+        store.use_token(Some("r".into()));
+        store.files(Duration::ZERO);
+        assert_eq!(drive.grants(), 1);
+        // The token kept runs out in two minutes
+        store.state.lock().unwrap().access.as_mut().unwrap().1 =
+            SystemTime::now() + Duration::from_secs(120);
+        let (open, _) = picking(&drive, Vec::new());
+        store.import(open).unwrap();
+        assert_eq!(drive.grants(), 2);
+    }
+
+    #[test]
+    fn a_book_refused_for_itself_is_not_an_error_of_drive() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = with_picker(&dir, &drive);
+        store.use_token(Some("r".into()));
+        let notes = drive.add_of_user("notes.txt", "root", b"n");
+        let shared = drive.add_of_user("Shared.epub", "root", b"s");
+        drive.change(&shared, |file| file.read_only = true);
+        let (open, _) = picking(&drive, vec![notes, shared]);
+        let imported = store.import(open).unwrap();
+        assert_eq!(imported.failed.len(), 2);
+        assert!(imported.failed[1].starts_with("Shared.epub: "));
+        assert_eq!(store.status().error, None);
+    }
+
+    #[test]
+    fn a_pick_that_never_comes_ends_in_time_with_the_connections_full() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // Idle connections, more than are taken
+        let idle: Vec<TcpStream> = (0..MAX_CONNECTIONS + 4)
+            .map(|_| TcpStream::connect(("127.0.0.1", port)).unwrap())
+            .collect();
+        let start = Instant::now();
+        let waited = wait_for_picked(&listener, "s1", "page", Duration::from_secs(1), |_| {
+            Imported::default()
+        });
+        assert_eq!(waited, Err("No book was picked in time".to_owned()));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        // Every one is closed, taken or dropped
+        for mut stream in idle {
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let read = stream.read(&mut [0u8; 1]);
+            assert!(
+                matches!(read, Ok(0))
+                    || read.is_err_and(|e| e.kind() == io::ErrorKind::ConnectionReset),
+                "a connection was left open"
+            );
+        }
+    }
+
+    #[test]
+    fn only_ids_of_the_shape_of_drive_are_taken_from_the_page() {
+        assert_eq!(
+            picked_ids(br#"{"ids":["1Ab_c-D","../x",3,"a/b","1Ab_c-D"]}"#),
+            ["1Ab_c-D"]
+        );
+        assert!(picked_ids(b"not json").is_empty());
     }
 }

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { type Epub } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
+import { booksPanelProps } from '../src/renderer/panel/books'
 import { type Snapshot, snapshotOf } from '../src/renderer/sync/snapshot'
 import { type Model, type Msg } from '../src/renderer/type'
 import {
@@ -40,8 +41,14 @@ const state = (ids: string[]): LibraryState => ({
     modifiedAt: 0,
     source: id.startsWith('drive:') ? ('drive' as const) : ('local' as const),
     cached: true,
+    imported: false,
   })),
-  drive: { available: false, connected: false, error: null },
+  drive: {
+    available: false,
+    connected: false,
+    canImport: false,
+    error: null,
+  },
 })
 
 const book = (id: string): Book => ({
@@ -1098,11 +1105,12 @@ describe('Google Drive', () => {
     const connected = step(busy, {
       _tag: 'DriveConnected',
       token: 'refresh',
+      email: 'reader@example.com',
       at: 5,
     })
     expect(connected).toMatchObject({
       driveBusy: false,
-      drive: { token: 'refresh', at: 5 },
+      drive: { token: 'refresh', email: 'reader@example.com', at: 5 },
     })
     expect(connected.syncSeq).toBe(busy.syncSeq + 1)
     expect(
@@ -1116,11 +1124,129 @@ describe('Google Drive', () => {
     })
   })
 
+  it('imports books picked in the Google Picker into the library', () => {
+    const model = modelWith([], undefined, { token: 'refresh', at: 5 })
+    const busy = step(model, { _tag: 'ImportFromDrive' })
+    expect(busy.driveBusy).toBe(true)
+    // A second press while the browser is open does nothing more
+    expect(update({ _tag: 'ImportFromDrive' }, busy)).toEqual([
+      busy,
+      Cmd.none(),
+    ])
+    // The window came back while the user picked: a scan was asked and
+    // answered before the books joined
+    const rescanned = step(busy, { _tag: 'Rescan' })
+    const imported = step(rescanned, {
+      _tag: 'ImportedFromDrive',
+      imported: { count: 1, failed: [] },
+    })
+    expect(imported.driveBusy).toBe(false)
+    expect(imported.notice).toBeNull()
+    // The library is asked again, and its answer is taken
+    expect(imported.scanSeq).toBe(rescanned.scanSeq + 1)
+    const listed = step(imported, {
+      _tag: 'Scanned',
+      state: state(['drive:picked']),
+      seq: imported.scanSeq,
+    })
+    expect(listed.library?.files.map((file) => file.id)).toEqual([
+      'drive:picked',
+    ])
+    // Cancelled: nothing to say
+    expect(
+      step(busy, {
+        _tag: 'ImportedFromDrive',
+        imported: { count: 0, failed: [] },
+      }).notice,
+    ).toBeNull()
+    expect(
+      step(busy, {
+        _tag: 'ImportedFromDrive',
+        imported: { count: 1, failed: ['notes.txt is not an EPUB book'] },
+      }).notice,
+    ).toBe(
+      '1 book imported from Google Drive; not imported: notes.txt is not an EPUB book',
+    )
+    // Books may have joined before it failed: the library is asked again
+    const failed = step(busy, {
+      _tag: 'ImportFromDriveFailed',
+      error: 'Could not import from Google Drive (offline)',
+    })
+    expect(failed).toMatchObject({
+      driveBusy: false,
+      notice: 'Could not import from Google Drive (offline)',
+      scanSeq: busy.scanSeq + 1,
+    })
+  })
+
+  it('offers the import with a connection, in a build with the Picker', () => {
+    const handle = { draggable: true, title: 'Drag' }
+    const dispatch = () => undefined
+    const picker: LibraryState = {
+      ...state([]),
+      drive: { ...state([]).drive, canImport: true },
+    }
+    const listed = (model: Model, library: LibraryState): Model => {
+      const asked = step(model, { _tag: 'Rescan' })
+      return step(asked, {
+        _tag: 'Scanned',
+        state: library,
+        seq: asked.scanSeq,
+      })
+    }
+    const connected = modelWith([], undefined, { token: 'refresh', at: 5 })
+    expect(
+      booksPanelProps(listed(connected, picker), handle, dispatch).canImport,
+    ).toBe(true)
+    // Not without the keys of the Picker, nor without a connection
+    expect(
+      booksPanelProps(listed(connected, state([])), handle, dispatch).canImport,
+    ).toBe(false)
+    expect(
+      booksPanelProps(listed(modelWith(), picker), handle, dispatch).canImport,
+    ).toBe(false)
+  })
+
+  it('keeps the email of the account of its own token for a connection kept without it', () => {
+    const model = modelWith([], undefined, { token: 'refresh', at: 5 })
+    const read = step(model, {
+      _tag: 'DriveEmailRead',
+      token: 'refresh',
+      email: 'reader@example.com',
+    })
+    expect(read.drive).toEqual({
+      token: 'refresh',
+      at: 5,
+      email: 'reader@example.com',
+    })
+    // The email of another token (the connection changed meanwhile) is
+    // never taken, nor one over the email kept
+    expect(
+      step(model, {
+        _tag: 'DriveEmailRead',
+        token: 'older',
+        email: 'other@example.com',
+      }).drive,
+    ).toEqual(model.drive)
+    expect(
+      step(read, {
+        _tag: 'DriveEmailRead',
+        token: 'refresh',
+        email: 'other@example.com',
+      }).drive.email,
+    ).toBe('reader@example.com')
+  })
+
   it('does not read a book of Drive for its title before it is opened', () => {
     const asked = step(modelWith(), { _tag: 'Rescan' })
     const listed: LibraryState = {
       ...state(['drive:abc', 'drive:here']),
-      drive: { available: true, connected: true, error: null },
+      drive: {
+        available: true,
+        connected: true,
+        canImport: false,
+        error: null,
+      },
     }
     const scanned = step(asked, {
       _tag: 'Scanned',

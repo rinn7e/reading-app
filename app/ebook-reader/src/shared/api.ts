@@ -30,13 +30,18 @@ export interface LibraryFile {
   source: 'local' | 'drive'
   // Whether it reads with no download: a book of Drive once read here
   cached: boolean
+  // A book of Drive picked elsewhere in Drive (Import from Google Drive),
+  // not in the folder of the books: removing it leaves the file there
+  imported: boolean
 }
 
 // How Google Drive is: whether this build can connect it (it has an OAuth
-// client), whether it is connected, and why its last request failed
+// client), whether it is connected, whether this build can open the Google
+// Picker (Import from Google Drive), and why its last request failed
 export interface DriveStatus {
   available: boolean
   connected: boolean
+  canImport: boolean
   error: string | null
 }
 
@@ -44,8 +49,23 @@ export const DriveStatusEq: EqClass.Eq<DriveStatus> =
   EqClass.struct<DriveStatus>({
     available: B.Eq,
     connected: B.Eq,
+    canImport: B.Eq,
     error: NullableEq(S.Eq),
   })
+
+// What an import from Google Drive did: how many books joined the library,
+// and why each other one picked did not
+export interface ImportedFromDrive {
+  count: number
+  failed: string[]
+}
+
+// A connection of Google Drive made: the refresh token, and the email of
+// its account, kept with it in the box of the sync key
+export interface DriveConnected {
+  token: string
+  email: string | null
+}
 
 export interface LibraryState {
   settings: LibrarySettings
@@ -95,8 +115,14 @@ export interface BooksApi {
   // sync key, or none
   useDrive: (token: string | null) => Promise<void>
   // Connects Google Drive in the browser: the refresh token, which the
-  // window keeps in the box of the sync key
-  connectDrive: () => Promise<string>
+  // window keeps in the box of the sync key, and the email of its account
+  connectDrive: () => Promise<DriveConnected>
+  // Opens the Google Picker in the browser on the Drive connected: the
+  // EPUB books picked anywhere in it join the library where they are
+  importFromDrive: () => Promise<ImportedFromDrive>
+  // The email of the Google account of a refresh token, none unless the app
+  // uses that token (`useDrive`) and Drive told it
+  driveEmail: (token: string) => Promise<string | null>
   // Revokes the token at Google, so no device uses it any more
   disconnectDrive: (token: string | null) => Promise<LibraryState>
   // Uploads a book of a library folder to Drive and moves its file to the

@@ -7,6 +7,8 @@ import { invoke } from '@tauri-apps/api/core'
 import {
   type BookPath,
   type BooksApi,
+  type DriveConnected,
+  type ImportedFromDrive,
   type LibraryState,
   type MovedToDrive,
 } from '../shared/api'
@@ -53,7 +55,9 @@ export const books: BooksApi = {
   path: (id) => invoke<BookPath>('book_path', { id }),
   trash: (id) => library('trash_book', { id }),
   useDrive: (token) => invoke<undefined>('drive_use', { token }),
-  connectDrive: () => invoke<string>('drive_connect'),
+  connectDrive: () => invoke<DriveConnected>('drive_connect'),
+  importFromDrive: () => invoke<ImportedFromDrive>('drive_import'),
+  driveEmail: (token) => invoke<string | null>('drive_email', { token }),
   disconnectDrive: (token) => library('drive_disconnect', { token }),
   moveToDrive: (id) => invoke<MovedToDrive>('move_to_drive', { id }),
   // Only web links, which the window hands to the browser

@@ -117,8 +117,14 @@ describe('books dropped on the window', () => {
         modifiedAt: 0,
         source: 'local' as const,
         cached: true,
+        imported: false,
       })),
-      drive: { available: false, connected: false, error: null },
+      drive: {
+        available: false,
+        connected: false,
+        canImport: false,
+        error: null,
+      },
     })
     const written: string[] = []
     const books = {
