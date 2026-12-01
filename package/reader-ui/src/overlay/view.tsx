@@ -4,6 +4,9 @@
  */
 import * as Drawer from '@rinn7e/tea-cup-drawer'
 import { DrawerMemo, drawerHandleView } from '@rinn7e/tea-cup-drawer/component'
+// The look of the drawer the overlays move on: without it a sheet is laid
+// out under the page instead of over it
+import '@rinn7e/tea-cup-drawer/drawer.css'
 import type * as EqClass from 'fp-ts/Eq'
 import { type ReactNode } from 'react'
 import { type Dispatcher } from 'tea-cup-fp'
