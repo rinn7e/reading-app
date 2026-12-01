@@ -1,0 +1,56 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { describe, expect, it } from 'vitest'
+
+import { driveTakesBooks } from '../src/renderer/drive'
+import { booksPanelProps } from '../src/renderer/panel/books'
+import { modelWith } from '../src/renderer/update'
+import { type DriveStatus } from '../src/shared/api'
+
+const WITH_CLIENT: DriveStatus = {
+  available: true,
+  connected: true,
+  canImport: true,
+  error: null,
+}
+
+const WITHOUT_CLIENT: DriveStatus = { ...WITH_CLIENT, available: false }
+
+describe('where the books added go', () => {
+  it('goes to Google Drive only with a token in a build with a client', () => {
+    expect(driveTakesBooks(true, WITH_CLIENT)).toBe(true)
+    expect(driveTakesBooks(true, null)).toBe(true)
+    expect(driveTakesBooks(false, WITH_CLIENT)).toBe(false)
+    // A token from the box of the sync key, which this build cannot use
+    expect(driveTakesBooks(true, WITHOUT_CLIENT)).toBe(false)
+  })
+
+  it('offers no upload or move in a build without a client', () => {
+    const props = booksPanelProps(
+      {
+        ...modelWith([], undefined, { token: 'refresh', at: 1 }),
+        library: {
+          settings: { folders: ['/Books'], addTo: '/Books' },
+          files: [
+            {
+              id: 'a',
+              fileName: 'a.epub',
+              folder: '/Books',
+              modifiedAt: 0,
+              source: 'local',
+              cached: true,
+              imported: false,
+            },
+          ],
+          drive: WITHOUT_CLIENT,
+        },
+      },
+      { draggable: false },
+      () => undefined,
+    )
+    expect(props.driveTakesBooks).toBe(false)
+    expect(props.rows?.map((row) => row.movable)).toEqual([false])
+  })
+})

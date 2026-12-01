@@ -1565,6 +1565,14 @@ impl DriveStore {
         }
     }
 
+    /// Whether books added go to Google Drive rather than the folder new
+    /// books go to: a token in use, and a client to use it with (a token
+    /// from the box of the sync key reaches a build without one too)
+    pub fn takes_books(&self) -> bool {
+        let status = self.status();
+        status.available && status.connected
+    }
+
     /// The refresh token to use, from the box of the sync key, or none. The
     /// first token of a run shows the books saved by the last one; another
     /// token (maybe another account) starts with no books until it lists,
@@ -2792,6 +2800,28 @@ mod tests {
         );
         assert!(!store.status().available);
         assert!(store.connect(|_| Ok(())).is_err());
+    }
+
+    #[test]
+    fn books_added_go_to_drive_only_while_a_build_with_a_client_uses_a_token() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = store(&dir, &drive);
+        assert!(!store.takes_books());
+        store.use_token(Some("r".into()));
+        assert!(store.takes_books());
+        // A token from the box of the sync key, in a build that cannot use
+        // it: the books added stay in the folder for new books
+        let other = TempDir::new().unwrap();
+        let without = DriveStore::new(
+            other.path().to_path_buf(),
+            Box::new(drive.clone()),
+            Endpoints::at("http://fake"),
+            None,
+        );
+        without.use_token(Some("r".into()));
+        assert!(without.status().connected);
+        assert!(!without.takes_books());
     }
 
     #[test]
