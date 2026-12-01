@@ -19,12 +19,14 @@
 //! network, and a debug build can talk to a fake server
 //! (`EBOOK_READER_GOOGLE_URL`, `script/fake-google.ts`).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -754,7 +756,31 @@ pub struct Response {
 /// an error only when no answer came
 pub trait Http: Send + Sync {
     fn send(&self, request: Request) -> Result<Response, String>;
+
+    /// Sends a request and hands the body of a success (a 2xx status) to
+    /// `sink` piece by piece as it arrives, so a large book is never held
+    /// whole; the answer comes back with an empty body then, and whole for
+    /// another status. An error of `sink` stops the request. By default the
+    /// body is read whole by `send`, then handed over in one piece
+    fn stream(
+        &self,
+        request: Request,
+        sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+    ) -> Result<Response, String> {
+        let response = self.send(request)?;
+        if (200..300).contains(&response.status) {
+            sink(&response.body)?;
+            return Ok(Response {
+                status: response.status,
+                body: Vec::new(),
+            });
+        }
+        Ok(response)
+    }
 }
+
+/// The size of the pieces a download is read in
+const CHUNK: usize = 64 * 1024;
 
 /// The network, through ureq
 pub struct Network(ureq::Agent);
@@ -763,8 +789,8 @@ pub struct Network(ureq::Agent);
 const MAX_BODY: u64 = 512 * 1024 * 1024;
 
 /// Whether a book of `len` bytes can be downloaded again (`MAX_BODY`)
-fn fits_download(len: usize) -> Result<(), String> {
-    if len as u64 > MAX_BODY {
+fn fits_download(len: u64) -> Result<(), String> {
+    if len > MAX_BODY {
         Err(format!(
             "This book is too big for Google Drive here (more than {} MB)",
             MAX_BODY / 1024 / 1024
@@ -790,8 +816,8 @@ impl Network {
     }
 }
 
-impl Http for Network {
-    fn send(&self, request: Request) -> Result<Response, String> {
+impl Network {
+    fn call(&self, request: &Request) -> Result<ureq::Response, String> {
         let mut call = self.0.request(request.method, &request.url);
         for (name, value) in &request.headers {
             call = call.set(name, value);
@@ -801,12 +827,46 @@ impl Http for Network {
         } else {
             call.send_bytes(&request.body)
         };
-        let response = match answer {
-            Ok(response) | Err(ureq::Error::Status(_, response)) => response,
+        match answer {
+            Ok(response) | Err(ureq::Error::Status(_, response)) => Ok(response),
             Err(ureq::Error::Transport(error)) => {
-                return Err(format!("Cannot reach Google Drive ({error})"))
+                Err(format!("Cannot reach Google Drive ({error})"))
             }
+        }
+    }
+}
+
+fn too_big() -> String {
+    "The answer of Google Drive is too big".to_owned()
+}
+
+/// Hands what `reader` gives to `sink` in pieces of `CHUNK`, refusing more
+/// than `cap` bytes; how many came
+fn pour(
+    reader: &mut dyn Read,
+    cap: u64,
+    sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+) -> Result<u64, String> {
+    let mut buffer = vec![0u8; CHUNK];
+    let mut received = 0u64;
+    loop {
+        let read = match reader.read(&mut buffer) {
+            Ok(0) => return Ok(received),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(format!("The download stopped ({error})")),
         };
+        received += read as u64;
+        if received > cap {
+            return Err(too_big());
+        }
+        sink(&buffer[..read])?;
+    }
+}
+
+impl Http for Network {
+    fn send(&self, request: Request) -> Result<Response, String> {
+        let response = self.call(&request)?;
         let status = response.status();
         let mut body = Vec::new();
         response
@@ -816,9 +876,32 @@ impl Http for Network {
             .map_err(|e| e.to_string())?;
         // Cut off, it would be kept as a broken book
         if body.len() as u64 > MAX_BODY {
-            return Err("The answer of Google Drive is too big".to_owned());
+            return Err(too_big());
         }
         Ok(Response { status, body })
+    }
+
+    fn stream(
+        &self,
+        request: Request,
+        sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+    ) -> Result<Response, String> {
+        let response = self.call(&request)?;
+        let status = response.status();
+        if !(200..300).contains(&status) {
+            let mut body = Vec::new();
+            response
+                .into_reader()
+                .take(MAX_BODY)
+                .read_to_end(&mut body)
+                .map_err(|e| e.to_string())?;
+            return Ok(Response { status, body });
+        }
+        pour(&mut response.into_reader(), MAX_BODY, sink)?;
+        Ok(Response {
+            status,
+            body: Vec::new(),
+        })
     }
 }
 
@@ -837,6 +920,10 @@ pub struct DriveFile {
     /// books: removing it from the library leaves the file in Drive
     #[serde(default)]
     pub imported: bool,
+    /// Its size in bytes, as Drive tells it; none in a listing kept before
+    /// sizes were asked
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 pub struct AccessToken {
@@ -944,6 +1031,11 @@ fn file_in(value: &Value, folder: Option<&str>) -> Option<DriveFile> {
             .and_then(Value::as_str)
             .map_or(0.0, millis_of),
         imported,
+        // Drive tells a size as a string, its numbers being 64 bits
+        size: value
+            .get("size")
+            .and_then(Value::as_str)
+            .and_then(|size| size.parse().ok()),
     })
 }
 
@@ -978,7 +1070,7 @@ fn marked(value: &str) -> String {
 }
 
 /// The fields of a book Drive answers
-const BOOK_FIELDS: &str = "id, name, mimeType, modifiedTime, parents, trashed";
+const BOOK_FIELDS: &str = "id, name, mimeType, modifiedTime, parents, trashed, size";
 
 impl Drive<'_> {
     fn client_pairs(&self) -> Vec<(&str, &str)> {
@@ -1254,13 +1346,20 @@ impl Drive<'_> {
         .map(drop)
     }
 
-    pub fn download(&self, access: &str, file_id: &str) -> Result<Vec<u8>, String> {
+    /// Downloads a book, handing its bytes to `sink` as they arrive
+    pub fn download(
+        &self,
+        access: &str,
+        file_id: &str,
+        sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+    ) -> Result<(), String> {
         let url = format!("{}/files/{file_id}?alt=media", self.endpoints.api);
         ok_drive(
             "Drive refused to send the book",
-            self.http.send(Request::new("GET", url).bearer(access))?,
+            self.http
+                .stream(Request::new("GET", url).bearer(access), sink)?,
         )
-        .map(|response| response.body)
+        .map(drop)
     }
 
     /// Uploads a book into the folder, in one request (metadata and bytes)
@@ -1283,7 +1382,7 @@ impl Drive<'_> {
         body.extend_from_slice(bytes);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         let url = format!(
-            "{}/files?uploadType=multipart&fields=id,name,modifiedTime",
+            "{}/files?uploadType=multipart&fields=id,name,modifiedTime,size",
             self.endpoints.upload
         );
         let mut request = Request::new("POST", url).bearer(access).header(
@@ -1516,11 +1615,119 @@ pub struct DriveStore {
     /// uses the connection the sync key brings
     loopback: bool,
     state: Mutex<State>,
-    /// A lock per book being downloaded, so a second read of it waits for
-    /// the first and takes its copy
-    downloads: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Each book being fetched, shared by every fetch of it: one downloads,
+    /// the others wait for it, hearing its progress, and take its copy
+    downloads: Mutex<HashMap<String, Arc<BookDownload>>>,
     /// Held while the folder of the books is found or made
     folder_lock: Mutex<()>,
+}
+
+/// The fetches of one book at a time (`DriveStore::fetch`): whether one of
+/// them downloads it now, how far it is, and the cancel that stops them all
+#[derive(Default)]
+struct BookDownload {
+    shared: Mutex<Running>,
+    changed: Condvar,
+    cancel: AtomicBool,
+}
+
+#[derive(Default)]
+struct Running {
+    running: bool,
+    last: Option<Progress>,
+}
+
+/// Ends the download of a book when dropped: no fetch of it runs any more,
+/// and the ones waiting for it go on
+struct Done<'a>(&'a BookDownload);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        let mut shared = match self.0.shared.lock() {
+            Ok(shared) => shared,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        shared.running = false;
+        drop(shared);
+        self.0.changed.notify_all();
+    }
+}
+
+/// Removes the copies left half written (`.part`) by downloads that never
+/// ended, the app quit or stopped on their way: they are not copies, and
+/// nothing else would ever take them away. Run on start, before any download
+fn sweep_parts(cache: &Path) {
+    let Ok(entries) = fs::read_dir(cache) else {
+        return;
+    };
+    for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
+        if path.extension().is_some_and(|ext| ext == "part") {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Why a fetch ended with no copy: the user cancelled it
+pub const CANCELLED: &str = "The download was cancelled";
+
+/// How far the download of a book is: the bytes received, out of its size
+/// in Drive when known
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub received: u64,
+    pub total: Option<u64>,
+}
+
+/// The steps a download tells: at the start, then each time about one
+/// hundredth more arrived (at least `MIN_STEP`), and at the end, so a book
+/// of any size tells at most about a hundred
+struct Steps {
+    total: Option<u64>,
+    step: u64,
+    received: u64,
+    told: u64,
+}
+
+/// The smallest step a download tells, a whole size of a piece
+const MIN_STEP: u64 = CHUNK as u64;
+
+impl Steps {
+    fn new(total: Option<u64>) -> Steps {
+        Steps {
+            total,
+            step: total.map_or(1024 * 1024, |total| total / 100).max(MIN_STEP),
+            received: 0,
+            told: 0,
+        }
+    }
+
+    fn progress(&self) -> Progress {
+        Progress {
+            received: self.received,
+            total: self.total,
+        }
+    }
+
+    fn start(&self) -> Progress {
+        self.progress()
+    }
+
+    fn add(&mut self, len: usize) -> Option<Progress> {
+        self.received += len as u64;
+        (self.received - self.told >= self.step).then(|| {
+            self.told = self.received;
+            self.progress()
+        })
+    }
+
+    /// The last step, unless it was told already
+    fn end(&mut self) -> Option<Progress> {
+        (self.told != self.received).then(|| {
+            self.told = self.received;
+            self.progress()
+        })
+    }
 }
 
 /// Why a phone neither connects Drive nor imports into it
@@ -1542,6 +1749,7 @@ impl DriveStore {
         endpoints: Endpoints,
         client: Option<OAuthClient>,
     ) -> DriveStore {
+        sweep_parts(&data.join("drive"));
         DriveStore {
             data,
             http,
@@ -1851,10 +2059,13 @@ impl DriveStore {
         self.state.lock().unwrap().shelf.has(file_id)
     }
 
-    /// The bytes of a book of Drive: the copy of this device, or downloaded
-    /// once and kept, to read offline after. A second read of a book being
-    /// downloaded waits for the first, then reads its copy
-    pub fn read(&self, file_id: &str) -> Result<Vec<u8>, String> {
+    /// Makes sure this device has a copy of a book of Drive, to read
+    /// offline after: downloaded once, in pieces, telling `progress` how far
+    /// it is (`Progress`, at most about a hundred times), and kept. A second
+    /// fetch of a book being downloaded waits for the first, then finds its
+    /// copy. A download cancelled (`cancel`) or failed leaves no copy, and
+    /// the next fetch starts it again
+    pub fn fetch(&self, file_id: &str, progress: &mut dyn FnMut(Progress)) -> Result<(), String> {
         if !self.has(file_id) {
             return Err(not_in_drive());
         }
@@ -1865,48 +2076,180 @@ impl DriveStore {
             .entry(file_id.to_owned())
             .or_default()
             .clone();
-        let read = {
-            let _alone = book.lock().unwrap();
-            self.read_alone(file_id)
-        };
-        // The last reader of the book takes its lock away
+        let fetched = self.fetch_with(file_id, &book, progress);
+        // The last fetch of the book takes its record away, and its cancel
         let mut downloads = self.downloads.lock().unwrap();
         if Arc::strong_count(&book) == 2 {
             downloads.remove(file_id);
         }
-        read
+        fetched
     }
 
-    fn read_alone(&self, file_id: &str) -> Result<Vec<u8>, String> {
-        if let Ok(bytes) = fs::read(self.cache_path(file_id)) {
-            return Ok(bytes);
+    /// The bytes of a book of Drive, fetched first when needed
+    #[cfg(test)]
+    pub fn read(&self, file_id: &str) -> Result<Vec<u8>, String> {
+        self.fetch(file_id, &mut |_| {})?;
+        fs::read(self.cache_path(file_id)).map_err(|e| e.to_string())
+    }
+
+    /// Stops the download of a book on its way, if any: every fetch of it,
+    /// running or waiting, answers `CANCELLED`
+    pub fn cancel(&self, file_id: &str) {
+        if let Some(book) = self.downloads.lock().unwrap().get(file_id) {
+            book.cancel.store(true, Ordering::SeqCst);
         }
-        let generation = self.state.lock().unwrap().generation;
-        let bytes = self.with_drive(generation, |drive, access, _| {
-            drive.download(access, file_id)
-        })?;
-        self.keep(generation, file_id, &bytes)
-            .map_err(|e| e.to_string())?;
-        Ok(bytes)
     }
 
-    /// Writes the copy of a book whole, under a name of its own, then moves
-    /// it into place under the state lock, only while the token of
-    /// `generation` is in use and the book is still on the shelf (not
-    /// trashed meanwhile); otherwise the bytes written are dropped
-    fn keep(&self, generation: u64, file_id: &str, bytes: &[u8]) -> io::Result<()> {
+    /// Waits while another fetch of the book downloads it, telling its
+    /// progress, then downloads it unless that fetch kept a copy
+    fn fetch_with(
+        &self,
+        file_id: &str,
+        book: &BookDownload,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<(), String> {
+        {
+            let mut shared = book.shared.lock().unwrap();
+            let mut told = None;
+            while shared.running {
+                if shared.last != told {
+                    told = shared.last;
+                    if let Some(step) = told {
+                        progress(step);
+                    }
+                }
+                shared = book.changed.wait(shared).unwrap();
+            }
+            if let Some(step) = shared.last.filter(|step| Some(*step) != told) {
+                progress(step);
+            }
+            if book.cancel.load(Ordering::SeqCst) {
+                return Err(CANCELLED.to_owned());
+            }
+            shared.running = true;
+            shared.last = None;
+        }
+        // The waiters go on however this fetch ends, a panic included
+        let _done = Done(book);
+        self.fetch_alone(file_id, &book.cancel, &mut |step| {
+            progress(step);
+            book.shared.lock().unwrap().last = Some(step);
+            book.changed.notify_all();
+        })
+    }
+
+    fn fetch_alone(
+        &self,
+        file_id: &str,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<(), String> {
+        if self.is_cached(file_id) {
+            return Ok(());
+        }
+        let (generation, total) = {
+            let state = self.state.lock().unwrap();
+            let total = state
+                .shelf
+                .files()
+                .iter()
+                .find(|file| file.id == file_id)
+                .and_then(|file| file.size);
+            (state.generation, total)
+        };
+        // Refused before any byte: it could never be kept whole
+        if let Some(total) = total {
+            fits_download(total)?;
+        }
+        let part = self.download_part(generation, file_id, total, cancel, progress)?;
+        self.place(generation, file_id, &part)
+    }
+
+    /// Downloads a book into a file of its own (`.part`), taken away again
+    /// when the download does not end whole
+    fn download_part(
+        &self,
+        generation: u64,
+        file_id: &str,
+        total: Option<u64>,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<PathBuf, String> {
+        let part = self.part_path(file_id).map_err(|e| e.to_string())?;
+        let progress = RefCell::new(progress);
+        let downloaded = self.with_drive(generation, |drive, access, _| {
+            // Each attempt starts the file again (a refused access token
+            // is asked again, `with_drive`)
+            let mut file = fs::File::create(&part).map_err(|e| e.to_string())?;
+            let mut steps = Steps::new(total);
+            let mut progress = progress.borrow_mut();
+            progress(steps.start());
+            drive.download(access, file_id, &mut |bytes| {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(CANCELLED.to_owned());
+                }
+                // Drive disconnected, or another account, meanwhile: the
+                // book is no longer one to keep here
+                if self.state.lock().unwrap().generation != generation {
+                    return Err(connect_error());
+                }
+                file.write_all(bytes).map_err(|e| e.to_string())?;
+                if let Some(step) = steps.add(bytes.len()) {
+                    progress(step);
+                }
+                Ok(())
+            })?;
+            file.sync_all().map_err(|e| e.to_string())?;
+            if let Some(step) = steps.end() {
+                progress(step);
+            }
+            Ok(())
+        });
+        match downloaded {
+            Ok(()) => Ok(part),
+            Err(error) => {
+                let _ = fs::remove_file(&part);
+                // A cancel is not a problem of Drive to show
+                if error == CANCELLED {
+                    self.change(generation, |state| state.error = None);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// A new file in the folder of the copies, under a name of its own, for
+    /// a copy being written
+    fn part_path(&self, file_id: &str) -> io::Result<PathBuf> {
         fs::create_dir_all(self.cache())?;
         let suffix = URL_SAFE_NO_PAD.encode(random_bytes()?);
-        let part = self.cache().join(format!("{file_id}.{suffix}.part"));
-        fs::write(&part, bytes)?;
-        let mut moved = Ok(());
+        Ok(self.cache().join(format!("{file_id}.{suffix}.part")))
+    }
+
+    /// Writes the copy of a book whole, then moves it into place (`place`)
+    fn keep(&self, generation: u64, file_id: &str, bytes: &[u8]) -> Result<(), String> {
+        let part = self.part_path(file_id).map_err(|e| e.to_string())?;
+        fs::write(&part, bytes).map_err(|e| e.to_string())?;
+        self.place(generation, file_id, &part)
+    }
+
+    /// Moves a copy written whole under a name of its own into place under
+    /// the state lock, only while the token of `generation` is in use and
+    /// the book is still on the shelf (not trashed meanwhile); otherwise the
+    /// bytes written are dropped
+    fn place(&self, generation: u64, file_id: &str, part: &Path) -> Result<(), String> {
+        let mut moved = Err(not_in_drive());
         let placed = self.change(generation, |state| {
             if state.shelf.has(file_id) {
-                moved = fs::rename(&part, self.cache_path(file_id));
+                moved = fs::rename(part, self.cache_path(file_id)).map_err(|e| e.to_string());
             }
         });
         if !placed || part.exists() {
-            let _ = fs::remove_file(&part);
+            let _ = fs::remove_file(part);
+        }
+        // Another token in use: the book is not one of its books
+        if !placed {
+            return Err(connect_error());
         }
         moved
     }
@@ -1915,7 +2258,7 @@ impl DriveStore {
     /// book too big to download again is refused before anything is sent,
     /// so a move to Drive never leaves a book the other devices cannot read
     pub fn upload(&self, name: &str, bytes: &[u8]) -> Result<DriveFile, String> {
-        fits_download(bytes.len())?;
+        fits_download(bytes.len() as u64)?;
         let generation = self.state.lock().unwrap().generation;
         let file = self.with_drive(generation, |drive, access, folder| {
             drive.upload(access, folder, name, bytes)
@@ -2146,11 +2489,17 @@ pub mod fake {
         pub page_size: Option<usize>,
         /// The email of the account, none when Drive does not tell it
         pub email: Option<String>,
+        /// A download stops with this error once this many bytes were sent,
+        /// as a connection lost on its way
+        pub fail_after: Option<usize>,
         next: u32,
     }
 
     #[derive(Clone, Default)]
     pub struct FakeDrive(pub Arc<Mutex<FakeState>>);
+
+    /// The error of a download the fake stops on its way (`fail_after`)
+    pub const FAKE_LOST: &str = "The download stopped (connection lost)";
 
     fn json_of_file(id: &str, file: &FakeFile) -> Value {
         json!({
@@ -2166,6 +2515,7 @@ pub mod fake {
             "modifiedTime": "2026-11-30T10:00:00.000Z",
             "parents": [file.parent],
             "trashed": file.trashed,
+            "size": file.bytes.len().to_string(),
         })
     }
 
@@ -2272,6 +2622,32 @@ pub mod fake {
     }
 
     impl Http for FakeDrive {
+        /// A book (`alt=media`) comes in pieces of `CHUNK`, and stops after
+        /// `fail_after` bytes when set
+        fn stream(
+            &self,
+            request: Request,
+            sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+        ) -> Result<Response, String> {
+            let response = self.send(request)?;
+            if response.status != 200 {
+                return Ok(response);
+            }
+            let fail_after = self.0.lock().unwrap().fail_after;
+            let mut sent = 0;
+            for piece in response.body.chunks(CHUNK) {
+                if fail_after.is_some_and(|after| sent + piece.len() > after) {
+                    return Err(FAKE_LOST.to_owned());
+                }
+                sink(piece)?;
+                sent += piece.len();
+            }
+            Ok(Response {
+                status: 200,
+                body: Vec::new(),
+            })
+        }
+
         fn send(&self, request: Request) -> Result<Response, String> {
             let url = Url::parse(&request.url).map_err(|e| e.to_string())?;
             let path = url.path().to_owned();
@@ -2389,9 +2765,15 @@ pub mod fake {
                         .map_or(text.len(), |at| metadata_start + at);
                     let metadata: Value = serde_json::from_str(&text[metadata_start..metadata_end])
                         .unwrap_or(Value::Null);
+                    // Found in the bytes, a book being no text
+                    let body = &request.body;
+                    let find = |what: &[u8]| body.windows(what.len()).position(|w| w == what);
                     let marker = format!("Content-Type: {EPUB_TYPE}\r\n\r\n");
-                    let bytes_start = text.find(&marker).map_or(0, |at| at + marker.len());
-                    let bytes_end = text.rfind("\r\n--").unwrap_or(text.len());
+                    let bytes_start = find(marker.as_bytes()).map_or(0, |at| at + marker.len());
+                    let bytes_end = body
+                        .windows(4)
+                        .rposition(|w| w == b"\r\n--")
+                        .unwrap_or(body.len());
                     let name = metadata["name"].as_str().unwrap_or_default().to_owned();
                     let parent = metadata["parents"][0]
                         .as_str()
@@ -2400,7 +2782,12 @@ pub mod fake {
                     let id = self.add(&name, &parent, false, &request.body[bytes_start..bytes_end]);
                     answer(
                         200,
-                        json!({ "id": id, "name": name, "modifiedTime": "2026-11-30T10:00:00.000Z" }),
+                        json!({
+                            "id": id,
+                            "name": name,
+                            "modifiedTime": "2026-11-30T10:00:00.000Z",
+                            "size": (bytes_end - bytes_start).to_string(),
+                        }),
                     )
                 }
                 ("GET", files) if files.starts_with("/drive/v3/files/") => {
@@ -3105,6 +3492,7 @@ mod tests {
             name: format!("{id}.epub"),
             modified_at: 0.0,
             imported: false,
+            size: None,
         }
     }
 
@@ -3276,6 +3664,405 @@ mod tests {
         assert_eq!(parts, 0);
     }
 
+    /// The files of the folder of the copies whose name ends in `ext`
+    fn copies_ending(dir: &TempDir, ext: &str) -> usize {
+        fs::read_dir(dir.path().join("drive")).map_or(0, |entries| {
+            entries
+                .filter(|entry| {
+                    entry
+                        .as_ref()
+                        .unwrap()
+                        .path()
+                        .extension()
+                        .is_some_and(|e| e == ext)
+                })
+                .count()
+        })
+    }
+
+    /// A store with one book of `len` bytes listed, and its id
+    fn store_with_book(
+        dir: &TempDir,
+        drive: &FakeDrive,
+        len: usize,
+    ) -> (DriveStore, String, Vec<u8>) {
+        let store = store(dir, drive);
+        store.use_token(Some("r".into()));
+        store.files(Duration::ZERO);
+        let folder = drive.0.lock().unwrap().files[0].0.clone();
+        let bytes: Vec<u8> = (0..len).map(|n| (n % 251) as u8).collect();
+        let id = drive.add("Big.epub", &folder, false, &bytes);
+        store.files(Duration::ZERO);
+        (store, id, bytes)
+    }
+
+    #[test]
+    fn a_book_is_listed_with_its_size() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let (store, id, _) = store_with_book(&dir, &drive, 1234);
+        let files = store.files(Duration::from_secs(3600));
+        let file = files.iter().find(|file| file.id == id).unwrap();
+        assert_eq!(file.size, Some(1234));
+    }
+
+    #[test]
+    fn a_download_streams_to_its_copy_telling_its_progress() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let len = 3 * 1024 * 1024 + 17;
+        let (store, id, bytes) = store_with_book(&dir, &drive, len);
+        let mut steps = Vec::new();
+        store.fetch(&id, &mut |step| steps.push(step)).unwrap();
+        assert_eq!(fs::read(store.cache_path(&id)).unwrap(), bytes);
+        let total = Some(len as u64);
+        assert_eq!(steps.first(), Some(&Progress { received: 0, total }));
+        assert_eq!(
+            steps.last(),
+            Some(&Progress {
+                received: len as u64,
+                total
+            })
+        );
+        // It moves as the pieces arrive, about a hundredth at a time
+        assert!(steps.len() > 10 && steps.len() <= 102, "{}", steps.len());
+        assert!(steps
+            .windows(2)
+            .all(|pair| pair[0].received < pair[1].received));
+        // A book already here tells nothing
+        let mut again = Vec::new();
+        store.fetch(&id, &mut |step| again.push(step)).unwrap();
+        assert!(again.is_empty());
+    }
+
+    #[test]
+    fn a_cancelled_download_leaves_no_copy_and_starts_again_when_asked() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let (store, id, bytes) = store_with_book(&dir, &drive, 2 * 1024 * 1024);
+        let mut steps = 0;
+        let fetched = store.fetch(&id, &mut |_| {
+            steps += 1;
+            // Cancelled once it is on its way
+            if steps == 2 {
+                store.cancel(&id);
+            }
+        });
+        assert_eq!(fetched, Err(CANCELLED.to_owned()));
+        assert!(!store.is_cached(&id));
+        assert_eq!(copies_ending(&dir, "part"), 0);
+        // Not a problem of Drive
+        assert_eq!(store.status().error, None);
+        assert!(store.downloads.lock().unwrap().is_empty());
+        // Opened again, it starts again, whole
+        assert_eq!(store.read(&id).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_download_that_fails_says_why_leaves_no_copy_and_can_be_tried_again() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let (store, id, bytes) = store_with_book(&dir, &drive, 1024 * 1024);
+        drive.0.lock().unwrap().fail_after = Some(300 * 1024);
+        let mut last = None;
+        let fetched = store.fetch(&id, &mut |step| last = Some(step));
+        assert_eq!(fetched, Err(fake::FAKE_LOST.to_owned()));
+        assert!(last.is_some_and(|step| step.received > 0 && step.received <= 300 * 1024));
+        assert!(!store.is_cached(&id));
+        assert_eq!(copies_ending(&dir, "part"), 0);
+        assert_eq!(store.status().error, Some(fake::FAKE_LOST.to_owned()));
+        // Retry
+        drive.0.lock().unwrap().fail_after = None;
+        assert_eq!(store.read(&id).unwrap(), bytes);
+        assert_eq!(copies_ending(&dir, "part"), 0);
+    }
+
+    #[test]
+    fn a_download_of_a_book_trashed_or_of_another_token_meanwhile_fails_with_no_copy() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let (store, id, _) = store_with_book(&dir, &drive, 1024 * 1024);
+        // Trashed on another device, as a listing tells, while it downloads
+        let mut steps = 0;
+        let trashed = store.fetch(&id, &mut |_| {
+            steps += 1;
+            if steps == 2 {
+                store.trash(&id).unwrap();
+            }
+        });
+        assert_eq!(trashed, Err(not_in_drive()));
+        assert!(!store.is_cached(&id));
+        assert_eq!(copies_ending(&dir, "part"), 0);
+
+        let other = TempDir::new().unwrap();
+        let (store, id, _) = store_with_book(&other, &drive, 1024 * 1024);
+        // Disconnected meanwhile: it stops at the next piece
+        let mut steps = 0;
+        let mut after = 0;
+        let switched = store.fetch(&id, &mut |_| {
+            steps += 1;
+            if steps == 2 {
+                store.use_token(None);
+            } else if steps > 2 {
+                after += 1;
+            }
+        });
+        assert_eq!(switched, Err(connect_error()));
+        assert_eq!(after, 0, "no piece after the disconnect");
+        assert_eq!(copies_ending(&other, "part"), 0);
+    }
+
+    /// Two fetches of one book at once: the first, once the second waits
+    /// for it, runs `at_step` at its step `step`; what the second heard, and
+    /// both answers
+    fn two_fetches(
+        store: &Arc<DriveStore>,
+        id: &str,
+        step: usize,
+        at_step: impl Fn(&DriveStore) + Send + 'static,
+    ) -> (Result<(), String>, Result<(), String>, Vec<Progress>) {
+        fn waiting(store: &DriveStore, id: &str) -> usize {
+            store
+                .downloads
+                .lock()
+                .unwrap()
+                .get(id)
+                .map_or(0, Arc::strong_count)
+        }
+        let (first_store, first_id) = (store.clone(), id.to_owned());
+        let (started, start) = std::sync::mpsc::channel();
+        let first = std::thread::spawn(move || {
+            let mut steps = 0;
+            first_store.fetch(&first_id, &mut |_| {
+                steps += 1;
+                if steps == 1 {
+                    started.send(()).unwrap();
+                    // The map, this fetch and the second one
+                    let until = Instant::now() + Duration::from_secs(10);
+                    while waiting(&first_store, &first_id) < 3 {
+                        assert!(Instant::now() < until, "the second fetch never joined");
+                        std::thread::yield_now();
+                    }
+                }
+                if steps == step {
+                    at_step(&first_store);
+                }
+            })
+        });
+        start.recv().unwrap();
+        let mut heard = Vec::new();
+        let second = store.fetch(id, &mut |progress| heard.push(progress));
+        (first.join().unwrap(), second, heard)
+    }
+
+    #[test]
+    fn a_second_fetch_of_a_book_downloading_hears_its_progress() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let (store, id, bytes) = store_with_book(&dir, &drive, 2 * 1024 * 1024);
+        let store = Arc::new(store);
+        let (first, second, heard) = two_fetches(&store, &id, usize::MAX, |_| {});
+        assert_eq!(first, Ok(()));
+        assert_eq!(second, Ok(()));
+        // It moves as the bytes arrive, to the end
+        assert!(heard.len() > 2, "{heard:?}");
+        assert_eq!(
+            heard.last().map(|step| step.received),
+            Some(bytes.len() as u64)
+        );
+        let downloads = drive
+            .0
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.starts_with(&format!("GET /drive/v3/files/{id}")))
+            .count();
+        assert_eq!(downloads, 1);
+    }
+
+    #[test]
+    fn a_cancel_stops_every_fetch_of_a_book_and_starts_nothing_again() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let (store, id, _) = store_with_book(&dir, &drive, 2 * 1024 * 1024);
+        let store = Arc::new(store);
+        let cancelled_id = id.clone();
+        let (first, second, _) =
+            two_fetches(&store, &id, 3, move |store| store.cancel(&cancelled_id));
+        assert_eq!(first, Err(CANCELLED.to_owned()));
+        assert_eq!(second, Err(CANCELLED.to_owned()));
+        assert!(!store.is_cached(&id));
+        assert_eq!(copies_ending(&dir, "part"), 0);
+        let downloads = drive
+            .0
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.starts_with(&format!("GET /drive/v3/files/{id}")))
+            .count();
+        assert_eq!(downloads, 1);
+        // Opened again later, it downloads
+        assert!(store.read(&id).is_ok());
+    }
+
+    #[test]
+    fn a_book_listed_over_the_limit_is_refused_before_any_byte() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let (store, id, _) = store_with_book(&dir, &drive, 1024);
+        // As Drive lists it, larger than a copy can be
+        {
+            let mut state = store.state.lock().unwrap();
+            let started = state.shelf.start_list();
+            let mut files = state.shelf.files().to_vec();
+            for file in &mut files {
+                file.size = Some(MAX_BODY + 1);
+            }
+            state.shelf.apply(Event::Listed { started, files });
+        }
+        let fetched = store.fetch(&id, &mut |_| {});
+        assert!(fetched.unwrap_err().contains("too big"));
+        let media = drive
+            .0
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.starts_with(&format!("GET /drive/v3/files/{id}")))
+            .count();
+        assert_eq!(media, 0);
+    }
+
+    #[test]
+    fn copies_left_half_written_are_swept_on_start() {
+        let dir = TempDir::new().unwrap();
+        let cache = dir.path().join("drive");
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("abc.Xyz.part"), b"half").unwrap();
+        fs::write(cache.join("abc.epub"), b"whole").unwrap();
+        store(&dir, &FakeDrive::with_token("r"));
+        assert_eq!(copies_ending(&dir, "part"), 0);
+        assert_eq!(copies_ending(&dir, "epub"), 1);
+    }
+
+    /// Answers `Interrupted` once, then its bytes, then fails if asked to
+    struct Flaky {
+        bytes: io::Cursor<Vec<u8>>,
+        interrupted: bool,
+        fail: bool,
+    }
+
+    impl Read for Flaky {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            match self.bytes.read(buffer)? {
+                0 if self.fail => Err(io::Error::other("reset by peer")),
+                read => Ok(read),
+            }
+        }
+    }
+
+    #[test]
+    fn a_body_is_poured_in_pieces_within_its_cap() {
+        let body: Vec<u8> = (0..200_000).map(|n| (n % 7) as u8).collect();
+        let flaky = |fail| Flaky {
+            bytes: io::Cursor::new(body.clone()),
+            interrupted: false,
+            fail,
+        };
+        let mut got = Vec::new();
+        let mut pieces = 0;
+        let received = pour(&mut flaky(false), MAX_BODY, &mut |bytes| {
+            pieces += 1;
+            got.extend_from_slice(bytes);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(received, 200_000);
+        assert_eq!(got, body);
+        assert!(pieces >= 200_000 / CHUNK);
+        // A connection lost on its way says so
+        let lost = pour(&mut flaky(true), MAX_BODY, &mut |_| Ok(()));
+        assert!(lost.unwrap_err().starts_with("The download stopped"));
+        // More than the cap is refused, before the sink takes it
+        let mut taken = 0;
+        let capped = pour(&mut flaky(false), 100_000, &mut |bytes| {
+            taken += bytes.len();
+            Ok(())
+        });
+        assert_eq!(capped, Err(too_big()));
+        assert!(taken <= 100_000);
+        // The sink stops it
+        let stopped = pour(&mut flaky(false), MAX_BODY, &mut |_| {
+            Err(CANCELLED.to_owned())
+        });
+        assert_eq!(stopped, Err(CANCELLED.to_owned()));
+    }
+
+    #[test]
+    fn a_large_book_tells_about_a_hundred_steps() {
+        let total = 329_000_000u64;
+        let mut steps = Steps::new(Some(total));
+        let mut told = vec![steps.start()];
+        let mut left = total;
+        while left > 0 {
+            let piece = left.min(CHUNK as u64);
+            left -= piece;
+            told.extend(steps.add(piece as usize));
+        }
+        told.extend(steps.end());
+        assert!(told.len() >= 100 && told.len() <= 102, "{}", told.len());
+        assert_eq!(told.first().map(|step| step.received), Some(0));
+        assert_eq!(told.last().map(|step| step.received), Some(total));
+    }
+
+    #[test]
+    fn a_listing_kept_before_sizes_reads_with_none() {
+        let listing: Listing = serde_json::from_str(
+            r#"{"files":[{"id":"abc","name":"A.epub","modifiedAt":1.0,"imported":false}]}"#,
+        )
+        .unwrap();
+        assert_eq!(listing.files[0].size, None);
+    }
+
+    #[test]
+    fn a_cancel_is_told_with_the_text_the_window_knows() {
+        // `DOWNLOAD_CANCELLED` of the window tells a cancel from a failure
+        let api = include_str!("../../src/shared/api.ts");
+        assert!(api.contains(&format!("DOWNLOAD_CANCELLED = '{CANCELLED}'")));
+    }
+
+    #[test]
+    fn the_steps_of_a_download_of_an_unknown_size_come_every_megabyte() {
+        let mut steps = Steps::new(None);
+        assert_eq!(
+            steps.start(),
+            Progress {
+                received: 0,
+                total: None
+            }
+        );
+        assert_eq!(steps.add(512 * 1024), None);
+        assert_eq!(
+            steps.add(512 * 1024),
+            Some(Progress {
+                received: 1024 * 1024,
+                total: None
+            })
+        );
+        assert_eq!(steps.end(), None);
+        steps.add(10);
+        assert_eq!(
+            steps.end().map(|step| step.received),
+            Some(1024 * 1024 + 10)
+        );
+    }
+
     #[test]
     fn a_copy_of_a_book_trashed_meanwhile_is_not_kept() {
         let dir = TempDir::new().unwrap();
@@ -3287,7 +4074,7 @@ mod tests {
         let generation = store.state.lock().unwrap().generation;
         // Trashed while its download was on its way
         store.trash(&file.id).unwrap();
-        store.keep(generation, &file.id, b"a").unwrap();
+        assert!(store.keep(generation, &file.id, b"a").is_err());
         assert!(!store.is_cached(&file.id));
         assert_eq!(fs::read_dir(dir.path().join("drive")).unwrap().count(), 0);
     }
