@@ -21,7 +21,7 @@ declare global {
 const ROW: BookRow = {
   id: 'a',
   fileName: 'a.epub',
-  inDrive: false,
+  place: { _tag: 'Local' },
   read: { title: 'A', author: null, unread: 2 },
   error: null,
   current: false,

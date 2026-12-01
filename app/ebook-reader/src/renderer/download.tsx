@@ -105,16 +105,25 @@ export const progressShare = (
 ): number | null =>
   total === null || total <= 0 ? null : Math.min(1, received / total)
 
-// A thin bar of how far a download is; a third of it, standing, while its
-// size is not known
-const barView = (share: number | null) => (
+// A thin bar of how far a download is, named for a screen reader; a third
+// of it, standing, while its size is not known. Under the title in the
+// Reader, and along the bottom of the row of the book in the Books panel
+export const progressBarView = ({
+  label,
+  share,
+  className,
+}: {
+  label: string
+  share: number | null
+  className: string
+}) => (
   <div
     role='progressbar'
-    aria-label='Downloaded'
+    aria-label={label}
     aria-valuemin={0}
     aria-valuemax={100}
     aria-valuenow={share === null ? undefined : Math.round(share * 100)}
-    className='bg-theme-line h-1 w-full overflow-hidden rounded-full'
+    className={clsx('bg-theme-line overflow-hidden rounded-full', className)}
   >
     <div
       className={clsx(
@@ -126,19 +135,18 @@ const barView = (share: number | null) => (
   </div>
 )
 
-// How a download is, with Cancel while it runs and Retry once it failed:
-// under the row of the book (`compact`), or in the Reader with the title
+// How a download is, with Cancel while it runs and Retry once it failed,
+// under the title of the book: in the Reader, or on a phone in its table of
+// contents. The row of the book in the Books panel tells it in its own line
 export const downloadView = ({
   id,
   title,
   download,
-  compact,
   dispatch,
 }: {
   id: string
   title: string
   download: Download
-  compact: boolean
   dispatch: Dispatcher<Msg>
 }) => {
   const action =
@@ -169,22 +177,16 @@ export const downloadView = ({
     <div
       role='group'
       aria-label={`Download of ${title}`}
-      className={clsx(
-        'flex flex-col gap-2',
-        compact ? 'px-2 pb-1.5 pl-8' : 'mx-auto w-full max-w-sm px-4 py-10',
-      )}
+      className='mx-auto flex w-full max-w-sm flex-col gap-2 px-4 py-10'
     >
-      {!compact && (
-        <p className='truncate text-center text-sm font-medium'>{title}</p>
-      )}
+      <p className='truncate text-center text-sm font-medium'>{title}</p>
       {download._tag === 'Downloading' &&
-        barView(progressShare(download.received, download.total))}
-      <div
-        className={clsx(
-          'flex items-center gap-2',
-          compact ? 'justify-between' : 'flex-col',
-        )}
-      >
+        progressBarView({
+          label: 'Downloaded',
+          share: progressShare(download.received, download.total),
+          className: 'h-1 w-full',
+        })}
+      <div className='flex flex-col items-center gap-2'>
         <span
           // A failure is told at once; the progress, which changes about a
           // hundred times, is read from the bar when asked
@@ -196,7 +198,7 @@ export const downloadView = ({
               : 'text-theme-text-muted',
           )}
         >
-          {download._tag === 'Downloading' && !compact
+          {download._tag === 'Downloading'
             ? `Downloading from Google Drive: ${status}`
             : status}
         </span>

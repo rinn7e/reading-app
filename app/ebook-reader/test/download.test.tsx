@@ -77,14 +77,13 @@ describe('the view of a download', () => {
     container.remove()
   })
 
-  const show = (download: Download, compact: boolean) =>
+  const show = (download: Download) =>
     act(() =>
       root.render(
         downloadView({
           id: 'drive:a',
           title: 'A',
           download,
-          compact,
           dispatch: (msg) => {
             sent.push(msg)
           },
@@ -93,10 +92,7 @@ describe('the view of a download', () => {
     )
 
   it('shows how far it is, and cancels it', () => {
-    show(
-      { _tag: 'Downloading', received: 39_000_000, total: 323_000_000 },
-      false,
-    )
+    show({ _tag: 'Downloading', received: 39_000_000, total: 323_000_000 })
     const bar = container.querySelector('[role=progressbar]')
     expect(bar?.getAttribute('aria-label')).toBe('Downloaded')
     expect(bar?.getAttribute('aria-valuenow')).toBe('12')
@@ -114,7 +110,7 @@ describe('the view of a download', () => {
   })
 
   it('says why it failed, and tries it again', () => {
-    show({ _tag: 'Failed', error: 'The download stopped' }, true)
+    show({ _tag: 'Failed', error: 'The download stopped' })
     expect(container.querySelector('[role=alert]')?.textContent).toBe(
       'The download stopped',
     )

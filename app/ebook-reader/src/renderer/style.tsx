@@ -8,6 +8,12 @@
 
 export const SIDE_ROW =
   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-theme-hover'
+// The two lines of a book row in the Books panel: each holds one line,
+// set by its line height whatever it says, so every row has one height. A
+// phone size changes these, not the row
+export const BOOK_ROW_TITLE = 'truncate text-sm leading-5'
+export const BOOK_ROW_DETAIL =
+  'flex min-w-0 items-center gap-1 text-xs leading-4 font-normal'
 // The rows of the table of contents follow the size of the text of the
 // book, a step smaller (`em` of the panel, set from the reading settings:
 // 14px for the 16px of a new reader)

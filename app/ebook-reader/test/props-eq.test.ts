@@ -33,6 +33,8 @@ import {
 import { type LabelRun, LabelRunEq } from '../src/renderer/epub/epub'
 import { type BookGroup, getBookGroupEq } from '../src/renderer/group'
 import {
+  type BookPlace,
+  BookPlaceEq,
   type BookRead,
   BookReadEq,
   type BookRow,
@@ -92,7 +94,7 @@ const read: BookRead = { title: 'A', author: 'Someone', unread: 3 }
 const row: BookRow = {
   id: 'a',
   fileName: 'a.epub',
-  inDrive: false,
+  place: { _tag: 'Local' },
   read,
   error: null,
   current: false,
@@ -196,7 +198,10 @@ describe('the Eq of the props of each memoized view', () => {
     checkPropsEq(BookRowEq, row, {
       id: ['b'],
       fileName: ['b.epub'],
-      inDrive: [true],
+      place: [
+        { _tag: 'Drive', cached: true, size: null },
+        { _tag: 'Drive', cached: false, size: null },
+      ],
       read: [null, { ...read, unread: 2 }],
       error: ['Locked'],
       current: [true],
@@ -205,6 +210,13 @@ describe('the Eq of the props of each memoized view', () => {
         { _tag: 'Downloading', received: 0, total: 10 },
         { _tag: 'Failed', error: 'Lost' },
       ],
+    })
+    const inDrive: BookPlace = { _tag: 'Drive', cached: false, size: 1 }
+    checkVariantsDiffer(BookPlaceEq, [{ _tag: 'Local' }, inDrive])
+    checkPropsEq(BookPlaceEq, inDrive, {
+      _tag: [],
+      cached: [true],
+      size: [null, 2],
     })
     checkPropsEq<BookRowProps>(
       BookRowPropsEq,

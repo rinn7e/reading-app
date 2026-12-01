@@ -380,7 +380,7 @@ const TocPanelView = ({
       )}
     >
       {contents === null && download !== null
-        ? downloadView({ ...download, compact: false, dispatch })
+        ? downloadView({ ...download, dispatch })
         : contents === null
           ? emptyView('The table of contents of the book open shows here.')
           : contents.nodes.length === 0

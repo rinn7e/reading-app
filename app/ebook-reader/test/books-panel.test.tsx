@@ -7,11 +7,15 @@ import { type Root, createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { NO_DRIVE } from '../src/renderer/drive'
+import { type Book, START } from '../src/renderer/library'
 import {
   type BookRow,
   BooksPanelMemo,
+  bookDetailOf,
+  bookDetailText,
   booksPanelProps,
 } from '../src/renderer/panel/books'
+import { BOOK_ROW_DETAIL, BOOK_ROW_TITLE } from '../src/renderer/style'
 import { type Model, type Msg } from '../src/renderer/type'
 import { modelWith } from '../src/renderer/update'
 import { type LibraryFile } from '../src/shared/api'
@@ -64,24 +68,67 @@ let root: Root
 let container: HTMLElement
 let sent: Msg[]
 
-const show = (closedGroups: string[]) =>
+const show = (closedGroups: string[], shownModel: Model = model) =>
   act(() =>
     root.render(
       <BooksPanelMemo
-        {...booksPanelProps({ ...model, closedGroups }, handle, (msg) => {
+        {...booksPanelProps({ ...shownModel, closedGroups }, handle, (msg) => {
           sent.push(msg)
         })}
       />,
     ),
   )
 
-// The names of the groups and books shown, in order
+// The library with the book of Drive not downloaded here, 329 MB in Drive
+const notDownloaded: Model = {
+  ...model,
+  library:
+    model.library === null
+      ? null
+      : {
+          ...model.library,
+          files: model.library.files.map((each) =>
+            each.id === 'drive:1'
+              ? { ...each, cached: false, size: 329_000_000 }
+              : each,
+          ),
+        },
+}
+
+const row: BookRow = {
+  id: 'a',
+  fileName: 'a.epub',
+  place: { _tag: 'Drive', cached: true, size: 329_000_000 },
+  read: { title: 'A', author: 'Someone', unread: 2 },
+  error: null,
+  current: false,
+  movable: false,
+  download: null,
+}
+
+// The names of the groups and books shown, in order: a book by the first
+// of its two lines
 const shown = () =>
   Array.from(
     container.querySelectorAll<HTMLElement>(
       'button[aria-expanded]:not([aria-hidden]), li.group > button:first-child',
     ),
-  ).map((button) => button.textContent)
+  ).map((button) =>
+    button.hasAttribute('aria-expanded')
+      ? button.textContent
+      : (button.querySelector('span > span')?.textContent ?? null),
+  )
+
+// The two lines of the row of a book: its title, then what is known of it
+const linesOf = (id: string) => {
+  const button = container.querySelector<HTMLButtonElement>(
+    `li.group > button[data-book="${id}"]`,
+  )
+  const [title, detail] = Array.from(
+    button?.querySelectorAll(':scope > span > span') ?? [],
+  )
+  return { button, title, detail }
+}
 
 const ids = (rows: BookRow[]) => rows.map((row) => row.id)
 
@@ -155,5 +202,176 @@ describe('the Books panel', () => {
     )
     act(() => row?.click())
     expect(sent).toEqual([{ _tag: 'ToggleGroup', id: '/me/Books' }])
+  })
+
+  it('gives every book row a title and a second line, whatever the book', () => {
+    show([], notDownloaded)
+    for (const id of ['top', 'deep', 'novel', 'drive:1']) {
+      const { title, detail } = linesOf(id)
+      expect(title?.textContent).toBe(id)
+      // One line each, whatever it says: the classes that set their height
+      expect(title?.className).toBe(BOOK_ROW_TITLE)
+      expect(detail?.className).toContain(BOOK_ROW_DETAIL)
+      expect(detail?.textContent).not.toBe('')
+    }
+    expect(linesOf('top').detail?.textContent).toBe('Unknown author')
+  })
+
+  it('shows a book of Drive not downloaded muted, with its size', () => {
+    show([], notDownloaded)
+    const { button, detail } = linesOf('drive:1')
+    expect(detail?.textContent).toBe('Not downloaded, 329 MB')
+    expect(detail?.querySelector('svg')).not.toBeNull()
+    expect(button?.className).toContain('text-theme-text-muted')
+    expect(button?.title).toBe(
+      'Opening the book downloads it from Google Drive',
+    )
+    // Once downloaded, a row like the others
+    show([])
+    expect(linesOf('drive:1').detail?.textContent).toBe('Unknown author')
+    expect(linesOf('drive:1').button?.className).not.toContain(
+      'text-theme-text-muted',
+    )
+  })
+
+  it('shows the download of a book in its second line, and cancels it', () => {
+    show([], {
+      ...notDownloaded,
+      downloads: {
+        'drive:1': {
+          _tag: 'Downloading',
+          received: 123_000_000,
+          total: 329_000_000,
+        },
+      },
+    })
+    expect(linesOf('drive:1').detail?.textContent).toBe('123 of 329 MB')
+    expect(linesOf('drive:1').detail?.className).toContain(BOOK_ROW_DETAIL)
+    const bar = container.querySelector('[role=progressbar]')
+    expect(bar?.getAttribute('aria-valuenow')).toBe('37')
+    expect(bar?.getAttribute('aria-label')).toBe('Download of drive:1')
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Cancel the download of drive:1"]',
+        )
+        ?.click(),
+    )
+    expect(sent).toEqual([{ _tag: 'CancelDownload', id: 'drive:1' }])
+  })
+})
+
+describe('a book of Drive not downloaded but read on another device', () => {
+  it('shows no count of chapters until it is downloaded here', () => {
+    const book: Book = {
+      id: 'drive:1',
+      title: 'Read Elsewhere',
+      author: 'Someone',
+      addedAt: 0,
+      position: START,
+      read: [],
+      marks: {},
+      chapters: [0, 1, 2],
+    }
+    const withBook = (each: Model): Model => ({
+      ...each,
+      books: [...each.books, book],
+    })
+    show([], withBook(notDownloaded))
+    // The count of chapters, the one span of the button with tabular numbers
+    const count = () =>
+      linesOf('drive:1').button?.querySelector(':scope > .tabular-nums')
+        ?.textContent ?? null
+    expect(linesOf('drive:1').detail?.textContent).toBe(
+      'Not downloaded, 329 MB',
+    )
+    expect(count()).toBeNull()
+    show([], withBook({ ...notDownloaded, library: model.library }))
+    expect(linesOf('drive:1').detail?.textContent).toBe('Someone')
+    expect(count()).toBe('3')
+  })
+})
+
+describe('a book row on a device with no hover', () => {
+  it('shows Cancel beside the actions button while a book downloads', () => {
+    show([], {
+      ...notDownloaded,
+      touch: true,
+      downloads: {
+        'drive:1': { _tag: 'Downloading', received: 1, total: 2 },
+      },
+    })
+    const item = linesOf('drive:1').button?.parentElement
+    expect(
+      item?.querySelector('[aria-label="Actions of drive:1"]'),
+    ).not.toBeNull()
+    expect(
+      item?.querySelector('[aria-label="Cancel the download of drive:1"]')
+        ?.className,
+    ).toContain('right-10')
+    expect(linesOf('drive:1').button?.className).toContain('pr-20')
+  })
+})
+
+describe('a failed download on a book row', () => {
+  it('is announced outside the row button, and tried again', () => {
+    show([], {
+      ...notDownloaded,
+      downloads: {
+        'drive:1': { _tag: 'Failed', error: 'The download stopped' },
+      },
+    })
+    const { button, detail } = linesOf('drive:1')
+    expect(detail?.textContent).toBe('The download stopped')
+    expect(detail?.className).toContain('text-theme-danger')
+    expect(detail?.className).toContain(BOOK_ROW_DETAIL)
+    // The children of a button are not read as roles, so the alert is a
+    // sibling of it
+    expect(button?.querySelector('[role=alert]')).toBeNull()
+    expect(
+      button?.parentElement?.querySelector(':scope > [role=alert]')
+        ?.textContent,
+    ).toBe('The download stopped')
+    expect(button?.title).toBe('The download stopped')
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Retry the download of drive:1"]',
+        )
+        ?.click(),
+    )
+    expect(sent).toEqual([{ _tag: 'RetryDownload', id: 'drive:1' }])
+  })
+})
+
+describe('the second line of a book row', () => {
+  it('says what is known of the book', () => {
+    const text = (each: BookRow) => bookDetailText(bookDetailOf(each))
+    expect(text(row)).toBe('Someone')
+    expect(text({ ...row, read: null })).toBe('Unknown author')
+    const notHere: BookRow = {
+      ...row,
+      place: { _tag: 'Drive', cached: false, size: 329_000_000 },
+    }
+    expect(text(notHere)).toBe('Not downloaded, 329 MB')
+    expect(
+      text({ ...notHere, place: { _tag: 'Drive', cached: false, size: null } }),
+    ).toBe('Not downloaded')
+    expect(text({ ...row, place: { _tag: 'Local' } })).toBe('Someone')
+    expect(
+      text({
+        ...notHere,
+        download: { _tag: 'Downloading', received: 5_000_000, total: null },
+      }),
+    ).toBe('5.0 MB')
+    expect(
+      text({
+        ...row,
+        download: { _tag: 'Failed', error: 'The download stopped' },
+      }),
+    ).toBe('The download stopped')
+    expect(text({ ...row, error: 'Locked' })).toBe(
+      'Cannot be opened (locked to Apple Books?)',
+    )
   })
 })
