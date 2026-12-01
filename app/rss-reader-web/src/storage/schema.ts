@@ -75,6 +75,11 @@ export const MIGRATION_STEPS: MigrationStep[] = [
   // sync key is set aside for the account created later
   // (`profileOfAccount`)
   { to: 6, migrate: profileOfAccount(STORAGE_PREFIX) },
+  // Format 7: the settings of the sync account (`settings-sync:v1`, read as
+  // none when missing); nothing kept before changes, but a tab of the
+  // release before is asked to reload, so its settings, which it changes
+  // with no stamp, never go back over the ones the sync account knows
+  { to: 7, migrate: (stored) => stored },
 ]
 
 const schemaOf = (steps: MigrationStep[]): Schema => ({
