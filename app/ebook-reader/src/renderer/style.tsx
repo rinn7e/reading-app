@@ -13,6 +13,9 @@ export const SIDE_ROW =
 // 14px for the 16px of a new reader)
 export const TOC_ROW =
   'flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-[0.875em] hover:bg-theme-hover'
+// A row a long press opens the actions of, on a device with no hover: the
+// press neither selects its text nor opens the menu of the system
+export const TOUCH_ROW = 'select-none [-webkit-touch-callout:none]'
 export const BUTTON =
   'border-theme-line hover:bg-theme-hover flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs disabled:opacity-50'
 // One height for every panel header, so their bottom lines meet across the

@@ -211,7 +211,41 @@ describe('a message redraws only the views whose props it changes', () => {
       ReaderPanelView: 1,
       ChapterView: 1,
       ArticleContentView: 1,
+      // The drawer of the actions of a row, closed: the view of the
+      // package draws twice as it mounts
+      ActionsDrawerView: 1,
+      DrawerComponent: 2,
     })
+  })
+
+  it('a device with no hover redraws the rows, and the actions of a row the drawer alone', () => {
+    const touch = run(reading(), [{ _tag: 'TouchChecked', touch: true }])
+    expect(touch.redrawn).toEqual({
+      BooksPanelView: 1,
+      BookRowView: 2,
+      TocPanelView: 1,
+      TocRowView: 4,
+    })
+    const open = run(touch.model, [
+      {
+        _tag: 'Actions',
+        msg: {
+          _tag: 'Open',
+          internal: {
+            _tag: 'Entry',
+            book: 'a',
+            chapter: 0,
+            label: 'One',
+            read: false,
+          },
+        },
+      },
+    ])
+    expect(open.redrawn).toEqual({ ActionsDrawerView: 1, DrawerComponent: 1 })
+    // A scroll behind it leaves it alone
+    expect(
+      run(open.model, [{ _tag: 'Scrolled', progress: 0.5 }]).redrawn,
+    ).toEqual({})
   })
 
   it('scrolling the reader sends its place and redraws nothing', () => {

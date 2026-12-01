@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import * as Drawer from '@rinn7e/tea-cup-drawer'
 import { initLayout, layoutUpdate } from 'reader-ui/layout/layout'
 import {
   DEFAULT_PROFILE,
@@ -36,6 +37,12 @@ import { loadTheme, themeUpdate } from 'reader-ui/theme/theme'
 import { Cmd, Task, Time } from 'tea-cup-fp'
 
 import { type LibraryFile, type LibraryState } from '../shared/api'
+import {
+  type ActionsMsg,
+  type RowActionMsg,
+  hasNoHover,
+  initActions,
+} from './actions'
 import { LAYOUT, PROFILE_ENV, STORE } from './app'
 import {
   type DriveConnection,
@@ -146,7 +153,16 @@ export const modelWith = (
   drive,
   driveBusy: false,
   workerVersion: { _tag: 'Unknown' },
+  touch: false,
+  actions: initActions(),
 })
+
+// Whether the device has no hover, asked once: a phone or a tablet stays
+// one, and a mouse plugged into one keeps the long press
+const touchCheckCmd: Cmd<Msg> = Task.perform(
+  Task.succeed(null).map(hasNoHover),
+  (touch): Msg => ({ _tag: 'TouchChecked', touch }),
+)
 
 // With sync on, the window starts with a sync, which brings the changes the
 // other devices made meanwhile
@@ -166,7 +182,7 @@ export const init = (): [Model, Cmd<Msg>] => {
     () => withDrive(drive.token),
   )
   const [synced, syncCmd] = startSync(model)
-  return [synced, Cmd.batch([cmd, syncCmd])]
+  return [synced, Cmd.batch([cmd, syncCmd, touchCheckCmd])]
 }
 
 const errorText = (error: unknown) =>
@@ -484,6 +500,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
   switch (msg._tag) {
     case 'NoOp':
       return [model, Cmd.none()]
+    case 'TouchChecked':
+      return [{ ...model, touch: msg.touch }, Cmd.none()]
+    case 'Actions':
+      return actionsUpdate(msg.msg, model)
     case 'Layout': {
       const [layout, cmd] = layoutUpdate(msg.msg, model.layout, LAYOUT, STORE)
       return [
@@ -810,16 +830,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       const read = withChapterOnScreenRead(model, book, Date.now())
       return syncSoonFor(book.id, model, [read, saveLibraryCmd(read.books)])
     }
-    case 'MarkChapter': {
-      const book = openBookOf(model)
-      if (book === null) {
-        return [model, Cmd.none()]
-      }
-      const marked = withBook(model, book.id, (each) =>
-        withChapterRead(each, msg.chapter, msg.read, Date.now()),
-      )
-      return syncSoonFor(book.id, model, [marked, saveLibraryCmd(marked.books)])
-    }
+    case 'MarkChapter':
+      return markChapter(model, msg.chapter, msg.read)
     case 'CopyReference': {
       const book = openBookOf(model)
       return [model, book === null ? Cmd.none() : copyReferenceCmd(book)]
@@ -1116,6 +1128,70 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       const [listed, cmd] = scanned(moved, msg.state, msg.seq)
       return syncSoon([listed, Cmd.batch([cmd, saveLibraryCmd(moved.books)])])
     }
+  }
+}
+
+// A chapter of the book open marked by hand, from its control or the
+// drawer of its actions
+const markChapter = (
+  model: Model,
+  chapter: number,
+  read: boolean,
+): [Model, Cmd<Msg>] => {
+  const book = openBookOf(model)
+  if (book === null) {
+    return [model, Cmd.none()]
+  }
+  const marked = withBook(model, book.id, (each) =>
+    withChapterRead(each, chapter, read, Date.now()),
+  )
+  return syncSoonFor(book.id, model, [marked, saveLibraryCmd(marked.books)])
+}
+
+// --- The drawer of the actions of a row (`src/renderer/actions.tsx`)
+
+// An action picked closes the drawer and does what the hover button of its
+// row does, once: not while the drawer closes already, nor for a row it no
+// longer shows
+const actionsUpdate = (msg: ActionsMsg, model: Model): [Model, Cmd<Msg>] => {
+  const drawerStep = (
+    drawerMsg: ActionsMsg,
+    from: Model,
+  ): [Model, Cmd<Msg>] => {
+    const [actions, cmd] = Drawer.update(drawerMsg, from.actions)
+    return [
+      { ...from, actions },
+      cmd.map((sub): Msg => ({ _tag: 'Actions', msg: sub })),
+    ]
+  }
+  if (msg._tag !== 'ContentMsg') {
+    return drawerStep(msg, model)
+  }
+  if (
+    !Drawer.isOpen(model.actions.animate) ||
+    Drawer.getContent(msg.key)(model.actions)._tag === 'None'
+  ) {
+    return [model, Cmd.none()]
+  }
+  const [closed, closeCmd] = drawerStep({ _tag: 'Close' }, model)
+  const [next, cmd] = rowActionStep(msg.msg, closed)
+  return [next, Cmd.batch([closeCmd, cmd])]
+}
+
+const rowActionStep = (
+  action: RowActionMsg,
+  model: Model,
+): [Model, Cmd<Msg>] => {
+  switch (action._tag) {
+    // A dialog that asks first, as from the hover button
+    case 'OpenDialog':
+      return [{ ...model, dialog: action.dialog }, Cmd.none()]
+    // Back or forward may have opened another book meanwhile: its chapter
+    // of the same number is not the one the drawer showed
+    case 'MarkChapter':
+      return openBookOf(model)?.id === action.book
+        ? markChapter(model, action.chapter, action.read)
+        : [model, Cmd.none()]
   }
 }
 
