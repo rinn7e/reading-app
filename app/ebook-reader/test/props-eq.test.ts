@@ -127,6 +127,7 @@ const drive: DriveShown = {
   connected: true,
   email: null,
   count: 1,
+  imported: 0,
   keyOn: false,
   busy: false,
 }
@@ -331,6 +332,7 @@ describe('the Eq of the props of each memoized view', () => {
       connected: [false],
       email: ['reader@example.com'],
       count: [2],
+      imported: [3],
       keyOn: [true],
       busy: [true],
     })
