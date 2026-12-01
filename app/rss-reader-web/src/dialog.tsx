@@ -28,6 +28,12 @@ import {
   settingsSectionView,
   systemIsDark,
 } from 'reader-ui/settings/view'
+import {
+  type DevicesShown,
+  DevicesShownEq,
+  devicesShownOf,
+  devicesView,
+} from 'reader-ui/sync/devices'
 import { type SyncModel, SyncModelEq } from 'reader-ui/sync/sync'
 import { type ThemeModel, ThemeModelEq } from 'reader-ui/theme/theme'
 import { type Dispatcher } from 'tea-cup-fp'
@@ -81,6 +87,9 @@ export type DialogShown =
       // Whether there are feeds to export, and folders to remove
       hasFeeds: boolean
       hasFolders: boolean
+      // The devices of the sync key and the settings this one keeps for
+      // itself, none while sync is off
+      devices: DevicesShown | null
     }
 
 type RemoveFeedShown = Extract<DialogShown, { _tag: 'RemoveFeed' }>
@@ -121,6 +130,7 @@ const SettingsShownEq: EqClass.Eq<SettingsShown> =
     systemDark: B.Eq,
     hasFeeds: B.Eq,
     hasFolders: B.Eq,
+    devices: NullableEq(DevicesShownEq),
   })
 
 export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
@@ -457,13 +467,21 @@ const profileTabView = ({
     children: (
       <>
         <p className='text-theme-text-muted text-xs'>
-          Your feeds and what you have read, on all your devices.
+          The sync key carries your account to all your devices: your feeds and
+          folders, what you have read, the profile, the settings of the account
+          and the settings of each device.
         </p>
         {syncDialogContentView({
           model: shown.sync,
           dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
           onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
         })}
+        {shown.devices === null
+          ? null
+          : devicesView({
+              shown: shown.devices,
+              dispatch: (msg) => dispatch({ _tag: 'SettingsSync', msg }),
+            })}
       </>
     ),
   })
@@ -581,6 +599,10 @@ export const dialogShown = (model: Model): DialogShown | null => {
         systemDark: systemIsDark(),
         hasFeeds: libraryOf(model).feeds.length > 0,
         hasFolders: libraryOf(model).folders.length > 0,
+        devices: devicesShownOf(
+          model.settingsSync,
+          model.sync._tag === 'KeyOn',
+        ),
       }
   }
 }

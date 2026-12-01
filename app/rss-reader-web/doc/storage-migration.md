@@ -4,16 +4,16 @@ The reader keeps everything on the device, so a change to the shape of what it s
 
 ## What Is Stored
 
-| Where                  | What                                                                                                                                           | Versioned by                                                        |
-| :--------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------ |
-| localStorage           | `rss-reader:layout:v1`, `rss-reader:reading:v1`, `rss-reader:theme:v1`, `rss-reader:sync:v1`, `rss-reader:profile:v1`, `rss-reader:folders:v1` | `rss-reader:schema` (`src/storage/schema.ts`)                       |
-| IndexedDB `rss-reader` | The stores `feeds`, `articles`, `readMarks`, `feedRemovals`, `folders` and `folderRemovals`                                                    | The data format too: the database opens at it (`src/storage/db.ts`) |
-| The Worker (D1)        | The snapshot of each sync key: feeds followed and removed, read marks, the profile, the folders and the folder of each feed                    | `v` of the snapshot (`src/sync/snapshot.ts`)                        |
+| Where                  | What                                                                                                                                                                          | Versioned by                                                        |
+| :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------ |
+| localStorage           | `rss-reader:layout:v1`, `rss-reader:reading:v1`, `rss-reader:theme:v1`, `rss-reader:sync:v1`, `rss-reader:profile:v1`, `rss-reader:folders:v1`, `rss-reader:settings-sync:v1` | `rss-reader:schema` (`src/storage/schema.ts`)                       |
+| IndexedDB `rss-reader` | The stores `feeds`, `articles`, `readMarks`, `feedRemovals`, `folders` and `folderRemovals`                                                                                   | The data format too: the database opens at it (`src/storage/db.ts`) |
+| The Worker (D1)        | The snapshot of each sync key: feeds followed and removed, read marks, the profile, the folders and the folder of each feed, the settings of the account and of each device   | `v` of the snapshot (`src/sync/snapshot.ts`)                        |
 
 So there are two numbers, both shown in the About section of the Profile tab as `f<number>`:
 
 - The app data format (`CURRENT_SCHEMA_VERSION`, now `f6`): everything kept in the browser of each device, localStorage and IndexedDB together, since both follow the same rules (migrated on boot, old tabs asked to reload).
-- The Worker data format (`SNAPSHOT_VERSION`, now `f3`): the snapshot the Worker keeps for a sync key, shared by all its devices. A device never stores it: it downloads it, merges it into its own data and uploads the result. It stays apart so a change of the local data alone never makes older devices stop syncing.
+- The Worker data format (`SNAPSHOT_VERSION`, now `f4`): the snapshot the Worker keeps for a sync key, shared by all its devices. A device never stores it: it downloads it, merges it into its own data and uploads the result. It stays apart so a change of the local data alone never makes older devices stop syncing.
 
 The `:v1` of the localStorage keys is part of the name only: their format is the app data format.
 
@@ -46,13 +46,14 @@ Devices on different releases share the snapshot the Worker keeps, so it carries
 
 - `readSnapshot` reads `v` first. An older box goes through every step of `SNAPSHOT_STEPS` after it, then is decoded. A newer box is refused ("comes from a newer version of the app: reload the page to update it"), and since nothing is pushed after a failed pull, an older device never writes its older format over a newer box.
 - A device pushes the format of its build, so once a device on a newer release has synced, the older devices of the key stop syncing until they are reloaded. This is on purpose: syncing on would lose what the older format cannot hold.
-- To change the format: bump `SNAPSHOT_VERSION` and `v` of `SnapshotCodec`, add a step `{ to: <new version>, migrate }` at the end of `SNAPSHOT_STEPS`, and test it with a snapshot of the format before.
+- To change the format: bump `SNAPSHOT_VERSION` and `v` of `SnapshotCodec`, add a step `{ to: <new version>, migrate }` at the end of `SNAPSHOT_STEPS`, and test it with a snapshot of the format before, written by the release before (`test/fixture/sync-snapshot-format-<n>.json`).
 
-| Worker data format | What changed                                                                                                                                        |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1                  | The first format: feeds followed and removed, read marks.                                                                                           |
-| 2                  | The profile (name, picture, when chosen); a box of format 1 reads with none, until a device of format 2 syncs.                                      |
-| 3                  | The folders (name, when named, when removed) and the folder of each feed (when placed); a box of format 2 reads with no folders, each feed in none. |
+| Worker data format | What changed                                                                                                                                                            |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1                  | The first format: feeds followed and removed, read marks.                                                                                                               |
+| 2                  | The profile (name, picture, when chosen); a box of format 1 reads with none, until a device of format 2 syncs.                                                          |
+| 3                  | The folders (name, when named, when removed) and the folder of each feed (when placed); a box of format 2 reads with no folders, each feed in none.                     |
+| 4                  | The settings of the account (each with when it changed) and of each device (its name, its layout, the settings it keeps for itself); a box of format 3 reads with none. |
 
 ## Adding a App Data Format
 

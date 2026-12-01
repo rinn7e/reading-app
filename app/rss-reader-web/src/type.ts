@@ -13,6 +13,10 @@ import {
   type DeployedVersion,
   type WorkerVersion,
 } from 'reader-ui/settings/version'
+import {
+  type SettingsSyncModel,
+  type SettingsSyncMsg,
+} from 'reader-ui/sync/settings'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
 
 import { type NormalPanel } from './app'
@@ -210,6 +214,9 @@ export interface Model {
   // The name and picture of this reader, which belong to the sync account:
   // none without one
   profile: ProfileState
+  // This device and the settings of the sync account as it knows them:
+  // which it keeps for itself, and the devices of the key
+  settingsSync: SettingsSyncModel
   load: Load
   selection: Selection
   selectedArticle: SelectedArticle | null
@@ -254,6 +261,7 @@ export type Msg =
   | { _tag: 'Sync'; msg: SyncMsg }
   | { _tag: 'Theme'; msg: ThemeMsg }
   | { _tag: 'Profile'; msg: ProfileMsg }
+  | { _tag: 'SettingsSync'; msg: SettingsSyncMsg }
   // An article shown in the content panel: it is read
   | { _tag: 'SelectArticle'; id: string }
   // The whole article to the clipboard

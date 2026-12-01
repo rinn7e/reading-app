@@ -1,0 +1,50 @@
+{
+  "v": 3,
+  "feeds": {
+    "https://gone.example.net/rss": {
+      "title": "",
+      "siteUrl": null,
+      "addedAt": 0,
+      "removedAt": 1796123217251,
+      "folder": null,
+      "folderAt": 0
+    },
+    "https://example.org/feed.xml": {
+      "title": "Example",
+      "siteUrl": "https://example.org/",
+      "addedAt": 1796123217248,
+      "removedAt": null,
+      "folder": "f1",
+      "folderAt": 1796123217249
+    },
+    "https://blog.example.com/atom.xml": {
+      "title": "A blog",
+      "siteUrl": null,
+      "addedAt": 1796123217250,
+      "removedAt": null,
+      "folder": null,
+      "folderAt": 0
+    }
+  },
+  "read": {
+    "https://example.org/post-1": [1, 1796123217252],
+    "https://example.org/post-2": [0, 1796123217253]
+  },
+  "profile": {
+    "name": "Reading Corner",
+    "seed": 4226209797,
+    "at": 1796123217254
+  },
+  "folders": {
+    "f2": {
+      "name": "",
+      "at": 0,
+      "removedAt": 1796123217255
+    },
+    "f1": {
+      "name": "News",
+      "at": 1796123217248,
+      "removedAt": null
+    }
+  }
+}
