@@ -14,8 +14,10 @@ export const BUTTON =
 // (`DragHandle`)
 // One height for every panel header, so their bottom lines meet across the
 // page: whatever else a panel tells goes under its header
+// On a phone never under 48px, room for its 44pt buttons at the smallest
+// text size of the system too (`reader.css`)
 export const PANEL_HEADER =
-  'border-theme-line flex h-12 shrink-0 cursor-grab items-center gap-2 border-b px-4 active:cursor-grabbing'
+  'border-theme-line flex h-12 shrink-0 cursor-grab items-center gap-2 border-b px-4 active:cursor-grabbing max-md:h-[max(3rem,48px)]'
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',

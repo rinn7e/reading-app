@@ -50,8 +50,11 @@ import {
 import { unreadCount } from '../library'
 import { useLongPress } from '../long-press'
 import {
+  BOOK_ICON_PHONE,
   BOOK_ROW_DETAIL,
+  BOOK_ROW_PHONE,
   BOOK_ROW_TITLE,
+  BOOK_TEXT_START,
   ICON_BUTTON,
   PANEL_HEADER,
   SIDE_ROW,
@@ -214,16 +217,24 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
           // The count of the chapters not read at the right edge, lined up
           // down the panel; the buttons of the row cover it on hover
           'items-start',
+          BOOK_ROW_PHONE,
           // Room for the actions button of a device with no hover, and for
-          // the Cancel or Retry of a download
-          download === null ? touch && 'pr-10' : touch ? 'pr-20' : 'pr-11',
+          // the Cancel or Retry of a download, 44pt each on a phone
+          download === null
+            ? touch && 'pr-10 max-md:pr-[calc(44px+0.25rem)]'
+            : touch
+              ? 'pr-20 max-md:pr-[calc(88px+0.5rem)]'
+              : 'pr-11 max-md:pr-[calc(44px+0.25rem)]',
           'disabled:cursor-default disabled:opacity-60',
           // A book not on this device stands back from the ones that are
           !cached && 'text-theme-text-muted',
           current && 'bg-theme-hover font-medium',
         )}
       >
-        <IconBook size='0.875rem' className='mt-0.5 shrink-0' />
+        <IconBook
+          size='0.875rem'
+          className={clsx('mt-0.5 shrink-0', BOOK_ICON_PHONE)}
+        />
         <span className='flex min-w-0 flex-1 flex-col'>
           <span className={BOOK_ROW_TITLE}>{title}</span>
           <span
@@ -260,8 +271,11 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
         progressBarView({
           label: `Download of ${title}`,
           share: progressShare(detail.received, detail.total),
-          className:
-            'pointer-events-none absolute right-2 bottom-0.5 left-8 h-0.5',
+          // Under the text of the row, on a phone too
+          className: clsx(
+            'pointer-events-none absolute right-2 bottom-0.5 left-8 h-0.5 max-md:bottom-1.5',
+            BOOK_TEXT_START,
+          ),
         })}
       {download !== null &&
         downloadActionView({ id, title, download, touch, dispatch })}
@@ -269,7 +283,11 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
         actionsButtonView({
           title,
           onClick: openActions,
-          className: 'absolute top-1 right-1 p-1.5',
+          // On a phone, where it is 44pt (`reader.css`), centred on the
+          // line of the title, as the count of the row, its dots (1em) as
+          // large as the other icons there
+          className:
+            'absolute top-1 right-1 p-1.5 max-md:top-0.5 max-md:text-[1.375rem]',
         })}
       {!touch && movable && download === null && (
         <button
@@ -284,7 +302,8 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
           }
           className={clsx(
             ICON_BUTTON,
-            'text-theme-text-muted bg-theme-hover absolute top-1 right-8 opacity-0 group-hover:opacity-100 focus:opacity-100',
+            // Beside the remove button, 44pt each on a phone
+            'text-theme-text-muted bg-theme-hover absolute top-1 right-8 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5 max-md:right-[calc(44px+0.25rem)]',
           )}
         >
           <IconCloudUpload size='0.875rem' />
@@ -304,7 +323,7 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
           }
           className={clsx(
             ICON_BUTTON,
-            'text-theme-text-muted bg-theme-hover absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus:opacity-100',
+            'text-theme-text-muted bg-theme-hover absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5',
           )}
         >
           <IconTrash size='0.875rem' />
@@ -345,9 +364,11 @@ const downloadActionView = ({
       }
       className={clsx(
         ICON_BUTTON,
-        // At the height of the actions button of a device with no hover
-        'text-theme-text-muted absolute top-1',
-        touch ? 'right-10' : 'right-1',
+        // At the height of the actions button of a device with no hover,
+        // beside it, and on a phone, where both are 44pt (`reader.css`),
+        // centred on the line of the title
+        'text-theme-text-muted absolute top-1 max-md:top-0.5',
+        touch ? 'right-10 max-md:right-[calc(44px+0.25rem)]' : 'right-1',
       )}
     >
       {cancel ? <IconX size='0.875rem' /> : <IconRefresh size='0.875rem' />}
@@ -443,7 +464,20 @@ const groupView = (
             }),
       })}
       {open && (
-        <ul aria-label={group.name} className='flex flex-col gap-0.5 pl-4'>
+        // The books start under the icon of the group, past its chevron,
+        // which is 44pt wide on a phone: with the padding of the group row
+        // (`FOLDER_ROW`) less that of a book row (`BOOK_ROW_PHONE`), at
+        // every text size. On a phone the books of a group at the top (a
+        // library folder, Google Drive) start at the edge of the panel
+        // instead, as a list of iOS under its header, the ones of a
+        // subfolder under its icon
+        <ul
+          aria-label={group.name}
+          className={clsx(
+            'flex flex-col gap-0.5 pl-4',
+            top ? 'max-md:pl-0' : 'max-md:pl-[calc(44px-0.5rem)]',
+          )}
+        >
           {group.books.map((row) => (
             <BookRowMemo
               key={row.id}
@@ -456,7 +490,7 @@ const groupView = (
             groupView(sub, closedGroups, touch, dispatch),
           )}
           {empty && (
-            <li className='text-theme-text-muted py-1 pl-2 text-xs'>
+            <li className='text-theme-text-muted py-1 pl-2 text-xs max-md:pl-3'>
               No books here yet
             </li>
           )}

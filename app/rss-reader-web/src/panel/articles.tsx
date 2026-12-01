@@ -190,9 +190,10 @@ const feedIconView = (
       className='h-4 w-4 shrink-0 rounded-sm object-contain'
     />
   ) : (
+    // No text under 11pt on a phone (`doc/ios-design.md`)
     <span
       aria-hidden='true'
-      className='bg-theme-hover text-theme-text-muted flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-[0.625rem] leading-none font-semibold uppercase'
+      className='bg-theme-hover text-theme-text-muted flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-[0.625rem] leading-none font-semibold uppercase max-md:text-[0.6875rem]'
     >
       {letterOf(feedTitle)}
     </span>
@@ -237,7 +238,9 @@ const ArticleRowView = ({ item, selected, dispatch }: ArticleRowProps) => (
       type='button'
       aria-current={selected ? 'true' : undefined}
       onClick={() => dispatch({ _tag: 'SelectArticle', id: item.article.id })}
-      className='hover:bg-theme-hover flex w-full flex-col gap-1 py-3 pr-10 pl-3 text-left'
+      // On a phone the mark control is 44pt (`reader.css`): the row ends
+      // before it
+      className='hover:bg-theme-hover flex w-full flex-col gap-1 py-3 pr-10 pl-3 text-left max-md:pr-[calc(44px+0.25rem)]'
     >
       {sourceView(item, dispatch)}
       {/* The dot sits under the icon of the source, so the title lines up
@@ -264,7 +267,7 @@ const ArticleRowView = ({ item, selected, dispatch }: ArticleRowProps) => (
       aria-label={markLabel(item.article.read)}
       title={markLabel(item.article.read)}
       onClick={() => dispatch({ _tag: 'ToggleRead', id: item.article.id })}
-      className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-2.5 right-2 flex h-7 w-7 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+      className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-2.5 right-2 flex h-7 w-7 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:right-0'
     >
       {markIconView(item.article.read)}
     </button>

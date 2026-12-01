@@ -18,8 +18,10 @@ import { unreadCountView } from './unread'
 // wants it, the count of what is not read under it. A folder of feeds of
 // the RSS reader and a group of books of the ebook reader look the same
 
+// On a phone, the room of a list of iOS around its text
+// (`doc/ios-design.md`)
 const FOLDER_ROW =
-  'flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-2 pl-1 text-left text-sm hover:bg-theme-hover'
+  'flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-2 pl-1 text-left text-sm hover:bg-theme-hover max-md:py-3'
 
 // The icon of a folder, open or closed
 export const folderIconView = (open: boolean) =>
@@ -93,6 +95,9 @@ export const folderRowView = ({
       className={clsx(
         FOLDER_ROW,
         select?.selected === true && 'bg-theme-hover font-medium',
+        // On a phone what is drawn after the row (a button that shows
+        // there always) sits at its end, 44pt wide: the row ends before it
+        children !== undefined && 'max-md:pr-[calc(44px+0.25rem)]',
       )}
     >
       {icon ?? folderIconView(open)}

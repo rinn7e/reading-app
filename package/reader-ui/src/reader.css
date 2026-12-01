@@ -42,6 +42,12 @@ body,
   height: 100%;
 }
 
+/* The size the whole interface is measured from (rem), the font size of
+   the app in the Customize tab (`injectTheme` in `theme/theme.ts`) */
+html {
+  font-size: var(--app-font-size, 16px);
+}
+
 /* The safe areas of a phone (the notch, the corners and the home
    indicator), for a page that covers the screen (`viewport-fit=cover`, the
    iPhone app); they are 0 elsewhere */
@@ -297,4 +303,93 @@ button:disabled {
 ::highlight(search-match) {
   background-color: var(--color-search-mark);
   color: inherit;
+}
+
+/* A phone (one panel at a time, `PHONE_QUERY` of `overlay/overlay.ts`)
+   takes the sizes of iOS (`doc/ios-design.md`): only sizes and spacing,
+   never the structure, and the desktop keeps its own. The interface is
+   measured from the size of body text of the system, which follows Dynamic
+   Type (17px at the default text size), and the text of a book or an
+   article keeps the size of the reading settings, set in pixels */
+@media (width < 48rem) {
+  html {
+    font-size: 17px;
+  }
+
+  /* The body text of the system on a touch screen only: on macOS it is
+     13px, the body of a desktop app (a narrow window of Safari or of the
+     ebook reader) */
+  @media (pointer: coarse) {
+    @supports (font: -apple-system-body) {
+      html {
+        font: -apple-system-body;
+        line-height: 1.5;
+      }
+    }
+  }
+
+  /* The text styles of iOS: what is 14px on a desktop (the title of a row)
+     is Body, 17pt, and what is 12px (a second line, a count) Subheadline,
+     15pt */
+  :root {
+    --text-sm: 1rem;
+    --text-xs: 0.875rem;
+  }
+
+  /* Every control taps on 44 by 44pt at least, so every row, a button
+     itself, is 44pt tall at least. A default only, in the base layer of
+     Tailwind with no specificity: a class of a view that sets a minimum
+     wins. A switch is drawn inside its button (`switchView`), and a link
+     inside a text stays the size of its text, as iOS keeps it */
+  @layer base {
+    :where(
+      button,
+      select,
+      summary,
+      [role='button'],
+      input:not(
+        [type='checkbox'],
+        [type='radio'],
+        [type='hidden'],
+        [type='file']
+      )
+    ) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    /* The icons take the size of the icons of iOS, about 22pt in a bar or
+       a row, from the sizes the views give them for a desktop (`size` of
+       Tabler, its `width`); an icon a view sizes itself keeps its size */
+    :where(svg.tabler-icon[width='0.875rem'], svg.tabler-icon[width='1rem']) {
+      width: 1.375rem;
+      height: 1.375rem;
+    }
+
+    :where(svg.tabler-icon[width='0.75rem']) {
+      width: 1.125rem;
+      height: 1.125rem;
+    }
+  }
+
+  /* The panels reach the bottom edge of the screen: their content scrolls
+     under the home indicator and ends above it (`phone-bottom`), and the
+     pages of a phone do the same (`SURFACE_UI` of `overlay/look.tsx`) */
+  #root {
+    padding-bottom: 0;
+  }
+}
+
+/* The end of an area that scrolls to the bottom edge of a phone, as high
+   as the home indicator, so its last row ends above it; nothing on a
+   desktop */
+@utility phone-bottom {
+  @media (width < 48rem) {
+    &::after {
+      content: '';
+      display: block;
+      flex-shrink: 0;
+      height: env(safe-area-inset-bottom);
+    }
+  }
 }

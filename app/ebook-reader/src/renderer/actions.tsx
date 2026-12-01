@@ -165,8 +165,10 @@ export const actionsButtonView = ({
     aria-haspopup='dialog'
     onClick={onClick}
     className={clsx(
-      // A hit area of about 44 px, the size of a finger, around a small icon
-      'text-theme-text-muted hover:bg-theme-hover flex items-center justify-center rounded-md before:absolute before:-inset-2 before:content-[""]',
+      // A hit area of about 44 px, the size of a finger, around a small icon;
+      // on a phone the button itself is 44pt (`reader.css`), so the area
+      // would reach the rows around it
+      'text-theme-text-muted hover:bg-theme-hover flex items-center justify-center rounded-md before:absolute before:-inset-2 before:content-[""] max-md:before:hidden',
       className,
     )}
   >

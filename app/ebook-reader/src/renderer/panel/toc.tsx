@@ -132,7 +132,8 @@ const tocLabelView = (runs: LabelRun[]) => (
 
 // The dot of an entry not read yet, on the first line of a long title and
 // said in words to a screen reader. Sized from the text of the contents,
-// the same on a heading (0.75em) as on an entry (0.875em)
+// the same on a heading (0.75em) as on an entry (0.875em); on a phone,
+// where they are 15/18 and 17/18 of the text, a little smaller on a heading
 const tocDotView = (unread: boolean, size: string) => (
   <>
     <span aria-hidden='true' className='shrink-0 [&>svg]:inline'>
@@ -182,7 +183,7 @@ const TocRowView = ({
         // A heading that only groups the entries under it
         <span
           style={indent}
-          className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-[0.75em] font-semibold'
+          className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-[0.75em] font-semibold max-md:text-[calc(1em*15/18)]'
         >
           {tocDotView(unread, `${(0.5 * 0.875) / 0.75}em`)}
           {number}
@@ -199,8 +200,9 @@ const TocRowView = ({
           // The number on the first line of a long title
           className={clsx(
             TOC_ROW,
-            // Room for the mark control, or the actions button on touch
-            chapter >= 0 && 'pr-[2.5em]',
+            // Room for the mark control, or the actions button on touch,
+            // which is 44pt on a phone (`reader.css`)
+            chapter >= 0 && 'pr-[2.5em] max-md:pr-[calc(44px+0.25rem)]',
             current && 'bg-theme-hover',
             // One weight: not read wins over the chapter on screen
             unread ? UNREAD_TITLE : current && 'font-medium',
@@ -216,8 +218,11 @@ const TocRowView = ({
         actionsButtonView({
           title: label,
           onClick: openActions,
-          // Sized from the text of the contents, as the mark control
-          className: 'absolute top-[0.2em] right-1 h-[1.75em] w-[1.75em]',
+          // Sized from the text of the contents, as the mark control, and
+          // in the middle of the row on a phone, where it taps on 44pt
+          // (`reader.css`)
+          className:
+            'absolute top-[0.2em] right-1 h-[1.75em] w-[1.75em] max-md:top-1/2 max-md:-translate-y-1/2',
         })}
       {marks && !touch && (
         // As the control of an article of the RSS reader; the entries in

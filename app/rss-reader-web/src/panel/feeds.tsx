@@ -76,12 +76,23 @@ export const FolderRowEq: EqClass.Eq<FolderRow> = EqClass.struct<FolderRow>({
   feeds: A.getEq(FeedRowEq),
 })
 
+// On a phone a row has the room of a list of iOS around its text, as an
+// article row has everywhere (`doc/ios-design.md`)
 const SIDE_ROW =
-  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-theme-hover'
+  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-theme-hover max-md:py-3'
 // The button that opens the menu of a row, over the end of the row: shown on
-// hover, while its menu is open, and always on a phone (no hover there)
+// hover, while its menu is open, and always on a phone (no hover there),
+// where it taps on 44pt (`reader.css`) around the same small square, its
+// background kept to the middle of it
 const ROW_MENU_BUTTON =
-  'text-theme-text-muted hover:text-theme-text-main bg-theme-hover absolute top-1/2 right-1 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100'
+  'text-theme-text-muted hover:text-theme-text-main bg-theme-hover absolute top-1/2 right-1 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md group-hover:opacity-100 focus-visible:opacity-100 max-md:rounded-2xl max-md:bg-clip-content max-md:p-[10px] max-md:opacity-100'
+// A feed in a folder starts under the icon of its folder, after the
+// chevron, which is 44pt wide on a phone, and the padding of the folder row
+// (`FOLDER_ROW`), at every text size
+const IN_FOLDER = 'pl-7 max-md:pl-[calc(44px+0.25rem)]'
+// On a phone, where the button of the menu always shows, a row with one
+// ends before it, so its count shows beside it
+const BEFORE_MENU = 'max-md:pr-[calc(44px+0.25rem)]'
 const MENU_ITEM =
   'hover:bg-theme-hover flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs'
 
@@ -372,7 +383,7 @@ const FeedRowView = ({
             <IconAlertCircle size='0.875rem' aria-label={feed.error} />
           </span>
         ),
-        className: folderId !== null ? 'pl-7' : undefined,
+        className: clsx(folderId !== null && IN_FOLDER, BEFORE_MENU),
       })}
       {rowMenuView({
         label: `Menu of ${feed.title}`,
@@ -498,7 +509,7 @@ const folderView = (props: FeedsPanelProps, row: FolderRow) => {
       })}
       {open && row.feeds.map((feed) => feedRowOf(props, feed, folder.id))}
       {open && row.feeds.length === 0 && (
-        <p className='text-theme-text-muted py-1 pl-7 text-xs'>
+        <p className={clsx('text-theme-text-muted py-1 text-xs', IN_FOLDER)}>
           Drag a feed here, or move one from its menu.
         </p>
       )}
