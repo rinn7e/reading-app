@@ -2,14 +2,20 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { EqAlways } from '@rinn7e/tea-cup-prelude'
 import { IconDice5, IconRefresh, IconSettings } from '@tabler/icons-react'
 import clsx from 'clsx'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as S from 'fp-ts/string'
+import { memo } from 'react'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import {
   NAME_MAX_LENGTH,
   PICTURE_SIZE,
   type ProfileModel,
+  ProfileModelEq,
   type ProfileMsg,
   displayName,
   pictureOf,
@@ -116,6 +122,54 @@ export const profileContentView = ({
     </div>
   </div>
 )
+
+// The profile in the settings, as a memo component: typing its name redraws
+// it alone
+export interface ProfileContentProps {
+  profile: ProfileModel
+  appName: string
+  hint: string
+  dispatch: Dispatcher<ProfileMsg>
+}
+
+export const ProfileContentPropsEq: EqClass.Eq<ProfileContentProps> =
+  EqClass.struct<ProfileContentProps>({
+    profile: ProfileModelEq,
+    appName: S.Eq,
+    hint: S.Eq,
+    dispatch: EqAlways,
+  })
+
+const ProfileContentView = ({
+  profile,
+  appName,
+  hint,
+  dispatch,
+}: ProfileContentProps) =>
+  profileContentView({ model: profile, dispatch, appName, hint })
+
+export const ProfileContentMemo = memo(
+  ProfileContentView,
+  ProfileContentPropsEq.equals,
+)
+
+// What the settings button of the top bar shows (`profileSettingsButtonView`)
+export interface SettingsButton {
+  profile: ProfileModel
+  appName: string
+  // What the settings hold, as the title of the button
+  title: string
+  // Whether the settings are open
+  open: boolean
+}
+
+export const SettingsButtonEq: EqClass.Eq<SettingsButton> =
+  EqClass.struct<SettingsButton>({
+    profile: ProfileModelEq,
+    appName: S.Eq,
+    title: S.Eq,
+    open: B.Eq,
+  })
 
 // The button at the right end of the top bar, which opens the settings on
 // the profile, their first tab: "Settings" until the settings were opened

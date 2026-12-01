@@ -2,36 +2,71 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { EqAlways, NullableEq, UndefinableEq } from '@rinn7e/tea-cup-prelude'
 import {
   IconChevronLeft,
+  IconChevronRight,
   IconFocusCentered,
   IconLock,
   IconLockOpen,
   IconX,
 } from '@tabler/icons-react'
 import clsx from 'clsx'
+import * as EqClass from 'fp-ts/Eq'
+import * as R from 'fp-ts/Record'
+import * as B from 'fp-ts/boolean'
+import * as N from 'fp-ts/number'
+import * as S from 'fp-ts/string'
+import { memo } from 'react'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import {
+  type SettingsButton,
+  SettingsButtonEq,
+  profileSettingsButtonView,
+} from '../profile/view'
 import { SCROLLBAR_SMALL } from '../style'
 import {
   type LayoutConfig,
+  LayoutConfigEq,
   type LayoutModel,
   type LayoutMsg,
+  type TopBarState,
+  TopBarStateEq,
   floatingSidesOf,
   growingPanel,
   isFocused,
   shownPanels,
   sideOf,
+  topBarStateOf,
 } from './layout'
+
+// The same object: for a React element made once, at the top of a module
+// of the app (the icons of the panels, the logo), which no `Eq` can look
+// into
+export const EqSame: EqClass.Eq<unknown> = EqClass.eqStrict
 
 // What a panel shows in the top bar: its name and icon
 export interface PanelLabel {
   label: string
+  // Made once, at the top of the module of the app (`EqSame`)
   icon: React.ReactNode
 }
 
+export const PanelLabelEq: EqClass.Eq<PanelLabel> = EqClass.struct<PanelLabel>({
+  label: S.Eq,
+  icon: EqSame,
+})
+
 interface LayoutProps<P extends string> {
   model: LayoutModel<P>
+  dispatch: Dispatcher<LayoutMsg<P>>
+  config: LayoutConfig<P>
+}
+
+// The buttons of the top bar read only what it shows of the layout
+interface BarProps<P extends string> {
+  bar: TopBarState<P>
   dispatch: Dispatcher<LayoutMsg<P>>
   config: LayoutConfig<P>
 }
@@ -51,12 +86,12 @@ const iconState = (shown: boolean) =>
 // another icon moves the panel to its place, and Alt with an arrow key moves
 // it one place, unless the layout is locked
 const normalIconView = <P extends string>({
-  model,
+  bar: model,
   dispatch,
   config,
   panel,
   label,
-}: LayoutProps<P> & { panel: P; label: PanelLabel }) => {
+}: BarProps<P> & { panel: P; label: PanelLabel }) => {
   // In focus the reader always shows, and the others while they float
   const shown = isFocused(model)
     ? panel === config.content || floatingSidesOf(model).includes(panel)
@@ -92,7 +127,7 @@ const normalIconView = <P extends string>({
         dispatch({ _tag: 'DragStart', panel })
       }}
       onDragOver={(event) => {
-        if (model.dragging !== null && model.dragging.panel !== panel) {
+        if (model.dragging !== null && model.dragging !== panel) {
           event.preventDefault()
         }
       }}
@@ -104,7 +139,7 @@ const normalIconView = <P extends string>({
       className={clsx(
         ICON,
         iconState(shown),
-        model.dragging?.panel === panel && 'opacity-60',
+        model.dragging === panel && 'opacity-60',
       )}
     >
       {label.icon}
@@ -114,7 +149,7 @@ const normalIconView = <P extends string>({
 
 // The lock of the layout: while it is locked (a solid square, like a panel
 // shown) no panel is dragged to another place or resized
-const lockView = <P extends string>({ model, dispatch }: LayoutProps<P>) => (
+const lockView = <P extends string>({ bar: model, dispatch }: BarProps<P>) => (
   <button
     type='button'
     aria-pressed={model.locked}
@@ -133,7 +168,7 @@ const lockView = <P extends string>({ model, dispatch }: LayoutProps<P>) => (
 
 // Focus: the reader takes the page, and the other panels float over it
 // from their icons
-const focusView = <P extends string>({ model, dispatch }: LayoutProps<P>) => (
+const focusView = <P extends string>({ bar: model, dispatch }: BarProps<P>) => (
   <button
     type='button'
     aria-pressed={isFocused(model)}
@@ -172,16 +207,7 @@ export interface TitleBar {
   inset: number
 }
 
-export const topBarView = <P extends string>({
-  model,
-  dispatch,
-  config,
-  labels,
-  logo,
-  actions,
-  navigation,
-  titleBar,
-}: LayoutProps<P> & {
+interface TopBarSlots<P extends string> {
   labels: Record<P, PanelLabel>
   // The logo of the app, in the middle
   logo: React.ReactNode
@@ -193,11 +219,35 @@ export const topBarView = <P extends string>({
   // the icons of the panels, and never moving the window
   navigation?: React.ReactNode
   titleBar?: TitleBar
-}) => {
+}
+
+// The top bar as a view helper, with the slots it holds as React nodes
+export const topBarView = <P extends string>({
+  model,
+  ...rest
+}: LayoutProps<P> & TopBarSlots<P>) =>
+  topBarFrameView({ bar: topBarStateOf(model), ...rest })
+
+const topBarFrameView = <P extends string>({
+  bar: model,
+  dispatch,
+  config,
+  labels,
+  logo,
+  actions,
+  navigation,
+  titleBar,
+}: BarProps<P> & TopBarSlots<P>) => {
   // The icons of every panel but the last on the left, the last on the right
   const last = model.order.length - 1
   const icon = (panel: P) =>
-    normalIconView({ model, dispatch, config, panel, label: labels[panel] })
+    normalIconView({
+      bar: model,
+      dispatch,
+      config,
+      panel,
+      label: labels[panel],
+    })
   return (
     <header
       className={clsx(
@@ -244,8 +294,8 @@ export const topBarView = <P extends string>({
         )}
         <div className='flex items-center justify-end gap-1'>
           {model.order.slice(last).map(icon)}
-          {focusView({ model, dispatch, config })}
-          {lockView({ model, dispatch, config })}
+          {focusView({ bar: model, dispatch, config })}
+          {lockView({ bar: model, dispatch, config })}
           {actions}
         </div>
       </nav>
@@ -270,6 +320,141 @@ export const topBarView = <P extends string>({
     </header>
   )
 }
+
+// Back and forward, for an app whose window has no browser buttons (the
+// ebook reader): whether each can move, and their titles, which name the
+// keys of the app
+export interface Navigation {
+  canBack: boolean
+  canForward: boolean
+  backTitle: string
+  forwardTitle: string
+}
+
+export const NavigationEq: EqClass.Eq<Navigation> = EqClass.struct<Navigation>({
+  canBack: B.Eq,
+  canForward: B.Eq,
+  backTitle: S.Eq,
+  forwardTitle: S.Eq,
+})
+
+const HISTORY_BUTTON =
+  'enabled:hover:bg-theme-hover flex h-8 items-center rounded-md px-1.5 disabled:opacity-40'
+
+// The back and forward buttons, each disabled with no entry that way
+export const navigationView = ({
+  navigation,
+  onMove,
+}: {
+  navigation: Navigation
+  onMove: (by: -1 | 1) => void
+}) => (
+  <>
+    <button
+      type='button'
+      aria-label='Back'
+      title={navigation.backTitle}
+      disabled={!navigation.canBack}
+      onClick={() => onMove(-1)}
+      className={HISTORY_BUTTON}
+    >
+      <IconChevronLeft size='1rem' />
+    </button>
+    <button
+      type='button'
+      aria-label='Forward'
+      title={navigation.forwardTitle}
+      disabled={!navigation.canForward}
+      onClick={() => onMove(1)}
+      className={HISTORY_BUTTON}
+    >
+      <IconChevronRight size='1rem' />
+    </button>
+  </>
+)
+
+// What the top bar sends: a message of the layout, the press on the
+// settings button, or a move back or forward
+export type TopBarMsg<P extends string> =
+  | { _tag: 'Layout'; msg: LayoutMsg<P> }
+  | { _tag: 'OpenSettings' }
+  | { _tag: 'MoveInHistory'; by: -1 | 1 }
+
+// The top bar as a memo component: its props are what it shows, so a
+// message for the rest of the page leaves it alone
+export interface TopBarProps<P extends string> {
+  bar: TopBarState<P>
+  config: LayoutConfig<P>
+  labels: Record<P, PanelLabel>
+  // Made once, at the top of the module of the app (`EqSame`)
+  logo: React.ReactNode
+  settings: SettingsButton
+  // Back and forward, none in a browser tab, which has its own
+  navigation: Navigation | null
+  titleBar: TitleBar | null
+  dispatch: Dispatcher<TopBarMsg<P>>
+}
+
+export const TitleBarEq: EqClass.Eq<TitleBar> = EqClass.struct<TitleBar>({
+  height: N.Eq,
+  inset: N.Eq,
+})
+
+// The names of the panels never matter to the comparison, so one `Eq`
+// serves every app
+export const TopBarPropsEq: EqClass.Eq<TopBarProps<string>> = EqClass.struct<
+  TopBarProps<string>
+>({
+  bar: TopBarStateEq,
+  config: LayoutConfigEq,
+  labels: R.getEq(PanelLabelEq),
+  logo: EqSame,
+  settings: SettingsButtonEq,
+  navigation: NullableEq(NavigationEq),
+  titleBar: NullableEq(TitleBarEq),
+  dispatch: EqAlways,
+})
+
+const TopBarView = <P extends string>({
+  bar,
+  config,
+  labels,
+  logo,
+  settings,
+  navigation,
+  titleBar,
+  dispatch,
+}: TopBarProps<P>) =>
+  topBarFrameView({
+    bar,
+    dispatch: (msg) => dispatch({ _tag: 'Layout', msg }),
+    config,
+    labels,
+    logo,
+    titleBar: titleBar ?? undefined,
+    navigation:
+      navigation === null
+        ? undefined
+        : navigationView({
+            navigation,
+            onMove: (by) => dispatch({ _tag: 'MoveInHistory', by }),
+          }),
+    actions: profileSettingsButtonView({
+      model: settings.profile,
+      appName: settings.appName,
+      title: settings.title,
+      open: settings.open,
+      onClick: () => dispatch({ _tag: 'OpenSettings' }),
+    }),
+  })
+
+// `memo` forgets the type of the panels, which the props keep: the one
+// type assertion a generic memo component needs (`doc/code-convention.md`,
+// section 5)
+export const TopBarMemo = memo(
+  TopBarView<string>,
+  TopBarPropsEq.equals,
+) as unknown as <P extends string>(props: TopBarProps<P>) => React.ReactNode
 
 const remOf = (element: Element) =>
   parseFloat(
@@ -352,6 +537,16 @@ export interface DragHandle {
   onDragEnd?: () => void
 }
 
+// The handlers of a handle only send the drag messages of its panel
+// (`dragHandleOf`), the same for every handle of that panel, so two handles
+// differ only in what they show
+export const DragHandleEq: EqClass.Eq<DragHandle> = EqClass.struct<DragHandle>({
+  draggable: B.Eq,
+  title: UndefinableEq(S.Eq),
+  onDragStart: EqAlways,
+  onDragEnd: EqAlways,
+})
+
 const dragHandleOf = <P extends string>(
   dispatch: Dispatcher<LayoutMsg<P>>,
   panel: P,
@@ -397,6 +592,9 @@ const focusedClassOf = <P extends string>(
         )
       : 'md:hidden'
 
+// A view helper, not a memo component: what each panel shows comes from
+// `render`, a function that reads the whole model of the app, which no `Eq`
+// can compare. The panels it renders are the memo components of the app
 export const panelsView = <P extends string>({
   model,
   dispatch,

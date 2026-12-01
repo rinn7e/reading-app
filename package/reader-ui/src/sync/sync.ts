@@ -2,7 +2,11 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { NullableEq } from '@rinn7e/tea-cup-prelude'
 import { isRight } from 'fp-ts/Either'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as S from 'fp-ts/string'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
@@ -72,6 +76,60 @@ export type SyncModel =
       // cleared, so a key that fails to pull loses nothing
       replacing: boolean
     }
+
+export const SyncStatusEq: EqClass.Eq<SyncStatus> = EqClass.fromEquals(
+  (x, y) => {
+    switch (x._tag) {
+      case 'Idle':
+        return y._tag === 'Idle'
+      case 'Syncing':
+        return y._tag === 'Syncing' && x.again === y.again
+      case 'Synced':
+        return y._tag === 'Synced' && x.at === y.at
+      case 'Failed':
+        return y._tag === 'Failed' && x.error === y.error
+    }
+  },
+)
+
+export const DeletionEq: EqClass.Eq<Deletion> = EqClass.fromEquals((x, y) => {
+  switch (x._tag) {
+    case 'None':
+    case 'Deleting':
+      return y._tag === x._tag
+    case 'Failed':
+      return y._tag === 'Failed' && x.error === y.error
+  }
+})
+
+type SyncOff = Extract<SyncModel, { _tag: 'Off' }>
+type SyncKeyOn = Extract<SyncModel, { _tag: 'KeyOn' }>
+
+const SyncOffEq: EqClass.Eq<SyncOff> = EqClass.struct<SyncOff>({
+  _tag: S.Eq,
+  joinKey: S.Eq,
+  joinError: NullableEq(S.Eq),
+  confirmReplace: B.Eq,
+})
+
+const SyncKeyOnEq: EqClass.Eq<SyncKeyOn> = EqClass.struct<SyncKeyOn>({
+  _tag: S.Eq,
+  key: S.Eq,
+  showKey: B.Eq,
+  copied: B.Eq,
+  status: SyncStatusEq,
+  deletion: DeletionEq,
+  replacing: B.Eq,
+})
+
+export const SyncModelEq: EqClass.Eq<SyncModel> = EqClass.fromEquals((x, y) => {
+  switch (x._tag) {
+    case 'Off':
+      return y._tag === 'Off' && SyncOffEq.equals(x, y)
+    case 'KeyOn':
+      return y._tag === 'KeyOn' && SyncKeyOnEq.equals(x, y)
+  }
+})
 
 export type SyncMsg =
   | { _tag: 'TurnOnKey' }

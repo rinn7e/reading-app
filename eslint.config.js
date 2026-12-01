@@ -41,6 +41,10 @@ export default tseslint.config([
       'no-else-return': 'off',
       'no-lonely-if': 'off',
       'no-control-regex': 'off',
+      // A memo component exports its props and their `Eq` beside it
+      // (`doc/code-convention.md`, section Views), which this rule refuses;
+      // a change to such a module reloads the page in development instead
+      'react-refresh/only-export-components': 'off',
       'import/no-cycle': [2, { ignoreExternal: true }],
       'import/no-duplicates': ['error', { 'prefer-inline': true }],
       '@typescript-eslint/consistent-type-imports': [

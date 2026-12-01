@@ -32,7 +32,8 @@
     "./sync/remote": "./src/sync/remote.ts",
     "./sync/sync": "./src/sync/sync.ts",
     "./sync/view": "./src/sync/view.tsx",
-    "./sync/run": "./src/sync/run.ts"
+    "./sync/run": "./src/sync/run.ts",
+    "./test/check-props-eq": "./test/check-props-eq.ts"
   },
   "scripts": {
     "check": "tsc --noEmit",

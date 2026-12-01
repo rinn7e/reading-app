@@ -2,7 +2,15 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { NullableEq } from '@rinn7e/tea-cup-prelude'
+import * as A from 'fp-ts/Array'
 import { isRight } from 'fp-ts/Either'
+import * as EqClass from 'fp-ts/Eq'
+import * as RA from 'fp-ts/ReadonlyArray'
+import * as R from 'fp-ts/Record'
+import * as B from 'fp-ts/boolean'
+import * as N from 'fp-ts/number'
+import * as S from 'fp-ts/string'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
@@ -111,6 +119,65 @@ export interface LayoutModel<P extends string> {
   phoneView: P
 }
 
+// What the top bar shows of the layout: not the widths, nor where a
+// dragged panel is over, so resizing or dragging a panel leaves it alone
+export interface TopBarState<P extends string> {
+  order: P[]
+  hidden: P[]
+  locked: boolean
+  focus: Focus<P>
+  // The panel being dragged
+  dragging: P | null
+  phoneView: P
+}
+
+export const topBarStateOf = <P extends string>(
+  model: LayoutModel<P>,
+): TopBarState<P> => ({
+  order: model.order,
+  hidden: model.hidden,
+  locked: model.locked,
+  focus: model.focus,
+  dragging: model.dragging?.panel ?? null,
+  phoneView: model.phoneView,
+})
+
+export const FocusEq: EqClass.Eq<Focus<string>> = EqClass.fromEquals((x, y) => {
+  switch (x._tag) {
+    case 'Unfocused':
+      return y._tag === 'Unfocused'
+    case 'Focused':
+      return (
+        y._tag === 'Focused' &&
+        A.getEq(S.Eq).equals(x.floatingSides, y.floatingSides)
+      )
+  }
+})
+
+export const TopBarStateEq: EqClass.Eq<TopBarState<string>> = EqClass.struct<
+  TopBarState<string>
+>({
+  order: A.getEq(S.Eq),
+  hidden: A.getEq(S.Eq),
+  locked: B.Eq,
+  focus: FocusEq,
+  dragging: NullableEq(S.Eq),
+  phoneView: S.Eq,
+})
+
+// The panels of an app never change while it runs, but a config is still
+// compared by what it says
+export const LayoutConfigEq: EqClass.Eq<LayoutConfig<string>> = EqClass.struct<
+  LayoutConfig<string>
+>({
+  panels: RA.getEq(S.Eq),
+  content: S.Eq,
+  defaultOrder: RA.getEq(S.Eq),
+  defaultWidths: R.getEq(N.Eq),
+  growing: RA.getEq(S.Eq),
+  storageKey: S.Eq,
+})
+
 // A resize under way: the panel, its width and the pointer when it started,
 // and whether moving right makes it wider (1) or narrower (-1)
 export interface Resizing<P extends string> {
@@ -206,12 +273,13 @@ export const initLayout = <P extends string>(
 ): LayoutModel<P> =>
   layoutWith(decodeLayout(store.read(config.storageKey), config), config)
 
-export const isFocused = <P extends string>(model: LayoutModel<P>): boolean =>
-  model.focus._tag === 'Focused'
+export const isFocused = <P extends string>(
+  model: Pick<LayoutModel<P>, 'focus'>,
+): boolean => model.focus._tag === 'Focused'
 
 // The normal panels floating over the reader, none out of focus
 export const floatingSidesOf = <P extends string>(
-  model: LayoutModel<P>,
+  model: Pick<LayoutModel<P>, 'focus'>,
 ): P[] => {
   switch (model.focus._tag) {
     case 'Unfocused':
