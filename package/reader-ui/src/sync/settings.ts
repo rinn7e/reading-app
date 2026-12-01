@@ -538,6 +538,10 @@ export type SettingsSyncMsg =
   // Take the layout and the settings of another device of the key
   | { _tag: 'SetUpLike'; id: string }
   | { _tag: 'SetUpLikeAt'; id: string; at: number }
+  // Take the layout and the settings of the device a backup file was
+  // made on (`reader-ui/sync/backup`), the same way
+  | { _tag: 'TakeDevice'; entry: DeviceEntry }
+  | { _tag: 'TakeDeviceAt'; entry: DeviceEntry; at: number }
   // Another tab stored this state: taken here, not written again
   | { _tag: 'Followed'; model: SettingsSyncModel }
   | { _tag: 'Saved' }
@@ -607,6 +611,21 @@ export const settingsSyncUpdate = (
     layout,
     changed: true,
   })
+  // What another device keeps for itself, kept here too, and every other
+  // setting back to the account, with its layout
+  const setUpLike = (other: DeviceEntry, at: number): SettingsSyncStep => {
+    const own = SETTING_NAMES.filter((name) => name in other.own)
+    const next: SettingsSyncModel = { ...model, own, at }
+    const shown = own.reduce(
+      (each, name) => withSetting(each, name, other.own[name]),
+      backToAccount(
+        next,
+        settings,
+        SETTING_NAMES.filter((name) => !own.includes(name)),
+      ),
+    )
+    return saved(next, shown, other.layout)
+  }
   switch (msg._tag) {
     case 'MakeDevice':
       return model.device === null ? stamp(makeDeviceCmd()) : none
@@ -691,23 +710,16 @@ export const settingsSyncUpdate = (
         : stamp(stampCmd((at) => ({ _tag: 'SetUpLikeAt', id: msg.id, at })))
     case 'SetUpLikeAt': {
       const other = model.devices[msg.id]
-      if (other === undefined || msg.id === model.device?.id) {
-        return none
-      }
-      // What the other device keeps for itself, kept here too, and every
-      // other setting back to the account
-      const own = SETTING_NAMES.filter((name) => name in other.own)
-      const next: SettingsSyncModel = { ...model, own, at: msg.at }
-      const shown = own.reduce(
-        (each, name) => withSetting(each, name, other.own[name]),
-        backToAccount(
-          next,
-          settings,
-          SETTING_NAMES.filter((name) => !own.includes(name)),
-        ),
-      )
-      return saved(next, shown, other.layout)
+      return other === undefined || msg.id === model.device?.id
+        ? none
+        : setUpLike(other, msg.at)
     }
+    case 'TakeDevice':
+      return stamp(
+        stampCmd((at) => ({ _tag: 'TakeDeviceAt', entry: msg.entry, at })),
+      )
+    case 'TakeDeviceAt':
+      return setUpLike(msg.entry, msg.at)
     case 'NewKey':
       // A change made here keeps its stamp, so the later change still wins
       // against the new key; every other entry was of the key before
