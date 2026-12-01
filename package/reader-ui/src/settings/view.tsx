@@ -130,6 +130,43 @@ export const choiceView = <A extends string>({
   </div>
 )
 
+// A setting that is on or off, as a switch at the end of its row
+export const switchView = ({
+  label,
+  on,
+  onChange,
+}: {
+  label: string
+  on: boolean
+  onChange: (on: boolean) => void
+}) => (
+  <div className='flex items-center gap-2'>
+    <span className='flex-1 text-xs'>{label}</span>
+    <button
+      type='button'
+      role='switch'
+      aria-checked={on}
+      aria-label={label}
+      onClick={() => onChange(!on)}
+      className={clsx(
+        'flex h-5 w-9 items-center rounded-full border p-0.5',
+        on
+          ? 'bg-theme-accent justify-end border-transparent'
+          : 'border-theme-line bg-theme-hover justify-start',
+      )}
+    >
+      <span
+        className={clsx(
+          // Forced colors replace backgrounds: the thumb keeps a color of
+          // the system, so its side still shows the state
+          'size-3.5 rounded-full forced-colors:bg-[CanvasText]',
+          on ? 'bg-theme-bg' : 'bg-theme-text-muted',
+        )}
+      />
+    </button>
+  </div>
+)
+
 // Where the column sits, as a slider from the left edge to the right one;
 // a double click or the reset button beside it puts it back in the middle
 export const positionView = ({
@@ -294,7 +331,8 @@ export const systemIsDark = (): boolean =>
   window.matchMedia('(prefers-color-scheme: dark)').matches
 
 // The color theme of the page: a tile for each theme, in its own colors
-// for the scheme on screen, and the scheme (auto follows the system)
+// for the scheme on screen and the shade of text the switch picks, the
+// scheme (auto follows the system) and the darker text
 export const themeView = ({
   theme: current,
   send,
@@ -316,7 +354,11 @@ export const themeView = ({
       >
         {THEMES.map((theme) => {
           const palette = paletteOf(
-            { theme: theme.id, scheme: current.scheme },
+            {
+              theme: theme.id,
+              scheme: current.scheme,
+              darkerText: current.darkerText,
+            },
             systemDark,
           )
           const picked = theme.id === current.theme
@@ -358,6 +400,15 @@ export const themeView = ({
         value: current.scheme,
         onChoose: (scheme) => send({ _tag: 'SetScheme', scheme }),
       })}
+      {switchView({
+        label: 'Darker text',
+        on: current.darkerText,
+        onChange: (on) => send({ _tag: 'SetDarkerText', on }),
+      })}
+      <p className='text-theme-text-muted text-xs'>
+        Draws the main text of every theme near black, or near white in the
+        dark.
+      </p>
       {stepperView({
         label: 'Font size',
         value: `${current.fontSize}px`,
@@ -376,7 +427,8 @@ export const themeView = ({
         disabled={
           current.theme === DEFAULT_THEME.theme &&
           current.scheme === DEFAULT_THEME.scheme &&
-          current.fontSize === DEFAULT_THEME.fontSize
+          current.fontSize === DEFAULT_THEME.fontSize &&
+          current.darkerText === DEFAULT_THEME.darkerText
         }
         className={clsx(BUTTON, 'self-center')}
       >

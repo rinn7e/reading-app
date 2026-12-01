@@ -4,6 +4,7 @@
  */
 import { isRight } from 'fp-ts/Either'
 import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import * as t from 'io-ts'
@@ -51,12 +52,13 @@ export interface Theme {
   name: string
   light: Palette
   dark: Palette
+  // The darker main text of each palette, drawn instead of its own while
+  // `darkerText` is on: near black on a light background and near white on
+  // a dark one, as Apple Books draws a book on white. The muted text keeps
+  // its own shade either way
+  darkerText: { light: string; dark: string }
 }
 
-// The main text of every palette is drawn near black on a light background
-// and near white on a dark one, as Apple Books draws a book on white, so the
-// text of the reader stays dark and firm; the muted text keeps its own,
-// softer shade
 export const THEMES: Theme[] = [
   {
     id: 'plain',
@@ -66,7 +68,7 @@ export const THEMES: Theme[] = [
       panel: '#fafafa',
       line: '#ececec',
       hover: '#f3f3f3',
-      'text-main': '#000000',
+      'text-main': '#1f2328',
       'text-muted': '#59636e',
       accent: '#1f2328',
       danger: '#b42318',
@@ -80,16 +82,17 @@ export const THEMES: Theme[] = [
       panel: '#0a0a0a',
       line: '#222222',
       hover: '#161616',
-      'text-main': '#f5f5f5',
+      'text-main': '#e6e6e6',
       'text-muted': '#8f8f8f',
       accent: '#e6e8eb',
       danger: '#f97066',
       link: '#58a6ff',
     },
+    darkerText: { light: '#000000', dark: '#f5f5f5' },
   },
   {
     // Solarized Light and Dark (Ethan Schoonover), as the presets of the
-    // Claude Desktop Theme Tuner tune them, all but a darker main text
+    // Claude Desktop Theme Tuner tune them
     id: 'cream',
     name: 'Solarized',
     light: {
@@ -97,7 +100,7 @@ export const THEMES: Theme[] = [
       panel: '#eee8d5',
       line: '#e4ddc8',
       hover: '#f5efdc',
-      'text-main': '#002b36',
+      'text-main': '#073642',
       'text-muted': '#455f67',
       accent: '#ad461b',
       danger: '#dc322f',
@@ -108,16 +111,17 @@ export const THEMES: Theme[] = [
       panel: '#00212b',
       line: '#0d4251',
       hover: '#073642',
-      'text-main': '#fdf6e3',
+      'text-main': '#eee8d5',
       'text-muted': '#93a1a1',
       accent: '#e0703f',
       danger: '#dc322f',
       link: '#e0703f',
     },
+    darkerText: { light: '#002b36', dark: '#fdf6e3' },
   },
   {
     // One Light and One Dark Pro (after Atom One), as the presets of the
-    // Claude Desktop Theme Tuner tune them, all but a darker main text
+    // Claude Desktop Theme Tuner tune them
     id: 'gray',
     name: 'One',
     light: {
@@ -125,7 +129,7 @@ export const THEMES: Theme[] = [
       panel: '#eaeaeb',
       line: '#dededf',
       hover: '#eaeaeb',
-      'text-main': '#1e1f24',
+      'text-main': '#383a42',
       'text-muted': '#65666c',
       accent: '#5168dc',
       danger: '#e34948',
@@ -136,12 +140,13 @@ export const THEMES: Theme[] = [
       panel: '#21252b',
       line: '#3e4451',
       hover: '#2c313a',
-      'text-main': '#eef0f3',
+      'text-main': '#dcdfe4',
       'text-muted': '#abb2bf',
       accent: '#61afef',
       danger: '#e34948',
       link: '#61afef',
     },
+    darkerText: { light: '#1e1f24', dark: '#eef0f3' },
   },
 ]
 
@@ -155,12 +160,17 @@ export interface ThemeModel {
   // rest of the interface is sized from (the root size, that 1rem is). The
   // reader keeps its own size (`READING_BASE_PX`)
   fontSize: number
+  // The main text of every theme in its darker shade (`darkerText` of
+  // `Theme`), off by default; it draws all the text of the app, the reader
+  // too. Kept on each device, so a phone can have it on and a computer off
+  darkerText: boolean
 }
 
 export const ThemeModelEq: EqClass.Eq<ThemeModel> = EqClass.struct<ThemeModel>({
   theme: S.Eq,
   scheme: S.Eq,
   fontSize: N.Eq,
+  darkerText: B.Eq,
 })
 
 export const FONT_SIZE_PX = { min: 12, max: 20, default: 16 }
@@ -169,12 +179,14 @@ export const DEFAULT_THEME: ThemeModel = {
   theme: 'plain',
   scheme: 'auto',
   fontSize: FONT_SIZE_PX.default,
+  darkerText: false,
 }
 
-// A theme kept before the font size existed reads with the default size
+// A theme kept before the font size existed reads with the default size,
+// and one kept before the darker text was a choice reads with it off
 const StoredThemeCodec = t.intersection([
   t.type({ theme: ThemeIdCodec, scheme: ColorSchemeCodec }),
-  t.partial({ fontSize: t.number }),
+  t.partial({ fontSize: t.number, darkerText: t.boolean }),
 ])
 
 // A size within the limits, in whole pixels
@@ -195,6 +207,7 @@ export const decodeTheme = (raw: string | null): ThemeModel => {
           fontSize: clampFontSize(
             decoded.right.fontSize ?? FONT_SIZE_PX.default,
           ),
+          darkerText: decoded.right.darkerText ?? false,
         }
       : DEFAULT_THEME
   } catch {
@@ -211,12 +224,17 @@ const systemIsDark = () =>
 export const resolveIsDark = (scheme: ColorScheme, systemDark: boolean) =>
   scheme === 'dark' || (scheme === 'auto' && systemDark)
 
+// The palette on screen, with the main text in the shade the switch picks
 export const paletteOf = (
-  model: Pick<ThemeModel, 'theme' | 'scheme'>,
+  model: Pick<ThemeModel, 'theme' | 'scheme' | 'darkerText'>,
   systemDark: boolean,
 ): Palette => {
   const theme = themeOf(model.theme)
-  return resolveIsDark(model.scheme, systemDark) ? theme.dark : theme.light
+  const scheme = resolveIsDark(model.scheme, systemDark) ? 'dark' : 'light'
+  const palette = theme[scheme]
+  return model.darkerText
+    ? { ...palette, 'text-main': theme.darkerText[scheme] }
+    : palette
 }
 
 // Writes the palette into the CSS variables of the page, with the color
@@ -251,7 +269,9 @@ export type ThemeMsg =
   | { _tag: 'SetTheme'; theme: ThemeId }
   | { _tag: 'SetScheme'; scheme: ColorScheme }
   | { _tag: 'SetFontSize'; size: number }
-  // Back to the defaults: the theme, the scheme and the font size
+  | { _tag: 'SetDarkerText'; on: boolean }
+  // Back to the defaults: the theme, the scheme, the font size and the
+  // darker text
   | { _tag: 'Reset' }
   | { _tag: 'Applied' }
 
@@ -281,6 +301,10 @@ export const themeUpdate = (
     }
     case 'SetFontSize': {
       const next = { ...model, fontSize: clampFontSize(msg.size) }
+      return [next, applyCmd(store, next)]
+    }
+    case 'SetDarkerText': {
+      const next = { ...model, darkerText: msg.on }
       return [next, applyCmd(store, next)]
     }
     case 'Reset':
