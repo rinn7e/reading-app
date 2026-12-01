@@ -12,7 +12,7 @@ The reader keeps everything on the device, so a change to the shape of what it s
 
 So there are two numbers, both shown in the About section of the Profile tab as `f<number>`:
 
-- The app data format (`CURRENT_SCHEMA_VERSION`, now `f5`): everything kept in the browser of each device, localStorage and IndexedDB together, since both follow the same rules (migrated on boot, old tabs asked to reload).
+- The app data format (`CURRENT_SCHEMA_VERSION`, now `f6`): everything kept in the browser of each device, localStorage and IndexedDB together, since both follow the same rules (migrated on boot, old tabs asked to reload).
 - The Worker data format (`SNAPSHOT_VERSION`, now `f3`): the snapshot the Worker keeps for a sync key, shared by all its devices. A device never stores it: it downloads it, merges it into its own data and uploads the result. It stays apart so a change of the local data alone never makes older devices stop syncing.
 
 The `:v1` of the localStorage keys is part of the name only: their format is the app data format.
@@ -27,7 +27,7 @@ The `:v1` of the localStorage keys is part of the name only: their format is the
   - Newer (saved by a newer release, in an older tab or an older cached page): the page shows "This page is out of date" with a Reload button instead of the reader, and reads and writes nothing (`src/storage/boot-screen.tsx`).
   - A step threw, or the version cannot be read: the page shows "Your settings could not be updated", with the error, a button to download the stored settings (nothing was written, so they are the old ones) and a link to report the problem.
 - Every save goes through `writeStored` or `removeStored`, which write only while the stored version is the one of this build. Every page writes the version on boot, so none stored means another tab cleared this device (Log out, Delete account). A save from a page whose format is no longer the stored one, or is gone, throws `OutdatedPageError` instead of writing the old format over migrated data or the cleared data back. Any new code that writes to localStorage must go through them.
-- Decoders read every older shape. A decoder that meets a value it cannot read falls back to the default, so a field added later is optional in its codec with a default for data that lacks it (`introduced` of the profile is the first example: `t.partial`, read as `false` when missing).
+- Decoders read every older shape. A decoder that meets a value it cannot read falls back to the default, so a field added later is optional in its codec with a default for data that lacks it (`changedAt` of the profile is an example: `t.partial`, read as `0` when missing). A field left out later is simply ignored by the codec (`introduced` of a profile kept before format 6).
 
 ### A Tab Left Open
 
@@ -63,13 +63,14 @@ Devices on different releases share the snapshot the Worker keeps, so it carries
 
 ### Versions
 
-| App data format | Written by       | What changed                                                                                                                                                                                                                         |
-| --------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1               | The first format | The first format (the database was at its own version 2).                                                                                                                                                                            |
-| 2               | v0.1.0           | The database joins the app data format, which takes its version, 2; nothing changes in localStorage or in the database.                                                                                                              |
-| 3               | v0.1.0 and later | The text size of the reader in pixels (`16`), not a multiple of its 16 pixel base (`1`).                                                                                                                                             |
-| 4               | v0.1.0 and later | The folders of feeds: the stores `folders` and `folderRemovals` (its `upgrade` block); nothing changes in localStorage. The folders closed in the Feeds panel are a new key, `rss-reader:folders:v1`, read as all open when missing. |
-| 5               | v0.1.0 and later | The fonts of the reader by name (`sans`, `iowan`, `palatino`): the serif kept before (`font` `serif` in `rss-reader:reading:v1`) becomes `iowan`, the same face.                                                                     |
+| App data format | Written by       | What changed                                                                                                                                                                                                                                                                                                     |
+| --------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1               | The first format | The first format (the database was at its own version 2).                                                                                                                                                                                                                                                        |
+| 2               | v0.1.0           | The database joins the app data format, which takes its version, 2; nothing changes in localStorage or in the database.                                                                                                                                                                                          |
+| 3               | v0.1.0 and later | The text size of the reader in pixels (`16`), not a multiple of its 16 pixel base (`1`).                                                                                                                                                                                                                         |
+| 4               | v0.1.0 and later | The folders of feeds: the stores `folders` and `folderRemovals` (its `upgrade` block); nothing changes in localStorage. The folders closed in the Feeds panel are a new key, `rss-reader:folders:v1`, read as all open when missing.                                                                             |
+| 5               | v0.1.0 and later | The fonts of the reader by name (`sans`, `iowan`, `palatino`): the serif kept before (`font` `serif` in `rss-reader:reading:v1`) becomes `iowan`, the same face.                                                                                                                                                 |
+| 6               | v0.1.0 and later | The profile belongs to the sync account: a profile kept with no sync key (`rss-reader:profile:v1` with no `rss-reader:sync:v1`), or with a key joined whose first sync never went well (`joining`), moves to `rss-reader:profile-aside:v1`, shown nowhere, and becomes the profile of the account created later. |
 
 ## Rules
 
@@ -77,7 +78,7 @@ Devices on different releases share the snapshot the Worker keeps, so it carries
 2. Each step goes from version N to N+1 and runs in order, so data that missed several releases goes through every step. The localStorage steps run in memory and the result is written once, so a failed migration writes nothing.
 3. No backup is kept in storage: a successful migration means the data is converted, and a failed one changes nothing and offers the old settings as a download. The feeds themselves can be exported as OPML at any time.
 4. Data of a newer version than the code knows is never written: the boot screen asks to reload, the saves throw, and the sync refuses the box. Releases that change a format are not rolled back.
-5. Each change of the localStorage format adds a real copy of what the release before stored to `test/fixture/`, made with that release itself (set some settings, then copy the `rss-reader:` keys of localStorage), never written by hand. Keep the copies of older releases and their tests: they check that data that missed several releases still goes through every step. The folder is excluded from Prettier, so the files stay exactly as the reader wrote them. The sync keys in `storage-format-1.json`, `storage-format-3.json` and `storage-format-4.json` were made on a dev server (its sync store in memory) and sync nothing.
+5. Each change of the localStorage format adds a real copy of what the release before stored to `test/fixture/`, made with that release itself (set some settings, then copy the `rss-reader:` keys of localStorage), never written by hand. Keep the copies of older releases and their tests: they check that data that missed several releases still goes through every step. The folder is excluded from Prettier, so the files stay exactly as the reader wrote them. The sync keys in `storage-format-1.json`, `storage-format-3.json` and `storage-format-4.json` were made on a dev server (its sync store in memory) and sync nothing; `storage-format-5.json` holds a profile chosen on a device with no sync key.
 
 ## Manual Check for a Migration
 

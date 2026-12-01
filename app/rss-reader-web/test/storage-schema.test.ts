@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { decodeLayout } from 'reader-ui/layout/layout'
-import { decodeProfile } from 'reader-ui/profile/profile'
+import { decodeProfile, loadProfile } from 'reader-ui/profile/profile'
 import { decodeReading } from 'reader-ui/reading/reading'
 import { decodeTheme } from 'reader-ui/theme/theme'
 import { describe, expect, it } from 'vitest'
@@ -19,6 +19,7 @@ import {
   formatText,
   prepareStorage,
   removeStored,
+  rssStore,
   storedAsJson,
   writeStored,
 } from '../src/storage/schema'
@@ -27,6 +28,7 @@ import format1 from './fixture/storage-format-1.json'
 import format2 from './fixture/storage-format-2.json'
 import format3 from './fixture/storage-format-3.json'
 import format4 from './fixture/storage-format-4.json'
+import format5 from './fixture/storage-format-5.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -224,7 +226,6 @@ describe('the stored data of format 1', () => {
     expect(decodeProfile(storage.getItem('rss-reader:profile:v1'))).toEqual({
       name: 'Tidy Finch',
       seed: 1394592504,
-      introduced: true,
       changedAt: 0,
     })
     expect(decodeSync(storage.getItem('rss-reader:sync:v1'))._tag).toBe('KeyOn')
@@ -338,5 +339,63 @@ describe('the stored data of format 4', () => {
     expect(decodeReading(storage.getItem('rss-reader:reading:v1')).font).toBe(
       'sans',
     )
+  })
+})
+
+// What a release of format 5 stored, before the profile belonged to the
+// sync account: a profile chosen on a device with no sync key, set aside
+// for the account created later, and shown nowhere meanwhile
+describe('the stored data of format 5', () => {
+  const stored = format5 as Record<string, string>
+  const PROFILE = 'rss-reader:profile:v1'
+  const ASIDE = 'rss-reader:profile-aside:v1'
+
+  it('sets the profile aside with no sync key, nothing else changed', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage)).toEqual({
+      _tag: 'Migrated',
+      from: 5,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    expect(storage.getItem(PROFILE)).toBeNull()
+    expect(storage.getItem(ASIDE)).toBe(stored[PROFILE])
+    const env = { store: rssStore(storage), appName: 'App' }
+    expect(loadProfile(env, false)).toBeNull()
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== SCHEMA_KEY && key !== PROFILE) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+  })
+
+  it('sets the profile aside with a key joined whose first sync never went well', () => {
+    const storage = storageWith({
+      ...stored,
+      'rss-reader:sync:v1': JSON.stringify({
+        key: 'acid-acorn-abacus-agent-alarm-album',
+        joining: true,
+      }),
+    })
+    expect(prepareStorage(storage)._tag).toBe('Migrated')
+    expect(storage.getItem(PROFILE)).toBeNull()
+    expect(storage.getItem(ASIDE)).toBe(stored[PROFILE])
+  })
+
+  it('keeps the profile of a device with a sync key', () => {
+    const storage = storageWith({
+      ...stored,
+      'rss-reader:sync:v1': JSON.stringify({
+        key: 'acid-acorn-abacus-agent-alarm-album',
+      }),
+    })
+    expect(prepareStorage(storage)._tag).toBe('Migrated')
+    expect(storage.getItem(ASIDE)).toBeNull()
+    expect(
+      loadProfile({ store: rssStore(storage), appName: 'App' }, true),
+    ).toEqual({
+      name: 'Reading Corner',
+      seed: 4226209797,
+      changedAt: 1796123217248,
+    })
   })
 })

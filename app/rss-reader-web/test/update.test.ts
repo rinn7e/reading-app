@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: MIT
  */
 import { floatingSidesOf, layoutWith } from 'reader-ui/layout/layout'
+import { ASIDE_KEY } from 'reader-ui/profile/profile'
 import { AccountDeletedError } from 'reader-ui/sync/remote'
 import { type Cmd } from 'tea-cup-fp'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { LAYOUT } from '../src/app'
+import { LAYOUT, STORE } from '../src/app'
 import { parseOpml, toOpml } from '../src/common/feed/opml'
 import { type ParsedItem } from '../src/common/feed/parse'
 import {
@@ -17,6 +18,7 @@ import {
   articleIdOf,
 } from '../src/common/type/feed'
 import { feedsPanelProps } from '../src/panel/feeds'
+import { CURRENT_SCHEMA_VERSION } from '../src/storage/schema'
 import { type SyncStatus, isSyncing } from '../src/sync/sync'
 import { ADD_FEED_DIALOG, type Model, type Msg } from '../src/type'
 import {
@@ -28,6 +30,7 @@ import {
   exportedFeeds,
   feedDragOf,
   feedsIn,
+  init,
   isStale,
   libraryOf,
   mergeFetched,
@@ -509,7 +512,7 @@ describe('syncing with the other devices', () => {
   it('takes the synced name with Replace, even a random one', () => {
     const joining: Model = {
       ...syncing,
-      profile: { name: 'Mine', seed: 1, introduced: true, changedAt: 999 },
+      profile: { name: 'Mine', seed: 1, changedAt: 999 },
       sync: { ...syncing.sync, replacing: true } as Model['sync'],
     }
     const pulled = step(joining, {
@@ -826,6 +829,187 @@ describe('syncing with the other devices', () => {
   })
 })
 
+describe('the profile of the sync account', () => {
+  const KEY = keyOf('acid-acorn-abacus-agent-alarm-album')
+  const chosen = { name: 'Work', seed: 9, changedAt: 50 }
+  const keyOn = (joining: boolean): Model['sync'] => ({
+    _tag: 'KeyOn',
+    key: KEY,
+    showKey: false,
+    copied: false,
+    status: { _tag: 'Syncing', again: false },
+    replacing: false,
+    joining,
+    leaving: { _tag: 'None' },
+  })
+  const pulledWith = (
+    model: Model,
+    profile: { name: string; seed: number; at: number } | null,
+  ) =>
+    update(
+      {
+        _tag: 'SyncPulled',
+        at: Date.now(),
+        pulled: {
+          version: 1,
+          snapshot: { v: 3, feeds: {}, read: {}, profile, folders: {} },
+        },
+      },
+      model,
+    )
+
+  it('is none at the start with no account, whatever is kept', () => {
+    localStorage.setItem('rss-reader:schema', String(CURRENT_SCHEMA_VERSION))
+    localStorage.setItem(
+      'rss-reader:profile:v1',
+      JSON.stringify({ name: 'Mine', seed: 2 }),
+    )
+    expect(init()[0].profile).toBeNull()
+    localStorage.setItem(
+      'rss-reader:sync:v1',
+      JSON.stringify({ key: 'acid-acorn-abacus-agent-alarm-album' }),
+    )
+    expect(init()[0].profile).toEqual({ name: 'Mine', seed: 2, changedAt: 0 })
+    localStorage.clear()
+  })
+
+  it('is made with the key when an account is created', async () => {
+    const [created, cmd] = update(
+      { _tag: 'Sync', msg: { _tag: 'KeyCreated', key: KEY } },
+      ready,
+    )
+    expect(created.sync._tag).toBe('KeyOn')
+    const made = (await messagesOf(cmd)).find(
+      (msg) => msg._tag === 'Profile' && msg.msg._tag === 'Made',
+    )
+    expect(made).toBeDefined()
+    const withProfile = step(created, made as Msg)
+    expect(withProfile.profile).toMatchObject({ changedAt: 0 })
+    // It goes to the box at the next sync
+    expect(withProfile.syncSeq).toBe(created.syncSeq + 1)
+  })
+
+  it('is not made when an account is joined: it comes from the box', async () => {
+    const [joined, cmd] = update(
+      { _tag: 'Sync', msg: { _tag: 'JoinSubmitted', replace: false } },
+      {
+        ...ready,
+        sync: { ...ready.sync, joinKey: KEY } as Model['sync'],
+      },
+    )
+    expect(joined.sync).toMatchObject({ _tag: 'KeyOn', joining: true })
+    expect(joined.profile).toBeNull()
+    expect(
+      (await messagesOf(cmd)).some(
+        (msg) => msg._tag === 'Profile' && msg.msg._tag === 'Made',
+      ),
+    ).toBe(false)
+    const [pulled] = pulledWith(
+      { ...joined, sync: keyOn(true) },
+      { name: 'Work', seed: 9, at: 50 },
+    )
+    expect(pulled.profile).toEqual(chosen)
+  })
+
+  it('is made for an account joined with none in its box', async () => {
+    const [pulled, cmd] = pulledWith({ ...ready, sync: keyOn(true) }, null)
+    expect(pulled.profile).toBeNull()
+    const made = (await messagesOf(cmd)).find(
+      (msg) => msg._tag === 'Profile' && msg.msg._tag === 'Made',
+    )
+    expect(step(pulled, made as Msg).profile).toMatchObject({ changedAt: 0 })
+  })
+
+  it('is taken by a device joining from the box, even a random one', () => {
+    // A random profile of the box (never chosen) wins over none
+    const [pulled] = pulledWith(
+      { ...ready, sync: keyOn(true) },
+      { name: 'Gentle Tiger', seed: 4, at: 0 },
+    )
+    expect(pulled.profile).toMatchObject({ name: 'Gentle Tiger', seed: 4 })
+  })
+
+  it('forgets the one set aside once the first sync of a join went well', async () => {
+    const removed = vi.spyOn(STORE, 'remove').mockImplementation(() => {})
+    const written = vi.spyOn(STORE, 'write').mockImplementation(() => {})
+    const [pulled, pullCmd] = pulledWith(
+      { ...ready, sync: keyOn(true) },
+      { name: 'Work', seed: 9, at: 50 },
+    )
+    await messagesOf(pullCmd)
+    // The account may yet refuse this device: kept until the join goes well
+    expect(removed).not.toHaveBeenCalledWith(ASIDE_KEY)
+    const [pushed, cmd] = update(
+      {
+        _tag: 'SyncPushed',
+        pushed: { _tag: 'Stored', version: 2 },
+        at: Date.now(),
+      },
+      pulled,
+    )
+    expect(pushed.sync).toMatchObject({ _tag: 'KeyOn', joining: false })
+    expect(pushed.profile).toEqual(chosen)
+    await messagesOf(cmd)
+    expect(removed).toHaveBeenCalledWith(ASIDE_KEY)
+    removed.mockRestore()
+    written.mockRestore()
+  })
+
+  it('keeps the one set aside when a join over a box with no profile is refused', async () => {
+    const removed = vi.spyOn(STORE, 'remove').mockImplementation(() => {})
+    const written = vi.spyOn(STORE, 'write').mockImplementation(() => {})
+    const [pulled, pullCmd] = pulledWith({ ...ready, sync: keyOn(true) }, null)
+    const made = (await messagesOf(pullCmd)).find(
+      (msg) => msg._tag === 'Profile' && msg.msg._tag === 'Made',
+    )
+    const [withMade, madeCmd] = update(made as Msg, pulled)
+    expect(withMade.profile).not.toBeNull()
+    await messagesOf(madeCmd)
+    // Still joining: the account may yet refuse this device
+    expect(removed).not.toHaveBeenCalledWith(ASIDE_KEY)
+    const refused = step(withMade, {
+      _tag: 'Sync',
+      msg: { _tag: 'AccountDeleted' },
+    })
+    expect(refused.profile).toBeNull()
+    removed.mockRestore()
+    written.mockRestore()
+  })
+
+  it('is dropped when a join is refused after its first pull, the account deleted', () => {
+    // The first pull took the profile of the account; the push then finds
+    // it deleted on another device
+    const [pulled] = pulledWith(
+      { ...ready, sync: keyOn(true) },
+      { name: 'Work', seed: 9, at: 50 },
+    )
+    expect(pulled.profile).toEqual(chosen)
+    const refused = step(pulled, {
+      _tag: 'Sync',
+      msg: { _tag: 'AccountDeleted' },
+    })
+    expect(refused.sync).toMatchObject({
+      _tag: 'Off',
+      leaving: { _tag: 'None' },
+    })
+    expect(refused.profile).toBeNull()
+  })
+
+  it('is dropped when sync is turned off during a join not synced yet', () => {
+    const joining: Model = { ...ready, sync: keyOn(true), profile: chosen }
+    const off = step(joining, { _tag: 'Sync', msg: { _tag: 'TurnOff' } })
+    expect(off.sync._tag).toBe('Off')
+    expect(off.profile).toBeNull()
+  })
+
+  it('is set aside when sync is turned off on this device', () => {
+    const on: Model = { ...ready, sync: keyOn(false), profile: chosen }
+    const off = step(on, { _tag: 'Sync', msg: { _tag: 'TurnOff' } })
+    expect(off.sync._tag).toBe('Off')
+    expect(off.profile).toBeNull()
+  })
+})
+
 describe('the settings dialog', () => {
   it('opens on a tab, and moves between its tabs', () => {
     const open = step(ready, {
@@ -833,7 +1017,6 @@ describe('the settings dialog', () => {
       dialog: { _tag: 'Settings', tab: 'customize' },
     })
     expect(open.dialog).toEqual({ _tag: 'Settings', tab: 'customize' })
-    expect(open.profile.introduced).toBe(true)
     // Opening the settings asks the Worker for its release, once it answers
     expect(open.workerVersion).toEqual({ _tag: 'Loading' })
     const known = step(open, {
