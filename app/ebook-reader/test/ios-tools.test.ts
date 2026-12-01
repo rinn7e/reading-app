@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import {
   type IosRun,
   LLVM_TOOLS_HINT,
+  iosEnvOf,
   llvmObjcopyPath,
   missingIosTools,
   runIosWith,
@@ -96,5 +97,28 @@ describe('an iOS run', () => {
     const missing = runWith('', 0, `run \`${LLVM_TOOLS_HINT}\``)
     expect(runIosWith(missing.run, ['ios', 'build'])).toBe(1)
     expect(missing.done).toEqual([`fail run \`${LLVM_TOOLS_HINT}\``])
+  })
+})
+
+describe('the environment of an iOS run', () => {
+  it('gives the values of Google Drive under a name Tauri passes to Cargo', () => {
+    const env = iosEnvOf({
+      PATH: '/bin',
+      EBOOK_READER_GOOGLE_CLIENT_ID: 'id',
+      EBOOK_READER_GOOGLE_CLIENT_SECRET: 'secret',
+      EBOOK_READER_GOOGLE_URL: '',
+    })
+    expect(env).toEqual({
+      PATH: '/bin',
+      EBOOK_READER_GOOGLE_CLIENT_ID: 'id',
+      EBOOK_READER_GOOGLE_CLIENT_SECRET: 'secret',
+      EBOOK_READER_GOOGLE_URL: '',
+      TAURI_EBOOK_READER_GOOGLE_CLIENT_ID: 'id',
+      TAURI_EBOOK_READER_GOOGLE_CLIENT_SECRET: 'secret',
+    })
+  })
+
+  it('adds nothing in a build without Google Drive', () => {
+    expect(iosEnvOf({ PATH: '/bin' })).toEqual({ PATH: '/bin' })
   })
 })

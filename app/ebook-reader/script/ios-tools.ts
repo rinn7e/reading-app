@@ -55,6 +55,35 @@ const missingTools = (): string | null => {
 export const XCODE_PROJECT =
   'src-tauri/gen/apple/ebook-reader.xcodeproj/project.pbxproj'
 
+// The values of Google Drive an iOS build takes (`GOOGLE_ENV` of
+// `src-tauri/build.rs`, to keep in step with this list). Tauri runs Cargo
+// from Xcode with only the variables named `TAURI_...` of its own
+// environment, so each is given there as `TAURI_<name>` too, and
+// `build.rs` sets it back under its own name
+export const GOOGLE_ENV = [
+  'EBOOK_READER_GOOGLE_CLIENT_ID',
+  'EBOOK_READER_GOOGLE_CLIENT_SECRET',
+  'EBOOK_READER_GOOGLE_API_KEY',
+  'EBOOK_READER_GOOGLE_APP_ID',
+  'EBOOK_READER_GOOGLE_URL',
+] as const
+
+// The environment of `tauri` for an iOS run: the one given, with each value
+// of Google Drive also under its `TAURI_` name
+export const iosEnvOf = (
+  env: Record<string, string | undefined>,
+): Record<string, string | undefined> => ({
+  ...env,
+  ...Object.fromEntries(
+    GOOGLE_ENV.flatMap((name) => {
+      const value = env[name]
+      return value === undefined || value === ''
+        ? []
+        : [[`TAURI_${name}`, value]]
+    }),
+  ),
+})
+
 // What `runIos` does outside itself, so a test can stand in for it
 export interface IosRun {
   missingTools: () => string | null
@@ -109,7 +138,10 @@ export const runIos = (args: string[]): never => {
           git(['checkout', 'HEAD', '--', XCODE_PROJECT])
         },
         tauri: (tauriArgs) => {
-          const result = spawnSync('tauri', tauriArgs, { stdio: 'inherit' })
+          const result = spawnSync('tauri', tauriArgs, {
+            stdio: 'inherit',
+            env: iosEnvOf(process.env),
+          })
           if (result.error !== undefined) {
             console.error(result.error.message)
           }
