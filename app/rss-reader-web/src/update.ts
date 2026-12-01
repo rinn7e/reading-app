@@ -78,6 +78,7 @@ import { pullSnapshot, pushSnapshot } from './sync/remote'
 import {
   EMPTY_SNAPSHOT,
   type FeedRemoval,
+  type FolderRemoval,
   type ReadMark,
   type Snapshot,
   changesOf,
@@ -464,6 +465,7 @@ const dialogOf = (model: Model, request: DialogRequest): Dialog => {
       }
     case 'RemoveFeed':
     case 'RemoveFolder':
+    case 'RemoveAllFeeds':
     case 'Settings':
       return request
   }
@@ -865,6 +867,46 @@ export const applySnapshot = (
       fetchCmd,
     ]),
   ]
+}
+
+// The library with every feed, its articles and every folder removed at
+// `at`, each with its removal, so the other devices of the sync key remove
+// them too. The read marks stay: an article read before stays read if its
+// feed comes back
+export const withAllFeedsRemoved = (
+  library: Library,
+  at: number,
+): {
+  removed: Library
+  feedRemovals: FeedRemoval[]
+  folderRemovals: FolderRemoval[]
+} => {
+  const feedRemovals = library.feeds.map((feed): FeedRemoval => ({
+    url: feed.url,
+    at,
+  }))
+  const folderRemovals = library.folders.map((folder): FolderRemoval => ({
+    id: folder.id,
+    at,
+  }))
+  return {
+    removed: {
+      ...library,
+      feeds: [],
+      articles: [],
+      folders: [],
+      feedRemovals: {
+        ...library.feedRemovals,
+        ...Object.fromEntries(feedRemovals.map((each) => [each.url, at])),
+      },
+      folderRemovals: {
+        ...library.folderRemovals,
+        ...Object.fromEntries(folderRemovals.map((each) => [each.id, at])),
+      },
+    },
+    feedRemovals,
+    folderRemovals,
+  }
 }
 
 // The feeds of an imported file not followed yet, each in its folder, and
@@ -1288,6 +1330,38 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         },
         removeAndStampCmd(msg.url),
       ])
+    case 'RemoveAllFeeds':
+      return [
+        { ...model, dialog: null, feedsPanel: FEEDS_PANEL_IDLE },
+        stampCmd((at): Msg => ({ _tag: 'AllFeedsRemoved', at })),
+      ]
+    case 'AllFeedsRemoved':
+      return onLibrary(model, (library) => {
+        const { removed, feedRemovals, folderRemovals } = withAllFeedsRemoved(
+          library,
+          msg.at,
+        )
+        const [cleared, closedCmd] = withClosedFolders(
+          {
+            ...withLibrary(model, removed),
+            selection: { _tag: 'All' },
+            selectedArticle: null,
+          },
+          [],
+        )
+        return syncSoon([
+          cleared,
+          Cmd.batch([
+            closedCmd,
+            saveCmd({
+              removedFeedUrls: feedRemovals.map((removal) => removal.url),
+              feedRemovals,
+              removedFolderIds: folderRemovals.map((removal) => removal.id),
+              folderRemovals,
+            }),
+          ]),
+        ])
+      })
     case 'ImportOpml':
       return [model, readOpmlCmd(msg.file)]
     case 'OpmlRead':

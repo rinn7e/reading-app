@@ -14,6 +14,7 @@ import {
 import clsx from 'clsx'
 import * as EqClass from 'fp-ts/Eq'
 import * as B from 'fp-ts/boolean'
+import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
 import { dialogView } from 'reader-ui/layout/view'
@@ -59,6 +60,14 @@ export type DialogShown =
   | { _tag: 'RemoveFeed'; url: string; title: string | null }
   | NameFolderDialog
   | { _tag: 'RemoveFolder'; id: string; name: string | null }
+  // How many feeds and folders go, and whether a sync key takes the
+  // removals to other devices
+  | {
+      _tag: 'RemoveAllFeeds'
+      feeds: number
+      folders: number
+      synced: boolean
+    }
   | {
       _tag: 'Settings'
       tab: SettingsTab
@@ -69,12 +78,14 @@ export type DialogShown =
       workerVersion: WorkerVersion
       // For the tiles of the Customize tab (`systemIsDark`)
       systemDark: boolean
-      // Whether there are feeds to export
+      // Whether there are feeds to export, and folders to remove
       hasFeeds: boolean
+      hasFolders: boolean
     }
 
 type RemoveFeedShown = Extract<DialogShown, { _tag: 'RemoveFeed' }>
 type RemoveFolderShown = Extract<DialogShown, { _tag: 'RemoveFolder' }>
+type RemoveAllFeedsShown = Extract<DialogShown, { _tag: 'RemoveAllFeeds' }>
 type SettingsShown = Extract<DialogShown, { _tag: 'Settings' }>
 
 const RemoveFeedShownEq: EqClass.Eq<RemoveFeedShown> =
@@ -91,6 +102,14 @@ const RemoveFolderShownEq: EqClass.Eq<RemoveFolderShown> =
     name: NullableEq(S.Eq),
   })
 
+const RemoveAllFeedsShownEq: EqClass.Eq<RemoveAllFeedsShown> =
+  EqClass.struct<RemoveAllFeedsShown>({
+    _tag: S.Eq,
+    feeds: N.Eq,
+    folders: N.Eq,
+    synced: B.Eq,
+  })
+
 const SettingsShownEq: EqClass.Eq<SettingsShown> =
   EqClass.struct<SettingsShown>({
     _tag: S.Eq,
@@ -101,6 +120,7 @@ const SettingsShownEq: EqClass.Eq<SettingsShown> =
     workerVersion: WorkerVersionEq,
     systemDark: B.Eq,
     hasFeeds: B.Eq,
+    hasFolders: B.Eq,
   })
 
 export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
@@ -114,6 +134,8 @@ export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
         return y._tag === 'NameFolder' && NameFolderDialogEq.equals(x, y)
       case 'RemoveFolder':
         return y._tag === 'RemoveFolder' && RemoveFolderShownEq.equals(x, y)
+      case 'RemoveAllFeeds':
+        return y._tag === 'RemoveAllFeeds' && RemoveAllFeedsShownEq.equals(x, y)
       case 'Settings':
         return y._tag === 'Settings' && SettingsShownEq.equals(x, y)
     }
@@ -309,13 +331,68 @@ const removeFolderDialogView = ({
   })
 }
 
-const transferView = ({ dispatch, hasFeeds }: Send & { hasFeeds: boolean }) => (
+const counted = (count: number, one: string, many: string): string =>
+  `${count} ${count === 1 ? one : many}`
+
+const removeAllFeedsDialogView = ({
+  dispatch,
+  shown,
+}: Send & { shown: RemoveAllFeedsShown }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  const going = [
+    ...(shown.feeds === 0
+      ? []
+      : [`${counted(shown.feeds, 'feed', 'feeds')} with their articles`]),
+    ...(shown.folders === 0
+      ? []
+      : [counted(shown.folders, 'folder', 'folders')]),
+  ].join(' and ')
+  const kept = shown.synced
+    ? 'Your sync key, profile, theme, reading settings and read marks stay'
+    : 'Your theme, reading settings and read marks stay'
+  // Only empty folders left: no feed to come back
+  const stays =
+    shown.feeds === 0
+      ? `${kept}.`
+      : `${kept}, so an article read before stays read if its feed comes back.`
+  return dialogView({
+    title: shown.feeds === 0 ? 'Remove all folders?' : 'Remove all feeds?',
+    description: shown.synced
+      ? `${going} will be removed, here and on every device of your sync key. ${stays}`
+      : `${going} will be removed from this device. ${stays}`,
+    onClose: close,
+    actions: (
+      <>
+        <button type='button' onClick={close} className={BUTTON}>
+          Keep them
+        </button>
+        <button
+          type='button'
+          // The answer that changes something waits for a choice, so the
+          // dialog opens on it
+          autoFocus
+          onClick={() => dispatch({ _tag: 'RemoveAllFeeds' })}
+          className={clsx(BUTTON, 'text-theme-danger')}
+        >
+          <IconTrash size='0.875rem' />
+          Remove all
+        </button>
+      </>
+    ),
+  })
+}
+
+const transferView = ({
+  dispatch,
+  hasFeeds,
+  hasFolders,
+}: Send & { hasFeeds: boolean; hasFolders: boolean }) => (
   <div className='flex flex-col gap-2'>
     <p className='text-theme-text-muted text-xs'>
       Move your feeds as an OPML file, which every reader can export (in
       NetNewsWire: File, Export Subscriptions) and import.
     </p>
-    <div className='flex gap-1.5'>
+    <div className='flex flex-wrap gap-1.5'>
       <label className={BUTTON}>
         <IconUpload size='0.875rem' />
         Import
@@ -341,6 +418,21 @@ const transferView = ({ dispatch, hasFeeds }: Send & { hasFeeds: boolean }) => (
         <IconDownload size='0.875rem' />
         Export
       </button>
+      <button
+        type='button'
+        onClick={() =>
+          dispatch({
+            _tag: 'OpenDialog',
+            dialog: { _tag: 'RemoveAllFeeds' },
+          })
+        }
+        // Empty folders left go too
+        disabled={!hasFeeds && !hasFolders}
+        className={clsx(BUTTON, 'text-theme-danger')}
+      >
+        <IconTrash size='0.875rem' />
+        Remove all feeds
+      </button>
     </div>
   </div>
 )
@@ -354,7 +446,11 @@ const profileTabView = ({
 }: Send & { shown: SettingsShown }) => {
   const transfer = settingsSectionView({
     title: 'Import and export',
-    children: transferView({ dispatch, hasFeeds: shown.hasFeeds }),
+    children: transferView({
+      dispatch,
+      hasFeeds: shown.hasFeeds,
+      hasFolders: shown.hasFolders,
+    }),
   })
   const sync = settingsSectionView({
     title: 'Sync',
@@ -448,6 +544,8 @@ const DialogView = ({ dialog, dispatch }: DialogProps) => {
       return nameFolderDialogView({ dispatch, form: dialog })
     case 'RemoveFolder':
       return removeFolderDialogView({ dispatch, shown: dialog })
+    case 'RemoveAllFeeds':
+      return removeAllFeedsDialogView({ dispatch, shown: dialog })
   }
 }
 
@@ -466,6 +564,13 @@ export const dialogShown = (model: Model): DialogShown | null => {
       return { ...dialog, title: feedOf(model, dialog.url)?.title ?? null }
     case 'RemoveFolder':
       return { ...dialog, name: folderOf(model, dialog.id)?.name ?? null }
+    case 'RemoveAllFeeds':
+      return {
+        ...dialog,
+        feeds: libraryOf(model).feeds.length,
+        folders: libraryOf(model).folders.length,
+        synced: model.sync._tag === 'KeyOn',
+      }
     case 'Settings':
       return {
         ...dialog,
@@ -475,6 +580,7 @@ export const dialogShown = (model: Model): DialogShown | null => {
         workerVersion: model.workerVersion,
         systemDark: systemIsDark(),
         hasFeeds: libraryOf(model).feeds.length > 0,
+        hasFolders: libraryOf(model).folders.length > 0,
       }
   }
 }

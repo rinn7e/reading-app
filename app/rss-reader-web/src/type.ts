@@ -105,6 +105,8 @@ export type Dialog =
       error: string | null
     }
   | { _tag: 'RemoveFolder'; id: string }
+  // Every feed and folder, asked from the settings
+  | { _tag: 'RemoveAllFeeds' }
   | { _tag: 'Settings'; tab: SettingsTab }
 
 // The parts of the settings of the app, one tab each in its dialog
@@ -136,6 +138,7 @@ export type DialogRequest =
   | { _tag: 'NewFolder' }
   | { _tag: 'RenameFolder'; id: string }
   | { _tag: 'RemoveFolder'; id: string }
+  | { _tag: 'RemoveAllFeeds' }
   | { _tag: 'Settings'; tab: SettingsTab }
 
 // The menu open in the Feeds panel, of a feed or of a folder. It closes on a
@@ -261,6 +264,10 @@ export type Msg =
   // Every article on screen is read
   | { _tag: 'MarkAllRead' }
   | { _tag: 'RemoveFeed'; url: string }
+  // Every feed and folder removed at once, each with its removal for sync
+  // (`AllFeedsRemoved` once stamped)
+  | { _tag: 'RemoveAllFeeds' }
+  | { _tag: 'AllFeedsRemoved'; at: number }
   | { _tag: 'ImportOpml'; file: Blob }
   // The feeds of a file, with an id made for each folder it names, used for
   // the ones not here yet
