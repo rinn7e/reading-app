@@ -22,6 +22,8 @@
     "./profile/sync": "./src/profile/sync.ts",
     "./layout/layout": "./src/layout/layout.ts",
     "./layout/view": "./src/layout/view.tsx",
+    "./overlay/overlay": "./src/overlay/overlay.ts",
+    "./overlay/view": "./src/overlay/view.tsx",
     "./settings/view": "./src/settings/view.tsx",
     "./settings/version": "./src/settings/version.ts",
     "./storage/schema": "./src/storage/schema.ts",
@@ -44,6 +46,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@rinn7e/tea-cup-drawer": "1.0.4",
     "@rinn7e/tea-cup-prelude": "1.0.4",
     "@tabler/icons-react": "^3.35.0",
     "clsx": "^2.1.1",
