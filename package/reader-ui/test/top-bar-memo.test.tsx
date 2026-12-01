@@ -56,6 +56,7 @@ const render = (profile: ProfileState = DEFAULT_PROFILE) => {
         config={CONFIG}
         labels={LABELS}
         logo='LOGO'
+        searchOpen={false}
         settings={{
           profile,
           appName: 'App',

@@ -2,11 +2,12 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { type Press } from '@rinn7e/tea-cup-drawer'
+import { type Press, contentDomId } from '@rinn7e/tea-cup-drawer'
 import * as O from 'fp-ts/Option'
 import { describe, expect, it } from 'vitest'
 
 import {
+  AUTOFOCUS,
   type OverlayConfig,
   type OverlayModel,
   type OverlayMsg,
@@ -261,5 +262,39 @@ describe('an overlay', () => {
     expect(eq.equals(shown, shownPage())).toBe(true)
     expect(eq.equals(shown, run(shown, { _tag: 'Close' }))).toBe(false)
     expect(eq.equals(initOverlay(PAGE), initOverlay(PAGE))).toBe(true)
+  })
+})
+
+describe('the focus of a sheet', () => {
+  it('goes to its field marked to take it, once the drawer has moved it to the sheet', async () => {
+    const content = document.createElement('div')
+    content.id = contentDomId(DIALOG.id)
+    content.tabIndex = -1
+    content.innerHTML = `<button>Close</button><input ${AUTOFOCUS}="" />`
+    document.body.append(content)
+    try {
+      const opened = run(initOverlay(DIALOG), open(PHONE))
+      const [, cmd] = overlayUpdate(MOUNTED(opened), opened)
+      cmd.execute(() => undefined)
+      await new Promise((done) => setTimeout(done, 0))
+      expect(document.activeElement).toBe(content.querySelector('input'))
+      // Closed, then opened again while it slides away: the field again
+      const button = content.querySelector('button')
+      button?.focus()
+      const closing = run(opened, MOUNTED(opened), { _tag: 'Close' })
+      const [, again] = overlayUpdate(open(PHONE), closing)
+      again.execute(() => undefined)
+      await new Promise((done) => setTimeout(done, 0))
+      expect(document.activeElement).toBe(content.querySelector('input'))
+      // Open already, a new payload leaves the focus where it is
+      button?.focus()
+      const shown = run(closing, open(PHONE), ENDED)
+      const [, same] = overlayUpdate(open(PHONE, 'other'), shown)
+      same.execute(() => undefined)
+      await new Promise((done) => setTimeout(done, 0))
+      expect(document.activeElement).toBe(button)
+    } finally {
+      content.remove()
+    }
   })
 })
