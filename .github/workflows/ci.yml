@@ -1,5 +1,5 @@
 # Checks every package of the workspace on each push and pull request, and
-# the Rust side of the ebook reader
+# the Rust side of the ebook reader, for macOS and iOS
 name: CI
 
 on:
@@ -45,9 +45,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+          # The iPhone app compiles the same crate for iOS
+          targets: aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/ebook-reader/src-tauri
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      # The iPhone app: what a phone does not have is left out with `cfg`
+      - run: cargo clippy --target aarch64-apple-ios --all-targets --locked -- -D warnings
+      # The Apple development team comes from the environment of whoever
+      # builds, and is never committed to this public repository
+      - run: '! grep -n DEVELOPMENT_TEAM gen/apple/ebook-reader.xcodeproj/project.pbxproj'

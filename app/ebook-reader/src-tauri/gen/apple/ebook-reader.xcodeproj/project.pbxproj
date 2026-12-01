@@ -1,0 +1,464 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		4C871B78A78AF39EAD6EC218 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F7F656B5E49B5D3C58C9200E /* Metal.framework */; };
+		552BD4A5F5052ABAE477099E /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DEB508FCDA01CD08FB135782 /* WebKit.framework */; };
+		76DBBCE12547CB3DA8C13F0B /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F2876EC173624836EF7B6505 /* MetalKit.framework */; };
+		8504FD213D590518C6731314 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 9DE86281FC4848881F75047E /* main.mm */; };
+		861AC7BFC73D5CE889605CF1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1E86CA827A81205B91F8770C /* Assets.xcassets */; };
+		9372108967F6EA168178948B /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 9F93A03F7B6276E6B74CA6A4 /* LaunchScreen.storyboard */; };
+		B54D93B582077AFEA45B8179 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6299224B2A33490FAC98C0FA /* UIKit.framework */; };
+		B94B9E3A24AC0D01F530D61C /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 491784C94E579E5ADC614A99 /* QuartzCore.framework */; };
+		BB68AB9BE9818B89B4A7EF59 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = B896ACF4EE2F7333B8B3C572 /* assets */; };
+		C333183578A187295602D871 /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6F98C060E28B95A82A6ABBCC /* libapp.a */; };
+		C434C9F10BF7FD06A9471599 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 334AC8A5D00C1A52131FB0E5 /* CoreGraphics.framework */; };
+		F4FE254EFF4DFB5B255DAE27 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A510EF218129C4581BE592FF /* Security.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		078E8F37194ABDA240B1C263 /* library.rs */ = {isa = PBXFileReference; path = library.rs; sourceTree = "<group>"; };
+		0F499C95A0FCF5E7DA6C0EE3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		16E75468C6311494028BA2B3 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		1E86CA827A81205B91F8770C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		334AC8A5D00C1A52131FB0E5 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		491784C94E579E5ADC614A99 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		6299224B2A33490FAC98C0FA /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		6F98C060E28B95A82A6ABBCC /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		7EABC761690D4AA14061C160 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+		9DE86281FC4848881F75047E /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		9F93A03F7B6276E6B74CA6A4 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		A11A0F387E551E5EF7D68DB4 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		A510EF218129C4581BE592FF /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		B5F25B95EE462BED9D4B2469 /* drive.rs */ = {isa = PBXFileReference; path = drive.rs; sourceTree = "<group>"; };
+		B896ACF4EE2F7333B8B3C572 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		DC11DD8798EDA982EEA07A0B /* ebook-reader_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "ebook-reader_iOS.entitlements"; sourceTree = "<group>"; };
+		DEB508FCDA01CD08FB135782 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		F2876EC173624836EF7B6505 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		F7F656B5E49B5D3C58C9200E /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		FAC0CD6C03473C36AEB3A7B4 /* ebook-reader_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "ebook-reader_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		090041DA4A7FE1E2BBC24EB4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C333183578A187295602D871 /* libapp.a in Frameworks */,
+				C434C9F10BF7FD06A9471599 /* CoreGraphics.framework in Frameworks */,
+				4C871B78A78AF39EAD6EC218 /* Metal.framework in Frameworks */,
+				76DBBCE12547CB3DA8C13F0B /* MetalKit.framework in Frameworks */,
+				B94B9E3A24AC0D01F530D61C /* QuartzCore.framework in Frameworks */,
+				F4FE254EFF4DFB5B255DAE27 /* Security.framework in Frameworks */,
+				B54D93B582077AFEA45B8179 /* UIKit.framework in Frameworks */,
+				552BD4A5F5052ABAE477099E /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		26DD7FE5CACFC720A938388B /* bindings */ = {
+			isa = PBXGroup;
+			children = (
+				7EABC761690D4AA14061C160 /* bindings.h */,
+			);
+			path = bindings;
+			sourceTree = "<group>";
+		};
+		3280560D538A5D9E1060C2D0 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				FAC0CD6C03473C36AEB3A7B4 /* ebook-reader_iOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		38815DA84083D7152FE0AFEC /* ebook-reader */ = {
+			isa = PBXGroup;
+			children = (
+				9DE86281FC4848881F75047E /* main.mm */,
+				26DD7FE5CACFC720A938388B /* bindings */,
+			);
+			path = "ebook-reader";
+			sourceTree = "<group>";
+		};
+		48315764FABF99DE444C46EE /* ebook-reader_iOS */ = {
+			isa = PBXGroup;
+			children = (
+				DC11DD8798EDA982EEA07A0B /* ebook-reader_iOS.entitlements */,
+				0F499C95A0FCF5E7DA6C0EE3 /* Info.plist */,
+			);
+			path = "ebook-reader_iOS";
+			sourceTree = "<group>";
+		};
+		53B70FFDA248F78A757C175A /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				38815DA84083D7152FE0AFEC /* ebook-reader */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		598EE07FF98699D171AAF550 /* Externals */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Externals;
+			sourceTree = "<group>";
+		};
+		CC8A6DF19B003C44A28174CF = {
+			isa = PBXGroup;
+			children = (
+				B896ACF4EE2F7333B8B3C572 /* assets */,
+				1E86CA827A81205B91F8770C /* Assets.xcassets */,
+				9F93A03F7B6276E6B74CA6A4 /* LaunchScreen.storyboard */,
+				48315764FABF99DE444C46EE /* ebook-reader_iOS */,
+				598EE07FF98699D171AAF550 /* Externals */,
+				53B70FFDA248F78A757C175A /* Sources */,
+				F82D2EE07E87E396D1E5392E /* src */,
+				D18C9E0CF4FC44F499705800 /* Frameworks */,
+				3280560D538A5D9E1060C2D0 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D18C9E0CF4FC44F499705800 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				334AC8A5D00C1A52131FB0E5 /* CoreGraphics.framework */,
+				6F98C060E28B95A82A6ABBCC /* libapp.a */,
+				F7F656B5E49B5D3C58C9200E /* Metal.framework */,
+				F2876EC173624836EF7B6505 /* MetalKit.framework */,
+				491784C94E579E5ADC614A99 /* QuartzCore.framework */,
+				A510EF218129C4581BE592FF /* Security.framework */,
+				6299224B2A33490FAC98C0FA /* UIKit.framework */,
+				DEB508FCDA01CD08FB135782 /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		F82D2EE07E87E396D1E5392E /* src */ = {
+			isa = PBXGroup;
+			children = (
+				B5F25B95EE462BED9D4B2469 /* drive.rs */,
+				A11A0F387E551E5EF7D68DB4 /* lib.rs */,
+				078E8F37194ABDA240B1C263 /* library.rs */,
+				16E75468C6311494028BA2B3 /* main.rs */,
+			);
+			name = src;
+			path = ../../src;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0DBF9B8C62E6C008F5800F16 /* ebook-reader_iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4543105D489ABCFEDE6FEAEB /* Build configuration list for PBXNativeTarget "ebook-reader_iOS" */;
+			buildPhases = (
+				885D32320BA79C6C90F039AF /* Build Rust Code */,
+				D024254A3107E4D43F312595 /* Sources */,
+				B44E10EAF1F1A5282FA39C5B /* Resources */,
+				090041DA4A7FE1E2BBC24EB4 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "ebook-reader_iOS";
+			packageProductDependencies = (
+			);
+			productName = "ebook-reader_iOS";
+			productReference = FAC0CD6C03473C36AEB3A7B4 /* ebook-reader_iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		5F972CA5DCCF834543C2CABC /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 488558DE962177798D8F7CF5 /* Build configuration list for PBXProject "ebook-reader" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = CC8A6DF19B003C44A28174CF;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 3280560D538A5D9E1060C2D0 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0DBF9B8C62E6C008F5800F16 /* ebook-reader_iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		B44E10EAF1F1A5282FA39C5B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				861AC7BFC73D5CE889605CF1 /* Assets.xcassets in Resources */,
+				9372108967F6EA168178948B /* LaunchScreen.storyboard in Resources */,
+				BB68AB9BE9818B89B4A7EF59 /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		885D32320BA79C6C90F039AF /* Build Rust Code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust Code";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "pnpm tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D024254A3107E4D43F312595 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8504FD213D590518C6731314 /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		92D5F979AF7E3A3C8EDE3A07 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "ebook-reader_iOS/ebook-reader_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "ebook-reader_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = technology.rinn7e.ebook-reader;
+				PRODUCT_NAME = "R7E Ebook Reader";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
+		93EF80358310C3DEA40E9EC3 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = release;
+		};
+		B72666D98300DD59D447DFD6 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "ebook-reader_iOS/ebook-reader_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "ebook-reader_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = technology.rinn7e.ebook-reader;
+				PRODUCT_NAME = "R7E Ebook Reader";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALID_ARCHS = arm64;
+			};
+			name = release;
+		};
+		CB0C4CA095714748C8E8962B /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4543105D489ABCFEDE6FEAEB /* Build configuration list for PBXNativeTarget "ebook-reader_iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				92D5F979AF7E3A3C8EDE3A07 /* debug */,
+				B72666D98300DD59D447DFD6 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		488558DE962177798D8F7CF5 /* Build configuration list for PBXProject "ebook-reader" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CB0C4CA095714748C8E8962B /* debug */,
+				93EF80358310C3DEA40E9EC3 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 5F972CA5DCCF834543C2CABC /* Project object */;
+}
