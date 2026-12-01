@@ -227,9 +227,12 @@ describe('the darker text', () => {
     expect(loadTheme(store)).toEqual(on)
     const root = document.documentElement
     expect(root.style.getPropertyValue('--color-text-main')).toBe('#000000')
+    // The quotes of the reader follow the switch too
+    expect(root.style.getPropertyValue('--color-text-quote')).toBe('#000000')
     injectTheme(light)
     expect(root.style.getPropertyValue('--color-text-main')).toBe('#1f2328')
     expect(root.style.getPropertyValue('--color-text-muted')).toBe('#59636e')
+    expect(root.style.getPropertyValue('--color-text-quote')).toBe('#59636e')
   })
 
   it('reads off from a theme kept before it was a choice', () => {

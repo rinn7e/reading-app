@@ -263,7 +263,8 @@ button:disabled {
 .article-content blockquote {
   border-left: 3px solid var(--color-line);
   padding-left: 1em;
-  color: var(--color-text-muted);
+  /* `injectTheme` sets it, the main text while Darker text is on */
+  color: var(--color-text-quote, var(--color-text-muted));
 }
 
 .article-content pre {

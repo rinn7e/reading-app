@@ -246,6 +246,12 @@ export const injectTheme = (model: ThemeModel): void => {
   for (const [name, color] of Object.entries(palette)) {
     root.style.setProperty(`--color-${name}`, color)
   }
+  // The quotes of an article or a book: softer than the text, unless the
+  // switch asks for darker text, which reaches them too
+  root.style.setProperty(
+    '--color-text-quote',
+    model.darkerText ? palette['text-main'] : palette['text-muted'],
+  )
   root.style.colorScheme = dark ? 'dark' : 'light'
   // The size the whole interface is measured from
   root.style.fontSize = `${model.fontSize}px`
