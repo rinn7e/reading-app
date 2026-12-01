@@ -3707,6 +3707,26 @@ mod tests {
     }
 
     #[test]
+    fn the_size_of_a_book_is_kept_in_the_listing_to_show_offline() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let (_, id, _) = store_with_book(&dir, &drive, 4321);
+        // The next start, offline: the listing of `drive.json` tells the
+        // size of a book never downloaded here
+        let offline = DriveStore::new(
+            dir.path().to_path_buf(),
+            Box::new(FakeDrive::default()),
+            Endpoints::at("http://fake"),
+            Some(client()),
+        );
+        offline.use_token(Some("r".into()));
+        let files = offline.files(Duration::from_secs(3600));
+        let file = files.iter().find(|file| file.id == id).unwrap();
+        assert_eq!(file.size, Some(4321));
+        assert!(!offline.is_cached(&id));
+    }
+
+    #[test]
     fn a_download_streams_to_its_copy_telling_its_progress() {
         let dir = TempDir::new().unwrap();
         let drive = FakeDrive::with_token("r");
