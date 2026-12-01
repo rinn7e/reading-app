@@ -184,7 +184,7 @@ describe('an overlay', () => {
     expect(animate?._tag === 'Dragging' && animate.distance).toBe(196)
   })
 
-  it('leaves a swipe steeper than 60 degrees to the scroll of the page', () => {
+  it('leaves a swipe steeper than 50 degrees to the scroll of the page', () => {
     const scrolled = run(
       shownPage(),
       { _tag: 'DrawerMsg', msg: { _tag: 'PointerDown', press: press(100) } },
@@ -200,6 +200,27 @@ describe('an overlay', () => {
       },
     )
     expect(animateOf(scrolled)).toBe('Visible')
+  })
+
+  it('leaves a swipe at 55 degrees to the scroll, and drags at 45', () => {
+    const move = (x: number, y: number) => ({
+      _tag: 'DrawerMsg' as const,
+      msg: {
+        _tag: 'PointerMove' as const,
+        x,
+        y,
+        time: 100,
+        hasSelection: false,
+      },
+    })
+    const down = {
+      _tag: 'DrawerMsg' as const,
+      msg: { _tag: 'PointerDown' as const, press: press(100) },
+    }
+    // 30 px right and 43 px down: about 55 degrees from the axis
+    expect(animateOf(run(shownPage(), down, move(130, 443)))).toBe('Visible')
+    // 40 px right and 40 px down: 45 degrees
+    expect(animateOf(run(shownPage(), down, move(140, 440)))).toBe('Dragging')
   })
 
   it('closes, and comes back from where it is when opened again while it slides away', () => {

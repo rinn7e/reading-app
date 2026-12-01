@@ -149,7 +149,7 @@ export const initOverlay = <Item>(
 
 // The drawer of a surface, with the defaults of the drawer (the distance
 // and the speed of a swipe that closes it, its curve and its duration): a
-// page from the right is dragged from anywhere on it at up to 60 degrees
+// page from the right is dragged from anywhere on it at up to 50 degrees
 // from its axis, so a vertical scroll stays a scroll; with less motion
 // asked for, it moves at once (its phases still run, settled by the timer
 // of the drawer). Each one locks the scroll of the body while it shows,
@@ -171,7 +171,7 @@ export const drawerConfigOf = <Item>(
     case 'BottomSheet':
       return { ...base, durationMs }
     case 'SidePage':
-      return { ...base, durationMs, direction: 'right', dragAngle: 60 }
+      return { ...base, durationMs, direction: 'right', dragAngle: 50 }
   }
 }
 
