@@ -116,10 +116,16 @@ const chapter: ReaderChapter = {
 }
 const book: ReaderBook = { title: 'A', author: null, copied: false }
 
-const status: DriveStatus = { available: true, connected: true, error: null }
+const status: DriveStatus = {
+  available: true,
+  connected: true,
+  canImport: false,
+  error: null,
+}
 const drive: DriveShown = {
   status,
   connected: true,
+  email: null,
   count: 1,
   keyOn: false,
   busy: false,
@@ -165,6 +171,8 @@ describe('the Eq of the props of each memoized view', () => {
         rows: [row],
         adding: false,
         driveConnected: false,
+        canImport: false,
+        driveBusy: false,
         dispatch,
       },
       {
@@ -172,6 +180,8 @@ describe('the Eq of the props of each memoized view', () => {
         rows: [null, [], [row, { ...row, id: 'b' }], [{ ...row, read: null }]],
         adding: [true],
         driveConnected: [true],
+        canImport: [true],
+        driveBusy: [true],
       },
     )
   })
@@ -313,11 +323,13 @@ describe('the Eq of the props of each memoized view', () => {
     checkPropsEq(DriveStatusEq, status, {
       available: [false],
       connected: [false],
+      canImport: [true],
       error: ['Offline'],
     })
     checkPropsEq(DriveShownEq, drive, {
       status: [null, { ...status, error: 'Offline' }],
       connected: [false],
+      email: ['reader@example.com'],
       count: [2],
       keyOn: [true],
       busy: [true],
@@ -351,6 +363,7 @@ describe('the Eq of the props of each memoized view', () => {
       title: 'A',
       inAppleBooks: false,
       inDrive: false,
+      imported: false,
     }
     checkPropsEq<Shown<'RemoveBook'>>(DialogShownEq, remove, {
       _tag: [],
@@ -358,6 +371,7 @@ describe('the Eq of the props of each memoized view', () => {
       title: [null, 'B'],
       inAppleBooks: [true],
       inDrive: [true],
+      imported: [true],
     })
     const move: Shown<'MoveToDrive'> = {
       _tag: 'MoveToDrive',

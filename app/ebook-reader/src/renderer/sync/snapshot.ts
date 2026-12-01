@@ -229,7 +229,7 @@ const canonical = (snapshot: Snapshot): string =>
     snapshot.profile === null
       ? null
       : [snapshot.profile.name, snapshot.profile.seed, snapshot.profile.at],
-    [snapshot.drive.token, snapshot.drive.at],
+    [snapshot.drive.token, snapshot.drive.at, snapshot.drive.email ?? null],
     sortedObject(snapshot.books).map(([id, entry]) => [
       id,
       entry.title,

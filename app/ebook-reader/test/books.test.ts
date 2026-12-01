@@ -24,8 +24,14 @@ const stateWith = (count: number): LibraryState => ({
     modifiedAt: 0,
     source: 'local' as const,
     cached: true,
+    imported: false,
   })),
-  drive: { available: false, connected: false, error: null },
+  drive: {
+    available: false,
+    connected: false,
+    canImport: false,
+    error: null,
+  },
 })
 
 // The name of each book the app was asked to write, in order

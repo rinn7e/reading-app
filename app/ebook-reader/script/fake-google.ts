@@ -14,13 +14,17 @@ import { basename } from 'node:path'
 // A fake of the parts of Google the ebook reader uses, to try Google Drive
 // in a debug build with no Google Cloud project: the consent page (it
 // agrees at once and sends the browser back with a code), the token
-// endpoint (PKCE checked), revoke, and the Drive files of the app, kept in
-// memory. Run it, then the app with `EBOOK_READER_GOOGLE_URL` pointing at
-// it (`src-tauri/src/drive.rs`):
+// endpoint (PKCE checked), revoke, the account (`about`), the Drive files,
+// kept in memory, of which the app sees only the ones it made or was given
+// in the Picker (`drive.file`), and a stand-in of the Google Picker
+// (`script/fake-picker.js`, served as `/js/api.js`). Run it, then the app
+// with `EBOOK_READER_GOOGLE_URL` pointing at it (`src-tauri/src/drive.rs`):
 //
-//   node script/fake-google.ts [--port 5390] [book.epub ...]
+//   node script/fake-google.ts [--port 5390] [--email <email>] [book.epub ...] [--elsewhere book.epub ...]
 //
-// The books named are put in the folder of the books once the app makes it
+// The books named first are put in the folder of the books once the app
+// makes it; the books after `--elsewhere` are in My Drive from the start,
+// files of the user the app sees only once they are picked
 
 interface FakeFile {
   name: string
@@ -29,16 +33,35 @@ interface FakeFile {
   bytes: Buffer
   trashed: boolean
   modifiedTime: string
+  // The `appProperties` of the app
+  marks: Record<string, string>
+  // Whether the app may see it: made by it, or picked for it
+  granted: boolean
 }
 
 const FOLDER_TYPE = 'application/vnd.google-apps.folder'
 const EPUB_TYPE = 'application/epub+zip'
 
+const MARK_KEY = 'r7EbookReader'
+
 const args = process.argv.slice(2)
-const portAt = args.indexOf('--port')
-const port = portAt >= 0 ? Number(args[portAt + 1]) : 5390
-const seeds = args.filter(
-  (arg, index) => arg !== '--port' && (portAt < 0 || index !== portAt + 1),
+const valueOf = (flag: string): string | undefined => {
+  const at = args.indexOf(flag)
+  return at >= 0 ? args[at + 1] : undefined
+}
+const port = Number(valueOf('--port') ?? 5390)
+const email = valueOf('--email') ?? 'reader@example.com'
+const elsewhereAt = args.indexOf('--elsewhere')
+// The books of the folder: the arguments before `--elsewhere` that are not
+// a flag or its value
+const seeds = (elsewhereAt >= 0 ? args.slice(0, elsewhereAt) : args).filter(
+  (arg, index, all) =>
+    !arg.startsWith('--') && !(all[index - 1] ?? '').startsWith('--'),
+)
+const elsewhere = elsewhereAt >= 0 ? args.slice(elsewhereAt + 1) : []
+const pickerScript = readFileSync(
+  new URL('fake-picker.js', import.meta.url),
+  'utf8',
 )
 
 const files = new Map<string, FakeFile>()
@@ -52,10 +75,31 @@ const idOf = () =>
 const now = () => new Date().toISOString()
 const base64url = (bytes: Buffer) => bytes.toString('base64url')
 
-const add = (file: Omit<FakeFile, 'trashed' | 'modifiedTime'>): string => {
+const add = (
+  file: Omit<FakeFile, 'trashed' | 'modifiedTime' | 'marks' | 'granted'>,
+  granted = true,
+): string => {
   const id = idOf()
-  files.set(id, { ...file, trashed: false, modifiedTime: now() })
+  files.set(id, {
+    ...file,
+    trashed: false,
+    modifiedTime: now(),
+    marks: {},
+    granted,
+  })
   return id
+}
+
+for (const book of elsewhere) {
+  add(
+    {
+      name: basename(book),
+      parent: 'root',
+      folder: false,
+      bytes: readFileSync(book),
+    },
+    false,
+  )
 }
 
 const send = (res: ServerResponse, status: number, body: unknown) => {
@@ -77,6 +121,8 @@ const fileJson = (id: string, file: FakeFile) => ({
   name: file.name,
   mimeType: file.folder ? FOLDER_TYPE : EPUB_TYPE,
   modifiedTime: file.modifiedTime,
+  parents: [file.parent],
+  trashed: file.trashed,
 })
 
 const authorized = (req: IncomingMessage) =>
@@ -125,6 +171,44 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
     send(res, 200, { access_token: access, expires_in: 3599 })
     return
   }
+  if (method === 'GET' && path === '/js/api.js') {
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'text/javascript; charset=utf-8')
+    res.end(pickerScript)
+    return
+  }
+  // The Picker sees every EPUB file of the Drive, with the session of the
+  // user rather than the access of the app
+  if (method === 'GET' && path === '/fake/picker-files') {
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    send(res, 200, {
+      files: [...files.entries()]
+        .filter(([, file]) => !file.folder && !file.trashed)
+        .map(([id, file]) => ({ id, name: file.name })),
+    })
+    return
+  }
+  // A pick gives the app the files picked, for the access token the page
+  // of the app gave the Picker
+  if (method === 'POST' && path === '/fake/pick') {
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    const picked = JSON.parse((await bodyOf(req)).toString()) as {
+      ids: string[]
+      token: string
+    }
+    if (!accessTokens.has(picked.token)) {
+      send(res, 401, { error: { message: 'No access token' } })
+      return
+    }
+    for (const id of picked.ids) {
+      const file = files.get(id)
+      if (file !== undefined) {
+        file.granted = true
+      }
+    }
+    send(res, 200, {})
+    return
+  }
   if (method === 'POST' && path === '/revoke') {
     refreshTokens.delete(
       new URLSearchParams((await bodyOf(req)).toString()).get('token') ?? '',
@@ -136,24 +220,37 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
     send(res, 401, { error: { message: 'No access token' } })
     return
   }
+  if (method === 'GET' && path === '/drive/v3/about') {
+    send(res, 200, { user: { emailAddress: email } })
+    return
+  }
   if (method === 'GET' && path === '/drive/v3/files') {
     const q = url.searchParams.get('q') ?? ''
     const parent = /'([^']+)' in parents/.exec(q)?.[1]
-    const found = [...files.entries()].filter(
-      ([, file]) =>
-        !file.trashed &&
-        (q.startsWith('name = ')
-          ? file.folder &&
-            q.includes(`'${file.name}'`) &&
-            file.parent === 'root'
-          : file.parent === parent),
-    )
+    const marked = (file: FakeFile, value: string) =>
+      file.marks[MARK_KEY] === value
+    const found = [...files.entries()].filter(([, file]) => {
+      if (file.trashed || !file.granted) {
+        return false
+      }
+      if (q.includes(`value='library'`)) {
+        return file.folder && marked(file, 'library')
+      }
+      if (q.startsWith('name = ')) {
+        return file.folder && q.includes(`'${file.name}'`)
+      }
+      return (
+        file.parent === parent ||
+        (q.includes(`value='book'`) && marked(file, 'book'))
+      )
+    })
     send(res, 200, { files: found.map(([id, file]) => fileJson(id, file)) })
     return
   }
   if (method === 'POST' && path === '/drive/v3/files') {
     const metadata = JSON.parse((await bodyOf(req)).toString()) as {
       name: string
+      appProperties?: Record<string, string>
     }
     const id = add({
       name: metadata.name,
@@ -161,6 +258,10 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
       folder: true,
       bytes: Buffer.alloc(0),
     })
+    const made = files.get(id)
+    if (made !== undefined) {
+      made.marks = metadata.appProperties ?? {}
+    }
     for (const seed of seeds) {
       add({
         name: basename(seed),
@@ -205,7 +306,7 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
   }
   const one = /^\/drive\/v3\/files\/([\w-]+)$/.exec(path)
   const file = one?.[1] === undefined ? undefined : files.get(one[1])
-  if (one?.[1] === undefined || file === undefined) {
+  if (one?.[1] === undefined || file === undefined || !file.granted) {
     send(res, 404, { error: { message: 'File not found' } })
     return
   }
@@ -215,9 +316,30 @@ const handle = async (req: IncomingMessage, res: ServerResponse) => {
     res.end(file.bytes)
     return
   }
+  if (method === 'GET') {
+    send(res, 200, fileJson(one[1], file))
+    return
+  }
   if (method === 'PATCH') {
-    file.trashed = true
-    send(res, 200, { id: one[1] })
+    const change = JSON.parse((await bodyOf(req)).toString()) as {
+      trashed?: boolean
+      name?: string
+      appProperties?: Record<string, string | null>
+    }
+    if (change.trashed === true) {
+      file.trashed = true
+    }
+    if (change.name !== undefined) {
+      file.name = change.name
+    }
+    for (const [key, value] of Object.entries(change.appProperties ?? {})) {
+      if (value === null) {
+        delete file.marks[key]
+      } else {
+        file.marks[key] = value
+      }
+    }
+    send(res, 200, fileJson(one[1], file))
     return
   }
   send(res, 404, { error: { message: 'No such route' } })

@@ -16,6 +16,8 @@
     "allow-drive-use",
     "allow-drive-connect",
     "allow-drive-disconnect",
+    "allow-drive-import",
+    "allow-drive-email",
     "allow-move-to-drive",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize"

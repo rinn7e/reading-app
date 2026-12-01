@@ -54,6 +54,9 @@ pub struct LibraryFile {
     /// Whether the book can be read here with no download: always for a
     /// book of a library folder, once read for a book of Drive
     pub cached: bool,
+    /// A book of Drive picked elsewhere in Drive (Import from Google Drive),
+    /// not in the folder of the books: removing it leaves the file there
+    pub imported: bool,
 }
 
 /// A book found by a scan, with its path, which stays in this process
@@ -391,6 +394,7 @@ pub fn scan_library(settings: &LibrarySettings) -> Vec<FoundBook> {
                     modified_at: modified_ms(&path),
                     source: Source::Local,
                     cached: true,
+                    imported: false,
                 },
                 path,
             });

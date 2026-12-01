@@ -6,6 +6,7 @@ import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
 import {
   IconBrandApple,
   IconBrandGoogleDrive,
+  IconCloudDownload,
   IconCloudUpload,
   IconFolderPlus,
   IconTrash,
@@ -36,6 +37,7 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { type DriveStatus, DriveStatusEq } from '../shared/api'
 import { APP_NAME } from './app'
+import { emailOf } from './drive'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { BUTTON, ICON_BUTTON } from './style'
 import { SNAPSHOT_VERSION } from './sync/snapshot'
@@ -74,6 +76,9 @@ export interface DriveShown {
   // None before the library is first looked at
   status: DriveStatus | null
   connected: boolean
+  // The email of the account connected, kept with the connection or read
+  // from Drive
+  email: string | null
   // The books in Drive
   count: number
   // The sync key is on, so the other devices read them too
@@ -85,6 +90,7 @@ export interface DriveShown {
 export const DriveShownEq: EqClass.Eq<DriveShown> = EqClass.struct<DriveShown>({
   status: NullableEq(DriveStatusEq),
   connected: B.Eq,
+  email: NullableEq(S.Eq),
   count: N.Eq,
   keyOn: B.Eq,
   busy: B.Eq,
@@ -113,6 +119,8 @@ export type DialogShown =
       title: string | null
       inAppleBooks: boolean
       inDrive: boolean
+      // Picked elsewhere in Drive: it leaves the library, not Drive
+      imported: boolean
     }
   | {
       _tag: 'MoveToDrive'
@@ -145,6 +153,7 @@ const RemoveBookShownEq: EqClass.Eq<RemoveBookShown> =
     title: NullableEq(S.Eq),
     inAppleBooks: B.Eq,
     inDrive: B.Eq,
+    imported: B.Eq,
   })
 
 const MoveToDriveShownEq: EqClass.Eq<MoveToDriveShown> =
@@ -271,10 +280,11 @@ const libraryView = ({ dispatch, folders }: Send & { folders: FolderRow[] }) =>
 
 // Google Drive, storage for the books and never an account: connected once,
 // its token kept in the box of the sync key, so the other devices of the
-// key use it with no Google step
+// key use it with no Google step. The email of its account is shown only so
+// the user knows which Drive holds the books
 const driveView = ({
   dispatch,
-  drive: { status, connected, count, keyOn, busy },
+  drive: { status, connected, email, count, keyOn, busy },
 }: Send & { drive: DriveShown }) => (
   <div className={CARD}>
     {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
@@ -285,10 +295,17 @@ const driveView = ({
       </p>
     ) : connected ? (
       <>
+        {email !== null && (
+          <p className='text-xs'>
+            Connected as <span className='font-semibold'>{email}</span>
+          </p>
+        )}
         <p className='text-theme-text-muted text-xs'>
-          Connected: your books are in the Ebook Reader folder of your Google
-          Drive ({count === 1 ? '1 book' : `${count} books`}), and books you add
-          are uploaded there.{' '}
+          {email === null ? 'Connected: your' : 'Your'} books are in the R7E
+          Ebook Reader folder of your Google Drive (
+          {count === 1 ? '1 book' : `${count} books`}), and books you add are
+          uploaded there. Books imported from elsewhere in your Drive stay where
+          they are.{' '}
           {keyOn
             ? 'Every device of your sync key reads them, with no Google sign in of its own.'
             : 'Turn on sync to read them on your other devices, with no Google sign in of their own.'}
@@ -296,22 +313,37 @@ const driveView = ({
         {status?.error != null && (
           <p className='text-theme-danger text-xs'>{status.error}</p>
         )}
-        <button
-          type='button'
-          onClick={() => dispatch({ _tag: 'DisconnectDrive' })}
-          title='Every device of your sync key stops using Google Drive; the books stay in your Drive'
-          className={clsx(BUTTON, 'self-center')}
-        >
-          Disconnect on every device
-        </button>
+        <div className='flex flex-wrap justify-center gap-2'>
+          {status?.canImport === true && (
+            <button
+              type='button'
+              onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
+              disabled={busy}
+              title='Pick EPUB books anywhere in your Google Drive: they join the library where they are, with no copy'
+              className={clsx(BUTTON, 'disabled:opacity-50')}
+            >
+              <IconCloudDownload size='0.875rem' />
+              Import from Google Drive
+            </button>
+          )}
+          <button
+            type='button'
+            onClick={() => dispatch({ _tag: 'DisconnectDrive' })}
+            title='Every device of your sync key stops using Google Drive; the books stay in your Drive'
+            className={BUTTON}
+          >
+            Disconnect on every device
+          </button>
+        </div>
       </>
     ) : (
       <>
         <p className='text-theme-text-muted text-xs'>
           Keep your books in a folder of your own Google Drive, read on every
           device of your sync key. Google Drive is only storage, not an account:
-          the app asks for the files it makes and nothing else (not your name or
-          email), and the access goes into your sync key, encrypted.
+          the app asks only for the files it makes and the books you pick for
+          it, and the access goes into your sync key, encrypted. It shows the
+          email of the account only so you know which Drive is connected.
         </p>
         <button
           type='button'
@@ -417,16 +449,20 @@ const settingsDialogView = ({
 
 const removeBookDialogView = ({
   dispatch,
-  shown: { id, title, inAppleBooks: apple, inDrive },
+  shown: { id, title, inAppleBooks: apple, inDrive, imported },
 }: Send & { shown: RemoveBookShown }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
   return dialogView({
-    title: inDrive
-      ? 'Move this book to the trash of Google Drive?'
-      : 'Move this book to the Trash?',
-    description: inDrive
-      ? `${title ?? 'This book'} goes to the trash of your Google Drive, where you can take it back from, and leaves every device of your sync key.`
-      : `${title ?? 'This book'} goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
+    title: imported
+      ? 'Remove this book from the library?'
+      : inDrive
+        ? 'Move this book to the trash of Google Drive?'
+        : 'Move this book to the Trash?',
+    description: imported
+      ? `${title ?? 'This book'} leaves the library of every device of your sync key, and stays where it is in your Google Drive. Import it again to read it here.`
+      : inDrive
+        ? `${title ?? 'This book'} goes to the trash of your Google Drive, where you can take it back from, and leaves every device of your sync key.`
+        : `${title ?? 'This book'} goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
     onClose: close,
     actions: (
       <>
@@ -441,7 +477,7 @@ const removeBookDialogView = ({
           className={clsx(BUTTON, 'text-theme-danger')}
         >
           <IconTrash size='0.875rem' />
-          Move to the Trash
+          {imported ? 'Remove from the library' : 'Move to the Trash'}
         </button>
       </>
     ),
@@ -457,7 +493,7 @@ const moveToDriveDialogView = ({
   const close = () => dispatch({ _tag: 'CloseDialog' })
   return dialogView({
     title: 'Move this book to Google Drive?',
-    description: `${title ?? 'This book'} is uploaded to the Ebook Reader folder of your Google Drive, where every device of your sync key reads it, with the place you reached and the chapters you read. Its file here then goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
+    description: `${title ?? 'This book'} is uploaded to the R7E Ebook Reader folder of your Google Drive, where every device of your sync key reads it, with the place you reached and the chapters you read. Its file here then goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
     onClose: close,
     actions: (
       <>
@@ -502,6 +538,7 @@ const bookAskedOf = (model: Model, id: string) => {
       null,
     inAppleBooks: file !== undefined && inAppleBooks(file.folder),
     inDrive: file?.source === 'drive',
+    imported: file?.imported === true,
   }
 }
 
@@ -529,7 +566,11 @@ export const dialogShown = (model: Model): DialogShown | null => {
         drive: {
           status: model.library?.drive ?? null,
           connected: model.drive.token !== null,
-          count: files.filter((file) => file.source === 'drive').length,
+          email: emailOf(model.drive),
+          // The books of the folder; imported ones stay where they are
+          count: files.filter(
+            (file) => file.source === 'drive' && !file.imported,
+          ).length,
           keyOn: model.sync._tag === 'KeyOn',
           busy: model.driveBusy,
         },
