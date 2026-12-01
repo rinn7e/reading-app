@@ -53,6 +53,10 @@ export interface Theme {
   dark: Palette
 }
 
+// The main text of every palette is drawn near black on a light background
+// and near white on a dark one, as Apple Books draws a book on white, so the
+// text of the reader stays dark and firm; the muted text keeps its own,
+// softer shade
 export const THEMES: Theme[] = [
   {
     id: 'plain',
@@ -62,7 +66,7 @@ export const THEMES: Theme[] = [
       panel: '#fafafa',
       line: '#ececec',
       hover: '#f3f3f3',
-      'text-main': '#1f2328',
+      'text-main': '#000000',
       'text-muted': '#59636e',
       accent: '#1f2328',
       danger: '#b42318',
@@ -76,7 +80,7 @@ export const THEMES: Theme[] = [
       panel: '#0a0a0a',
       line: '#222222',
       hover: '#161616',
-      'text-main': '#e6e6e6',
+      'text-main': '#f5f5f5',
       'text-muted': '#8f8f8f',
       accent: '#e6e8eb',
       danger: '#f97066',
@@ -85,7 +89,7 @@ export const THEMES: Theme[] = [
   },
   {
     // Solarized Light and Dark (Ethan Schoonover), as the presets of the
-    // Claude Desktop Theme Tuner tune them
+    // Claude Desktop Theme Tuner tune them, all but a darker main text
     id: 'cream',
     name: 'Solarized',
     light: {
@@ -93,7 +97,7 @@ export const THEMES: Theme[] = [
       panel: '#eee8d5',
       line: '#e4ddc8',
       hover: '#f5efdc',
-      'text-main': '#073642',
+      'text-main': '#002b36',
       'text-muted': '#455f67',
       accent: '#ad461b',
       danger: '#dc322f',
@@ -104,7 +108,7 @@ export const THEMES: Theme[] = [
       panel: '#00212b',
       line: '#0d4251',
       hover: '#073642',
-      'text-main': '#eee8d5',
+      'text-main': '#fdf6e3',
       'text-muted': '#93a1a1',
       accent: '#e0703f',
       danger: '#dc322f',
@@ -113,7 +117,7 @@ export const THEMES: Theme[] = [
   },
   {
     // One Light and One Dark Pro (after Atom One), as the presets of the
-    // Claude Desktop Theme Tuner tune them
+    // Claude Desktop Theme Tuner tune them, all but a darker main text
     id: 'gray',
     name: 'One',
     light: {
@@ -121,7 +125,7 @@ export const THEMES: Theme[] = [
       panel: '#eaeaeb',
       line: '#dededf',
       hover: '#eaeaeb',
-      'text-main': '#383a42',
+      'text-main': '#1e1f24',
       'text-muted': '#65666c',
       accent: '#5168dc',
       danger: '#e34948',
@@ -132,7 +136,7 @@ export const THEMES: Theme[] = [
       panel: '#21252b',
       line: '#3e4451',
       hover: '#2c313a',
-      'text-main': '#dcdfe4',
+      'text-main': '#eef0f3',
       'text-muted': '#abb2bf',
       accent: '#61afef',
       danger: '#e34948',
