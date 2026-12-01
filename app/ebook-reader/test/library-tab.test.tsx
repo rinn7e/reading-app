@@ -32,6 +32,7 @@ const NO_DRIVE: DriveShown = {
   email: null,
   count: 0,
   imported: 0,
+  addTo: false,
   keyOn: false,
   busy: false,
 }
@@ -49,19 +50,22 @@ const DRIVE: DriveShown = {
   email: 'reader@example.com',
   count: 3,
   imported: 1,
+  addTo: true,
   keyOn: true,
   busy: false,
 }
 
 const BOOKS = { folder: '/Books', count: 2, addTo: true }
+const BOOKS_NOT_CHOSEN = { ...BOOKS, addTo: false }
 const BOOKS_ONE = { ...BOOKS, count: 1 }
 
 const libraryTab = (
   folders: FolderRow[],
   drive: DriveShown = NO_DRIVE,
+  tab: 'library' | 'profile' = 'library',
 ): DialogShown => ({
   _tag: 'Settings',
-  tab: 'library',
+  tab,
   profile: DEFAULT_PROFILE,
   sync: { _tag: 'Off', joinKey: '', joinError: null, confirmReplace: false },
   theme: DEFAULT_THEME,
@@ -111,6 +115,18 @@ const buttonNamed = (name: string) =>
     (button) => button.textContent === name,
   )
 
+// Each row of the Library tab, local and cloud, with what it says of new
+// books: its mark, its button, or nothing
+const newBooksMarks = () =>
+  Array.from(container.querySelectorAll('li'), (row) => {
+    const text = row.textContent
+    return text.includes('Folder for new books')
+      ? 'chosen'
+      : text.includes('Use for new books')
+        ? 'use'
+        : 'none'
+  })
+
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   container = document.createElement('div')
@@ -152,38 +168,46 @@ describe('where the books of the library come from', () => {
     show([BOOKS, { folder: '/More', count: 1, addTo: false }])
     expect(headings()).toEqual(['Local Library'])
     expect(container.textContent).toContain('(3 books)')
-    expect(container.textContent).toContain('New books go here')
-    expect(container.textContent).toContain(
-      'Books you add with the + or drop on the window are copied into the folder for new books.',
-    )
+    expect(newBooksMarks()).toEqual(['chosen', 'use'])
+    act(() => buttonNamed('Use for new books')?.click())
+    expect(sent).toEqual([{ _tag: 'SetAddTo', folder: '/More' }])
+    // The mark says where new books go, with no paragraph to explain it
+    expect(container.textContent).not.toContain('Books you add with the +')
   })
 
   it('adds the Cloud Library while Google Drive is connected', () => {
-    show([BOOKS], DRIVE)
+    show([BOOKS_NOT_CHOSEN], DRIVE)
     expect(headings()).toEqual([
       'Local Library',
       'Cloud Library',
       'Google Drive',
     ])
-    const text = container.textContent
-    expect(text).toContain('Connected as reader@example.com')
+    expect(container.textContent).toContain('Connected as reader@example.com')
     expect(cloudRows()).toEqual([
-      expect.stringMatching(/^R7E Ebook Reader folder.*3 books$/),
-      expect.stringMatching(/^Imported from elsewhere in your Drive.*1 book$/),
+      expect.stringMatching(
+        /^R7E Ebook Reader folder3 books · In your Google DriveFolder for new books$/,
+      ),
+      expect.stringMatching(/^Imported from elsewhere in your Drive1 book · /),
     ])
-    expect(text).toContain(
-      'Books you add with the + or drop on the window go to Google Drive',
-    )
-    expect(text).toContain('Folder for new books')
-    expect(text).not.toContain('New books go here')
-    expect(text).not.toContain('are copied into the folder for new books')
+    expect(container.textContent).not.toContain('Books you add with the +')
   })
 
-  it('lets another folder take new books while Drive is connected', () => {
-    show([BOOKS, { folder: '/More', count: 0, addTo: false }], DRIVE)
+  it('marks exactly one place for new books, Drive or a folder', () => {
+    const more = { folder: '/More', count: 0, addTo: false }
+    // Drive chosen: every folder offers to take new books instead
+    show([BOOKS_NOT_CHOSEN, more], DRIVE)
+    expect(newBooksMarks()).toEqual(['use', 'use', 'chosen', 'none'])
     act(() => buttonNamed('Use for new books')?.click())
-    expect(sent).toEqual([{ _tag: 'SetAddTo', folder: '/More' }])
-    expect(buttonNamed('Put new books here')).toBeUndefined()
+    expect(sent).toEqual([{ _tag: 'SetAddTo', folder: '/Books' }])
+    // A folder chosen while Drive is connected: the Drive folder offers too
+    show([BOOKS, more], { ...DRIVE, addTo: false })
+    expect(newBooksMarks()).toEqual(['chosen', 'use', 'use', 'none'])
+    sent = []
+    const [, driveButton] = Array.from(
+      container.querySelectorAll('button'),
+    ).filter((button) => button.textContent === 'Use for new books')
+    act(() => driveButton?.click())
+    expect(sent).toEqual([{ _tag: 'SetAddToDrive' }])
   })
 
   it('imports from Google Drive, and points to the Profile tab', () => {
@@ -205,9 +229,31 @@ describe('where the books of the library come from', () => {
       status: { ...CONNECTED, available: false },
     })
     expect(headings()).toEqual(['Local Library'])
-    expect(container.textContent).toContain(
-      'are copied into the folder for new books',
+    expect(newBooksMarks()).toEqual(['chosen'])
+  })
+})
+
+describe('the Google Drive card of the Profile tab', () => {
+  const showProfile = (drive: DriveShown) =>
+    act(() =>
+      root.render(
+        <DialogMemo
+          dialog={libraryTab([BOOKS_NOT_CHOSEN], drive, 'profile')}
+          dispatch={() => undefined}
+        />,
+      ),
     )
+
+  it('says where books added go, Drive or a library folder', () => {
+    showProfile(DRIVE)
+    expect(container.textContent).toContain(
+      'and books you add are uploaded there.',
+    )
+    showProfile({ ...DRIVE, addTo: false })
+    expect(container.textContent).toContain(
+      'and books you add go to the library folder chosen for them in the Library tab.',
+    )
+    expect(container.textContent).not.toContain('uploaded there')
   })
 })
 
@@ -261,11 +307,44 @@ describe('the counts of the Library tab', () => {
     imported,
   })
 
+  const settingsOf = (
+    addToDrive: boolean,
+    drive: DriveStatus,
+    token: string | null = 'refresh',
+  ) => {
+    const shown = dialogShown({
+      ...modelWith([], undefined, { token, at: 1 }),
+      library: {
+        settings: { folders: ['/Books', '/More'], addTo: '/More', addToDrive },
+        files: [],
+        drive,
+      },
+      dialog: { _tag: 'Settings', tab: 'library' },
+    })
+    return shown?._tag === 'Settings'
+      ? [...shown.folders.map((row) => row.addTo), shown.drive.addTo]
+      : null
+  }
+
+  it('choose Drive or the folder for new books, never both', () => {
+    // Drive chosen and connected takes new books
+    expect(settingsOf(true, CONNECTED)).toEqual([false, false, true])
+    // A folder chosen while Drive is connected takes them
+    expect(settingsOf(false, CONNECTED)).toEqual([false, true, false])
+    // Drive disconnected, or in a build that cannot use it: the folder
+    expect(settingsOf(true, CONNECTED, null)).toEqual([false, true, false])
+    expect(settingsOf(true, { ...CONNECTED, available: false })).toEqual([
+      false,
+      true,
+      false,
+    ])
+  })
+
   it('counts the books of the Drive folder apart from the ones imported', () => {
     const shown = dialogShown({
       ...modelWith([], undefined, { token: 'refresh', at: 1 }),
       library: {
-        settings: { folders: ['/Books'], addTo: '/Books' },
+        settings: { folders: ['/Books'], addTo: '/Books', addToDrive: true },
         files: [
           file('local', 'local'),
           file('folder-1', 'drive'),
@@ -276,11 +355,14 @@ describe('the counts of the Library tab', () => {
       },
       dialog: { _tag: 'Settings', tab: 'library' },
     })
-    expect(shown?._tag === 'Settings' && shown.folders).toEqual([BOOKS_ONE])
+    expect(shown?._tag === 'Settings' && shown.folders).toEqual([
+      { ...BOOKS_ONE, addTo: false },
+    ])
     expect(shown?._tag === 'Settings' && shown.drive).toMatchObject({
       connected: true,
       count: 2,
       imported: 1,
+      addTo: true,
     })
   })
 })

@@ -184,7 +184,9 @@ export type Msg =
   | { _tag: 'DropAdded'; state: LibraryState; failed: string[]; seq: number }
   | { _tag: 'AddFolder'; from: 'folder' | 'apple-books' }
   | { _tag: 'RemoveFolder'; folder: string }
+  // The place for new books: a library folder, or Google Drive
   | { _tag: 'SetAddTo'; folder: string }
+  | { _tag: 'SetAddToDrive' }
   // The library looked at again: on start, when the window comes back, and
   // after every change
   | { _tag: 'Rescan' }

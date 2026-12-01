@@ -98,7 +98,7 @@ const book = (id: string, title: string): Book => ({
 })
 
 const LIBRARY: LibraryState = {
-  settings: { folders: ['/Books'], addTo: '/Books' },
+  settings: { folders: ['/Books'], addTo: '/Books', addToDrive: true },
   files: ['a', 'b'].map((id) => ({
     id,
     fileName: `${id}.epub`,

@@ -146,6 +146,7 @@ const drive: DriveShown = {
   email: null,
   count: 1,
   imported: 0,
+  addTo: false,
   keyOn: false,
   busy: false,
 }
@@ -360,6 +361,7 @@ describe('the Eq of the props of each memoized view', () => {
       email: ['reader@example.com'],
       count: [2],
       imported: [3],
+      addTo: [true],
       keyOn: [true],
       busy: [true],
     })

@@ -33,7 +33,11 @@ import { type LibraryState } from '../src/shared/api'
 const step = (model: Model, msg: Msg): Model => update(msg, model)[0]
 
 const state = (ids: string[]): LibraryState => ({
-  settings: { folders: ['/Users/me/Books'], addTo: '/Users/me/Books' },
+  settings: {
+    folders: ['/Users/me/Books'],
+    addTo: '/Users/me/Books',
+    addToDrive: true,
+  },
   files: ids.map((id) => ({
     id,
     fileName: `${id}.epub`,
