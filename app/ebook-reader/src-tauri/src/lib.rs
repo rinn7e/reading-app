@@ -28,7 +28,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use drive::{DriveStatus, DriveStore};
-use library::{LibraryFile, LibrarySettings, NewBooks, Source};
+use library::{BackupLibrary, LibraryFile, LibrarySettings, NewBooks, Source};
 
 /// The library as the window sees it: the settings, the books of the library
 /// folders and of Google Drive, never a path of a book, and how Drive is
@@ -54,6 +54,9 @@ struct App {
     drive: DriveStore,
     /// Held while `library.json` is read, changed and written
     settings_lock: Mutex<()>,
+    /// The library of the backup file picked last (`open_backup`), which
+    /// `restore_library` takes once the window chose Merge or Replace
+    backup: Mutex<Option<BackupLibrary>>,
 }
 
 type Answer<T> = Result<T, String>;
@@ -253,6 +256,25 @@ impl App {
         self.drive.forget_connection();
         self.paths.lock().unwrap().clear();
         Ok(())
+    }
+
+    /// The library of the backup file picked last taken here, with Merge or
+    /// Replace (`library::with_backup`); a phone keeps its Documents folder
+    /// and takes only where new books go, with Replace
+    fn restore_library(&self, replace: bool) -> Answer<LibraryState> {
+        let Some(backup) = self.backup.lock().unwrap().take() else {
+            return Ok(self.scan());
+        };
+        let takes_books = self.drive.takes_books();
+        self.change_settings(|settings| match (&self.documents, replace) {
+            (Some(_), false) => settings.clone(),
+            (Some(_), true) => {
+                library::with_drive_choice(settings, backup.add_to_drive(), takes_books)
+            }
+            (None, _) => {
+                library::with_backup(settings, &backup, replace, takes_books, Path::is_dir)
+            }
+        })
     }
 
     fn path_of(&self, id: &str) -> Answer<PathBuf> {
@@ -634,6 +656,103 @@ async fn reset_device(handle: AppHandle) -> Answer<()> {
     blocking(move || app_of(&handle).reset_device()).await?
 }
 
+/// The largest backup file read: the places of thousands of books fit in
+/// far less
+const BACKUP_MAX_BYTES: u64 = 20 * 1024 * 1024;
+
+/// The text of a backup file, refused past `max` bytes (or not UTF-8)
+fn read_backup(path: &Path, max: u64) -> std::io::Result<String> {
+    if fs::metadata(path)?.len() > max {
+        return Err(std::io::Error::other(
+            "This file is too large to be a backup",
+        ));
+    }
+    fs::read_to_string(path)
+}
+
+/// Saves a backup file the window wrote (`reader-ui/sync/backup`) where the
+/// user picks with the save dialog of the system: whether it was saved
+#[cfg(desktop)]
+#[tauri::command]
+async fn save_backup(
+    handle: AppHandle,
+    window: WebviewWindow,
+    file_name: String,
+    text: String,
+) -> Answer<bool> {
+    let dialog = handle
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Export a backup")
+        .set_file_name(&file_name)
+        .add_filter("Backup", &["json"]);
+    blocking(move || {
+        match dialog
+            .blocking_save_file()
+            .and_then(|file| file.into_path().ok())
+        {
+            Some(path) => fs::write(path, text).map(|()| true).map_err(failed),
+            None => Ok(false),
+        }
+    })
+    .await?
+}
+
+/// A phone hands the file to the share sheet of the system from the window
+#[cfg(mobile)]
+#[tauri::command]
+async fn save_backup(file_name: String, text: String) -> Answer<bool> {
+    let _ = (file_name, text);
+    Err("On a phone a backup goes to the share sheet".to_owned())
+}
+
+/// Asks for a backup file with the open dialog of the system (the document
+/// picker on a phone) and answers its text for the window to read, none
+/// when nothing was picked. The library it holds is kept for
+/// `restore_library`, so the window never names a folder
+#[tauri::command]
+async fn open_backup(handle: AppHandle, window: WebviewWindow) -> Answer<Option<String>> {
+    let dialog = handle
+        .dialog()
+        .file()
+        .set_title("Import a backup")
+        .add_filter("Backup", &["json"]);
+    #[cfg(desktop)]
+    let dialog = dialog.set_parent(&window);
+    #[cfg(mobile)]
+    let _ = window;
+    // A file picked before is never taken once another pick is asked for,
+    // whatever this one gives
+    *app_of(&handle).backup.lock().unwrap() = None;
+    blocking(move || {
+        let Some(path) = dialog
+            .blocking_pick_file()
+            .and_then(|file| file.into_path().ok())
+        else {
+            return Ok(None);
+        };
+        let read = read_backup(&path, BACKUP_MAX_BYTES);
+        // The document picker of a phone copied the file into the
+        // temporary folder of the app
+        #[cfg(mobile)]
+        for copy in picked_copies(std::slice::from_ref(&path), &std::env::temp_dir()) {
+            let _ = fs::remove_file(copy);
+        }
+        let text = read.map_err(failed)?;
+        *app_of(&handle).backup.lock().unwrap() = library::backup_library(&text);
+        Ok(Some(text))
+    })
+    .await?
+}
+
+/// Takes the library of the backup file picked last, with Merge or Replace,
+/// once the window took the rest of the file
+#[tauri::command]
+async fn restore_library(handle: AppHandle, replace: bool) -> Answer<LibraryState> {
+    blocking(move || app_of(&handle).restore_library(replace)).await?
+}
+
 /// A book of a library folder moved to Google Drive: uploaded, then its file
 /// moved to the Trash (deleted on a phone, `remove_book`), and its new id,
 /// which the window moves its place to. A file that could not be removed
@@ -962,6 +1081,7 @@ pub fn run() {
                 documents,
                 paths: Mutex::new(HashMap::new()),
                 settings_lock: Mutex::new(()),
+                backup: Mutex::new(None),
             };
             // The first run starts with `~/Books`, kept so it shows in the
             // settings; a phone needs none, its library being Documents
@@ -994,6 +1114,9 @@ pub fn run() {
             drive_email,
             move_to_drive,
             reset_device,
+            save_backup,
+            open_backup,
+            restore_library,
         ])
         .build(tauri::generate_context!())
         .expect("the ebook reader could not start")
@@ -1097,6 +1220,7 @@ mod tests {
             drive: store,
             documents: None,
             settings_lock: Mutex::new(()),
+            backup: Mutex::new(None),
         }
     }
 
@@ -1361,6 +1485,52 @@ mod tests {
         assert_eq!(uploaded(&drive), ["Online.epub"]);
     }
 
+    #[test]
+    fn a_backup_file_past_the_limit_is_refused() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("backup.json");
+        fs::write(&path, "{}").unwrap();
+        assert_eq!(read_backup(&path, 2).unwrap(), "{}");
+        assert_eq!(
+            read_backup(&path, 1).unwrap_err().to_string(),
+            "This file is too large to be a backup"
+        );
+    }
+
+    /// A backup file picked, as `open_backup` keeps its library
+    fn picked_backup(app: &App, folders: &[&Path], add_to_drive: bool) {
+        let text = serde_json::json!({
+            "backup": "ebook-reader",
+            "format": 1,
+            "local": {
+                "library": {
+                    "folders": folders,
+                    "addTo": folders.first(),
+                    "addToDrive": add_to_drive,
+                },
+            },
+        })
+        .to_string();
+        *app.backup.lock().unwrap() = library::backup_library(&text);
+    }
+
+    #[test]
+    fn a_backup_adds_its_library_folders_found_here_once() {
+        let dir = TempDir::new().unwrap();
+        let app = app_with_drive(&dir, &FakeDrive::with_token("r"));
+        let kept = dir.path().join("Kept");
+        fs::create_dir_all(&kept).unwrap();
+        picked_backup(&app, &[&kept, &dir.path().join("Gone")], false);
+        let state = app.restore_library(false).unwrap();
+        let books = dir.path().join("home/Books").to_string_lossy().into_owned();
+        assert_eq!(
+            serde_json::to_value(&state.settings).unwrap()["folders"],
+            serde_json::json!([books, kept.to_string_lossy()])
+        );
+        // Taken once: another restore with no file picked changes nothing
+        assert_eq!(app.restore_library(true).unwrap().settings, state.settings);
+    }
+
     /// The app of a phone, its library the Documents folder of a scratch
     /// folder, and Drive on a fake Drive, with the token of the sync key
     fn phone_app(dir: &TempDir, drive: &FakeDrive) -> App {
@@ -1377,7 +1547,28 @@ mod tests {
             )
             .without_loopback(),
             settings_lock: Mutex::new(()),
+            backup: Mutex::new(None),
         }
+    }
+
+    #[test]
+    fn a_phone_takes_only_where_new_books_go_from_a_backup() {
+        let dir = TempDir::new().unwrap();
+        let app = phone_app(&dir, &FakeDrive::with_token("r"));
+        app.use_drive(Some("r".into())).unwrap();
+        let elsewhere = dir.path().join("Elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        picked_backup(&app, &[&elsewhere], false);
+        let merged = app.restore_library(false).unwrap().settings;
+        assert_eq!(merged, app.load_settings());
+        picked_backup(&app, &[&elsewhere], false);
+        let replaced = app.restore_library(true).unwrap().settings;
+        let documents = dir.path().join("Documents");
+        assert!(library::is_phone_library(&replaced, &documents));
+        assert_eq!(
+            serde_json::to_value(&replaced).unwrap()["addToDrive"],
+            serde_json::json!(false)
+        );
     }
 
     #[test]

@@ -587,6 +587,120 @@ pub fn with_add_to_drive(settings: &LibrarySettings) -> LibrarySettings {
     }
 }
 
+// --- A backup file of the window (`reader-ui/sync/backup`)
+
+/// The library a backup file of the ebook reader holds (`library` of its
+/// `local`, as the window wrote it): read here from the file the user picked, so the window
+/// never names a folder to the app
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackupLibrary {
+    folders: Vec<String>,
+    add_to: String,
+    add_to_drive: bool,
+}
+
+impl BackupLibrary {
+    pub fn add_to_drive(&self) -> bool {
+        self.add_to_drive
+    }
+}
+
+/// The library of a backup file, none for a file that is not a backup of
+/// the ebook reader or holds none. A file may be edited by hand: only
+/// absolute folders are taken, each once, as the folder dialog gives them
+pub fn backup_library(raw: &str) -> Option<BackupLibrary> {
+    let value = serde_json::from_str::<Value>(raw).ok()?;
+    if value.get("backup")?.as_str()? != "ebook-reader" {
+        return None;
+    }
+    let local = value.get("local")?.get("library")?;
+    // `/a/` and `/a` are one folder
+    let normal = |folder: &str| {
+        let path: PathBuf = Path::new(folder).components().collect();
+        path.is_absolute()
+            .then(|| path.to_string_lossy().into_owned())
+    };
+    let mut folders: Vec<String> = Vec::new();
+    for folder in local.get("folders")?.as_array()? {
+        if let Some(folder) = folder.as_str().and_then(normal) {
+            if !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+    }
+    Some(BackupLibrary {
+        folders,
+        add_to: normal(local.get("addTo")?.as_str()?).unwrap_or_default(),
+        add_to_drive: local.get("addToDrive")?.as_bool()?,
+    })
+}
+
+/// The library with the one of a backup file, as the window takes the rest
+/// of the file: with Merge the folders of both, this device choosing where
+/// new books go; with Replace the folders of the file and its place for new
+/// books. A folder of the file that is not on this computer is left out,
+/// and a Replace that would leave no folder keeps the ones here, so the
+/// library always has one. Drive stays chosen while it does not take books,
+/// so connecting it chooses it (`with_add_to_drive`)
+// A phone takes only where new books go (`App::restore_library`)
+#[cfg_attr(mobile, allow(dead_code))]
+pub fn with_backup(
+    settings: &LibrarySettings,
+    backup: &BackupLibrary,
+    replace: bool,
+    drive_takes_books: bool,
+    is_folder: impl Fn(&Path) -> bool,
+) -> LibrarySettings {
+    let found: Vec<&String> = backup
+        .folders
+        .iter()
+        .filter(|folder| is_folder(Path::new(folder)))
+        .collect();
+    if !replace {
+        let mut folders = settings.folders.clone();
+        for folder in found {
+            if !folders.contains(folder) {
+                folders.push(folder.clone());
+            }
+        }
+        return LibrarySettings {
+            folders,
+            ..settings.clone()
+        };
+    }
+    if found.is_empty() {
+        return with_drive_choice(settings, backup.add_to_drive, drive_takes_books);
+    }
+    let folders: Vec<String> = found.into_iter().cloned().collect();
+    let add_to = if folders.contains(&backup.add_to) {
+        backup.add_to.clone()
+    } else {
+        folders[0].clone()
+    };
+    with_drive_choice(
+        &LibrarySettings {
+            folders,
+            add_to,
+            add_to_drive: settings.add_to_drive,
+        },
+        backup.add_to_drive,
+        drive_takes_books,
+    )
+}
+
+/// The choice of Drive for new books of a backup taken with Replace: a
+/// folder chosen only while Drive takes books here, as `with_add_to` keeps it
+pub fn with_drive_choice(
+    settings: &LibrarySettings,
+    add_to_drive: bool,
+    drive_takes_books: bool,
+) -> LibrarySettings {
+    LibrarySettings {
+        add_to_drive: add_to_drive || !drive_takes_books,
+        ..settings.clone()
+    }
+}
+
 // --- The scan
 
 fn modified_ms(path: &Path) -> f64 {
@@ -1021,6 +1135,63 @@ mod tests {
             decode_settings(Some(r#"{"folders":["/a"],"addTo":"/gone"}"#), home).add_to,
             "/a"
         );
+    }
+
+    fn backup(folders: &[&str], add_to: &str, add_to_drive: bool) -> BackupLibrary {
+        BackupLibrary {
+            folders: folders.iter().map(|f| (*f).to_owned()).collect(),
+            add_to: add_to.to_owned(),
+            add_to_drive,
+        }
+    }
+
+    #[test]
+    fn a_backup_file_gives_its_library_only_for_the_ebook_reader() {
+        let file = r#"{"backup":"ebook-reader","format":1,"local":{"library":{"folders":["/a",""],"addTo":"/a","addToDrive":false}}}"#;
+        assert_eq!(backup_library(file), Some(backup(&["/a"], "/a", false)));
+        // Edited by hand: relative folders left out, each folder once
+        let edited = r#"{"backup":"ebook-reader","local":{"library":{"folders":[".","Books","/a/","/a","/b"],"addTo":"/a/","addToDrive":true}}}"#;
+        assert_eq!(
+            backup_library(edited),
+            Some(backup(&["/a", "/b"], "/a", true))
+        );
+        assert_eq!(
+            backup_library(r#"{"backup":"rss-reader","local":{}}"#),
+            None
+        );
+        assert_eq!(backup_library("not json"), None);
+    }
+
+    #[test]
+    fn a_backup_merges_its_folders_found_here() {
+        let here = LibrarySettings {
+            folders: vec!["/here".into()],
+            add_to: "/here".into(),
+            add_to_drive: true,
+        };
+        let file = backup(&["/kept", "/gone", "/here"], "/kept", false);
+        let found = |path: &Path| path != Path::new("/gone");
+        assert_eq!(
+            with_backup(&here, &file, false, true, found),
+            LibrarySettings {
+                folders: vec!["/here".into(), "/kept".into()],
+                ..here.clone()
+            }
+        );
+        // Replace takes the folders of the file and its place for new books,
+        // a folder chosen only while Drive takes books
+        assert_eq!(
+            with_backup(&here, &file, true, true, found),
+            LibrarySettings {
+                folders: vec!["/kept".into(), "/here".into()],
+                add_to: "/kept".into(),
+                add_to_drive: false,
+            }
+        );
+        assert!(with_backup(&here, &file, true, false, found).add_to_drive);
+        // No folder of the file here: the library keeps its own
+        let gone = backup(&["/gone"], "/gone", true);
+        assert_eq!(with_backup(&here, &gone, true, true, found), here);
     }
 
     #[test]

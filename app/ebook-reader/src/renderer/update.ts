@@ -53,6 +53,14 @@ import {
 } from 'reader-ui/settings/version'
 import { takeStartNotice } from 'reader-ui/storage/clear'
 import {
+  backupError,
+  backupFileName,
+  backupSettingsOf,
+  backupText,
+  deviceToTake,
+  saveFile,
+} from 'reader-ui/sync/backup'
+import {
   AccountDeletedError,
   pullSnapshot,
   pushSnapshot,
@@ -101,7 +109,14 @@ import {
   hasNoHover,
   initActions,
 } from './actions'
-import { LAYOUT, ON_PHONE, PROFILE_ENV, type Panel, STORE } from './app'
+import {
+  APP_NAME,
+  LAYOUT,
+  ON_PHONE,
+  PROFILE_ENV,
+  type Panel,
+  STORE,
+} from './app'
 import { asksBeforeDownload, needsDownload } from './download'
 import {
   type DriveConnection,
@@ -140,6 +155,7 @@ import {
 import { referenceKey, referenceText } from './reference'
 import { type Found, type FoundAt, searchEnvOf } from './search'
 import { EBOOK_SCHEMA } from './storage/schema'
+import { type EbookBackup, readEbookBackup } from './sync/backup'
 import {
   EMPTY_SNAPSHOT,
   type Snapshot,
@@ -1634,6 +1650,37 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'CloseNotice':
       return [{ ...model, notice: null }, Cmd.none()]
+    case 'ExportBackup':
+      return [model, exportBackupCmd(model)]
+    case 'BackupExported':
+      return [model, Cmd.none()]
+    case 'ImportBackup':
+      return [model, openBackupCmd()]
+    case 'BackupRead': {
+      if (msg.text === null) {
+        return [model, Cmd.none()]
+      }
+      const read = readEbookBackup(msg.text)
+      return read._tag === 'Read'
+        ? openDialog(model, {
+            _tag: 'ImportBackup',
+            backup: read.backup,
+            confirm: false,
+          })
+        : [{ ...model, notice: backupError(read) }, Cmd.none()]
+    }
+    case 'ReplaceBackupAsked': {
+      const dialog = dialogOf(model)
+      return dialog?._tag === 'ImportBackup'
+        ? openDialog(model, { ...dialog, confirm: true })
+        : [model, Cmd.none()]
+    }
+    case 'RestoreBackup': {
+      const dialog = dialogOf(model)
+      return dialog?._tag === 'ImportBackup'
+        ? restoreBackup(model, dialog.backup, msg.replace)
+        : [model, Cmd.none()]
+    }
     case 'PageOutdated':
       return [{ ...model, outdated: true }, Cmd.none()]
     case 'ReloadPage':
@@ -2079,6 +2126,172 @@ const syncPulled = (
   }
   return [applied, Cmd.batch([saved, pushCmd(key, merged, version)])]
 }
+
+// --- The backup file (`sync/backup.ts`)
+
+const everyBook = (): boolean => true
+
+// What this device keeps, as a backup file: the snapshot of its box with
+// every book and no connection of Google Drive, the settings of this
+// device apart, and the library folders
+export const backupOf = (model: Model, at: number): EbookBackup => {
+  const snapshot = snapshotOf(
+    model.books,
+    NO_DRIVE,
+    profileEntryOf(model.profile),
+    settingsBoxHere(model, false),
+    everyBook,
+  )
+  const { settings, device } = backupSettingsOf(
+    snapshot.settings,
+    model.settingsSync,
+  )
+  const library = model.library?.settings ?? null
+  return {
+    app: 'ebook-reader',
+    exportedAt: at,
+    snapshot: { ...snapshot, settings },
+    device,
+    local: {
+      library:
+        library === null
+          ? null
+          : {
+              folders: library.folders,
+              addTo: library.addTo,
+              addToDrive: library.addToDrive,
+            },
+      contents: Object.fromEntries(
+        model.books
+          .filter((book) => book.contentsScroll.at > 0)
+          .map((book) => [book.id, book.contentsScroll]),
+      ),
+    },
+  }
+}
+
+// The scroll of the contents of each book once a file is taken: the one of
+// the file with Replace (the top for a book it has none of), and with Merge
+// the later of the two
+const withContentsScrolls = (
+  books: Book[],
+  scrolls: EbookBackup['local']['contents'],
+  replace: boolean,
+): Book[] =>
+  books.map((book) => {
+    const kept = scrolls[book.id]
+    return replace
+      ? { ...book, contentsScroll: kept ?? CONTENTS_TOP }
+      : kept !== undefined && kept.at > book.contentsScroll.at
+        ? { ...book, contentsScroll: kept }
+        : book
+  })
+
+// A backup file taken on this device as a join of a sync key takes a box:
+// with Merge the books of both, the later place and mark winning; with
+// Replace the file alone, every book only here started again. The
+// connection of Google Drive stays as it is here, the profile is taken
+// only with a sync account, the settings of the device the file was made
+// on are taken with Replace (with Merge when they changed later than the
+// ones here), and the app takes the library folders of the file
+// (`restoreLibrary`)
+export const restoreBackup = (
+  model: Model,
+  backup: EbookBackup,
+  replace: boolean,
+): [Model, Cmd<Msg>] => {
+  const [closed, closeCmd] = closeDialog(model)
+  const here: Snapshot = replace
+    ? {
+        ...EMPTY_SNAPSHOT,
+        drive: model.drive,
+        settings: settingsBoxHere(model, true),
+      }
+    : snapshotOf(
+        model.books,
+        model.drive,
+        profileEntryOf(model.profile),
+        settingsBoxHere(model, false),
+        everyBook,
+      )
+  const merged = mergeSnapshots(here, {
+    ...backup.snapshot,
+    drive: model.drive,
+  })
+  const books = withContentsScrolls(
+    booksOf(merged, model.books, everyBook),
+    backup.local.contents,
+    replace,
+  )
+  const [followed, followCmd] = followOpenBook(model, { ...closed, books })
+  const profile = replace
+    ? (backup.snapshot.profile ?? profileEntryOf(model.profile))
+    : merged.profile
+  const [profiled, profileCmd] =
+    model.sync._tag === 'KeyOn' && profile !== null
+      ? update({ _tag: 'Profile', msg: syncedProfileMsg(profile) }, followed)
+      : [followed, Cmd.none<Msg>()]
+  // The devices of the key stay as the last sync found them
+  const [settled, settingsCmd] = applySettings(
+    [profiled, Cmd.none()],
+    {
+      account: merged.settings.account,
+      devices: model.settingsSync.devices,
+    },
+    replace,
+  )
+  const device = deviceToTake(backup.device, model.settingsSync, replace)
+  const [restored, deviceCmd] =
+    device === null
+      ? [settled, Cmd.none<Msg>()]
+      : update(
+          { _tag: 'SettingsSync', msg: { _tag: 'TakeDevice', entry: device } },
+          settled,
+        )
+  return syncSoon([
+    { ...restored, notice: 'The backup is imported' },
+    Cmd.batch([
+      closeCmd,
+      followCmd,
+      profileCmd,
+      settingsCmd,
+      deviceCmd,
+      saveLibraryCmd(restored.books),
+      dialogCmd(() => window.books.restoreLibrary(replace)),
+    ]),
+  ])
+}
+
+// Writes the backup file: to the share sheet on a phone, else saved where
+// the user picks with the save dialog of the app
+const exportBackupCmd = (model: Model): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(() => {
+      const at = Date.now()
+      const name = backupFileName(APP_NAME, at)
+      const text = backupText(backupOf(model, at))
+      return ON_PHONE
+        ? saveFile(name, text, true, false)
+        : window.books.saveBackup(name, text)
+    }),
+    (result) =>
+      result.match<Msg>(
+        (): Msg => ({ _tag: 'BackupExported' }),
+        failed('Could not export the backup'),
+      ),
+  )
+
+// Picks a backup file with the open dialog of the app, or the document
+// picker of a phone
+const openBackupCmd = (): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(() => window.books.openBackup()),
+    (result) =>
+      result.match<Msg>(
+        (text) => ({ _tag: 'BackupRead', text }),
+        failed('Could not read the backup'),
+      ),
+  )
 
 // --- The settings of the sync account (`reader-ui/sync/settings`)
 

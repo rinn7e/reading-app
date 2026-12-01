@@ -39,6 +39,12 @@ import {
   systemIsDark,
 } from 'reader-ui/settings/view'
 import {
+  type ImportShown,
+  ImportShownEq,
+  backupView,
+  importBackupDialogParts,
+} from 'reader-ui/sync/backup-view'
+import {
   type DevicesShown,
   DevicesShownEq,
   devicesShownOf,
@@ -57,6 +63,7 @@ import { folderText, inAppleBooks } from './folder'
 import { type Found, searchSources } from './search'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { BUTTON, ICON_BUTTON } from './style'
+import { BACKUP_TEXTS, backupSummary } from './sync/backup'
 import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { SYNC_TEXTS } from './sync/sync'
 import {
@@ -171,10 +178,13 @@ export type DialogShown =
       // The books it can be narrowed to, by title
       sources: SearchSource[]
     }
+  // A backup file read: what it holds, and Merge or Replace
+  | ({ _tag: 'ImportBackup' } & ImportShown)
 
 type SettingsShown = Extract<DialogShown, { _tag: 'Settings' }>
 type RemoveBookShown = Extract<DialogShown, { _tag: 'RemoveBook' }>
 type SearchShown = Extract<DialogShown, { _tag: 'Search' }>
+type ImportBackupShown = Extract<DialogShown, { _tag: 'ImportBackup' }>
 
 const SearchShownEq: EqClass.Eq<SearchShown> = EqClass.struct<SearchShown>({
   _tag: S.Eq,
@@ -238,6 +248,8 @@ export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
         return y._tag === 'BigDownload' && BigDownloadShownEq.equals(x, y)
       case 'Search':
         return y._tag === 'Search' && SearchShownEq.equals(x, y)
+      case 'ImportBackup':
+        return y._tag === 'ImportBackup' && ImportShownEq.equals(x, y)
     }
   },
 )
@@ -602,11 +614,44 @@ const driveView = ({
   </div>
 )
 
+// A backup of the reader: what the file holds and leaves out, then its
+// buttons, the file picked and saved by the app
+const backupSectionView = ({ dispatch }: Send) =>
+  settingsSectionView({
+    title: 'Import and export',
+    children: backupView({
+      texts: BACKUP_TEXTS,
+      importWith: {
+        _tag: 'App',
+        onImport: () => dispatch({ _tag: 'ImportBackup' }),
+      },
+      onExport: () => dispatch({ _tag: 'ExportBackup' }),
+    }),
+  })
+
+// A backup file read: Merge or Replace, Replace after a confirm
+const importBackupDialogView = ({
+  dispatch,
+  surface,
+  shown,
+}: OnSurface & { shown: ImportBackupShown }) =>
+  dialogOnView(
+    surface,
+    importBackupDialogParts({
+      shown,
+      onMerge: () => dispatch({ _tag: 'RestoreBackup', replace: false }),
+      onReplaceAsked: () => dispatch({ _tag: 'ReplaceBackupAsked' }),
+      onReplace: () => dispatch({ _tag: 'RestoreBackup', replace: true }),
+      onClose: () => dispatch({ _tag: 'CloseDialog' }),
+    }),
+  )
+
 // What is yours and goes with you: who this reader is, then sync (the sync
 // key, which is the account: no login, everything it carries encrypted on
 // this device, `doc/account-model.md`) and Google Drive, then About, as in
-// the Profile tab of the RSS reader. With no sync account there is no
-// profile: sync comes first, to create one or join one
+// the Profile tab of the RSS reader, with import and export after the
+// profile. With no sync account there is no profile: sync comes first, to
+// create one or join one, then import and export
 const profileTabView = ({
   dispatch,
   shown,
@@ -624,6 +669,7 @@ const profileTabView = ({
           />
         ),
       })}
+    {shown.profile !== null && backupSectionView({ dispatch })}
     {settingsSectionView({
       title: 'Sync',
       children: (
@@ -651,6 +697,7 @@ const profileTabView = ({
         </>
       ),
     })}
+    {shown.profile === null && backupSectionView({ dispatch })}
     {settingsSectionView({
       title: 'About',
       children: aboutView({
@@ -851,6 +898,8 @@ const DialogView = ({ dialog, surface, dispatch }: DialogProps) => {
       return bigDownloadDialogView({ dispatch, surface, shown: dialog })
     case 'Search':
       return searchDialogView({ dispatch, surface, shown: dialog })
+    case 'ImportBackup':
+      return importBackupDialogView({ dispatch, surface, shown: dialog })
   }
 }
 
@@ -935,5 +984,13 @@ export const dialogShown = (model: Model): DialogShown | null => {
       }
     case 'Search':
       return { ...dialog, sources: searchSources(model) }
+    case 'ImportBackup':
+      return {
+        _tag: 'ImportBackup',
+        exportedAt: dialog.backup.exportedAt,
+        summary: backupSummary(dialog.backup),
+        confirm: dialog.confirm,
+        synced: model.sync._tag === 'KeyOn',
+      }
   }
 }

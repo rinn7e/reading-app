@@ -47,6 +47,7 @@ import { type DriveConnection } from './drive'
 import { type Epub } from './epub/epub'
 import { type Book } from './library'
 import { type Found, FoundEq } from './search'
+import { type EbookBackup } from './sync/backup'
 import { type Snapshot } from './sync/snapshot'
 import { type AppUrl, type HistoryPlace } from './url'
 
@@ -136,6 +137,9 @@ export type Dialog =
   // The search of the books: a result opens a book, or a chapter at the
   // first word found
   | { _tag: 'Search'; search: SearchModel<Found> }
+  // A backup file read, asking Merge or Replace, and whether Replace is
+  // being confirmed
+  | { _tag: 'ImportBackup'; backup: EbookBackup; confirm: boolean }
 
 export const SearchEq = getSearchModelEq<Found>(FoundEq)
 
@@ -159,6 +163,13 @@ export const DialogEq: EqClass.Eq<Dialog> = EqClass.fromEquals((x, y) => {
       )
     case 'Search':
       return y._tag === 'Search' && SearchEq.equals(x.search, y.search)
+    case 'ImportBackup':
+      return (
+        y._tag === 'ImportBackup' &&
+        // One export, by when it was made to the millisecond
+        x.backup.exportedAt === y.backup.exportedAt &&
+        x.confirm === y.confirm
+      )
   }
 })
 
@@ -176,6 +187,8 @@ const dialogKey = (dialog: Dialog): string => {
     // The same search as it goes on
     case 'Search':
       return 'search'
+    case 'ImportBackup':
+      return 'import-backup'
   }
 }
 
@@ -399,6 +412,14 @@ export type Msg =
   | { _tag: 'RemoveBook'; id: string }
   | { _tag: 'Failed'; error: string }
   | { _tag: 'CloseNotice' }
+  // A backup file (`sync/backup.ts`): written and saved, picked and read,
+  // then taken with Merge or Replace
+  | { _tag: 'ExportBackup' }
+  | { _tag: 'BackupExported' }
+  | { _tag: 'ImportBackup' }
+  | { _tag: 'BackupRead'; text: string | null }
+  | { _tag: 'ReplaceBackupAsked' }
+  | { _tag: 'RestoreBackup'; replace: boolean }
   | { _tag: 'PageOutdated' }
   | { _tag: 'ReloadPage' }
   // Back and forward (`popstate`), with the index of the entry landed on

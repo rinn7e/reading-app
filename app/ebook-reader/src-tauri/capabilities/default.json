@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the window of the reader may call: the commands of the library (its books read a file at a time and searched a chapter at a time, the path of a book only for Copy reference) and of Google Drive, the clearing of this device (Log out, Delete account), and on the top bar, which is the title bar on macOS, moving and zooming the window; nothing else (web links reach the browser through on_new_window and on_navigation)",
+  "description": "What the window of the reader may call: the commands of the library (its books read a file at a time and searched a chapter at a time, the path of a book only for Copy reference) and of Google Drive, the clearing of this device (Log out, Delete account), the backup file (saved and opened with the dialogs of the system, its library folders read by the app), and on the top bar, which is the title bar on macOS, moving and zooming the window; nothing else (web links reach the browser through on_new_window and on_navigation)",
   "windows": ["main"],
   "permissions": [
     "allow-library",
@@ -25,6 +25,9 @@
     "allow-drive-email",
     "allow-move-to-drive",
     "allow-reset-device",
+    "allow-save-backup",
+    "allow-open-backup",
+    "allow-restore-library",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize"
   ]
