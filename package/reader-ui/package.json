@@ -37,6 +37,8 @@
     "./sync/snapshot": "./src/sync/snapshot.ts",
     "./sync/remote": "./src/sync/remote.ts",
     "./sync/sync": "./src/sync/sync.ts",
+    "./sync/settings": "./src/sync/settings.ts",
+    "./sync/devices": "./src/sync/devices.tsx",
     "./sync/view": "./src/sync/view.tsx",
     "./sync/run": "./src/sync/run.ts",
     "./test/check-props-eq": "./test/check-props-eq.ts"

@@ -17,7 +17,8 @@ import { type Store } from '../store'
 // palette, and the color scheme picks one of them (light, dark, or auto,
 // which follows the system). The palette is written into the CSS variables
 // of the page (`injectTheme`), on boot too, so the page never flashes
-// another theme. A child TEA component, kept on this device
+// another theme. A child TEA component, kept on this device, and in the box
+// of the sync key as settings of the account (`reader-ui/sync/settings`)
 
 // The colors every view uses, as CSS variables (`--color-<name>`)
 export interface Palette {
@@ -162,7 +163,8 @@ export interface ThemeModel {
   fontSize: number
   // The main text of every theme in its darker shade (`darkerText` of
   // `Theme`), off by default; it draws all the text of the app, the reader
-  // too. Kept on each device, so a phone can have it on and a computer off
+  // too. A setting of the sync account, which a device can keep for itself
+  // (a phone on and a computer off, `reader-ui/sync/settings`)
   darkerText: boolean
 }
 
@@ -279,6 +281,8 @@ export type ThemeMsg =
   // Back to the defaults: the theme, the scheme, the font size and the
   // darker text
   | { _tag: 'Reset' }
+  // The settings of the account, from the box of the sync key
+  | { _tag: 'Synced'; theme: ThemeModel }
   | { _tag: 'Applied' }
 
 // Keeps the choice, then writes it into the page
@@ -315,6 +319,10 @@ export const themeUpdate = (
     }
     case 'Reset':
       return [DEFAULT_THEME, applyCmd(store, DEFAULT_THEME)]
+    case 'Synced': {
+      const next = { ...msg.theme, fontSize: clampFontSize(msg.theme.fontSize) }
+      return [next, applyCmd(store, next)]
+    }
     case 'Applied':
       return [model, Cmd.none()]
   }

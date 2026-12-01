@@ -16,6 +16,7 @@ import {
   growingPanel,
   isFocused,
   isPageShown,
+  layoutSaved,
   layoutUpdate,
   layoutWith,
   movedTo,
@@ -27,6 +28,7 @@ import {
   shownPanels,
   sideOf,
   slidingPagesOf,
+  storedLayoutOf,
 } from '../src/layout/layout'
 import { memoryStore } from '../src/store'
 
@@ -382,5 +384,62 @@ describe('the pages of a phone that slide in', () => {
       'content',
     ])
     expect(phoneInPlaceOf(narrow, SLIDING)).toBe('feeds')
+  })
+})
+
+describe('the layout of another device of the sync key', () => {
+  it('is taken whole when it names every panel, and kept', async () => {
+    const layout = {
+      order: ['content', 'feeds', 'articles'],
+      hidden: ['articles'],
+      widths: { feeds: 14, articles: 20, content: 30 },
+      locked: true,
+    }
+    const store = memoryStore()
+    const [taken, cmd] = layoutUpdate(
+      { _tag: 'Restore', layout },
+      base,
+      CONFIG,
+      store,
+    )
+    expect(storedLayoutOf(taken)).toEqual(layout)
+    cmd.execute(() => undefined)
+    await new Promise((done) => setTimeout(done, 0))
+    expect(JSON.parse(store.read(CONFIG.storageKey) ?? 'null')).toEqual(layout)
+  })
+
+  it('leaves no panel floating on a side of the layout before, in focus', () => {
+    const focused = step(step(base, { _tag: 'ToggleFocus' }), {
+      _tag: 'TogglePanel',
+      panel: 'feeds',
+    })
+    expect(floatingSidesOf(focused)).toEqual(['feeds'])
+    const taken = step(focused, {
+      _tag: 'Restore',
+      layout: { order: ['content', 'articles', 'feeds'], hidden: [] },
+    })
+    expect(isFocused(taken)).toBe(true)
+    expect(floatingSidesOf(taken)).toEqual([])
+  })
+
+  it('leaves the layout as it is when it cannot be read', () => {
+    expect(step(base, { _tag: 'Restore', layout: { order: ['x'] } })).toBe(base)
+    expect(step(base, { _tag: 'Restore', layout: undefined })).toBe(base)
+  })
+
+  it('counts as changed here once a move or a resize ends', () => {
+    const hidden = step(base, { _tag: 'TogglePanel', panel: 'feeds' })
+    expect(layoutSaved(base, hidden)).toBe(true)
+    const resizing = step(base, {
+      _tag: 'ResizeStart',
+      panel: 'feeds',
+      x: 0,
+      direction: 1,
+      pxPerRem: 16,
+    })
+    const moved = step(resizing, { _tag: 'ResizeMove', x: 32 })
+    expect(layoutSaved(resizing, moved)).toBe(false)
+    expect(layoutSaved(moved, step(moved, { _tag: 'ResizeEnd' }))).toBe(true)
+    expect(layoutSaved(base, step(base, { _tag: 'ToggleFocus' }))).toBe(false)
   })
 })

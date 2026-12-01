@@ -14,7 +14,8 @@ import { type Store } from '../store'
 
 // How the reader shows an article: the size of its text, the space between
 // its lines, the width of its column, where the column sits and its font. A child TEA component,
-// kept on this device
+// kept on this device, and in the box of the sync key as settings of the
+// account (`reader-ui/sync/settings`)
 
 export const ReadingWidthCodec = t.union([
   t.literal('narrow'),
@@ -162,7 +163,7 @@ const clamp = (value: number, { min, max }: { min: number; max: number }) =>
 const round = (value: number, step: number) =>
   Number((Math.round(value / step) * step).toFixed(4))
 
-const clampReading = (reading: Reading): Reading => ({
+export const clampReading = (reading: Reading): Reading => ({
   ...reading,
   fontSize: clamp(round(reading.fontSize, FONT_SIZE.step), FONT_SIZE),
   lineHeight: clamp(round(reading.lineHeight, LINE_HEIGHT.step), LINE_HEIGHT),
@@ -180,6 +181,8 @@ export type ReadingMsg =
   // The position of normal mode, or of focus mode
   | { _tag: 'SetPosition'; position: number; focus: boolean }
   | { _tag: 'Reset' }
+  // The settings of the account, from the box of the sync key
+  | { _tag: 'Synced'; reading: Reading }
   | { _tag: 'Saved' }
 
 const saveCmd = (store: Store, reading: Reading): Cmd<ReadingMsg> =>
@@ -223,6 +226,8 @@ export const readingUpdate = (
       )
     case 'Reset':
       return changed(DEFAULT_READING)
+    case 'Synced':
+      return changed(msg.reading)
     case 'Saved':
       return [model, Cmd.none()]
   }
