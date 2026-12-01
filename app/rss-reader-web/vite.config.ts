@@ -167,7 +167,12 @@ export default defineConfig({
     exclude: ['**/node_modules/**', '**/dist/**', '.claude/**'],
     environment: 'jsdom',
     // The prelude imports `fp-ts/lib/*` with no extension, which Node
-    // cannot resolve outside Vite
-    server: { deps: { inline: ['fp-ts', '@rinn7e/tea-cup-prelude'] } },
+    // cannot resolve outside Vite; the drawer of the overlays of the shared
+    // layout imports the prelude, and its CSS
+    server: {
+      deps: {
+        inline: ['fp-ts', '@rinn7e/tea-cup-prelude', '@rinn7e/tea-cup-drawer'],
+      },
+    },
   },
 })

@@ -14,7 +14,7 @@ import * as EqClass from 'fp-ts/Eq'
 import * as B from 'fp-ts/boolean'
 import { memo } from 'react'
 import { ArticleContentMemo } from 'reader-ui/article-content'
-import { isFocused } from 'reader-ui/layout/layout'
+import { isFloatingOpen, isFocused } from 'reader-ui/layout/layout'
 import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
 import {
   READING_BASE_PX,
@@ -225,7 +225,7 @@ export const readerPanelProps = (
         ? null
         : articleItemOf(article, feedOf(model, article.feedUrl)?.title ?? null),
     reading: model.reading,
-    readingOpen: model.layout.floating.includes('reading'),
+    readingOpen: isFloatingOpen(model.layout, 'reading'),
     focused: isFocused(model.layout),
     dispatch,
   }

@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: MIT
  */
 import { DocumentEvents, WindowEvents } from 'react-tea-cup'
-import { floatingSidesOf } from 'reader-ui/layout/layout'
+import { floatingSidesOf, openFloatingOf } from 'reader-ui/layout/layout'
+import { screenChanges } from 'reader-ui/overlay/overlay'
 import { Sub, Time } from 'tea-cup-fp'
 
 import { PAGE_OUTDATED_EVENT } from './storage/db'
@@ -38,6 +39,12 @@ export const subscriptions = (model: Model): Sub<Msg> =>
             _tag: 'PageOutdated',
           })),
         ]),
+    // A window made as narrow as a phone, or wider, or less motion asked
+    // for
+    screenChanges((screen): Msg => ({
+      _tag: 'Layout',
+      msg: { _tag: 'ScreenChanged', screen },
+    })),
     // The back and forward of the browser (the writes of the page itself
     // fire no popstate)
     windowEvents.on('popstate', (): Msg => ({
@@ -60,7 +67,7 @@ export const subscriptions = (model: Model): Sub<Msg> =>
       : Sub.none(),
     model.dialog !== null ||
     menuOf(model) !== null ||
-    model.layout.floating.length > 0 ||
+    openFloatingOf(model.layout).length > 0 ||
     floatingSidesOf(model.layout).length > 0
       ? documentEvents.on('keydown', (event): Msg =>
           event.key !== 'Escape'
@@ -82,7 +89,7 @@ export const subscriptions = (model: Model): Sub<Msg> =>
         )
       : Sub.none(),
     // A press outside the floating panels (and their icons) closes them
-    (model.layout.floating.length > 0 ||
+    (openFloatingOf(model.layout).length > 0 ||
       floatingSidesOf(model.layout).length > 0) &&
     model.dialog === null
       ? documentEvents.on('pointerdown', (event): Msg =>

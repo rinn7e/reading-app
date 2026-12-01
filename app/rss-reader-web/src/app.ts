@@ -22,6 +22,8 @@ export const LAYOUT: LayoutConfig<NormalPanel> = {
   defaultWidths: { feeds: 16, articles: 26, content: 40 },
   growing: ['content', 'articles', 'feeds'],
   storageKey: 'layout:v1',
+  // On a phone each panel takes the place of the one before
+  phonePage: 'InPlace',
 }
 
 // The settings of the shared components, kept as `rss-reader:<key>`

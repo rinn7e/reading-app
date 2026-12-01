@@ -6,14 +6,30 @@ import { NullableEq } from '@rinn7e/tea-cup-prelude'
 import * as A from 'fp-ts/Array'
 import { isRight } from 'fp-ts/Either'
 import * as EqClass from 'fp-ts/Eq'
+import * as O from 'fp-ts/Option'
 import * as RA from 'fp-ts/ReadonlyArray'
 import * as R from 'fp-ts/Record'
 import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import * as t from 'io-ts'
-import { Cmd, Task } from 'tea-cup-fp'
+import { Cmd, Sub, Task } from 'tea-cup-fp'
 
+import {
+  DESKTOP,
+  type OverlayConfig,
+  type OverlayModel,
+  type OverlayMsg,
+  type Screen,
+  ScreenEq,
+  type Surface,
+  initOverlay,
+  isOverlayClosed,
+  isOverlayOpen,
+  overlaySubscriptions,
+  overlayUpdate,
+  surfaceOf,
+} from '../overlay/overlay'
 import { type Store } from '../store'
 
 // The layout of the page, a child TEA component. The page is made of
@@ -28,7 +44,13 @@ import { type Store } from '../store'
 // A short task of a panel (adding a feed) is a dialog instead, opened from
 // the panel.
 // On a phone the layout is fixed: one normal panel at a time, from the
-// feeds to the articles to the content (`phoneView`).
+// feeds to the articles to the content. Each panel after the first is a
+// page over the one before (`pages`), and a floating panel a page over
+// them: an overlay (`reader-ui/overlay`) that slides in from the right and
+// is swiped back (`SidePage`, the ebook reader), or takes the place of the
+// one before (`InPlace`, the RSS reader), as `phonePage` of the app says. On
+// a desktop the pages are in place, and only say which panel a phone would
+// show, so a window made narrow shows it at once.
 // A locked layout (`locked`) keeps its order and widths: no panel is
 // dragged to another place or resized until it is unlocked.
 // Focus (`focus`) gives the page to the reader: the other normal panels
@@ -53,6 +75,9 @@ export interface LayoutConfig<P extends string> {
   growing: readonly P[]
   // Where the layout is kept, in the store of the app
   storageKey: string
+  // How a page of a phone shows: sliding in over the one before
+  // (`SidePage`), or in its place (`InPlace`)
+  phonePage: Surface
 }
 
 // The floating panels: the settings of the reader, which the reader opens
@@ -68,6 +93,32 @@ export const FLOATING_ANCHOR: Record<FloatingPanel, Anchor> = {
 
 export const MIN_WIDTH = 12
 export const MAX_WIDTH = 48
+
+// A page of a phone over the first panel, a normal panel or a floating
+// one, named by its panel, which is also its payload. Once opened it stays,
+// closed or not, so the count of its drawer goes on from one opening to the
+// next, and a late timer of the last one never matches a new one
+export interface Page<N extends string> {
+  name: N
+  overlay: OverlayModel<N>
+}
+
+// The id of the title of a page, which names its overlay
+export const pageTitleId = (name: string): string => `page-title-${name}`
+
+const pageConfig = <N extends string>(
+  name: N,
+  phone: Surface,
+): OverlayConfig<N> => ({
+  id: `page-${name}`,
+  key: (page) => page,
+  aria: {
+    label: { _tag: 'ElementId', id: pageTitleId(name) },
+    describedBy: O.none,
+  },
+  desktop: 'InPlace',
+  phone,
+})
 
 // What the device keeps of a desktop layout; an older one has no widths
 export interface StoredLayout<P extends string> {
@@ -106,8 +157,10 @@ export interface LayoutModel<P extends string> {
   // The normal panels from left to right, all of them, shown or not
   order: P[]
   hidden: P[]
-  // The floating panels shown, the last shown on top
-  floating: FloatingPanel[]
+  // The floating panels shown, the last shown on top: in place over the
+  // panels on a desktop (the panel they belong to draws them), a page on a
+  // phone
+  floating: Page<FloatingPanel>[]
   widths: Record<P, number>
   // Whether the order and the widths are locked against changes
   locked: boolean
@@ -115,8 +168,11 @@ export interface LayoutModel<P extends string> {
   dragging: Dragging<P> | null
   // The divider being dragged, to resize a panel
   resizing: Resizing<P> | null
-  // The one panel a phone shows
-  phoneView: P
+  // The panels a phone shows over the first, in the order it goes through
+  // them (`LayoutConfig.panels`): the last one open is on top
+  pages: Page<P>[]
+  // The window, which the pages open for
+  screen: Screen
 }
 
 // What the top bar shows of the layout: not the widths, nor where a
@@ -128,18 +184,21 @@ export interface TopBarState<P extends string> {
   focus: Focus<P>
   // The panel being dragged
   dragging: P | null
+  // The panel a phone shows under the pages that slide over it, which the
+  // top bar names
   phoneView: P
 }
 
 export const topBarStateOf = <P extends string>(
   model: LayoutModel<P>,
+  config: LayoutConfig<P>,
 ): TopBarState<P> => ({
   order: model.order,
   hidden: model.hidden,
   locked: model.locked,
   focus: model.focus,
   dragging: model.dragging?.panel ?? null,
-  phoneView: model.phoneView,
+  phoneView: phoneInPlaceOf(model, config),
 })
 
 export const FocusEq: EqClass.Eq<Focus<string>> = EqClass.fromEquals((x, y) => {
@@ -176,6 +235,7 @@ export const LayoutConfigEq: EqClass.Eq<LayoutConfig<string>> = EqClass.struct<
   defaultWidths: R.getEq(N.Eq),
   growing: RA.getEq(S.Eq),
   storageKey: S.Eq,
+  phonePage: S.Eq,
 })
 
 // A resize under way: the panel, its width and the pointer when it started,
@@ -192,7 +252,8 @@ export type LayoutMsg<P extends string> =
   | { _tag: 'TogglePanel'; panel: P }
   | { _tag: 'ToggleLock' }
   | { _tag: 'ToggleFocus' }
-  | { _tag: 'ToggleFloating'; panel: FloatingPanel }
+  // `instant`: shown at once (the place of the URL on start)
+  | { _tag: 'ToggleFloating'; panel: FloatingPanel; instant?: true }
   // Escape: the floating panel on top closes
   | { _tag: 'CloseTopFloating' }
   // A click outside the floating panels closes them all
@@ -214,8 +275,17 @@ export type LayoutMsg<P extends string> =
     }
   | { _tag: 'ResizeMove'; x: number }
   | { _tag: 'ResizeEnd' }
-  | { _tag: 'ShowOnPhone'; panel: P }
+  // The pages of a phone up to this panel open, the others closed; on a
+  // phone the floating ones too. `instant`: shown at once (the place of the
+  // URL on start)
+  | { _tag: 'ShowOnPhone'; panel: P; instant?: true }
+  // The page on top closes: the back button of a phone
   | { _tag: 'PhoneBack' }
+  | { _tag: 'PageMsg'; name: P; msg: OverlayMsg<P> }
+  | { _tag: 'FloatingMsg'; name: FloatingPanel; msg: OverlayMsg<FloatingPanel> }
+  // The window crossed the breakpoint, or asked for less motion: what is
+  // shown moves to the surface of that screen at once
+  | { _tag: 'ScreenChanged'; screen: Screen }
 
 // A kept layout, if it names every panel once: one from an older build
 // falls back to the default
@@ -255,6 +325,7 @@ export const decodeLayout = <P extends string>(
 export const layoutWith = <P extends string>(
   stored: StoredLayout<P> | null,
   config: LayoutConfig<P>,
+  screen: Screen = DESKTOP,
 ): LayoutModel<P> => ({
   order: stored?.order ?? [...config.defaultOrder],
   hidden: stored?.hidden ?? [],
@@ -264,14 +335,297 @@ export const layoutWith = <P extends string>(
   floating: [],
   dragging: null,
   resizing: null,
-  phoneView: config.panels[0] as P,
+  pages: [],
+  screen,
 })
 
 export const initLayout = <P extends string>(
   config: LayoutConfig<P>,
   store: Store,
+  screen: Screen,
 ): LayoutModel<P> =>
-  layoutWith(decodeLayout(store.read(config.storageKey), config), config)
+  layoutWith(
+    decodeLayout(store.read(config.storageKey), config),
+    config,
+    screen,
+  )
+
+// The floating panels open, the last on top: not one sliding away
+export const openFloatingOf = <P extends string>(
+  model: Pick<LayoutModel<P>, 'floating'>,
+): FloatingPanel[] =>
+  model.floating
+    .filter((page) => isOverlayOpen(page.overlay))
+    .map((page) => page.name)
+
+export const isFloatingOpen = <P extends string>(
+  model: Pick<LayoutModel<P>, 'floating'>,
+  panel: FloatingPanel,
+): boolean => openFloatingOf(model).includes(panel)
+
+// How a floating panel shows: in place (a card of the panel it belongs
+// to), or as a page of a phone; none when it does not show
+export const floatingSurfaceOf = <P extends string>(
+  model: Pick<LayoutModel<P>, 'floating'>,
+  panel: FloatingPanel,
+): Surface | null => {
+  const page = model.floating.find((each) => each.name === panel)
+  return page === undefined ? null : surfaceOf(page.overlay)
+}
+
+// The panel a phone starts on: every app has one
+const firstPanel = <P extends string>(config: LayoutConfig<P>): P =>
+  config.panels[0] as P
+
+// The pages of a phone open, in order: not one sliding away
+export const openPagesOf = <P extends string>(model: LayoutModel<P>): P[] =>
+  model.pages
+    .filter((page) => isOverlayOpen(page.overlay))
+    .map((page) => page.name)
+
+// The panel a phone shows on top
+export const phonePanelOf = <P extends string>(
+  model: LayoutModel<P>,
+  config: LayoutConfig<P>,
+): P => openPagesOf(model).at(-1) ?? firstPanel(config)
+
+// The panel a phone shows in the layout, under the pages that slide over
+// it: the last page in place, else the first panel
+export const phoneInPlaceOf = <P extends string>(
+  model: LayoutModel<P>,
+  config: LayoutConfig<P>,
+): P =>
+  model.pages
+    .filter(
+      (page) =>
+        isOverlayOpen(page.overlay) && surfaceOf(page.overlay) === 'InPlace',
+    )
+    .map((page) => page.name)
+    .at(-1) ?? firstPanel(config)
+
+const sliding = <N extends string>(pages: Page<N>[]): Page<N>[] =>
+  pages.filter((page) => {
+    const surface = surfaceOf(page.overlay)
+    return surface === 'SidePage' || surface === 'BottomSheet'
+  })
+
+// The pages of normal panels drawn over the layout, sliding in, open or
+// sliding away
+export const slidingPagesOf = <P extends string>(
+  model: LayoutModel<P>,
+): Page<P>[] => sliding(model.pages)
+
+// The pages of floating panels drawn over the layout
+export const slidingFloatingOf = <P extends string>(
+  model: LayoutModel<P>,
+): Page<FloatingPanel>[] => sliding(model.floating)
+
+// Whether the page of a panel shows at all, open or sliding away
+export const isPageShown = <P extends string>(
+  model: LayoutModel<P>,
+  panel: P,
+): boolean =>
+  model.pages.some(
+    (page) => page.name === panel && !isOverlayClosed(page.overlay),
+  )
+
+// How many pages a phone shows over the first panel, the floating ones
+// too: back goes down one
+export const phoneDepthOf = <P extends string>(model: LayoutModel<P>): number =>
+  openPagesOf(model).length + openFloatingOf(model).length
+
+export const screenOf = <P extends string>(model: LayoutModel<P>): Screen =>
+  model.screen
+
+// A page given a message, made the first time it opens, in the order
+// `rank` gives
+const pageStep = <N extends string>(
+  pages: Page<N>[],
+  name: N,
+  msg: OverlayMsg<N>,
+  phone: Surface,
+  rank: (name: N) => number,
+): [Page<N>[], Cmd<OverlayMsg<N>>] => {
+  const page = pages.find((each) => each.name === name) ?? {
+    name,
+    overlay: initOverlay(pageConfig(name, phone)),
+  }
+  const [overlay, cmd] = overlayUpdate<N, never>(msg, page.overlay)
+  return [
+    [...pages.filter((each) => each.name !== name), { name, overlay }].sort(
+      (x, y) => rank(x.name) - rank(y.name),
+    ),
+    cmd,
+  ]
+}
+
+// Floating panels keep the order they were shown in, the one opened last
+// on top
+const floatingRank =
+  <P extends string>(model: LayoutModel<P>, opened: FloatingPanel | null) =>
+  (name: FloatingPanel): number => {
+    const at = model.floating.findIndex((page) => page.name === name)
+    return name === opened || at < 0 ? model.floating.length : at
+  }
+
+type LayoutStep<P extends string> = [LayoutModel<P>, Cmd<LayoutMsg<P>>]
+
+const withPage = <P extends string>(
+  [model, cmd]: LayoutStep<P>,
+  config: LayoutConfig<P>,
+  name: P,
+  msg: OverlayMsg<P>,
+): LayoutStep<P> => {
+  const [pages, pageCmd] = pageStep(
+    model.pages,
+    name,
+    msg,
+    config.phonePage,
+    (panel) => config.panels.indexOf(panel),
+  )
+  return [
+    { ...model, pages },
+    Cmd.batch([
+      cmd,
+      pageCmd.map((sub): LayoutMsg<P> => ({ _tag: 'PageMsg', name, msg: sub })),
+    ]),
+  ]
+}
+
+const withFloating = <P extends string>(
+  [model, cmd]: LayoutStep<P>,
+  config: LayoutConfig<P>,
+  name: FloatingPanel,
+  msg: OverlayMsg<FloatingPanel>,
+): LayoutStep<P> => {
+  const [floating, floatingCmd] = pageStep(
+    model.floating,
+    name,
+    msg,
+    config.phonePage,
+    floatingRank(model, msg._tag === 'Open' ? name : null),
+  )
+  return [
+    { ...model, floating },
+    Cmd.batch([
+      cmd,
+      floatingCmd.map((sub): LayoutMsg<P> => ({
+        _tag: 'FloatingMsg',
+        name,
+        msg: sub,
+      })),
+    ]),
+  ]
+}
+
+const openMsg = <N extends string>(
+  name: N,
+  screen: Screen,
+  instant: boolean,
+): OverlayMsg<N> => ({
+  _tag: 'Open',
+  item: name,
+  screen,
+  skipAnimation: instant,
+})
+
+const CLOSE = { _tag: 'Close' } as const
+
+// Every floating panel closes
+const closeFloating = <P extends string>(
+  step: LayoutStep<P>,
+  config: LayoutConfig<P>,
+  names: FloatingPanel[],
+): LayoutStep<P> =>
+  names.reduce<LayoutStep<P>>(
+    (acc, name) => withFloating(acc, config, name, CLOSE),
+    step,
+  )
+
+// The pages up to `panel` open, the others closed, and on a phone whose
+// pages slide the floating ones closed with them (they are pages over
+// them); a card drawn in place stays, as before
+const showOnPhone = <P extends string>(
+  model: LayoutModel<P>,
+  config: LayoutConfig<P>,
+  panel: P,
+  instant: boolean,
+): LayoutStep<P> => {
+  const upTo = config.panels.indexOf(panel)
+  const open = openPagesOf(model)
+  const moved = config.panels.slice(1).reduce<LayoutStep<P>>(
+    (step, name) => {
+      const wanted = config.panels.indexOf(name) <= upTo
+      return wanted === open.includes(name)
+        ? step
+        : withPage(
+            step,
+            config,
+            name,
+            wanted ? openMsg(name, model.screen, instant) : CLOSE,
+          )
+    },
+    [model, Cmd.none()],
+  )
+  return model.screen.phone && config.phonePage === 'SidePage'
+    ? closeFloating(moved, config, openFloatingOf(model))
+    : moved
+}
+
+// The page on top closes: a floating one first
+const phoneBack = <P extends string>(
+  model: LayoutModel<P>,
+  config: LayoutConfig<P>,
+): LayoutStep<P> => {
+  const floating = openFloatingOf(model).at(-1)
+  if (floating !== undefined) {
+    return withFloating([model, Cmd.none()], config, floating, CLOSE)
+  }
+  const page = openPagesOf(model).at(-1)
+  return page === undefined
+    ? [model, Cmd.none()]
+    : withPage([model, Cmd.none()], config, page, CLOSE)
+}
+
+// What is shown moves to the surfaces of the new screen
+const screenChanged = <P extends string>(
+  model: LayoutModel<P>,
+  config: LayoutConfig<P>,
+  screen: Screen,
+): LayoutStep<P> => {
+  if (ScreenEq.equals(model.screen, screen)) {
+    return [model, Cmd.none()]
+  }
+  const msg = { _tag: 'ScreenChanged', screen } as const
+  const start: LayoutStep<P> = [{ ...model, screen }, Cmd.none()]
+  const paged = model.pages.reduce<LayoutStep<P>>(
+    (step, page) => withPage(step, config, page.name, msg),
+    start,
+  )
+  return model.floating.reduce<LayoutStep<P>>(
+    (step, page) => withFloating(step, config, page.name, msg),
+    paged,
+  )
+}
+
+// The drawers of the pages follow a drag of their own
+export const layoutSubscriptions = <P extends string>(
+  model: LayoutModel<P>,
+): Sub<LayoutMsg<P>> =>
+  Sub.batch([
+    ...model.pages.map((page) =>
+      overlaySubscriptions<P, never>(page.overlay).map((msg): LayoutMsg<P> => ({
+        _tag: 'PageMsg',
+        name: page.name,
+        msg,
+      })),
+    ),
+    ...model.floating.map((page) =>
+      overlaySubscriptions<FloatingPanel, never>(page.overlay).map(
+        (msg): LayoutMsg<P> => ({ _tag: 'FloatingMsg', name: page.name, msg }),
+      ),
+    ),
+  ])
 
 export const isFocused = <P extends string>(
   model: Pick<LayoutModel<P>, 'focus'>,
@@ -439,50 +793,50 @@ export const layoutUpdate = <P extends string>(
       return [next, save(next)]
     }
     case 'ToggleFloating': {
-      if (model.floating.includes(msg.panel)) {
-        return [
-          {
-            ...model,
-            floating: model.floating.filter((panel) => panel !== msg.panel),
-          },
-          Cmd.none(),
-        ]
+      const shown = openFloatingOf(model)
+      if (shown.includes(msg.panel)) {
+        return withFloating([model, Cmd.none()], config, msg.panel, CLOSE)
       }
-      // One floating panel per side
+      // One floating panel per side, the one shown last on top
       const anchor = FLOATING_ANCHOR[msg.panel]
+      const others = closeFloating(
+        [model, Cmd.none()],
+        config,
+        shown.filter((panel) => FLOATING_ANCHOR[panel] === anchor),
+      )
+      return withFloating(
+        others,
+        config,
+        msg.panel,
+        openMsg(msg.panel, model.screen, msg.instant === true),
+      )
+    }
+    case 'CloseTopFloating': {
+      const top = openFloatingOf(model).at(-1)
+      if (top !== undefined) {
+        return withFloating([model, Cmd.none()], config, top, CLOSE)
+      }
       return [
-        {
-          ...model,
-          floating: [
-            ...model.floating.filter(
-              (panel) => FLOATING_ANCHOR[panel] !== anchor,
-            ),
-            msg.panel,
-          ],
-        },
+        model.focus._tag === 'Focused'
+          ? {
+              ...model,
+              focus: {
+                _tag: 'Focused',
+                floatingSides: model.focus.floatingSides.slice(0, -1),
+              },
+            }
+          : model,
         Cmd.none(),
       ]
     }
-    case 'CloseTopFloating':
-      return [
-        model.floating.length > 0
-          ? { ...model, floating: model.floating.slice(0, -1) }
-          : model.focus._tag === 'Focused'
-            ? {
-                ...model,
-                focus: {
-                  _tag: 'Focused',
-                  floatingSides: model.focus.floatingSides.slice(0, -1),
-                },
-              }
-            : model,
-        Cmd.none(),
-      ]
-    case 'CloseAllFloating':
-      return [
-        { ...model, floating: [], focus: withoutFloatingSides(model.focus) },
-        Cmd.none(),
-      ]
+    case 'CloseAllFloating': {
+      const [closed, cmd] = closeFloating(
+        [model, Cmd.none()],
+        config,
+        openFloatingOf(model),
+      )
+      return [{ ...closed, focus: withoutFloatingSides(closed.focus) }, cmd]
+    }
     case 'DragStart':
       return [
         { ...model, dragging: { panel: msg.panel, over: null } },
@@ -550,16 +904,14 @@ export const layoutUpdate = <P extends string>(
       return [next, save(next)]
     }
     case 'ShowOnPhone':
-      return [{ ...model, phoneView: msg.panel }, Cmd.none()]
-    case 'PhoneBack': {
-      const index = config.panels.indexOf(model.phoneView)
-      return [
-        {
-          ...model,
-          phoneView: config.panels[Math.max(0, index - 1)] ?? model.phoneView,
-        },
-        Cmd.none(),
-      ]
-    }
+      return showOnPhone(model, config, msg.panel, msg.instant === true)
+    case 'PhoneBack':
+      return phoneBack(model, config)
+    case 'PageMsg':
+      return withPage([model, Cmd.none()], config, msg.name, msg.msg)
+    case 'FloatingMsg':
+      return withFloating([model, Cmd.none()], config, msg.name, msg.msg)
+    case 'ScreenChanged':
+      return screenChanged(model, config, msg.screen)
   }
 }

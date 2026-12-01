@@ -14,6 +14,7 @@ import {
   DragHandleEq,
   type Navigation,
   NavigationEq,
+  PhoneBarPropsEq,
   TitleBarEq,
   type TopBarProps,
   TopBarPropsEq,
@@ -49,6 +50,7 @@ const CONFIG: LayoutConfig<Panel> = {
   defaultWidths: { feeds: 16, content: 40 },
   growing: ['content', 'feeds'],
   storageKey: 'layout:v1',
+  phonePage: 'InPlace',
 }
 // Made once, as an app makes them
 const FEEDS_ICON = <span>F</span>
@@ -126,6 +128,7 @@ describe('the shared views redraw on every change they show', () => {
         { ...CONFIG, defaultWidths: { feeds: 20, content: 40 } },
         { ...CONFIG, growing: ['feeds'] },
         { ...CONFIG, storageKey: 'layout:v2' },
+        { ...CONFIG, phonePage: 'SidePage' },
       ],
       labels: [
         { ...base.labels, feeds: { label: 'Sources', icon: FEEDS_ICON } },
@@ -141,6 +144,24 @@ describe('the shared views redraw on every change they show', () => {
       navigation: [NAVIGATION],
       titleBar: [{ height: 38, inset: 80 }],
     })
+  })
+
+  it('the bar of a page of a phone', () => {
+    const settings = {
+      profile: DEFAULT_PROFILE,
+      appName: 'App',
+      title: 'Settings',
+      open: false,
+    }
+    checkPropsEq(
+      PhoneBarPropsEq,
+      { page: 'toc', title: 'Table of contents', settings, dispatch },
+      {
+        page: ['content'],
+        title: ['Reader'],
+        settings: [{ ...settings, open: true }],
+      },
+    )
   })
 
   it('the back and forward buttons', () => {

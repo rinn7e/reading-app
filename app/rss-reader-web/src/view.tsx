@@ -70,7 +70,7 @@ export const appView = ({ model, dispatch }: Props) => {
   return (
     <div className='flex h-full flex-col'>
       <TopBarMemo
-        bar={topBarStateOf(model.layout)}
+        bar={topBarStateOf(model.layout, LAYOUT)}
         config={LAYOUT}
         labels={PANEL_LABELS}
         logo={LOGO}

@@ -12,13 +12,21 @@ import {
   MIN_WIDTH,
   decodeLayout,
   floatingSidesOf,
+  floatingSurfaceOf,
   growingPanel,
   isFocused,
+  isPageShown,
   layoutUpdate,
   layoutWith,
   movedTo,
+  openFloatingOf,
+  openPagesOf,
+  phoneDepthOf,
+  phoneInPlaceOf,
+  phonePanelOf,
   shownPanels,
   sideOf,
+  slidingPagesOf,
 } from '../src/layout/layout'
 import { memoryStore } from '../src/store'
 
@@ -31,6 +39,7 @@ const CONFIG: LayoutConfig<Panel> = {
   defaultWidths: { feeds: 16, articles: 26, content: 40 },
   growing: ['content', 'articles', 'feeds'],
   storageKey: 'layout:v1',
+  phonePage: 'InPlace',
 }
 const DEFAULT_WIDTHS = CONFIG.defaultWidths
 
@@ -230,23 +239,148 @@ describe('focus', () => {
 describe('the floating panels', () => {
   it('show and hide from their button, and Escape closes the one on top', () => {
     const open = step(base, { _tag: 'ToggleFloating', panel: 'reading' })
-    expect(open.floating).toEqual(['reading'])
-    expect(step(open, { _tag: 'CloseTopFloating' }).floating).toEqual([])
-    expect(step(open, { _tag: 'CloseAllFloating' }).floating).toEqual([])
+    expect(openFloatingOf(open)).toEqual(['reading'])
+    expect(floatingSurfaceOf(open, 'reading')).toBe('InPlace')
+    expect(openFloatingOf(step(open, { _tag: 'CloseTopFloating' }))).toEqual([])
+    expect(openFloatingOf(step(open, { _tag: 'CloseAllFloating' }))).toEqual([])
+    const closed = step(open, { _tag: 'ToggleFloating', panel: 'reading' })
+    expect(openFloatingOf(closed)).toEqual([])
+    // Closed, it shows nowhere, and opens again
+    expect(floatingSurfaceOf(closed, 'reading')).toBeNull()
     expect(
-      step(open, { _tag: 'ToggleFloating', panel: 'reading' }).floating,
-    ).toEqual([])
+      openFloatingOf(
+        step(closed, { _tag: 'ToggleFloating', panel: 'reading' }),
+      ),
+    ).toEqual(['reading'])
   })
 })
 
 describe('the phone', () => {
   it('shows one panel, and goes back from the content to the feeds', () => {
     const content = step(base, { _tag: 'ShowOnPhone', panel: 'content' })
+    expect(openPagesOf(content)).toEqual(['articles', 'content'])
     const articles = step(content, { _tag: 'PhoneBack' })
-    expect(articles.phoneView).toBe('articles')
+    expect(phonePanelOf(articles, CONFIG)).toBe('articles')
     expect(
-      step(step(articles, { _tag: 'PhoneBack' }), { _tag: 'PhoneBack' })
-        .phoneView,
+      phonePanelOf(
+        step(step(articles, { _tag: 'PhoneBack' }), { _tag: 'PhoneBack' }),
+        CONFIG,
+      ),
     ).toBe('feeds')
+  })
+})
+
+describe('the pages of a phone in place', () => {
+  it('keep the card of a floating panel on a move of the panels', () => {
+    const phone = layoutWith(null, CONFIG, {
+      phone: true,
+      reducedMotion: false,
+    })
+    const card = step(phone, { _tag: 'ToggleFloating', panel: 'reading' })
+    expect(floatingSurfaceOf(card, 'reading')).toBe('InPlace')
+    expect(
+      openFloatingOf(step(card, { _tag: 'ShowOnPhone', panel: 'articles' })),
+    ).toEqual(['reading'])
+  })
+})
+
+describe('the pages of a phone that slide in', () => {
+  const SLIDING: LayoutConfig<Panel> = { ...CONFIG, phonePage: 'SidePage' }
+  const phone = layoutWith(null, SLIDING, {
+    phone: true,
+    reducedMotion: false,
+  })
+  const go = (model: LayoutModel<Panel>, msg: LayoutMsg<Panel>) =>
+    layoutUpdate(msg, model, SLIDING, memoryStore())[0]
+  const ended = (name: Panel): LayoutMsg<Panel> => ({
+    _tag: 'PageMsg',
+    name,
+    msg: { _tag: 'DrawerMsg', msg: { _tag: 'TransitionEnd' } },
+  })
+
+  it('stack each page over the one before, the first panel staying in place', () => {
+    const content = go(phone, { _tag: 'ShowOnPhone', panel: 'content' })
+    expect(openPagesOf(content)).toEqual(['articles', 'content'])
+    expect(slidingPagesOf(content).map((page) => page.name)).toEqual([
+      'articles',
+      'content',
+    ])
+    expect(phonePanelOf(content, SLIDING)).toBe('content')
+    expect(phoneInPlaceOf(content, SLIDING)).toBe('feeds')
+    expect(phoneDepthOf(content)).toBe(2)
+  })
+
+  // The pages slid in, at rest
+  const atRest = (model: LayoutModel<Panel>) =>
+    model.pages.reduce(
+      (each, page) =>
+        go(
+          go(each, {
+            _tag: 'PageMsg',
+            name: page.name,
+            msg: {
+              _tag: 'DrawerMsg',
+              msg: {
+                _tag: 'MountFrame',
+                seq:
+                  page.overlay.shown._tag === 'Drawer'
+                    ? page.overlay.shown.drawer.seq
+                    : 0,
+              },
+            },
+          }),
+          ended(page.name),
+        ),
+      model,
+    )
+
+  it('close the page on top on back, which shows until it slid away', () => {
+    const content = atRest(go(phone, { _tag: 'ShowOnPhone', panel: 'content' }))
+    const back = go(content, { _tag: 'PhoneBack' })
+    expect(openPagesOf(back)).toEqual(['articles'])
+    expect(isPageShown(back, 'content')).toBe(true)
+    const gone = go(back, ended('content'))
+    expect(isPageShown(gone, 'content')).toBe(false)
+    expect(slidingPagesOf(gone).map((page) => page.name)).toEqual(['articles'])
+    // Opened again, its drawer counts on from the last one
+    const seqOf = (model: LayoutModel<Panel>) => {
+      const shown = model.pages.find((page) => page.name === 'content')?.overlay
+        .shown
+      return shown?._tag === 'Drawer' ? shown.drawer.seq : null
+    }
+    const again = go(gone, { _tag: 'ShowOnPhone', panel: 'content' })
+    expect(seqOf(again)).toBeGreaterThan(seqOf(content) ?? 0)
+  })
+
+  it('show the reading settings as a page over the reader, which a move of the panels closes', () => {
+    const content = go(phone, { _tag: 'ShowOnPhone', panel: 'content' })
+    const reading = go(content, { _tag: 'ToggleFloating', panel: 'reading' })
+    expect(floatingSurfaceOf(reading, 'reading')).toBe('SidePage')
+    expect(phoneDepthOf(reading)).toBe(3)
+    // Back closes it first
+    expect(openFloatingOf(go(reading, { _tag: 'PhoneBack' }))).toEqual([])
+    expect(openPagesOf(go(reading, { _tag: 'PhoneBack' }))).toEqual([
+      'articles',
+      'content',
+    ])
+    expect(
+      openFloatingOf(go(reading, { _tag: 'ShowOnPhone', panel: 'articles' })),
+    ).toEqual([])
+  })
+
+  it('stay in place on a desktop, and slide over the first panel once the window is narrow', () => {
+    const desktop = layoutWith(null, SLIDING)
+    const content = go(desktop, { _tag: 'ShowOnPhone', panel: 'content' })
+    expect(slidingPagesOf(content)).toEqual([])
+    expect(phoneInPlaceOf(content, SLIDING)).toBe('content')
+    const narrow = go(content, {
+      _tag: 'ScreenChanged',
+      screen: { phone: true, reducedMotion: false },
+    })
+    expect(slidingPagesOf(narrow).map((page) => page.name)).toEqual([
+      'articles',
+      'content',
+    ])
+    expect(phoneInPlaceOf(narrow, SLIDING)).toBe('feeds')
   })
 })
