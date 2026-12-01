@@ -27,9 +27,10 @@ export interface SyncEnv {
   // Forgets what the sync server keeps for a key (Delete account)
   deleteBox: (key: SyncKey) => Promise<void>
   // Clears everything the app keeps on this device, then reloads the page
-  // as on a first start (Log out, and Delete account after the box is
-  // deleted). It never touches the server
-  clearDevice: () => Promise<void>
+  // as on a first start (Log out, Delete account after the box is deleted,
+  // and the account deleted on another device), which says `notice` once.
+  // It never touches the server
+  clearDevice: (notice: string | null) => Promise<void>
 }
 
 const WORD_SET = new Set(WORDS)
@@ -58,8 +59,16 @@ export type SyncStatus =
 // key. Delete account: with sync on the box is deleted from the server
 // first, so every device loses the account, then this device is cleared
 // the same way; with sync off the account is only on this device, which is
-// cleared
-export type Leave = 'LogOut' | 'DeleteAccount'
+// cleared. `AccountGone`: the account was deleted on another device, so
+// this one is logged out and cleared too, and says so once it starts again
+export type Leave = 'LogOut' | 'DeleteAccount' | 'AccountGone'
+
+// What a device whose account was deleted on another one says once it
+// starts again, cleared
+export const ACCOUNT_GONE_ERROR = 'The account of this sync key was deleted'
+
+export const ACCOUNT_GONE_NOTICE =
+  'The account of this sync key was deleted on another device.'
 
 // Asked first (a confirm that says what goes), then: Log out runs one last
 // sync, so nothing changed here is lost (`LastSync`, the page runs it),
@@ -99,6 +108,10 @@ export type SyncModel =
       // with the synced data, instead of merging. Only then is anything
       // cleared, so a key that fails to pull loses nothing
       replacing: boolean
+      // Joined on this page and not synced yet: the device is not in the
+      // account of the key until a sync goes well, so a deleted account
+      // only refuses the key and clears nothing
+      joining: boolean
       leaving: Leaving
     }
 
@@ -151,6 +164,7 @@ const SyncKeyOnEq: EqClass.Eq<SyncKeyOn> = EqClass.struct<SyncKeyOn>({
   copied: B.Eq,
   status: SyncStatusEq,
   replacing: B.Eq,
+  joining: B.Eq,
   leaving: LeavingEq,
 })
 
@@ -188,6 +202,9 @@ export type SyncMsg =
   // From the page, when it cannot run the last sync of a Log out (nothing
   // read yet, so nothing of this device to send)
   | { _tag: 'LastSyncSkipped' }
+  // From the page: the server says the account of the key was deleted
+  // (`AccountDeletedError`)
+  | { _tag: 'AccountDeleted' }
   // From the page, which runs the sync
   | { _tag: 'SyncStarted' }
   | { _tag: 'SyncQueued' }
@@ -195,7 +212,12 @@ export type SyncMsg =
   | { _tag: 'SyncFailed'; error: string }
   | { _tag: 'Saved' }
 
-const StoredSyncCodec = t.type({ key: t.string })
+// `joining`: kept until the first sync goes well (a restart meanwhile
+// keeps refusing the key of a deleted account rather than clearing)
+const StoredSyncCodec = t.intersection([
+  t.type({ key: t.string }),
+  t.partial({ joining: t.boolean }),
+])
 const STORAGE_KEY = 'sync:v1'
 
 const off: SyncModel = {
@@ -207,13 +229,19 @@ const off: SyncModel = {
 }
 
 // A key turned on: shown when it was just created, hidden when it came in
-const keyOn = (key: SyncKey, showKey = true, replacing = false): SyncModel => ({
+const keyOn = (
+  key: SyncKey,
+  showKey = true,
+  replacing = false,
+  joining = false,
+): SyncModel => ({
   _tag: 'KeyOn',
   key,
   showKey,
   copied: false,
   status: { _tag: 'Idle' },
   replacing,
+  joining,
   leaving: { _tag: 'None' },
 })
 
@@ -268,7 +296,9 @@ export const decodeSync = (raw: string | null): SyncModel => {
       return off
     }
     const key = readKey(decoded.right.key)
-    return typeof key === 'string' ? keyOn(key, false) : off
+    return typeof key === 'string'
+      ? keyOn(key, false, false, decoded.right.joining === true)
+      : off
   } catch {
     return off
   }
@@ -277,12 +307,16 @@ export const decodeSync = (raw: string | null): SyncModel => {
 export const initSync = (env: SyncEnv): SyncModel =>
   decodeSync(env.store.read(STORAGE_KEY))
 
-const saveCmd = (env: SyncEnv, key: string | null): Cmd<SyncMsg> =>
+const saveCmd = (
+  env: SyncEnv,
+  key: string | null,
+  joining = false,
+): Cmd<SyncMsg> =>
   Task.attempt(
     Task.fromLambda(() =>
       key === null
         ? env.store.remove(STORAGE_KEY)
-        : env.store.write(STORAGE_KEY, { key }),
+        : env.store.write(STORAGE_KEY, joining ? { key, joining } : { key }),
     ),
     (): SyncMsg => ({ _tag: 'Saved' }),
   )
@@ -323,9 +357,11 @@ const deleteCmd = (env: SyncEnv, key: SyncKey): Cmd<SyncMsg> =>
 
 // Clears this device, the one way Log out and Delete account share: the
 // page restarts once it is done, so only a failure comes back
-const clearCmd = (env: SyncEnv): Cmd<SyncMsg> =>
+const clearCmd = (env: SyncEnv, leave: Leave): Cmd<SyncMsg> =>
   Task.attempt(
-    Task.fromPromise(() => env.clearDevice()),
+    Task.fromPromise(() =>
+      env.clearDevice(leave === 'AccountGone' ? ACCOUNT_GONE_NOTICE : null),
+    ),
     (result) => result.match<SyncMsg>(() => ({ _tag: 'Saved' }), leaveFailed),
   )
 
@@ -376,7 +412,7 @@ const clearing = (
   env: SyncEnv,
 ): [SyncModel, Cmd<SyncMsg>] => [
   withLeaving(model, { _tag: 'Clearing', leave }),
-  clearCmd(env),
+  clearCmd(env, leave),
 ]
 
 type KeyOn = Extract<SyncModel, { _tag: 'KeyOn' }>
@@ -410,6 +446,68 @@ export const lastSyncedAt = (model: SyncModel): number | null =>
     ? model.status.at
     : null
 
+// The server says the account of the key was deleted, on another device
+// (or by this one, still deleting it)
+const accountDeleted = (
+  model: SyncModel,
+  env: SyncEnv,
+): [SyncModel, Cmd<SyncMsg>] => {
+  if (model._tag !== 'KeyOn') {
+    return [model, Cmd.none()]
+  }
+  switch (model.leaving._tag) {
+    // This device deletes it, or is being cleared: that goes on, and the
+    // sync that found it gone is over
+    case 'Deleting':
+    case 'Clearing':
+      return [withStatus(model, { _tag: 'Idle' }), Cmd.none()]
+    // A delete of this device whose answer was lost: the account is gone,
+    // as asked, so it ends as Delete account
+    case 'Failed':
+      if (model.leaving.leave === 'DeleteAccount') {
+        return [
+          { ...off, leaving: { _tag: 'Clearing', leave: 'DeleteAccount' } },
+          Cmd.batch([saveCmd(env, null), clearCmd(env, 'DeleteAccount')]),
+        ]
+      }
+      return accountGone(model, env)
+    // A Log out confirmed, waiting for its last sync: nothing is left to
+    // send, so it clears as it was asked, even on a key just joined
+    case 'LastSync':
+      return model.joining
+        ? [
+            { ...off, leaving: { _tag: 'Clearing', leave: 'LogOut' } },
+            Cmd.batch([saveCmd(env, null), clearCmd(env, 'LogOut')]),
+          ]
+        : accountGone(model, env)
+    case 'None':
+    case 'Asking':
+    case 'LastSyncFailed':
+      return accountGone(model, env)
+  }
+}
+
+// The account deleted on another device. A key just joined: this device was
+// never in that account, so only the key is refused. Else it is logged out
+// as Log out does, with nothing left to send: cleared, and saying why once
+// it starts again. The key stays until the clearing removes it, so a
+// clearing that fails is tried again from the card (Try again) or at the
+// next start, whose sync finds the account gone again (the server refuses
+// every write to it meanwhile)
+const accountGone = (
+  model: Extract<SyncModel, { _tag: 'KeyOn' }>,
+  env: SyncEnv,
+): [SyncModel, Cmd<SyncMsg>] =>
+  model.joining
+    ? [
+        { ...off, joinKey: keyText(model.key), joinError: ACCOUNT_GONE_ERROR },
+        saveCmd(env, null),
+      ]
+    : [
+        { ...off, leaving: { _tag: 'Clearing', leave: 'AccountGone' } },
+        clearCmd(env, 'AccountGone'),
+      ]
+
 export const syncUpdate = (
   msg: SyncMsg,
   model: SyncModel,
@@ -441,7 +539,7 @@ export const syncUpdate = (
       }
       const key = readKey(model.joinKey)
       return typeof key === 'string'
-        ? [keyOn(key, false, msg.replace), saveCmd(env, key)]
+        ? [keyOn(key, false, msg.replace, true), saveCmd(env, key, true)]
         : [{ ...model, joinError: key.error }, Cmd.none()]
     }
     case 'ReplaceAsked': {
@@ -517,9 +615,11 @@ export const syncUpdate = (
       return model._tag === 'KeyOn' && model.leaving._tag === 'Deleting'
         ? [
             { ...off, leaving: { _tag: 'Clearing', leave: 'DeleteAccount' } },
-            Cmd.batch([saveCmd(env, null), clearCmd(env)]),
+            Cmd.batch([saveCmd(env, null), clearCmd(env, 'DeleteAccount')]),
           ]
         : [model, Cmd.none()]
+    case 'AccountDeleted':
+      return accountDeleted(model, env)
     case 'LastSyncSkipped':
       return model.leaving._tag === 'LastSync'
         ? clearing(model, 'LogOut', env)
@@ -552,8 +652,23 @@ export const syncUpdate = (
       const last =
         model.leaving._tag === 'LastSync' &&
         !(model.status._tag === 'Syncing' && model.status.again)
-      const synced = withStatus(model, { _tag: 'Synced', at: msg.at })
-      return last ? clearing(synced, 'LogOut', env) : [synced, Cmd.none()]
+      const synced: SyncModel = {
+        ...withStatus(model, { _tag: 'Synced', at: msg.at }),
+        joining: false,
+        // A failed last sync of a Log out is behind: the question again
+        leaving:
+          model.leaving._tag === 'LastSyncFailed'
+            ? { _tag: 'Asking', leave: 'LogOut' }
+            : model.leaving,
+      }
+      const [next, cmd]: [SyncModel, Cmd<SyncMsg>] = last
+        ? clearing(synced, 'LogOut', env)
+        : [synced, Cmd.none()]
+      // A key just joined is a key of the account now
+      return [
+        next,
+        model.joining ? Cmd.batch([cmd, saveCmd(env, model.key)]) : cmd,
+      ]
     }
     case 'SyncFailed':
       return withKeyOn(model, (on) => ({

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { floatingSidesOf, layoutWith } from 'reader-ui/layout/layout'
+import { AccountDeletedError } from 'reader-ui/sync/remote'
 import { type Cmd } from 'tea-cup-fp'
 import { describe, expect, it } from 'vitest'
 
@@ -31,6 +32,7 @@ import {
   libraryOf,
   mergeFetched,
   modelWith,
+  runFailed,
   unreadCounts,
   update,
   visibleArticles,
@@ -460,6 +462,7 @@ describe('syncing with the other devices', () => {
       copied: false,
       status: { _tag: 'Syncing', again: false },
       replacing: false,
+      joining: false,
       leaving: { _tag: 'None' },
     },
   }
@@ -691,6 +694,47 @@ describe('syncing with the other devices', () => {
     ).toMatchObject({ leaving: { _tag: 'Clearing', leave: 'LogOut' } })
   })
 
+  it('logs out when the account was deleted on another device', () => {
+    const msg = runFailed(new AccountDeletedError())
+    expect(msg).toEqual({ _tag: 'Sync', msg: { _tag: 'AccountDeleted' } })
+    const gone = step(syncing, msg)
+    // Logged out: this device is being cleared, and the key stays until
+    // the clearing removes it
+    expect(gone.sync).toEqual({
+      _tag: 'Off',
+      joinKey: '',
+      joinError: null,
+      confirmReplace: false,
+      leaving: { _tag: 'Clearing', leave: 'AccountGone' },
+    })
+    // Any other failure is said, and sync stays on
+    expect(runFailed(new TypeError('fetch failed'))).toEqual({
+      _tag: 'SyncRunFailed',
+      error: 'Cannot reach the sync server',
+    })
+  })
+
+  it('drops the answers of a sync a page out of date started before', () => {
+    const outdated: Model = { ...syncing, outdated: true }
+    expect(
+      step(outdated, {
+        _tag: 'SyncPushed',
+        pushed: { _tag: 'Stored', version: 4 },
+        at: 5,
+      }),
+    ).toEqual(outdated)
+    expect(
+      step(outdated, { _tag: 'Sync', msg: { _tag: 'AccountDeleted' } }),
+    ).toEqual(outdated)
+    expect(
+      step(outdated, {
+        _tag: 'SyncPulled',
+        pulled: { snapshot: null, version: null },
+        at: 5,
+      }),
+    ).toEqual(outdated)
+  })
+
   it('syncs nothing in a page another tab made out of date', () => {
     const outdated: Model = {
       ...syncing,
@@ -744,6 +788,7 @@ describe('syncing with the other devices', () => {
         copied: false,
         status: { _tag: 'Idle' },
         replacing: false,
+        joining: false,
         leaving: { _tag: 'None' },
       },
       syncSeq: 2,
@@ -764,6 +809,7 @@ describe('syncing with the other devices', () => {
         copied: false,
         status,
         replacing: false,
+        joining: false,
         leaving: { _tag: 'None' },
       },
     })
@@ -1134,6 +1180,7 @@ describe('folders', () => {
         copied: false,
         status: { _tag: 'Syncing', again: false },
         replacing: false,
+        joining: false,
         leaving: { _tag: 'None' },
       },
     }

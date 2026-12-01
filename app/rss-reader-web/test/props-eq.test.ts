@@ -362,6 +362,7 @@ describe('the open dialog redraws on every change it shows', () => {
           copied: false,
           status: { _tag: 'Idle' },
           replacing: false,
+          joining: false,
           leaving: { _tag: 'None' },
         },
       ],

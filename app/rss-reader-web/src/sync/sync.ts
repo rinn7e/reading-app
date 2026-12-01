@@ -36,13 +36,21 @@ export {
 
 // Log out and Delete account clear this device: the database, then every `rss-reader:`
 // key, then the page starts again as new (`restart`, for the tests)
-export const clearThisDevice = (restart?: () => void): Promise<void> =>
-  clearDevice({ schema: RSS_SCHEMA, clearOthers: clearDatabase, restart })
+export const clearThisDevice = (
+  notice: string | null,
+  restart?: () => void,
+): Promise<void> =>
+  clearDevice({
+    schema: RSS_SCHEMA,
+    clearOthers: clearDatabase,
+    notice,
+    restart,
+  })
 
 export const SYNC_ENV: shared.SyncEnv = {
   store: STORE,
   deleteBox: (key) => deleteSnapshot(import.meta.env.VITE_SYNC_URL, key),
-  clearDevice: () => clearThisDevice(),
+  clearDevice: (notice) => clearThisDevice(notice),
 }
 
 export const initSync = (): shared.SyncModel => shared.initSync(SYNC_ENV)

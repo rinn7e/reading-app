@@ -2,11 +2,14 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { memoryStore } from 'reader-ui/store'
+import * as shared from 'reader-ui/sync/sync'
 import { Cmd } from 'tea-cup-fp'
 import { describe, expect, it } from 'vitest'
 
 import {
   KEY_WORDS,
+  SYNC_ENV,
   type SyncKey,
   type SyncModel,
   type SyncMsg,
@@ -247,6 +250,107 @@ describe('the sync key', () => {
       typed,
     )
     expect(step(typed, { _tag: 'ReplaceAsked' })).toEqual(typed)
+  })
+
+  it('logs out and clears this device when another deleted the account', async () => {
+    const on = step(off, { _tag: 'KeyCreated', key: KEY })
+    const [gone, cmd] = syncUpdate({ _tag: 'AccountDeleted' }, on)
+    expect(gone).toEqual({
+      ...off,
+      leaving: { _tag: 'Clearing', leave: 'AccountGone' },
+    })
+    expect(cmd).not.toEqual(Cmd.none())
+    // With sync off, nothing more
+    expect(step(off, { _tag: 'AccountDeleted' })).toEqual(off)
+  })
+
+  it('clears nothing when the key just joined belongs to a deleted account', () => {
+    const typed = step(off, {
+      _tag: 'JoinKeyChanged',
+      key: 'acid acorn abacus agent alarm album',
+    })
+    for (const replace of [false, true]) {
+      const joined = step(step(typed, { _tag: 'JoinSubmitted', replace }), {
+        _tag: 'SyncStarted',
+      })
+      const [refused, cmd] = syncUpdate({ _tag: 'AccountDeleted' }, joined)
+      // Back to the key as typed, with why: this device never was in that
+      // account, so nothing of it is cleared
+      expect(refused).toEqual({
+        ...typed,
+        joinError: 'The account of this sync key was deleted',
+      })
+      expect(cmd).not.toEqual(Cmd.none())
+    }
+    // Once a sync went well, the device is in the account
+    const synced = step(
+      step(step(typed, { _tag: 'JoinSubmitted', replace: false }), {
+        _tag: 'SyncStarted',
+      }),
+      { _tag: 'SyncSucceeded', at: 2 },
+    )
+    expect(step(synced, { _tag: 'AccountDeleted' })).toMatchObject({
+      leaving: { _tag: 'Clearing', leave: 'AccountGone' },
+    })
+  })
+
+  it('remembers a key joined and not synced yet across a restart', () => {
+    const typed = step(off, {
+      _tag: 'JoinKeyChanged',
+      key: 'acid acorn abacus agent alarm album',
+    })
+    const store = memoryStore()
+    const env = { ...SYNC_ENV, store }
+    const [, save] = shared.syncUpdate(
+      { _tag: 'JoinSubmitted', replace: false },
+      typed,
+      env,
+    )
+    save.execute(() => undefined)
+    const restarted = shared.initSync(env)
+    expect(restarted).toMatchObject({ _tag: 'KeyOn', joining: true })
+    // Still only refused after the restart
+    expect(step(restarted, { _tag: 'AccountDeleted' })).toMatchObject({
+      _tag: 'Off',
+      joinError: 'The account of this sync key was deleted',
+    })
+    // A sync gone well saves it as a key of the account
+    const [, saved] = shared.syncUpdate(
+      { _tag: 'SyncSucceeded', at: 2 },
+      restarted,
+      env,
+    )
+    saved.execute(() => undefined)
+    expect(shared.initSync(env)).toMatchObject({
+      _tag: 'KeyOn',
+      joining: false,
+    })
+  })
+
+  it('lets a delete or clearing of this device go on when its account is gone', () => {
+    const asked = step(step(off, { _tag: 'KeyCreated', key: KEY }), {
+      _tag: 'LeaveAsked',
+      leave: 'DeleteAccount',
+    })
+    const deleting = step(asked, { _tag: 'LeaveConfirmed', anyway: false })
+    const syncing = step(deleting, { _tag: 'SyncStarted' })
+    expect(step(syncing, { _tag: 'AccountDeleted' })).toEqual({
+      ...deleting,
+      status: { _tag: 'Idle' },
+    })
+    // A log out waiting for its last sync clears at once: nothing is left
+    // to send
+    const lastSync = step(
+      step(step(off, { _tag: 'KeyCreated', key: KEY }), {
+        _tag: 'LeaveAsked',
+        leave: 'LogOut',
+      }),
+      { _tag: 'LeaveConfirmed', anyway: false },
+    )
+    expect(step(lastSync, { _tag: 'AccountDeleted' })).toEqual({
+      ...off,
+      leaving: { _tag: 'Clearing', leave: 'AccountGone' },
+    })
   })
 
   it('asks one question at a time with sync off', () => {

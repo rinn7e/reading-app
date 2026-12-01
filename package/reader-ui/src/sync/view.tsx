@@ -120,6 +120,11 @@ const leaveQuestion = (
   texts: SyncTexts,
 ): React.ReactNode[] => {
   const cleared = `Everything this app keeps here is cleared: ${texts.cleared}. It then starts again as new.`
+  if (leave === 'AccountGone') {
+    return [
+      `The account of this sync key was deleted on another device, so this device is logged out. ${cleared}`,
+    ]
+  }
   if (leave === 'LogOut') {
     return [
       `Log out of this device? ${cleared}`,
@@ -128,7 +133,7 @@ const leaveQuestion = (
   }
   return withKey
     ? [
-        'Delete the account? Its synced data is deleted from the sync server, so every device of this key loses the account: they stop syncing and keep only what they have.',
+        'Delete the account? Its synced data is deleted from the sync server, and every device of this key is logged out and cleared at its next sync. The account cannot come back with this key.',
         `Then this device is cleared. ${cleared} This cannot be undone.`,
       ]
     : [
@@ -195,7 +200,9 @@ const leaveConfirmView = ({
       role='alert'
       className='border-theme-danger flex flex-col items-center gap-2 rounded-md border p-3 text-center text-xs'
     >
-      {!withKey && leaving._tag === 'Failed' ? (
+      {leaving._tag === 'Clearing' && leave !== 'AccountGone' ? (
+        <p>This device is being cleared.</p>
+      ) : !withKey && leaving._tag === 'Failed' ? (
         // With no key the account is gone from the server already, or was
         // only here: only the clearing is left
         <p>This device could not be cleared.</p>

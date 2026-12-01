@@ -29,6 +29,16 @@ export interface Pulled<S> {
 
 export type Pushed = { _tag: 'Stored'; version: number } | { _tag: 'Conflict' }
 
+// The account of the key was deleted (Delete account, on any device of
+// it): the server answers 410 and keeps no box there any more, so this
+// device is logged out and cleared, or a key just joined is refused
+// (`AccountDeleted` of the sync component)
+export class AccountDeletedError extends Error {
+  constructor() {
+    super('The account of this sync key was deleted')
+  }
+}
+
 const boxUrl = (base: string, id: string) => `${base.replace(/\/$/, '')}/${id}`
 
 const failure = async (response: Response, what: string): Promise<Error> => {
@@ -52,6 +62,9 @@ export const pullSnapshot = async <S>(
   const response = await fetch(boxUrl(server.url, keys.id))
   if (response.status === 404) {
     return { snapshot: null, version: null }
+  }
+  if (response.status === 410) {
+    throw new AccountDeletedError()
   }
   if (!response.ok) {
     throw await failure(response, 'The sync server refused to send')
@@ -94,6 +107,9 @@ export const pushSnapshot = async <S>(
   })
   if (response.status === 409) {
     return { _tag: 'Conflict' }
+  }
+  if (response.status === 410) {
+    throw new AccountDeletedError()
   }
   if (!response.ok) {
     throw await failure(response, 'The sync server refused to store')

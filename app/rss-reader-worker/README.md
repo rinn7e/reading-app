@@ -10,7 +10,7 @@ A web page may read a feed of another site only when that site allows it (CORS),
 
 - **Feed Proxy**: Answers only the sites in `ALLOWED_ORIGINS`, fetches only public http and https addresses, passes back only feeds, and caches each feed 10 minutes. It sees which feed addresses are fetched, nothing else.
 - **Version**: `/version` answers the release and commit deployed (`VERSION` and `COMMIT`, set by `pnpm run deploy`), shown in the About section of the settings of the reader.
-- **Sync Server**: Under `/sync/<id>`, keeps one sealed box per sync key and app in Cloudflare D1 (each app derives the address with a salt of its own), stored by version so a write that lost a race is refused and merged again. The id is the SHA-256 of the write token of the key, so the server checks writers without keeping anything secret. See [how sync works](../rss-reader-web/README.md#how-sync-works).
+- **Sync Server**: Under `/sync/<id>`, keeps one sealed box per sync key and app in Cloudflare D1 (each app derives the address with a salt of its own), stored by version so a write that lost a race is refused and merged again. Delete account deletes the box and keeps its address as deleted (`deleted_boxes`, no data), answered with 410 Gone, so no device of the key makes the account again: each one that gets it logs out and clears itself. The id is the SHA-256 of the write token of the key, so the server checks writers without keeping anything secret. See [how sync works](../rss-reader-web/README.md#how-sync-works).
 
 ---
 
@@ -65,7 +65,7 @@ pnpm exec wrangler login --scopes account:read user:read workers:write workers_s
 
 To set it up on another account:
 
-1. Create the sync database: `pnpm exec wrangler d1 create rss-reader-sync`, put its id in the `[[d1_databases]]` part of `wrangler.toml`, then create its table with `pnpm exec wrangler d1 execute rss-reader-sync --remote --file schema.sql`. Without it the proxy still works, and sync answers that it is not set up.
+1. Create the sync database: `pnpm exec wrangler d1 create rss-reader-sync`, put its id in the `[[d1_databases]]` part of `wrangler.toml`, then create its tables with `pnpm exec wrangler d1 execute rss-reader-sync --remote --file schema.sql`. Without it the proxy still works, and sync answers that it is not set up.
 2. Set `routes` in `wrangler.toml` to a domain of your own, and the sites of the reader in `ALLOWED_ORIGINS`, then deploy with `pnpm run deploy`.
 3. Add a rate limiting rule for that domain in the Cloudflare dashboard (Security, Security rules).
 4. Build the reader with the address of the Worker in `VITE_PROXY_URL` (see its [environment variables](../rss-reader-web/README.md#environment-variables)).
@@ -78,7 +78,7 @@ What runs where, for the published reader:
 | :--------------------------------------- | :----------------------------------------------------------------------------------------------------------- |
 | The site (`reader.rinn7e.com`)           | GitHub Pages, published by `.github/workflows/pages.yml`                                                     |
 | The Worker `rss-reader-proxy`            | `https://reader-api.rinn7e.com`, a custom domain of the Worker, no `workers.dev` address                     |
-| The D1 database `rss-reader-sync`        | Cloudflare D1, region APAC, table `boxes` (`schema.sql`)                                                     |
+| The D1 database `rss-reader-sync`        | Cloudflare D1, region APAC, tables `boxes` and `deleted_boxes` (`schema.sql`, run on every deploy)           |
 | The rate limiting rule                   | Zone `rinn7e.com`: 50 requests per 10 seconds per IP to `reader-api.rinn7e.com`, then blocked for 10 seconds |
 | The address of the Worker, for the build | The repository variable `VITE_PROXY_URL`                                                                     |
 

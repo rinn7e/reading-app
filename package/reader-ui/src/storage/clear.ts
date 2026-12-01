@@ -4,7 +4,8 @@
  */
 import { type Schema, type StorageLike, clearStored, schemaKey } from './schema'
 
-// Log out and Delete account: everything an app keeps on
+// Log out and Delete account, and a device whose account was deleted on
+// another one: everything an app keeps on
 // this device is cleared, and the page starts again as on a first visit
 // (the storage migration finds nothing and writes the current format, the
 // profile is made at random). The sync server is not touched
@@ -19,6 +20,29 @@ export interface DeviceClearing {
   // Starts the page again; by default at its own address with no place in
   // it, as the place named there was cleared too
   restart?: () => void
+  // What the fresh start says once (`takeStartNotice`), written last
+  notice?: string | null
+  // Where the notice waits: the session of the tab, which the restart
+  // keeps, apart from the keys of the app, whose format must stay gone
+  noticeStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+}
+
+const noticeKey = (schema: Schema) => `${schema.prefix}notice`
+
+// The notice the clearing left for this start, once: read, then forgotten
+export const takeStartNotice = (
+  schema: Schema,
+  storage: Pick<Storage, 'getItem' | 'removeItem'> = sessionStorage,
+): string | null => {
+  try {
+    const notice = storage.getItem(noticeKey(schema))
+    if (notice !== null) {
+      storage.removeItem(noticeKey(schema))
+    }
+    return notice
+  } catch {
+    return null
+  }
 }
 
 const restartPage = () => {
@@ -30,6 +54,8 @@ export const clearDevice = async ({
   clearOthers,
   storage = localStorage,
   restart = restartPage,
+  notice = null,
+  noticeStorage = sessionStorage,
 }: DeviceClearing): Promise<void> => {
   // The format gone: another tab of this device cleared it already (and
   // may have started fresh since), so this page only starts again
@@ -39,5 +65,12 @@ export const clearDevice = async ({
   }
   await clearOthers()
   clearStored(schema, storage)
+  if (notice !== null) {
+    try {
+      noticeStorage.setItem(noticeKey(schema), notice)
+    } catch {
+      // Storage refused: the fresh start says nothing, and still comes
+    }
+  }
   restart()
 }
