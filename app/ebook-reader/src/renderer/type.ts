@@ -14,7 +14,7 @@ import {
   type OverlayMsg,
   openItemOf,
 } from 'reader-ui/overlay/overlay'
-import { type ProfileModel, type ProfileMsg } from 'reader-ui/profile/profile'
+import { type ProfileMsg, type ProfileState } from 'reader-ui/profile/profile'
 import { type Reading, type ReadingMsg } from 'reader-ui/reading/reading'
 import {
   type DeployedVersion,
@@ -174,9 +174,9 @@ export interface Model {
   layout: LayoutModel<Panel>
   reading: Reading
   theme: ThemeModel
-  // Who this reader is: a name and a picture, synced with the sync key
-  // (`reader-ui/profile/profile`)
-  profile: ProfileModel
+  // Who this reader is: a name and a picture, which belong to the sync
+  // account, none without one (`reader-ui/profile/profile`)
+  profile: ProfileState
   // The library folders and the books found in them and in Google Drive,
   // none before the first scan
   library: LibraryState | null

@@ -346,9 +346,11 @@ describe('a message redraws only the views whose props it changes', () => {
   })
 
   it('typing the name of the profile redraws the profile and the top bar', () => {
-    const settings = run(reading(), [
-      { _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'profile' } },
-    ])
+    // A profile is there with a sync account only
+    const settings = run(
+      { ...reading(), profile: { name: 'Mine', seed: 1, changedAt: 0 } },
+      [{ _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'profile' } }],
+    )
     expect(settings.redrawn).toEqual({
       // Its settings button shows the settings open
       TopBarView: 1,

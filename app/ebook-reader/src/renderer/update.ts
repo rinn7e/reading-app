@@ -19,9 +19,9 @@ import {
   overlayUpdate,
   readScreen,
 } from 'reader-ui/overlay/overlay'
+import { accountProfileMsg } from 'reader-ui/profile/account'
 import {
-  DEFAULT_PROFILE,
-  type ProfileModel,
+  type ProfileState,
   loadProfile,
   profileUpdate,
 } from 'reader-ui/profile/profile'
@@ -163,7 +163,7 @@ export const modelWith = (
   books: Book[] = [],
   sync: SyncModel = SYNC_OFF,
   drive: DriveConnection = NO_DRIVE,
-  profile: ProfileModel = DEFAULT_PROFILE,
+  profile: ProfileState = null,
 ): Model => ({
   layout: initLayout(LAYOUT, STORE, readScreen()),
   reading: initReading(STORE),
@@ -203,13 +203,15 @@ const touchCheckCmd: Cmd<Msg> = Task.perform(
 // other devices made meanwhile
 export const init = (): [Model, Cmd<Msg>] => {
   const drive = loadDrive(STORE)
+  const sync = initSync(SYNC_ENV)
   const [model, cmd] = toLibrary(
     {
       ...modelWith(
         loadLibrary(STORE),
-        initSync(SYNC_ENV),
+        sync,
         drive,
-        loadProfile(PROFILE_ENV),
+        // The profile of the sync account, none without one
+        loadProfile(PROFILE_ENV, sync._tag === 'KeyOn'),
       ),
       closedGroups: loadClosedGroups(STORE),
       // What the clearing of this device left to say (the account of its
@@ -774,8 +776,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         { ...model, profile },
         cmd.map((profileMsg): Msg => ({ _tag: 'Profile', msg: profileMsg })),
       ]
-      // A name or picture chosen here goes to the other devices
-      return msg.msg._tag === 'Stamped' ? syncSoon(next) : next
+      // A name or picture chosen here, or the profile made for the
+      // account, goes to the other devices
+      return msg.msg._tag === 'Stamped' || msg.msg._tag === 'Made'
+        ? syncSoon(next)
+        : next
     }
     case 'AddBooks':
       return [
@@ -1198,29 +1203,20 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'OpenDialog': {
       const [opened, openCmd] = openDialog(model, msg.dialog)
-      // The first time the settings open, the top bar starts showing the
-      // picture and name of the profile instead of "Settings"
-      if (msg.dialog._tag !== 'Settings') {
-        return [opened, openCmd]
-      }
-      const [introduced, profileCmd] = update(
-        { _tag: 'Profile', msg: { _tag: 'SettingsOpened' } },
-        opened,
-      )
       // The release of the Worker, asked again until it answers
-      return isWorkerVersionDue(introduced.workerVersion)
+      return msg.dialog._tag === 'Settings' &&
+        isWorkerVersionDue(opened.workerVersion)
         ? [
-            { ...introduced, workerVersion: { _tag: 'Loading' } },
+            { ...opened, workerVersion: { _tag: 'Loading' } },
             Cmd.batch([
               openCmd,
-              profileCmd,
               workerVersionCmd(deployedWorkerVersion, (deployed): Msg => ({
                 _tag: 'WorkerVersionLoaded',
                 deployed,
               })),
             ]),
           ]
-        : [introduced, Cmd.batch([openCmd, profileCmd])]
+        : [opened, openCmd]
     }
     case 'WorkerVersionLoaded':
       return [
@@ -1351,18 +1347,17 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         _tag: 'Sync',
         msg: syncMsg,
       }))
-      // A key just turned on or joined: the first sync merges this device
-      // with what the key holds (or replaces it)
-      if (model.sync._tag === 'Off' && sync._tag === 'KeyOn') {
-        const [started, syncCmd] = startSync({ ...model, sync })
-        return [started, Cmd.batch([childCmd, syncCmd])]
-      }
-      // Log out confirmed: one last sync, then the device is cleared
-      if (!isLastSyncDue(model.sync) && isLastSyncDue(sync)) {
-        const [started, syncCmd] = lastSync({ ...model, sync })
-        return [started, Cmd.batch([childCmd, syncCmd])]
-      }
-      return [{ ...model, sync }, childCmd]
+      const next: Model = { ...model, sync }
+      // An account just created or joined: the first sync merges this
+      // device with what the key holds already. Log out confirmed: one last
+      // sync, then the device is cleared
+      const [started, startCmd]: [Model, Cmd<Msg>] =
+        model.sync._tag === 'Off' && sync._tag === 'KeyOn'
+          ? startSync(next)
+          : !isLastSyncDue(model.sync) && isLastSyncDue(sync)
+            ? lastSync(next)
+            : [next, Cmd.none()]
+      return followAccount(model, [started, Cmd.batch([childCmd, startCmd])])
     }
     case 'SyncDue':
       return msg.seq === model.syncSeq ? startSync(model) : [model, Cmd.none()]
@@ -1637,13 +1632,33 @@ const syncSoonFor = (
 
 // A step of the sync run (`reader-ui/sync/run`) made true: its sync model,
 // and the pull it asks for
-const runStep = (model: Model, step: RunStep): [Model, Cmd<Msg>] => [
-  { ...model, sync: step.sync },
-  Cmd.batch([
-    step.pull === null ? Cmd.none() : pullCmd(step.pull),
-    step.cmd.map((msg): Msg => ({ _tag: 'Sync', msg })),
-  ]),
-]
+const runStep = (model: Model, step: RunStep): [Model, Cmd<Msg>] =>
+  followAccount(model, [
+    { ...model, sync: step.sync },
+    Cmd.batch([
+      step.pull === null ? Cmd.none() : pullCmd(step.pull),
+      step.cmd.map((msg): Msg => ({ _tag: 'Sync', msg })),
+    ]),
+  ])
+
+// The profile follows the account, whatever step moved the sync key
+// (`accountProfileMsg`): made with an account created here, forgetting the
+// one set aside once a join went well, set aside when sync is turned off,
+// dropped by a join refused
+const followAccount = (
+  before: Model,
+  [after, cmd]: [Model, Cmd<Msg>],
+): [Model, Cmd<Msg>] => {
+  const profileMsg = accountProfileMsg(before.sync, after.sync)
+  if (profileMsg === null) {
+    return [after, cmd]
+  }
+  const [followed, profileCmd] = update(
+    { _tag: 'Profile', msg: profileMsg },
+    after,
+  )
+  return [followed, Cmd.batch([cmd, profileCmd])]
+}
 
 // Starts a sync, or asks for one more after the one running, never in a
 // window that is out of date
@@ -1681,7 +1696,7 @@ const syncPulled = (
   if (model.sync._tag !== 'KeyOn') {
     return [model, Cmd.none()]
   }
-  const { key, replacing } = model.sync
+  const { key, replacing, joining } = model.sync
   // Joined with Replace: this device takes the synced data alone, its
   // profile included; with nothing synced yet there is nothing to replace
   // with, and it merges
@@ -1701,14 +1716,18 @@ const syncPulled = (
   const [connected, driveCmd] = sameDrive(merged.drive, model.drive)
     ? [followed, Cmd.none<Msg>()]
     : withDriveConnection(followed, merged.drive)
-  // The name and picture chosen last, on every device
-  const [applied, profileCmd] =
-    merged.profile === null
-      ? [connected, Cmd.none<Msg>()]
-      : update(
-          { _tag: 'Profile', msg: syncedProfileMsg(merged.profile) },
-          connected,
-        )
+  // The name and picture chosen last, on every device; an account with
+  // none in its box (joined here) gets one, sent at the next sync
+  const [applied, profileCmd] = update(
+    {
+      _tag: 'Profile',
+      msg:
+        merged.profile === null
+          ? { _tag: 'Make', joining }
+          : syncedProfileMsg(merged.profile),
+    },
+    connected,
+  )
   const saved = Cmd.batch([
     followCmd,
     driveCmd,

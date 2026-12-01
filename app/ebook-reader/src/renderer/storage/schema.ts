@@ -8,7 +8,7 @@ import {
   type StoredData,
   currentVersion,
 } from 'reader-ui/storage/schema'
-import { readingFontByName } from 'reader-ui/storage/steps'
+import { profileOfAccount, readingFontByName } from 'reader-ui/storage/steps'
 
 // The app data format of the ebook reader: one number for everything it
 // keeps in localStorage (the layout, the reading settings, the theme, the
@@ -97,6 +97,10 @@ export const MIGRATION_STEPS: MigrationStep[] = [
   // Format 5: the fonts of the reader by name, the serif of before being
   // Iowan (`readingFontByName`)
   { to: 5, migrate: readingFontByName(READING_KEY) },
+  // Format 6: the profile belongs to the sync account, so one kept with no
+  // sync key is set aside for the account created later
+  // (`profileOfAccount`)
+  { to: 6, migrate: profileOfAccount(STORAGE_PREFIX) },
 ]
 
 export const EBOOK_SCHEMA: Schema = {

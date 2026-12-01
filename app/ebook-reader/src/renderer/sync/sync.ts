@@ -53,7 +53,7 @@ export const SYNC_TEXTS: SyncTexts = {
   joinHelp:
     'Merge combines the places and chapters read of this device with the synced ones, on all your devices. Replace drops the ones of this device and takes only the synced ones.',
   replaceQuestion:
-    'Replace the name and picture of this device, the places and chapters read of its books of Google Drive, and its connection of Google Drive, with the synced ones?',
+    'Replace the places and chapters read of the books of Google Drive of this device, and its connection of Google Drive, with the synced ones?',
   cleared:
     'your name and picture, the places and chapters read (the ones of books outside Google Drive are not synced, so they are lost), the connection of Google Drive and the copies of its books, the library settings, the theme, the layout and the reading settings. Your book files and your files in Google Drive stay',
 }

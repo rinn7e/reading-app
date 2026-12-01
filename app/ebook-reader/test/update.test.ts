@@ -10,18 +10,19 @@ import {
   slidingPagesOf,
 } from 'reader-ui/layout/layout'
 import { surfaceOf } from 'reader-ui/overlay/overlay'
-import { type ProfileModel } from 'reader-ui/profile/profile'
+import { ASIDE_KEY, type ProfileModel } from 'reader-ui/profile/profile'
 import { profileEntryOf } from 'reader-ui/profile/sync'
 import { AccountDeletedError } from 'reader-ui/sync/remote'
 import { type SyncModel, readKey } from 'reader-ui/sync/sync'
 import { Cmd } from 'tea-cup-fp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { LAYOUT } from '../src/renderer/app'
+import { LAYOUT, STORE } from '../src/renderer/app'
 import { type Epub } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
 import { booksPanelProps } from '../src/renderer/panel/books'
 import { readerPanelProps } from '../src/renderer/panel/reader'
+import { CURRENT_SCHEMA_VERSION } from '../src/renderer/storage/schema'
 import { type Snapshot, snapshotOf } from '../src/renderer/sync/snapshot'
 import {
   type Model,
@@ -30,6 +31,7 @@ import {
   openBookOf,
 } from '../src/renderer/type'
 import {
+  init,
   modelWith,
   rereadAfterMove,
   runFailed,
@@ -53,6 +55,14 @@ import {
 } from '../src/shared/api'
 
 const step = (model: Model, msg: Msg): Model => update(msg, model)[0]
+
+// The messages a command sends back, once its tasks have run
+const messagesOf = async (cmd: Cmd<Msg>): Promise<Msg[]> => {
+  const sent: Msg[] = []
+  cmd.execute((msg) => sent.push(msg))
+  await new Promise((done) => setTimeout(done, 0))
+  return sent
+}
 
 const state = (ids: string[]): LibraryState => ({
   settings: {
@@ -1037,7 +1047,6 @@ describe('sync', () => {
   const profile = (change: Partial<ProfileModel> = {}): ProfileModel => ({
     name: 'Quiet Owl',
     seed: 7,
-    introduced: true,
     changedAt: 0,
     ...change,
   })
@@ -1073,7 +1082,7 @@ describe('sync', () => {
     expect(kept.sync).toMatchObject({ status: { _tag: 'Syncing' } })
   })
 
-  it('never sends the random name of a first visit over a chosen one', () => {
+  it('never sends a random name made with an account over a chosen one', () => {
     const model = withProfile(keyOn(), { name: 'Rapid Yak', changedAt: 0 })
     const there = snapshotOf([], undefined, {
       name: 'Swift Heron',
@@ -1109,14 +1118,14 @@ describe('sync', () => {
       _tag: 'Profile',
       msg: { _tag: 'Stamped', at: 40 },
     })
-    expect(chosen.profile.changedAt).toBe(40)
+    expect(chosen.profile?.changedAt).toBe(40)
     expect(chosen.syncSeq).toBe(model.syncSeq + 1)
     // Typing alone waits for its stamp
     const typed = step(model, {
       _tag: 'Profile',
       msg: { _tag: 'SetName', name: 'Tidy Fox' },
     })
-    expect(typed.profile.name).toBe('Tidy Fox')
+    expect(typed.profile?.name).toBe('Tidy Fox')
     expect(typed.syncSeq).toBe(model.syncSeq)
     // With sync off nothing is due
     const off = withProfile({
@@ -1129,6 +1138,164 @@ describe('sync', () => {
     expect(
       step(off, { _tag: 'Profile', msg: { _tag: 'Stamped', at: 40 } }).syncSeq,
     ).toBe(off.syncSeq)
+  })
+
+  it('makes the profile with the key when an account is created', async () => {
+    const [created, cmd] = update(
+      { _tag: 'Sync', msg: { _tag: 'KeyCreated', key: KEY } },
+      modelWith(),
+    )
+    expect(created.sync._tag).toBe('KeyOn')
+    expect(created.profile).toBeNull()
+    const made = (await messagesOf(cmd)).find(
+      (msg) => msg._tag === 'Profile' && msg.msg._tag === 'Made',
+    )
+    expect(made).toBeDefined()
+    const withMade = step(created, made as Msg)
+    expect(withMade.profile).toMatchObject({ changedAt: 0 })
+    // It goes to the box at the next sync
+    expect(withMade.syncSeq).toBe(created.syncSeq + 1)
+  })
+
+  it('takes the profile of an account joined, or makes one when its box has none', async () => {
+    const joining = { ...keyOn(), joining: true } as SyncModel
+    const taken = pulled(
+      modelWith([], joining),
+      snapshotOf([], undefined, { name: 'Swift Heron', seed: 3, at: 20 }),
+    )
+    expect(taken.profile).toEqual(
+      profile({ name: 'Swift Heron', seed: 3, changedAt: 20 }),
+    )
+    const [none, cmd] = update(
+      {
+        _tag: 'SyncPulled',
+        pulled: { snapshot: snapshotOf([]), version: 3 },
+        at: 1000,
+      },
+      modelWith([], joining),
+    )
+    expect(none.profile).toBeNull()
+    const made = (await messagesOf(cmd)).find(
+      (msg) => msg._tag === 'Profile' && msg.msg._tag === 'Made',
+    )
+    expect(step(none, made as Msg).profile).toMatchObject({ changedAt: 0 })
+  })
+
+  it('forgets the one set aside once the first sync of a join went well', async () => {
+    const removed = vi.spyOn(STORE, 'remove').mockImplementation(() => {})
+    const written = vi.spyOn(STORE, 'write').mockImplementation(() => {})
+    const joining = { ...keyOn(), joining: true } as SyncModel
+    const [taken, pullCmd] = update(
+      {
+        _tag: 'SyncPulled',
+        pulled: {
+          snapshot: snapshotOf([], undefined, {
+            name: 'Swift Heron',
+            seed: 3,
+            at: 20,
+          }),
+          version: 3,
+        },
+        at: 1000,
+      },
+      modelWith([drive()], joining),
+    )
+    await messagesOf(pullCmd)
+    // The account may yet refuse this device: kept until the join goes well
+    expect(removed).not.toHaveBeenCalledWith(ASIDE_KEY)
+    const [pushed, cmd] = update(
+      { _tag: 'SyncPushed', pushed: { _tag: 'Stored', version: 4 }, at: 5 },
+      taken,
+    )
+    expect(pushed.sync).toMatchObject({ _tag: 'KeyOn', joining: false })
+    await messagesOf(cmd)
+    expect(removed).toHaveBeenCalledWith(ASIDE_KEY)
+    removed.mockRestore()
+    written.mockRestore()
+  })
+
+  it('has no profile at the start with no account, whatever is kept', () => {
+    localStorage.setItem('ebook-reader:schema', String(CURRENT_SCHEMA_VERSION))
+    localStorage.setItem(
+      'ebook-reader:profile:v1',
+      JSON.stringify({ name: 'Mine', seed: 2 }),
+    )
+    expect(init()[0].profile).toBeNull()
+    localStorage.setItem(
+      'ebook-reader:sync:v1',
+      JSON.stringify({ key: 'acid-acorn-abacus-agent-alarm-album' }),
+    )
+    expect(init()[0].profile).toEqual({ name: 'Mine', seed: 2, changedAt: 0 })
+    localStorage.clear()
+  })
+
+  it('keeps the one set aside when a join over a box with no profile is refused', async () => {
+    const removed = vi.spyOn(STORE, 'remove').mockImplementation(() => {})
+    const written = vi.spyOn(STORE, 'write').mockImplementation(() => {})
+    const joining = { ...keyOn(), joining: true } as SyncModel
+    // This device has a book the box has not: the push is still due
+    const [taken, pullCmd] = update(
+      {
+        _tag: 'SyncPulled',
+        pulled: { snapshot: snapshotOf([]), version: 3 },
+        at: 1000,
+      },
+      modelWith([drive()], joining),
+    )
+    const made = (await messagesOf(pullCmd)).find(
+      (msg) => msg._tag === 'Profile' && msg.msg._tag === 'Made',
+    )
+    const [withMade, madeCmd] = update(made as Msg, taken)
+    expect(withMade.profile).not.toBeNull()
+    await messagesOf(madeCmd)
+    // Still joining: the account may yet refuse this device
+    expect(removed).not.toHaveBeenCalledWith(ASIDE_KEY)
+    const refused = step(withMade, {
+      _tag: 'Sync',
+      msg: { _tag: 'AccountDeleted' },
+    })
+    expect(refused.profile).toBeNull()
+    removed.mockRestore()
+    written.mockRestore()
+  })
+
+  it('drops the profile when a join is refused after its first pull, the account deleted', () => {
+    const joining = { ...keyOn(), joining: true } as SyncModel
+    const taken = pulled(
+      modelWith([drive()], joining),
+      snapshotOf([], undefined, { name: 'Swift Heron', seed: 3, at: 20 }),
+    )
+    // This device has a book the box has not: the push is still due
+    expect(taken.sync).toMatchObject({ joining: true })
+    expect(taken.profile).not.toBeNull()
+    const refused = step(taken, {
+      _tag: 'Sync',
+      msg: { _tag: 'AccountDeleted' },
+    })
+    expect(refused.sync).toMatchObject({
+      _tag: 'Off',
+      leaving: { _tag: 'None' },
+    })
+    expect(refused.profile).toBeNull()
+  })
+
+  it('drops the profile when sync is turned off during a join not synced yet', () => {
+    const joining = { ...keyOn(), joining: true } as SyncModel
+    const off = step(withProfile(joining), {
+      _tag: 'Sync',
+      msg: { _tag: 'TurnOff' },
+    })
+    expect(off.sync._tag).toBe('Off')
+    expect(off.profile).toBeNull()
+  })
+
+  it('sets the profile aside when sync is turned off on this device', () => {
+    const off = step(withProfile(keyOn()), {
+      _tag: 'Sync',
+      msg: { _tag: 'TurnOff' },
+    })
+    expect(off.sync._tag).toBe('Off')
+    expect(off.profile).toBeNull()
   })
 
   it('logs out when the account was deleted on another device', () => {
@@ -1998,19 +2165,11 @@ describe('the settings', () => {
       dialog: { _tag: 'Settings', tab: 'profile' },
     })
 
-  it('open on the profile, which the top bar then shows', () => {
+  it('open on the profile tab, with no profile until an account', () => {
     const model = modelWith()
-    expect(model.profile.introduced).toBe(false)
     const opened = settings(model)
     expect(dialogOf(opened)).toEqual({ _tag: 'Settings', tab: 'profile' })
-    expect(opened.profile.introduced).toBe(true)
-    // Another dialog leaves the profile as it was
-    expect(
-      step(model, {
-        _tag: 'OpenDialog',
-        dialog: { _tag: 'RemoveBook', id: 'a' },
-      }).profile.introduced,
-    ).toBe(false)
+    expect(opened.profile).toBeNull()
   })
 
   it('ask the Worker its release until it answers', () => {

@@ -21,7 +21,7 @@ import * as S from 'fp-ts/string'
 import { type ReactNode, memo } from 'react'
 import { dialogOnView } from 'reader-ui/layout/view'
 import { type Surface, itemOf } from 'reader-ui/overlay/overlay'
-import { type ProfileModel, ProfileModelEq } from 'reader-ui/profile/profile'
+import { type ProfileState, ProfileStateEq } from 'reader-ui/profile/profile'
 import { ProfileContentMemo } from 'reader-ui/profile/view'
 import { type WorkerVersion, WorkerVersionEq } from 'reader-ui/settings/version'
 import {
@@ -113,7 +113,8 @@ export type DialogShown =
   | {
       _tag: 'Settings'
       tab: SettingsTab
-      profile: ProfileModel
+      // None without a sync account
+      profile: ProfileState
       sync: SyncModel
       theme: ThemeModel
       workerVersion: WorkerVersion
@@ -156,7 +157,7 @@ const SettingsShownEq: EqClass.Eq<SettingsShown> =
   EqClass.struct<SettingsShown>({
     _tag: S.Eq,
     tab: S.Eq,
-    profile: ProfileModelEq,
+    profile: ProfileStateEq,
     sync: SyncModelEq,
     theme: ThemeModelEq,
     workerVersion: WorkerVersionEq,
@@ -502,7 +503,7 @@ const driveView = ({
           Books imported from elsewhere in your Drive stay where they are.{' '}
           {keyOn
             ? 'Every device of your sync key reads them, with no Google sign in of its own.'
-            : 'Turn on sync to read them on your other devices, with no Google sign in of their own.'}
+            : 'Create a sync account to read them on your other devices, with no Google sign in of their own.'}
         </p>
         {ON_PHONE && (
           <p className='text-theme-text-muted text-xs'>
@@ -570,23 +571,25 @@ const driveView = ({
 // What is yours and goes with you: who this reader is, then sync (the sync
 // key, which is the account: no login, everything it carries encrypted on
 // this device, `doc/account-model.md`) and Google Drive, then About, as in
-// the Profile tab of the RSS reader
+// the Profile tab of the RSS reader. With no sync account there is no
+// profile: sync comes first, to create one or join one
 const profileTabView = ({
   dispatch,
   shown,
 }: Send & { shown: SettingsShown }) => (
   <div className='divide-theme-line flex flex-col divide-y'>
-    {settingsSectionView({
-      title: 'Profile',
-      children: (
-        <ProfileContentMemo
-          profile={shown.profile}
-          appName={APP_NAME}
-          hint='Names the window (in the Window menu on a Mac), to tell your readers apart (one for work, one for personal).'
-          dispatch={(msg) => dispatch({ _tag: 'Profile', msg })}
-        />
-      ),
-    })}
+    {shown.profile !== null &&
+      settingsSectionView({
+        title: 'Profile',
+        children: (
+          <ProfileContentMemo
+            profile={shown.profile}
+            appName={APP_NAME}
+            hint='Names the window (in the Window menu on a Mac), to tell your readers apart (one for work, one for personal).'
+            dispatch={(msg) => dispatch({ _tag: 'Profile', msg })}
+          />
+        ),
+      })}
     {settingsSectionView({
       title: 'Sync',
       children: (
