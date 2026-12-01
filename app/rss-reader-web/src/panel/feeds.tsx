@@ -6,12 +6,9 @@ import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
 import {
   IconAlertCircle,
   IconCheck,
-  IconChevronDown,
-  IconChevronRight,
   IconDots,
   IconEdit,
   IconFolder,
-  IconFolderOpen,
   IconFolderPlus,
   IconInbox,
   IconList,
@@ -28,6 +25,7 @@ import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
+import { folderRowView } from 'reader-ui/folder'
 import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
 import { SCROLLBAR } from 'reader-ui/style'
 import { unreadCountView } from 'reader-ui/unread'
@@ -464,49 +462,26 @@ const folderView = (props: FeedsPanelProps, row: FolderRow) => {
       className='flex flex-col gap-0.5'
       {...dropTargetProps(drag, dispatch, { folderId: folder.id })}
     >
-      <div
-        className={clsx(
-          'group relative flex items-center rounded-md',
-          isDropTarget(drag, folder.id) &&
-            'bg-theme-hover outline-theme-text-muted outline-1 outline-dashed',
-        )}
-      >
-        <button
-          type='button'
-          aria-label={open ? `Close ${folder.name}` : `Open ${folder.name}`}
-          title={open ? 'Close the folder' : 'Open the folder'}
-          aria-expanded={open}
-          onClick={() => dispatch({ _tag: 'ToggleFolder', id: folder.id })}
-          className='text-theme-text-muted hover:bg-theme-hover hover:text-theme-text-main shrink-0 rounded-md p-1'
-        >
-          {open ? (
-            <IconChevronDown size='0.875rem' />
-          ) : (
-            <IconChevronRight size='0.875rem' />
-          )}
-        </button>
-        {sideRowView({
-          dispatch,
+      {folderRowView({
+        name: folder.name,
+        open,
+        count: row.count,
+        onToggle: () => dispatch({ _tag: 'ToggleFolder', id: folder.id }),
+        select: {
           selected:
             props.selection._tag === 'Folder' &&
             props.selection.id === folder.id,
-          selection: { _tag: 'Folder', id: folder.id },
-          icon: open ? (
-            <IconFolderOpen
-              size='0.875rem'
-              className='text-theme-text-muted shrink-0'
-            />
-          ) : (
-            <IconFolder
-              size='0.875rem'
-              className='text-theme-text-muted shrink-0'
-            />
-          ),
-          label: folder.name,
-          count: row.count,
-          className: 'pl-1',
-        })}
-        {rowMenuView({
+          onSelect: () =>
+            dispatch({
+              _tag: 'Select',
+              selection: { _tag: 'Folder', id: folder.id },
+            }),
+        },
+        className: clsx(
+          isDropTarget(drag, folder.id) &&
+            'bg-theme-hover outline-theme-text-muted outline-1 outline-dashed',
+        ),
+        children: rowMenuView({
           label: `Menu of the folder ${folder.name}`,
           open: menuOpen,
           onToggle: () =>
@@ -519,8 +494,8 @@ const folderView = (props: FeedsPanelProps, row: FolderRow) => {
                   },
             ),
           children: folderMenuView({ dispatch, folder }),
-        })}
-      </div>
+        }),
+      })}
       {open && row.feeds.map((feed) => feedRowOf(props, feed, folder.id))}
       {open && row.feeds.length === 0 && (
         <p className='text-theme-text-muted py-1 pl-7 text-xs'>

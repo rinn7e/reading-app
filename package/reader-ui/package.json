@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     "./style": "./src/style.ts",
+    "./folder": "./src/folder.tsx",
     "./store": "./src/store.ts",
     "./reader.css": "./src/reader.css",
     "./html/address": "./src/html/address.ts",
