@@ -10,6 +10,7 @@
     "allow-add-folder",
     "allow-remove-folder",
     "allow-set-add-to",
+    "allow-set-add-to-drive",
     "allow-read-book",
     "allow-book-path",
     "allow-trash-book",

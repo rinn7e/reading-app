@@ -1565,9 +1565,10 @@ impl DriveStore {
         }
     }
 
-    /// Whether books added go to Google Drive rather than the folder new
-    /// books go to: a token in use, and a client to use it with (a token
-    /// from the box of the sync key reaches a build without one too)
+    /// Whether Google Drive can take the books added, when it is chosen for
+    /// them (`new_books` of `LibrarySettings`): a token in use, and a client
+    /// to use it with (a token from the box of the sync key reaches a build
+    /// without one too)
     pub fn takes_books(&self) -> bool {
         let status = self.status();
         status.available && status.connected

@@ -26,7 +26,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use drive::{DriveStatus, DriveStore};
-use library::{LibraryFile, LibrarySettings, Source};
+use library::{LibraryFile, LibrarySettings, NewBooks, Source};
 
 /// The library as the window sees it: the settings, the books of the library
 /// folders and of Google Drive, never a path of a book, and how Drive is
@@ -47,6 +47,8 @@ struct App {
     /// Google Drive as storage for the books, with the token the window
     /// gave from the box of the sync key
     drive: DriveStore,
+    /// Held while `library.json` is read, changed and written
+    settings_lock: Mutex<()>,
 }
 
 type Answer<T> = Result<T, String>;
@@ -106,18 +108,99 @@ impl App {
         }
     }
 
-    /// Whether books added go to Google Drive rather than the folder new
-    /// books go to
-    fn adds_to_drive(&self) -> bool {
-        self.drive.takes_books()
+    /// Copies the books picked (EPUB files and folders) to the place chosen
+    /// for new books: uploaded to Google Drive when it is chosen and takes
+    /// books, else copied into the folder for new books
+    fn add_picked(&self, picked: &[PathBuf]) -> Answer<LibraryState> {
+        let settings = self.load_settings();
+        match settings.new_books(self.drive.takes_books()) {
+            NewBooks::Drive => {
+                for path in picked.iter().filter(|path| library::is_epub_path(path)) {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    let bytes = library::read_book(path).map_err(failed)?;
+                    self.drive.upload(&name, &bytes)?;
+                }
+            }
+            NewBooks::Folder(folder) => {
+                if !picked.is_empty() {
+                    library::copy_into(folder, picked).map_err(failed)?;
+                }
+            }
+        }
+        Ok(self.scan())
+    }
+
+    /// Writes a book dropped on the window, by the name of its file, to the
+    /// place chosen for new books, as `add_picked`
+    fn add_named(&self, name: &str, bytes: &[u8]) -> Answer<LibraryState> {
+        let settings = self.load_settings();
+        match settings.new_books(self.drive.takes_books()) {
+            NewBooks::Drive => {
+                library::check_book_name(name).map_err(failed)?;
+                self.drive.upload(name, bytes)?;
+            }
+            NewBooks::Folder(folder) => {
+                library::add_bytes(folder, name, bytes).map_err(failed)?;
+            }
+        }
+        Ok(self.scan())
+    }
+
+    /// The refresh token of Drive to use, or none once it is disconnected,
+    /// here or on another device of the key (`drive_gone`)
+    fn use_drive(&self, token: Option<String>) -> Answer<()> {
+        let gone = token.is_none();
+        self.drive.use_token(token);
+        if gone {
+            self.drive_gone()?;
+        }
+        Ok(())
+    }
+
+    /// Disconnects Drive (the token revoked at Google), and the folder for
+    /// new books takes them again (`drive_gone`)
+    fn disconnect_drive(&self, token: Option<&str>) -> Answer<LibraryState> {
+        self.drive.disconnect(token);
+        self.drive_gone()?;
+        Ok(self.scan())
+    }
+
+    /// Chooses Google Drive for new books again once it is disconnected, so
+    /// connecting it chooses it, and the folder for new books takes them
+    /// meanwhile. Written only when it changes
+    fn drive_gone(&self) -> Answer<()> {
+        let _lock = self.settings_lock.lock().unwrap();
+        let settings = self.load_settings();
+        let chosen = library::with_add_to_drive(&settings);
+        if chosen != settings {
+            self.save_settings(&chosen).map_err(failed)?;
+        }
+        Ok(())
+    }
+
+    /// Chooses a library folder for new books. While Drive takes books, the
+    /// folder takes them instead; while it does not, Drive stays chosen for
+    /// the next connection, so connecting it always chooses it
+    fn choose_folder(&self, folder: &str) -> Answer<LibraryState> {
+        // Whether Drive takes books is read under the lock: a disconnect
+        // clears the token before `drive_gone` takes the lock, so the flag
+        // ends true whatever the order
+        self.change_settings(|settings| {
+            library::with_add_to(settings, folder, self.drive.takes_books())
+        })
     }
 
     fn change_settings(
         &self,
         change: impl FnOnce(&LibrarySettings) -> LibrarySettings,
     ) -> Answer<LibraryState> {
-        self.save_settings(&change(&self.load_settings()))
-            .map_err(failed)?;
+        {
+            // One change at a time, so a disconnect that comes through sync
+            // (`drive_gone`) never writes over a choice made at that moment
+            let _lock = self.settings_lock.lock().unwrap();
+            self.save_settings(&change(&self.load_settings()))
+                .map_err(failed)?;
+        }
         Ok(self.scan())
     }
 
@@ -157,9 +240,9 @@ async fn library(handle: AppHandle) -> Answer<LibraryState> {
     blocking(move || app_of(&handle).scan()).await
 }
 
-/// Asks for EPUB books with the dialog of the system and copies them into
-/// the folder new books go to. From Apple Books, the dialog opens in its
-/// folder
+/// Asks for EPUB books with the dialog of the system and adds them to the
+/// place chosen for new books (`add_picked`). From Apple Books, the dialog
+/// opens in its folder
 #[tauri::command]
 async fn add_books(
     handle: AppHandle,
@@ -190,25 +273,12 @@ async fn add_books(
             .into_iter()
             .filter_map(|file| file.into_path().ok())
             .collect();
-        let app = app_of(&handle);
-        if app.adds_to_drive() {
-            for path in picked.iter().filter(|path| library::is_epub_path(path)) {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                let bytes = library::read_book(path).map_err(failed)?;
-                app.drive.upload(&name, &bytes)?;
-            }
-            return Ok(app.scan());
-        }
-        let settings = app.load_settings();
-        if !picked.is_empty() {
-            library::copy_into(settings.add_to(), &picked).map_err(failed)?;
-        }
-        Ok(app.scan())
+        app_of(&handle).add_picked(&picked)
     })
     .await?
 }
 
-/// Writes a book dropped on the window into the folder new books go to. The
+/// Writes a book dropped on the window to the place chosen for new books. The
 /// bytes come as the body, the name of its file in the `x-file-name` header:
 /// the window never names a path
 #[tauri::command]
@@ -223,18 +293,7 @@ async fn add_book_file(handle: AppHandle, request: Request<'_>) -> Answer<Librar
         .map(|value| percent_decode_str(value).decode_utf8_lossy().into_owned())
         .ok_or_else(|| "a book with no name".to_owned())?;
     let bytes = bytes.clone();
-    blocking(move || {
-        let app = app_of(&handle);
-        if app.adds_to_drive() {
-            library::check_book_name(&name).map_err(failed)?;
-            app.drive.upload(&name, &bytes)?;
-            return Ok(app.scan());
-        }
-        let settings = app.load_settings();
-        library::add_bytes(settings.add_to(), &name, &bytes).map_err(failed)?;
-        Ok(app.scan())
-    })
-    .await?
+    blocking(move || app_of(&handle).add_named(&name, &bytes)).await?
 }
 
 /// Asks for a folder to add to the library, its books read where they are;
@@ -283,12 +342,16 @@ async fn remove_folder(handle: AppHandle, folder: String) -> Answer<LibraryState
     .await?
 }
 
+/// Chooses a library folder for new books, also while Drive is connected
 #[tauri::command]
 async fn set_add_to(handle: AppHandle, folder: String) -> Answer<LibraryState> {
-    blocking(move || {
-        app_of(&handle).change_settings(|settings| library::with_add_to(settings, &folder))
-    })
-    .await?
+    blocking(move || app_of(&handle).choose_folder(&folder)).await?
+}
+
+/// Chooses Google Drive for new books, which it takes while it is connected
+#[tauri::command]
+async fn set_add_to_drive(handle: AppHandle) -> Answer<LibraryState> {
+    blocking(move || app_of(&handle).change_settings(library::with_add_to_drive)).await?
 }
 
 /// The bytes of a book, as a binary answer (an `ArrayBuffer` in the window).
@@ -357,10 +420,11 @@ async fn trash_book(handle: AppHandle, id: String) -> Answer<LibraryState> {
 }
 
 /// The refresh token of Google Drive to use, from the box of the sync key,
-/// or none when Drive is not connected
+/// or none when Drive is not connected (here or on another device of the
+/// key), which chooses Drive for new books again (`drive_gone`)
 #[tauri::command]
 async fn drive_use(handle: AppHandle, token: Option<String>) -> Answer<()> {
-    blocking(move || app_of(&handle).drive.use_token(token)).await
+    blocking(move || app_of(&handle).use_drive(token)).await?
 }
 
 /// Connects Google Drive in the browser, and answers the refresh token for
@@ -402,15 +466,11 @@ async fn drive_email(handle: AppHandle, token: String) -> Answer<Option<String>>
 }
 
 /// Disconnects Google Drive: the token is revoked at Google, so every
-/// device of the key stops using it
+/// device of the key stops using it, and the folder for new books takes
+/// them again (`drive_gone`)
 #[tauri::command]
 async fn drive_disconnect(handle: AppHandle, token: Option<String>) -> Answer<LibraryState> {
-    blocking(move || {
-        let app = app_of(&handle);
-        app.drive.disconnect(token.as_deref());
-        app.scan()
-    })
-    .await
+    blocking(move || app_of(&handle).disconnect_drive(token.as_deref())).await?
 }
 
 /// A book of a library folder moved to Google Drive: uploaded, then its file
@@ -663,6 +723,7 @@ pub fn run() {
                 data,
                 home: handle.path().home_dir()?,
                 paths: Mutex::new(HashMap::new()),
+                settings_lock: Mutex::new(()),
             };
             // The first run starts with `~/Books`, kept so it shows in the
             // settings
@@ -680,6 +741,7 @@ pub fn run() {
             add_folder,
             remove_folder,
             set_add_to,
+            set_add_to_drive,
             read_book,
             book_path,
             trash_book,
@@ -720,6 +782,149 @@ mod tests {
             !windows
         );
         assert_eq!(is_own_page(&url("http://tauri.localhost/x"), None), windows);
+    }
+
+    use drive::fake::FakeDrive;
+    use tempfile::TempDir;
+
+    /// The app with its data and home in a scratch folder, and Drive
+    /// connected to a fake Drive
+    fn app_with_drive(dir: &TempDir, drive: &FakeDrive) -> App {
+        let store = DriveStore::new(
+            dir.path().join("data"),
+            Box::new(drive.clone()),
+            drive::Endpoints::at("http://fake"),
+            drive::OAuthClient::of(Some("client-id"), None),
+        );
+        store.use_token(Some("r".into()));
+        App {
+            data: dir.path().join("data"),
+            home: dir.path().join("home"),
+            paths: Mutex::new(HashMap::new()),
+            drive: store,
+            settings_lock: Mutex::new(()),
+        }
+    }
+
+    fn uploaded(drive: &FakeDrive) -> Vec<String> {
+        let state = drive.0.lock().unwrap();
+        state
+            .files
+            .iter()
+            .filter(|(_, file)| !file.folder)
+            .map(|(_, file)| file.name.clone())
+            .collect()
+    }
+
+    fn local(state: &LibraryState) -> Vec<&str> {
+        state
+            .files
+            .iter()
+            .filter(|file| file.source == Source::Local)
+            .map(|file| file.file_name.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn books_added_go_to_the_place_chosen() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let app = app_with_drive(&dir, &drive);
+        // Connected, Drive is chosen at first
+        let state = app.add_named("Cloud.epub", b"c").unwrap();
+        assert_eq!(uploaded(&drive), ["Cloud.epub"]);
+        assert!(local(&state).is_empty());
+
+        // A folder chosen while Drive is connected takes the books, and the
+        // choice is kept in `library.json`, as across a restart
+        let more = dir.path().join("More");
+        let more_name = more.to_string_lossy().into_owned();
+        app.change_settings(|settings| library::with_folder(settings, &more_name))
+            .unwrap();
+        app.choose_folder(&more_name).unwrap();
+        app.add_named("Here.epub", b"h").unwrap();
+        let picked = dir.path().join("Picked.epub");
+        fs::write(&picked, b"p").unwrap();
+        let state = app.add_picked(std::slice::from_ref(&picked)).unwrap();
+        assert!(more.join("Here.epub").is_file());
+        assert!(more.join("Picked.epub").is_file());
+        assert_eq!(local(&state), ["Here.epub", "Picked.epub"]);
+        assert_eq!(uploaded(&drive), ["Cloud.epub"]);
+
+        // Drive chosen again uploads the books picked
+        app.change_settings(library::with_add_to_drive).unwrap();
+        app.add_picked(&[picked]).unwrap();
+        assert_eq!(uploaded(&drive), ["Cloud.epub", "Picked.epub"]);
+    }
+
+    #[test]
+    fn disconnecting_drive_gives_the_books_back_to_the_folder() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let app = app_with_drive(&dir, &drive);
+        let books = dir.path().join("home/Books");
+        let books_name = books.to_string_lossy().into_owned();
+        app.choose_folder(&books_name).unwrap();
+
+        app.disconnect_drive(Some("r")).unwrap();
+        // The folder takes the books while Drive is gone
+        app.add_named("Offline.epub", b"o").unwrap();
+        assert!(books.join("Offline.epub").is_file());
+        // and connecting Drive again chooses it
+        drive.0.lock().unwrap().refresh_tokens.push("again".into());
+        app.use_drive(Some("again".into())).unwrap();
+        app.add_named("Online.epub", b"n").unwrap();
+        assert_eq!(uploaded(&drive), ["Online.epub"]);
+        assert!(!books.join("Online.epub").exists());
+    }
+
+    #[test]
+    fn a_folder_chosen_while_drive_is_disconnected_leaves_drive_chosen() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let app = app_with_drive(&dir, &drive);
+        // Disconnected on another device of the key: the window gives no
+        // token, and nothing changes in `library.json`, Drive being chosen
+        app.use_drive(None).unwrap();
+        assert!(!app.settings_path().exists());
+
+        // A folder chosen meanwhile takes the books while Drive is gone
+        let more = dir.path().join("More");
+        let more_name = more.to_string_lossy().into_owned();
+        app.change_settings(|settings| library::with_folder(settings, &more_name))
+            .unwrap();
+        app.choose_folder(&more_name).unwrap();
+        app.add_named("Offline.epub", b"o").unwrap();
+        assert!(more.join("Offline.epub").is_file());
+
+        // and connecting Drive again, with no restart, chooses Drive
+        app.use_drive(Some("r".into())).unwrap();
+        app.add_named("Online.epub", b"n").unwrap();
+        assert_eq!(uploaded(&drive), ["Online.epub"]);
+        assert_eq!(app.load_settings().add_to(), more.as_path());
+    }
+
+    #[test]
+    fn a_disconnect_from_another_device_chooses_drive_again() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let app = app_with_drive(&dir, &drive);
+        let books = dir.path().join("home/Books");
+        let books_name = books.to_string_lossy().into_owned();
+        app.choose_folder(&books_name).unwrap();
+        assert_eq!(
+            app.load_settings().new_books(true),
+            NewBooks::Folder(&books)
+        );
+
+        // Disconnected on another device: the window gives no token
+        app.use_drive(None).unwrap();
+        app.add_named("Offline.epub", b"o").unwrap();
+        assert!(books.join("Offline.epub").is_file());
+        // and connecting again, here or there, chooses Drive
+        app.use_drive(Some("r".into())).unwrap();
+        app.add_named("Online.epub", b"n").unwrap();
+        assert_eq!(uploaded(&drive), ["Online.epub"]);
     }
 
     #[test]
