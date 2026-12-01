@@ -12,7 +12,7 @@ The reader keeps everything on the device, so a change to the shape of what it s
 
 So there are two numbers, both shown in the About section of the Profile tab as `f<number>`:
 
-- The app data format (`CURRENT_SCHEMA_VERSION`, now `f6`): everything kept in the browser of each device, localStorage and IndexedDB together, since both follow the same rules (migrated on boot, old tabs asked to reload).
+- The app data format (`CURRENT_SCHEMA_VERSION`, now `f7`): everything kept in the browser of each device, localStorage and IndexedDB together, since both follow the same rules (migrated on boot, old tabs asked to reload).
 - The Worker data format (`SNAPSHOT_VERSION`, now `f4`): the snapshot the Worker keeps for a sync key, shared by all its devices. A device never stores it: it downloads it, merges it into its own data and uploads the result. It stays apart so a change of the local data alone never makes older devices stop syncing.
 
 The `:v1` of the localStorage keys is part of the name only: their format is the app data format.
@@ -32,6 +32,8 @@ The `:v1` of the localStorage keys is part of the name only: their format is the
 ### A Tab Left Open
 
 A tab open from before a deploy runs the old code against data the new code may have migrated. When a newer release writes a new `rss-reader:schema` in another tab, the old tab gets a `storage` event and shows "This page is out of date" over the reader, with a Reload button (`PageOutdated` in `src/subscription.ts`). Its saves already fail by then (`writeStored`), so nothing it does meanwhile reaches storage.
+
+Two tabs of the same release follow each other the same way: when one stores the theme, the reading settings, the layout or the settings of the sync account, the other gets a `storage` event and takes the stored value as a step that writes nothing back (`storageMsg` in `src/subscription.ts`, `followedSetting` of `reader-ui/storage/follow`, the `Followed` step of each component), so it never saves an older copy over the newer one.
 
 ## IndexedDB
 
@@ -72,6 +74,7 @@ Devices on different releases share the snapshot the Worker keeps, so it carries
 | 4               | v0.1.0 and later | The folders of feeds: the stores `folders` and `folderRemovals` (its `upgrade` block); nothing changes in localStorage. The folders closed in the Feeds panel are a new key, `rss-reader:folders:v1`, read as all open when missing.                                                                             |
 | 5               | v0.1.0 and later | The fonts of the reader by name (`sans`, `iowan`, `palatino`): the serif kept before (`font` `serif` in `rss-reader:reading:v1`) becomes `iowan`, the same face.                                                                                                                                                 |
 | 6               | v0.1.0 and later | The profile belongs to the sync account: a profile kept with no sync key (`rss-reader:profile:v1` with no `rss-reader:sync:v1`), or with a key joined whose first sync never went well (`joining`), moves to `rss-reader:profile-aside:v1`, shown nowhere, and becomes the profile of the account created later. |
+| 7               | v0.1.0 and later | The settings of the sync account (`rss-reader:settings-sync:v1`, read as none when missing); nothing kept before changes, but a tab of the release before is asked to reload, so its settings, changed with no stamp, never go back over the ones the account knows.                                             |
 
 ## Rules
 

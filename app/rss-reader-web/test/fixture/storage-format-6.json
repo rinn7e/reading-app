@@ -1,0 +1,8 @@
+{
+  "rss-reader:layout:v1": "{\"order\":[\"feeds\",\"articles\",\"content\"],\"hidden\":[],\"widths\":{\"feeds\":16,\"articles\":26,\"content\":40},\"locked\":true}",
+  "rss-reader:profile:v1": "{\"name\":\"Happy Squirrel\",\"seed\":3256838277,\"changedAt\":0}",
+  "rss-reader:reading:v1": "{\"fontSize\":17,\"lineHeight\":1.7,\"width\":\"medium\",\"font\":\"palatino\",\"sentenceLines\":false,\"position\":0.5,\"focusPosition\":0.5}",
+  "rss-reader:schema": "6",
+  "rss-reader:sync:v1": "{\"key\":\"circular-litigate-spoken-vending-unclad-balmy\"}",
+  "rss-reader:theme:v1": "{\"theme\":\"cream\",\"scheme\":\"dark\",\"fontSize\":16,\"darkerText\":true}"
+}

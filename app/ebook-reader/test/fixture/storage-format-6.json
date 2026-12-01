@@ -1,0 +1,8 @@
+{
+  "ebook-reader:layout:v1": "{\"order\":[\"books\",\"content\",\"toc\"],\"hidden\":[],\"widths\":{\"books\":16,\"content\":40,\"toc\":16},\"locked\":true}",
+  "ebook-reader:library:v1": "{\"books\":[]}",
+  "ebook-reader:profile:v1": "{\"name\":\"Bright Badger\",\"seed\":1851230752,\"changedAt\":0}",
+  "ebook-reader:schema": "6",
+  "ebook-reader:sync:v1": "{\"key\":\"tux-verbalize-tanned-slashing-tragedy-ebay\"}",
+  "ebook-reader:theme:v1": "{\"theme\":\"gray\",\"scheme\":\"light\",\"fontSize\":16,\"darkerText\":false}"
+}

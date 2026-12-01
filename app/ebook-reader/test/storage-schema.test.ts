@@ -6,11 +6,13 @@ import { decodeLayout } from 'reader-ui/layout/layout'
 import { decodeProfile, loadProfile } from 'reader-ui/profile/profile'
 import { decodeReading } from 'reader-ui/reading/reading'
 import {
+  OutdatedPageError,
   type StorageLike,
   prepareStorage,
   schemaKey,
   storeOf,
 } from 'reader-ui/storage/schema'
+import { EMPTY_SETTINGS_SYNC, loadSettingsSync } from 'reader-ui/sync/settings'
 import { decodeSync } from 'reader-ui/sync/sync'
 import { decodeTheme } from 'reader-ui/theme/theme'
 import { describe, expect, it } from 'vitest'
@@ -27,6 +29,7 @@ import format2 from './fixture/storage-format-2.json'
 import format3 from './fixture/storage-format-3.json'
 import format4 from './fixture/storage-format-4.json'
 import format5 from './fixture/storage-format-5.json'
+import format6 from './fixture/storage-format-6.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -361,5 +364,57 @@ describe('the stored data of format 5', () => {
     expect(storage.getItem(ASIDE_KEY)).toBeNull()
     const env = { store: storeOf(EBOOK_SCHEMA, storage), appName: APP_NAME }
     expect(loadProfile(env, true)).toMatchObject({ name: 'Sunny Fern' })
+  })
+})
+
+// What a release of format 6 stored, before the settings synced: kept as it
+// was, and a window of that release, left open, is refused from then on
+describe('the stored data of format 6', () => {
+  const stored = format6 as Record<string, string>
+
+  it('is kept whole', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage, EBOOK_SCHEMA)).toEqual({
+      _tag: 'Migrated',
+      from: 6,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== schemaKey(EBOOK_SCHEMA)) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+    // Read whole by the decoders of this release, with no settings of the
+    // sync account yet
+    expect(decodeTheme(storage.getItem('ebook-reader:theme:v1'))).toEqual({
+      theme: 'gray',
+      scheme: 'light',
+      fontSize: 16,
+      darkerText: false,
+    })
+    expect(
+      decodeLayout(storage.getItem('ebook-reader:layout:v1'), LAYOUT)?.locked,
+    ).toBe(true)
+    expect(loadSettingsSync(storeOf(EBOOK_SCHEMA, storage))).toEqual(
+      EMPTY_SETTINGS_SYNC,
+    )
+  })
+
+  it('refuses the writes of a window of the release before', () => {
+    const storage = storageWith(stored)
+    prepareStorage(storage, EBOOK_SCHEMA)
+    const before = storeOf(
+      {
+        ...EBOOK_SCHEMA,
+        steps: MIGRATION_STEPS.filter((step) => step.to <= 6),
+      },
+      storage,
+    )
+    expect(() => before.write('theme:v1', { theme: 'plain' })).toThrow(
+      OutdatedPageError,
+    )
+    expect(storage.getItem('ebook-reader:theme:v1')).toBe(
+      stored['ebook-reader:theme:v1'],
+    )
   })
 })

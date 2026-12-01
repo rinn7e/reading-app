@@ -5,6 +5,8 @@
 import { decodeLayout } from 'reader-ui/layout/layout'
 import { decodeProfile, loadProfile } from 'reader-ui/profile/profile'
 import { decodeReading } from 'reader-ui/reading/reading'
+import { storeOf } from 'reader-ui/storage/schema'
+import { EMPTY_SETTINGS_SYNC, loadSettingsSync } from 'reader-ui/sync/settings'
 import { decodeTheme } from 'reader-ui/theme/theme'
 import { describe, expect, it } from 'vitest'
 
@@ -14,6 +16,7 @@ import {
   MIGRATION_STEPS,
   type MigrationStep,
   OutdatedPageError,
+  RSS_SCHEMA,
   SCHEMA_KEY,
   type StorageLike,
   formatText,
@@ -29,6 +32,7 @@ import format2 from './fixture/storage-format-2.json'
 import format3 from './fixture/storage-format-3.json'
 import format4 from './fixture/storage-format-4.json'
 import format5 from './fixture/storage-format-5.json'
+import format6 from './fixture/storage-format-6.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -397,5 +401,58 @@ describe('the stored data of format 5', () => {
       seed: 4226209797,
       changedAt: 1796123217248,
     })
+  })
+})
+
+// What a release of format 6 stored, before the settings synced: kept as it
+// was, and a tab of that release, left open, is refused from then on
+describe('the stored data of format 6', () => {
+  const stored = format6 as Record<string, string>
+
+  it('is kept whole', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage)).toEqual({
+      _tag: 'Migrated',
+      from: 6,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== SCHEMA_KEY) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+    // Read whole by the decoders of this release, with no settings of the
+    // sync account yet
+    expect(decodeTheme(storage.getItem('rss-reader:theme:v1'))).toEqual({
+      theme: 'cream',
+      scheme: 'dark',
+      fontSize: 16,
+      darkerText: true,
+    })
+    expect(
+      decodeReading(storage.getItem('rss-reader:reading:v1')),
+    ).toMatchObject({ font: 'palatino', fontSize: 17 })
+    expect(
+      decodeLayout(storage.getItem('rss-reader:layout:v1'), LAYOUT)?.locked,
+    ).toBe(true)
+    expect(loadSettingsSync(rssStore(storage))).toEqual(EMPTY_SETTINGS_SYNC)
+  })
+
+  it('refuses the writes of a tab of the release before', () => {
+    const storage = storageWith(stored)
+    prepareStorage(storage)
+    const before = storeOf(
+      { ...RSS_SCHEMA, steps: MIGRATION_STEPS.filter((step) => step.to <= 6) },
+      storage,
+    )
+    expect(() => before.write('theme:v1', { theme: 'plain' })).toThrow(
+      OutdatedPageError,
+    )
+    expect(storage.getItem('rss-reader:theme:v1')).toBe(
+      stored['rss-reader:theme:v1'],
+    )
+    // This release writes
+    rssStore(storage).write('theme:v1', { theme: 'gray' })
+    expect(storage.getItem('rss-reader:theme:v1')).toBe('{"theme":"gray"}')
   })
 })
