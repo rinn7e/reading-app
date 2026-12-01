@@ -257,8 +257,9 @@ export const injectTheme = (model: ThemeModel): void => {
     model.darkerText ? palette['text-main'] : palette['text-muted'],
   )
   root.style.colorScheme = dark ? 'dark' : 'light'
-  // The size the whole interface is measured from
-  root.style.fontSize = `${model.fontSize}px`
+  // The size the whole interface is measured from (`reader.css`, which
+  // measures a phone from the text size of the system instead)
+  root.style.setProperty('--app-font-size', `${model.fontSize}px`)
 }
 
 // In auto, the page follows the system when it turns light or dark. The

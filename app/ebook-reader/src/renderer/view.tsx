@@ -213,7 +213,8 @@ const phonePagesView = (
             render: (shown) => (
               <>
                 <PhoneBarMemo {...shown.bar} />
-                <div className='flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4'>
+                {/* Scrolls to the bottom edge, as the panels do */}
+                <div className='phone-bottom flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4'>
                   <ReadingSettingsMemo {...shown.panel} />
                 </div>
               </>

@@ -259,7 +259,11 @@ const topBarFrameView = <P extends string>({
     <header
       className={clsx(
         'bg-theme-panel border-theme-line border-b px-2',
-        titleBar === undefined ? 'py-1' : 'flex flex-col justify-center',
+        // On a phone the bar is as tall as its buttons, 44pt
+        // (a title bar too, in a window as narrow as a phone)
+        titleBar === undefined
+          ? 'py-1 max-md:py-0'
+          : 'flex flex-col justify-center max-md:h-auto!',
       )}
       style={titleBar === undefined ? undefined : { height: titleBar.height }}
       // Anywhere in the bar but on a button or the logo
@@ -389,7 +393,7 @@ const PhoneBarView = ({
   settings,
   dispatch,
 }: PhoneBarProps) => (
-  <header className='bg-theme-panel border-theme-line border-b px-2 py-1'>
+  <header className='bg-theme-panel border-theme-line border-b px-2 py-1 max-md:py-0'>
     {phoneBarView({
       title,
       titleId: pageTitleId(page),
@@ -876,7 +880,12 @@ const dialogBodyView = (
   closeAt: string,
 ) => (
   <>
-    <h2 id='dialog-title' className='text-center font-semibold'>
+    {/* On a phone the line of the title is as tall as the X beside it,
+        which taps on 44pt there (`reader.css`) */}
+    <h2
+      id='dialog-title'
+      className='text-center font-semibold max-md:leading-[44px]'
+    >
       {title}
     </h2>
     {closeButton === true && closeButtonView(onClose, closeAt)}

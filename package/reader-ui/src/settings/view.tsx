@@ -149,21 +149,27 @@ export const switchView = ({
       aria-checked={on}
       aria-label={label}
       onClick={() => onChange(!on)}
-      className={clsx(
-        'flex h-5 w-9 items-center rounded-full border p-0.5',
-        on
-          ? 'bg-theme-accent justify-end border-transparent'
-          : 'border-theme-line bg-theme-hover justify-start',
-      )}
+      // The track is drawn inside the button, which taps on more than it
+      // on a phone (`reader.css`); round, so its focus ring is the pill
+      className='flex items-center justify-center rounded-full'
     >
       <span
         className={clsx(
-          // Forced colors replace backgrounds: the thumb keeps a color of
-          // the system, so its side still shows the state
-          'size-3.5 rounded-full forced-colors:bg-[CanvasText]',
-          on ? 'bg-theme-bg' : 'bg-theme-text-muted',
+          'flex h-5 w-9 items-center rounded-full border p-0.5',
+          on
+            ? 'bg-theme-accent justify-end border-transparent'
+            : 'border-theme-line bg-theme-hover justify-start',
         )}
-      />
+      >
+        <span
+          className={clsx(
+            // Forced colors replace backgrounds: the thumb keeps a color of
+            // the system, so its side still shows the state
+            'size-3.5 rounded-full forced-colors:bg-[CanvasText]',
+            on ? 'bg-theme-bg' : 'bg-theme-text-muted',
+          )}
+        />
+      </span>
     </button>
   </div>
 )
@@ -412,16 +418,26 @@ export const themeView = ({
         Draws the main text of every theme near black, or near white in the
         dark.
       </p>
-      {stepperView({
-        label: 'Font size',
-        value: `${current.fontSize}px`,
-        onLess: () => send({ _tag: 'SetFontSize', size: current.fontSize - 1 }),
-        onMore: () => send({ _tag: 'SetFontSize', size: current.fontSize + 1 }),
-        canLess: current.fontSize > FONT_SIZE_PX.min,
-        canMore: current.fontSize < FONT_SIZE_PX.max,
-      })}
-      <p className='text-theme-text-muted text-xs'>
-        The size of the text of the app, which the rest of it follows.{' '}
+      {/* A phone measures the app from the text size of the system
+          (`reader.css`), so it shows no font size of its own */}
+      <div className='contents max-md:hidden'>
+        {stepperView({
+          label: 'Font size',
+          value: `${current.fontSize}px`,
+          onLess: () =>
+            send({ _tag: 'SetFontSize', size: current.fontSize - 1 }),
+          onMore: () =>
+            send({ _tag: 'SetFontSize', size: current.fontSize + 1 }),
+          canLess: current.fontSize > FONT_SIZE_PX.min,
+          canMore: current.fontSize < FONT_SIZE_PX.max,
+        })}
+        <p className='text-theme-text-muted text-xs'>
+          The size of the text of the app, which the rest of it follows.{' '}
+          {readerHint}
+        </p>
+      </div>
+      <p className='text-theme-text-muted text-xs md:hidden'>
+        On an iPhone the text of the app follows the text size of the system.{' '}
         {readerHint}
       </p>
       <button

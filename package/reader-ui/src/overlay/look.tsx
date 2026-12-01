@@ -52,13 +52,14 @@ const handleView = ({ attrs, className, children }: Drawer.HandleUiArg) => (
 )
 
 // A page takes the screen, its safe areas too, and keeps its content out of
-// them, as `#root` does (`reader.css`); a line on its left edge parts it
-// from the page under it while it slides
+// them, as `#root` does (`reader.css`), but for the bottom one, which the
+// panel on it scrolls under to the bottom edge (`phone-bottom`); a line on
+// its left edge parts it from the page under it while it slides
 const pageView = ({ attrs, className, children }: Drawer.ContentUiArg) => (
   <div
     {...attrs}
     className={clsx(
-      'bg-theme-bg text-theme-text-main border-theme-line flex h-full w-full flex-col border-l pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] outline-none',
+      'bg-theme-bg text-theme-text-main border-theme-line flex h-full w-full flex-col border-l pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] outline-none',
       className,
     )}
   >

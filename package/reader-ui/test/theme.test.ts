@@ -93,6 +93,23 @@ describe('the color theme', () => {
 })
 
 describe('the font size of the app', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('is given to the stylesheet as a variable, not as the inline size of the root', () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: () => undefined,
+    }))
+    const root = document.documentElement
+    injectTheme({ ...DEFAULT_THEME, fontSize: 18 })
+    expect(root.style.getPropertyValue('--app-font-size')).toBe('18px')
+    // Not the size of the root itself: an inline size would win over the
+    // size of the system on a phone (`reader.css`)
+    expect(root.style.fontSize).toBe('')
+  })
+
   it('reads one kept before it existed as the default size', () => {
     expect(decodeTheme('{"theme":"cream","scheme":"dark"}')).toEqual({
       theme: 'cream',

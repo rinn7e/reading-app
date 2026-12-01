@@ -120,7 +120,9 @@ const articleView = ({
                 href={article.link}
                 target='_blank'
                 rel='noopener noreferrer'
-                className={clsx(BUTTON, 'self-start')}
+                // A link taps on 44pt on a phone, as a button does
+                // (`reader.css`)
+                className={clsx(BUTTON, 'self-start max-md:min-h-[44px]')}
               >
                 <IconExternalLink size='0.875rem' />
                 Open the original
@@ -228,7 +230,9 @@ const ReaderPanelView = ({
         <section
           aria-label='Reading settings'
           data-floating=''
-          className='bg-theme-bg border-theme-line absolute top-14 right-3 z-20 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-xl border p-4 shadow-sm'
+          // On a phone, whose rows are 44pt and follow the text size of the
+          // system, it scrolls when taller than the panel
+          className='bg-theme-bg border-theme-line absolute top-14 right-3 z-20 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-xl border p-4 shadow-sm max-md:max-h-[calc(100%-4.5rem)] max-md:overflow-y-auto'
         >
           <h2 className='text-sm font-semibold'>Reading</h2>
           <ReadingSettingsMemo

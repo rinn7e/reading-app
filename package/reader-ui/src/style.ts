@@ -19,7 +19,12 @@ const SCROLLBAR_LOOK = clsx(
   'hover:[--scrollbar-thumb:color-mix(in_srgb,var(--color-text-muted)_20%,var(--color-line))]',
 )
 
-export const SCROLLBAR = clsx(SCROLLBAR_LOOK, 'scrollbar-w-[0.625rem]')
+// The areas of the panels, which scroll to the bottom edge of a phone
+// (`phone-bottom` of `reader.css`)
+export const SCROLLBAR = clsx(
+  SCROLLBAR_LOOK,
+  'scrollbar-w-[0.625rem] phone-bottom',
+)
 
 // A smaller one, for dialogs, where a full bar looks heavy next to the
 // rounded edge
