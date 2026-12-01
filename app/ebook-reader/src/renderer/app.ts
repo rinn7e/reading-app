@@ -59,6 +59,16 @@ export const TITLE_BAR: TitleBar | undefined = IN_MAC_WINDOW
     }
   : undefined
 
+// The iPhone app: its library is the Documents folder of the app, which the
+// Files app shows, with no library folders, no Trash and, for now, no
+// Google Drive (`documents` of `App` in `src-tauri/src/lib.rs`)
+export const ON_PHONE =
+  '__TAURI_INTERNALS__' in window &&
+  /\b(iPhone|iPod)\b/.test(navigator.userAgent)
+
+// The name of the Documents folder of the app, as the Files app shows it
+export const PHONE_FOLDER = 'On My iPhone'
+
 // The key Command [ and ] are pressed with, named in the titles of back and
 // forward: Command on a Mac, Control elsewhere (`historyKey` takes both)
 export const HISTORY_KEY = navigator.userAgent.includes('Macintosh')

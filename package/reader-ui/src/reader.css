@@ -42,6 +42,15 @@ body,
   height: 100%;
 }
 
+/* The safe areas of a phone (the notch, the corners and the home
+   indicator), for a page that covers the screen (`viewport-fit=cover`, the
+   iPhone app); they are 0 elsewhere */
+#root {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
 body {
   margin: 0;
   background-color: var(--color-bg);

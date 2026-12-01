@@ -36,7 +36,7 @@ import { type ThemeModel, ThemeModelEq } from 'reader-ui/theme/theme'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { type DriveStatus, DriveStatusEq } from '../shared/api'
-import { APP_NAME } from './app'
+import { APP_NAME, ON_PHONE, PHONE_FOLDER } from './app'
 import { driveTakesBooks, driveTakesNewBooks, emailOf } from './drive'
 import { folderText, inAppleBooks } from './folder'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
@@ -307,6 +307,22 @@ const localLibraryView = ({
   })
 }
 
+// The library of a phone: the Documents folder of the app, which the Files
+// app shows, in place of the library folders
+const phoneLibraryView = (folders: FolderRow[]) =>
+  settingsSectionView({
+    title: PHONE_FOLDER,
+    children: (
+      <p className='text-theme-text-muted text-xs'>
+        The EPUB files of the R7E Ebook Reader folder of the Files app, under{' '}
+        {PHONE_FOLDER} (
+        {booksText(folders.reduce((sum, row) => sum + row.count, 0))}). Add
+        books with the + of the Books panel, which copies the books you pick, or
+        put them in that folder from the Files app.
+      </p>
+    ),
+  })
+
 // A line of the Cloud Library: where its books are, how many, and for the
 // folder of the app, whether it takes new books
 const cloudRowView = (
@@ -392,7 +408,9 @@ const libraryTabView = ({
   const cloud = cloudLibraryOn(shown.drive)
   return (
     <div className='divide-theme-line flex flex-col divide-y'>
-      {localLibraryView({ dispatch, folders: shown.folders })}
+      {ON_PHONE
+        ? phoneLibraryView(shown.folders)
+        : localLibraryView({ dispatch, folders: shown.folders })}
       {cloud && cloudLibraryView({ dispatch, drive: shown.drive })}
     </div>
   )
@@ -408,7 +426,12 @@ const driveView = ({
 }: Send & { drive: DriveShown }) => (
   <div className={CARD}>
     {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
-    {status !== null && !status.available ? (
+    {ON_PHONE ? (
+      <p className='text-theme-text-muted text-xs'>
+        Google Drive is not available on the iPhone yet: connect it on a
+        computer. Your books stay in the Files app here.
+      </p>
+    ) : status !== null && !status.available ? (
       <p className='text-theme-text-muted text-xs'>
         Google Drive is not set up in this build of the app (it has no Google
         client to connect with).
@@ -579,12 +602,16 @@ const removeBookDialogView = ({
       ? 'Remove this book from the library?'
       : inDrive
         ? 'Move this book to the trash of Google Drive?'
-        : 'Move this book to the Trash?',
+        : ON_PHONE
+          ? 'Delete this book?'
+          : 'Move this book to the Trash?',
     description: imported
       ? `${title ?? 'This book'} leaves the library of every device of your sync key, and stays where it is in your Google Drive. Import it again to read it here.`
       : inDrive
         ? `${title ?? 'This book'} goes to the trash of your Google Drive, where you can take it back from, and leaves every device of your sync key.`
-        : `${title ?? 'This book'} goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
+        : ON_PHONE
+          ? `${title ?? 'This book'} is deleted from this iPhone, and from the Files app.`
+          : `${title ?? 'This book'} goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
     onClose: close,
     actions: (
       <>
@@ -599,7 +626,11 @@ const removeBookDialogView = ({
           className={clsx(BUTTON, 'text-theme-danger')}
         >
           <IconTrash size='0.875rem' />
-          {imported ? 'Remove from the library' : 'Move to the Trash'}
+          {imported
+            ? 'Remove from the library'
+            : ON_PHONE
+              ? 'Delete'
+              : 'Move to the Trash'}
         </button>
       </>
     ),

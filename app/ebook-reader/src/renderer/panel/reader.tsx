@@ -16,6 +16,7 @@ import { type Reading, ReadingEq } from 'reader-ui/reading/reading'
 import { ReadingSettingsMemo } from 'reader-ui/settings/view'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import { ON_PHONE } from '../app'
 import { ChapterMemo } from '../chapter'
 import { referenceKey } from '../reference'
 import { PANEL_HEADER, emptyView } from '../style'
@@ -122,10 +123,11 @@ const ReaderPanelView = ({
       <h2 className='min-w-0 flex-1 truncate text-sm font-semibold'>
         {shown._tag === 'Book' ? shown.book.title : 'Reader'}
       </h2>
-      {shown._tag === 'Book' && (
+      {shown._tag === 'Book' && !ON_PHONE && (
         // Copy reference: the book file and the chapter in it, to paste to
         // an AI agent that reads the files of this computer; done (a check)
-        // while the reader stays on the chapter it was copied for
+        // while the reader stays on the chapter it was copied for. A phone
+        // has no such agent
         <button
           type='button'
           aria-label='Copy a reference to this chapter'
