@@ -53,7 +53,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@rinn7e/tea-cup-drawer": "1.0.4",
+    "@rinn7e/tea-cup-drawer": "1.0.5",
     "@rinn7e/tea-cup-prelude": "1.0.4",
     "@tabler/icons-react": "^3.35.0",
     "clsx": "^2.1.1",

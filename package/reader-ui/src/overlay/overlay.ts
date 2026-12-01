@@ -147,6 +147,12 @@ export const initOverlay = <Item>(
   config: OverlayConfig<Item>,
 ): OverlayModel<Item> => ({ config, shown: { _tag: 'Closed' }, seq: 0 })
 
+// The snap of a swipe of a page, as iOS does: with it on, a finger must
+// travel `SNAP_SLOP_PX` before the page moves, then the page jumps to the
+// finger and follows it; with it off, the slop of the drawer (10 px)
+export const SNAP_SWIPE = true
+export const SNAP_SLOP_PX = 30
+
 // The drawer of a surface, with the defaults of the drawer (the distance
 // and the speed of a swipe that closes it, its curve and its duration): a
 // page from the right is dragged from anywhere on it at up to 50 degrees
@@ -171,7 +177,15 @@ export const drawerConfigOf = <Item>(
     case 'BottomSheet':
       return { ...base, durationMs }
     case 'SidePage':
-      return { ...base, durationMs, direction: 'right', dragAngle: 50 }
+      return {
+        ...base,
+        durationMs,
+        direction: 'right',
+        dragAngle: 50,
+        dragThreshold: SNAP_SWIPE
+          ? { ...base.dragThreshold, touch: SNAP_SLOP_PX }
+          : base.dragThreshold,
+      }
   }
 }
 

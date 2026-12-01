@@ -223,6 +223,27 @@ describe('an overlay', () => {
     expect(animateOf(run(shownPage(), down, move(140, 440)))).toBe('Dragging')
   })
 
+  it('leaves a page still until a finger travels the snap of a swipe', () => {
+    const down = {
+      _tag: 'DrawerMsg' as const,
+      msg: { _tag: 'PointerDown' as const, press: press(100) },
+    }
+    const move = (x: number) => ({
+      _tag: 'DrawerMsg' as const,
+      msg: {
+        _tag: 'PointerMove' as const,
+        x,
+        y: 400,
+        time: 100,
+        hasSelection: false,
+      },
+    })
+    // 20 px across: under the 30 px of the snap, the page stays
+    expect(animateOf(run(shownPage(), down, move(120)))).toBe('Visible')
+    // 40 px across: the page follows the finger
+    expect(animateOf(run(shownPage(), down, move(140)))).toBe('Dragging')
+  })
+
   it('closes, and comes back from where it is when opened again while it slides away', () => {
     const closing = run(shownPage(), { _tag: 'Close' })
     expect(animateOf(closing)).toBe('AnimateOut')
