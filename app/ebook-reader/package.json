@@ -11,7 +11,7 @@
     "build": "pnpm run check && vite build",
     "package": "tauri build",
     "ios:dev": "node script/dev.ts ios",
-    "ios:build": "tauri ios build --export-method debugging",
+    "ios:build": "node script/ios-tools.ts build",
     "check": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run"
