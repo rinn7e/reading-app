@@ -359,6 +359,14 @@ describe('the open dialog redraws on every change it shows', () => {
     },
   }
 
+  const importBackup: DialogShown = {
+    _tag: 'ImportBackup',
+    exportedAt: 5,
+    summary: ['2 feeds'],
+    confirm: false,
+    synced: false,
+  }
+
   it('its props', () => {
     const base: DialogProps = { dialog: addFeed, surface: 'Dialog', dispatch }
     checkPropsEq(DialogPropsEq, base, {
@@ -379,7 +387,15 @@ describe('the open dialog redraws on every change it shows', () => {
       removeAllFeeds,
       settings,
       search,
+      importBackup,
     ])
+    checkPropsEq(DialogShownEq, importBackup, {
+      _tag: [],
+      exportedAt: [6],
+      summary: [['3 feeds'], []],
+      confirm: [true],
+      synced: [true],
+    })
     checkPropsEq(DialogShownEq, addFeed, {
       _tag: [],
       url: ['b.example'],

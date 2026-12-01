@@ -42,6 +42,7 @@ import {
   type Folder,
 } from './common/type/feed'
 import { type Stored } from './storage/db'
+import { type RssBackup } from './sync/backup'
 import { type Pulled, type Pushed } from './sync/remote'
 import {
   type FeedRemoval,
@@ -128,6 +129,9 @@ export type Dialog =
   // The search of the articles kept here: a result opens the article, by
   // its id
   | { _tag: 'Search'; search: SearchModel<string> }
+  // A backup file read, asking Merge or Replace, and whether Replace is
+  // being confirmed
+  | { _tag: 'ImportBackup'; backup: RssBackup; confirm: boolean }
 
 // The parts of the settings of the app, one tab each in its dialog
 export type SettingsTab = 'profile' | 'customize'
@@ -245,6 +249,13 @@ export const DialogEq: EqClass.Eq<Dialog> = EqClass.fromEquals((x, y) => {
       return y._tag === 'Settings' && x.tab === y.tab
     case 'Search':
       return y._tag === 'Search' && SearchEq.equals(x.search, y.search)
+    case 'ImportBackup':
+      return (
+        y._tag === 'ImportBackup' &&
+        // One export, by when it was made to the millisecond
+        x.backup.exportedAt === y.backup.exportedAt &&
+        x.confirm === y.confirm
+      )
   }
 })
 
@@ -256,6 +267,7 @@ const dialogKey = (dialog: Dialog): string => {
     case 'RemoveAllFeeds':
     case 'Settings':
     case 'Search':
+    case 'ImportBackup':
       return dialog._tag
     case 'RemoveFeed':
       return `RemoveFeed:${dialog.url}`
@@ -378,6 +390,15 @@ export type Msg =
       at: number
     }
   | { _tag: 'ExportOpml' }
+  // A backup file of the reader (`sync/backup.ts`): written, read, then
+  // taken with Merge or Replace once stamped (`BackupRestoredAt`)
+  | { _tag: 'ExportBackup' }
+  | { _tag: 'BackupExported' }
+  | { _tag: 'ImportBackup'; file: Blob }
+  | { _tag: 'BackupRead'; text: string }
+  | { _tag: 'ReplaceBackupAsked' }
+  | { _tag: 'RestoreBackup'; replace: boolean }
+  | { _tag: 'BackupRestoredAt'; replace: boolean; at: number }
   | { _tag: 'Failed'; error: string }
   | { _tag: 'CloseNotice' }
   | { _tag: 'PageOutdated' }

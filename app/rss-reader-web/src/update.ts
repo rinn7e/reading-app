@@ -52,6 +52,17 @@ import {
   workerVersionOf,
 } from 'reader-ui/settings/version'
 import { takeStartNotice } from 'reader-ui/storage/clear'
+import {
+  BACKUP_MAX_BYTES,
+  TOO_LARGE,
+  backupError,
+  backupFileName,
+  backupSettingsOf,
+  backupText,
+  deviceToTake,
+  saveFile,
+  sharesFiles,
+} from 'reader-ui/sync/backup'
 import { AccountDeletedError } from 'reader-ui/sync/remote'
 import {
   type RunStep,
@@ -107,6 +118,7 @@ import {
 import { searchEnvOf } from './search'
 import { loadAll, removeFeed, saveChanges } from './storage/db'
 import { RSS_SCHEMA } from './storage/schema'
+import { type RssBackup, readRssBackup } from './sync/backup'
 import { pullSnapshot, pushSnapshot } from './sync/remote'
 import {
   EMPTY_SNAPSHOT,
@@ -895,6 +907,105 @@ export const localSnapshot = (
       })),
     },
     settings,
+  )
+
+// --- The backup file (`sync/backup.ts`)
+
+// What this device keeps, as a backup file: the snapshot of its box with
+// no other device, and the settings of this device apart
+export const backupOf = (
+  model: Model,
+  library: Library,
+  at: number,
+): RssBackup => {
+  const snapshot = localSnapshot(
+    library,
+    model.profile,
+    settingsBoxHere(model, false),
+  )
+  const { settings, device } = backupSettingsOf(
+    snapshot.settings,
+    model.settingsSync,
+  )
+  return {
+    app: 'rss-reader',
+    exportedAt: at,
+    snapshot: { ...snapshot, settings },
+    device,
+    local: {},
+  }
+}
+
+// A backup file taken on this device as a join of a sync key takes a box:
+// with Merge the data of both, the later change winning; with Replace
+// the file alone, this device cleared in the same transaction as the
+// file is written. The profile belongs to a sync account, so it is taken
+// only with one. The settings of the device the file was made on are
+// taken with Replace, and with Merge when they changed later than the
+// ones here
+export const restoreBackup = (
+  model: Model,
+  backup: RssBackup,
+  replace: boolean,
+  at: number,
+): [Model, Cmd<Msg>] =>
+  onLibrary(
+    model,
+    (library) => {
+      const [closed, closeCmd] = closeDialog(model)
+      const base: Model = replace
+        ? {
+            ...withLibrary(closed, EMPTY_LIBRARY),
+            selection: { _tag: 'All' },
+            selectedArticle: null,
+          }
+        : closed
+      const baseLibrary = replace ? EMPTY_LIBRARY : library
+      const here = localSnapshot(
+        baseLibrary,
+        model.profile,
+        settingsBoxHere(model, replace),
+      )
+      const merged = mergeSnapshots(here, backup.snapshot, at)
+      const [applied, feedsCmd] = applySnapshot(
+        base,
+        baseLibrary,
+        merged,
+        replace,
+      )
+      const profile = replace
+        ? (backup.snapshot.profile ?? here.profile)
+        : merged.profile
+      const [profiled, profileCmd] =
+        model.sync._tag === 'KeyOn' && profile !== null
+          ? update({ _tag: 'Profile', msg: syncedProfileMsg(profile) }, applied)
+          : [applied, Cmd.none<Msg>()]
+      // The devices of the key stay as the last sync found them
+      const [settled, settingsCmd] = applySettings(
+        [profiled, Cmd.none()],
+        {
+          account: merged.settings.account,
+          devices: model.settingsSync.devices,
+        },
+        replace,
+      )
+      const device = deviceToTake(backup.device, model.settingsSync, replace)
+      const [restored, deviceCmd] =
+        device === null
+          ? [settled, Cmd.none<Msg>()]
+          : update(
+              {
+                _tag: 'SettingsSync',
+                msg: { _tag: 'TakeDevice', entry: device },
+              },
+              settled,
+            )
+      return syncSoon([
+        { ...restored, notice: 'The backup is imported' },
+        Cmd.batch([closeCmd, feedsCmd, profileCmd, settingsCmd, deviceCmd]),
+      ])
+    },
+    () => [{ ...model, notice: 'Your feeds are not read yet' }, Cmd.none()],
   )
 
 // --- The settings of the sync account (`reader-ui/sync/settings`)
@@ -1718,6 +1829,55 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       )
     case 'ExportOpml':
       return [model, exportCmd(exportedFeeds(libraryOf(model)), model.profile)]
+    case 'ExportBackup':
+      return onLibrary(
+        model,
+        (library) => [
+          model,
+          exportBackupCmd(model, library, screenOf(model.layout).phone),
+        ],
+        () => [{ ...model, notice: 'Your feeds are not read yet' }, Cmd.none()],
+      )
+    case 'BackupExported':
+      return [model, Cmd.none()]
+    case 'ImportBackup':
+      return [model, readBackupCmd(msg.file)]
+    case 'BackupRead': {
+      const read = readRssBackup(msg.text)
+      return read._tag === 'Read'
+        ? openDialog(model, {
+            _tag: 'ImportBackup',
+            backup: read.backup,
+            confirm: false,
+          })
+        : [{ ...model, notice: backupError(read) }, Cmd.none()]
+    }
+    case 'ReplaceBackupAsked': {
+      const dialog = dialogOf(model)
+      return dialog?._tag === 'ImportBackup'
+        ? [withDialogShown(model, { ...dialog, confirm: true }), Cmd.none()]
+        : [model, Cmd.none()]
+    }
+    case 'RestoreBackup':
+      return dialogOf(model)?._tag === 'ImportBackup'
+        ? [
+            model,
+            Task.perform(
+              Task.succeed(null).map(() => Date.now()),
+              (at): Msg => ({
+                _tag: 'BackupRestoredAt',
+                replace: msg.replace,
+                at,
+              }),
+            ),
+          ]
+        : [model, Cmd.none()]
+    case 'BackupRestoredAt': {
+      const dialog = dialogOf(model)
+      return dialog?._tag === 'ImportBackup'
+        ? restoreBackup(model, dialog.backup, msg.replace, msg.at)
+        : [model, Cmd.none()]
+    }
     case 'Failed':
       return [{ ...model, notice: msg.error }, Cmd.none()]
     case 'CloseNotice':
@@ -2223,6 +2383,46 @@ const readOpmlCmd = (file: Blob): Cmd<Msg> =>
               }
         },
         (error: unknown) => ({ _tag: 'Failed', error: errorText(error) }),
+      ),
+  )
+
+const readBackupCmd = (file: Blob): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(() =>
+      file.size > BACKUP_MAX_BYTES
+        ? Promise.reject(new Error(TOO_LARGE))
+        : file.text(),
+    ),
+    (result) =>
+      result.match<Msg>(
+        (text) => ({ _tag: 'BackupRead', text }),
+        (error: unknown) => ({ _tag: 'Failed', error: errorText(error) }),
+      ),
+  )
+
+// Writes the backup file: to the share sheet on a phone (`sharesFiles`),
+// else downloaded
+const exportBackupCmd = (
+  model: Model,
+  library: Library,
+  phone: boolean,
+): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(() => {
+      const at = Date.now()
+      return saveFile(
+        backupFileName(APP_NAME, at),
+        backupText(backupOf(model, library, at)),
+        sharesFiles(phone),
+      )
+    }),
+    (result) =>
+      result.match<Msg>(
+        (): Msg => ({ _tag: 'BackupExported' }),
+        (error: unknown) => ({
+          _tag: 'Failed',
+          error: `Could not export the backup (${errorText(error)})`,
+        }),
       ),
   )
 

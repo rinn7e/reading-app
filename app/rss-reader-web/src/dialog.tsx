@@ -38,6 +38,12 @@ import {
   systemIsDark,
 } from 'reader-ui/settings/view'
 import {
+  type ImportShown,
+  ImportShownEq,
+  backupView,
+  importBackupDialogParts,
+} from 'reader-ui/sync/backup-view'
+import {
   type DevicesShown,
   DevicesShownEq,
   devicesShownOf,
@@ -50,6 +56,7 @@ import { type Dispatcher } from 'tea-cup-fp'
 import { APP_NAME } from './app'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { BUTTON } from './style'
+import { BACKUP_TEXTS, backupSummary } from './sync/backup'
 import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { syncDialogContentView } from './sync/view'
 import {
@@ -107,12 +114,15 @@ export type DialogShown =
       // The feeds it can be narrowed to, by name
       sources: SearchSource[]
     }
+  // A backup file read: what it holds, and Merge or Replace
+  | ({ _tag: 'ImportBackup' } & ImportShown)
 
 type RemoveFeedShown = Extract<DialogShown, { _tag: 'RemoveFeed' }>
 type RemoveFolderShown = Extract<DialogShown, { _tag: 'RemoveFolder' }>
 type RemoveAllFeedsShown = Extract<DialogShown, { _tag: 'RemoveAllFeeds' }>
 type SettingsShown = Extract<DialogShown, { _tag: 'Settings' }>
 type SearchShown = Extract<DialogShown, { _tag: 'Search' }>
+type ImportBackupShown = Extract<DialogShown, { _tag: 'ImportBackup' }>
 
 const RemoveFeedShownEq: EqClass.Eq<RemoveFeedShown> =
   EqClass.struct<RemoveFeedShown>({
@@ -173,6 +183,8 @@ export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
         return y._tag === 'Settings' && SettingsShownEq.equals(x, y)
       case 'Search':
         return y._tag === 'Search' && SearchShownEq.equals(x, y)
+      case 'ImportBackup':
+        return y._tag === 'ImportBackup' && ImportShownEq.equals(x, y)
     }
   },
 )
@@ -488,20 +500,59 @@ const transferView = ({
   </div>
 )
 
-// What is yours and goes with you: who this reader is, your feeds as a
-// file, and sync. With no sync account there is no profile: sync comes
+// A backup of the reader: what the file holds and leaves out, then its
+// buttons
+const backupPartView = ({ dispatch }: Send) =>
+  backupView({
+    texts: BACKUP_TEXTS,
+    importWith: {
+      _tag: 'File',
+      onFile: (file) => dispatch({ _tag: 'ImportBackup', file }),
+    },
+    onExport: () => dispatch({ _tag: 'ExportBackup' }),
+  })
+
+// A backup file read: Merge or Replace, Replace after a confirm
+const importBackupDialogView = ({
+  dispatch,
+  surface,
+  shown,
+}: OnSurface & { shown: ImportBackupShown }) =>
+  dialogOnView(
+    surface,
+    importBackupDialogParts({
+      shown,
+      onMerge: () => dispatch({ _tag: 'RestoreBackup', replace: false }),
+      onReplaceAsked: () => dispatch({ _tag: 'ReplaceBackupAsked' }),
+      onReplace: () => dispatch({ _tag: 'RestoreBackup', replace: true }),
+      onClose: () => dispatch({ _tag: 'CloseDialog' }),
+    }),
+  )
+
+// What is yours and goes with you: who this reader is, a backup and the
+// feeds as OPML, and sync. With no sync account there is no profile: sync comes
 // first, to create one or join one
 const profileTabView = ({
   dispatch,
   shown,
 }: Send & { shown: SettingsShown }) => {
+  // The backup of everything first, then the feeds alone as OPML, to move
+  // them to and from other readers
   const transfer = settingsSectionView({
     title: 'Import and export',
-    children: transferView({
-      dispatch,
-      hasFeeds: shown.hasFeeds,
-      hasFolders: shown.hasFolders,
-    }),
+    children: (
+      <>
+        {backupPartView({ dispatch })}
+        <h4 className='border-theme-line mt-2 border-t pt-3 text-xs font-medium'>
+          Feeds as OPML
+        </h4>
+        {transferView({
+          dispatch,
+          hasFeeds: shown.hasFeeds,
+          hasFolders: shown.hasFolders,
+        })}
+      </>
+    ),
   })
   const sync = settingsSectionView({
     title: 'Sync',
@@ -635,6 +686,8 @@ const DialogView = ({ dialog, surface, dispatch }: DialogProps) => {
       return removeAllFeedsDialogView({ dispatch, surface, shown: dialog })
     case 'Search':
       return searchDialogView({ dispatch, surface, shown: dialog })
+    case 'ImportBackup':
+      return importBackupDialogView({ dispatch, surface, shown: dialog })
   }
 }
 
@@ -682,6 +735,14 @@ export const dialogShown = (model: Model): DialogShown | null => {
         sources: [...libraryOf(model).feeds]
           .sort((a, b) => a.title.localeCompare(b.title))
           .map((feed) => ({ id: feed.url, name: feed.title })),
+      }
+    case 'ImportBackup':
+      return {
+        _tag: 'ImportBackup',
+        exportedAt: dialog.backup.exportedAt,
+        summary: backupSummary(dialog.backup),
+        confirm: dialog.confirm,
+        synced: model.sync._tag === 'KeyOn',
       }
   }
 }
