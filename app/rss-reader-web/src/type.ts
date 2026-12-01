@@ -2,6 +2,10 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { NullableEq } from '@rinn7e/tea-cup-prelude'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as S from 'fp-ts/string'
 import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
 import { type ProfileModel, type ProfileMsg } from 'reader-ui/profile/profile'
 import { type Reading, type ReadingMsg } from 'reader-ui/reading/reading'
@@ -37,9 +41,31 @@ export type Selection =
   | { _tag: 'Folder'; id: string }
   | { _tag: 'Feed'; url: string }
 
+export const SelectionEq: EqClass.Eq<Selection> = EqClass.fromEquals((x, y) => {
+  switch (x._tag) {
+    case 'All':
+    case 'Unread':
+      return y._tag === x._tag
+    case 'Folder':
+      return y._tag === 'Folder' && x.id === y.id
+    case 'Feed':
+      return y._tag === 'Feed' && x.url === y.url
+  }
+})
+
 // How adding a feed goes
 export type AddState =
   { _tag: 'Idle' } | { _tag: 'Adding' } | { _tag: 'Failed'; error: string }
+
+export const AddStateEq: EqClass.Eq<AddState> = EqClass.fromEquals((x, y) => {
+  switch (x._tag) {
+    case 'Idle':
+    case 'Adding':
+      return y._tag === x._tag
+    case 'Failed':
+      return y._tag === 'Failed' && x.error === y.error
+  }
+})
 
 // The feeds kept on this device, and what goes with them
 export interface Library {
@@ -87,6 +113,21 @@ export type SettingsTab = 'profile' | 'customize'
 export type AddFeedDialog = Extract<Dialog, { _tag: 'AddFeed' }>
 export type NameFolderDialog = Extract<Dialog, { _tag: 'NameFolder' }>
 
+export const AddFeedDialogEq: EqClass.Eq<AddFeedDialog> =
+  EqClass.struct<AddFeedDialog>({
+    _tag: S.Eq,
+    url: S.Eq,
+    adding: AddStateEq,
+  })
+
+export const NameFolderDialogEq: EqClass.Eq<NameFolderDialog> =
+  EqClass.struct<NameFolderDialog>({
+    _tag: S.Eq,
+    id: NullableEq(S.Eq),
+    name: S.Eq,
+    error: NullableEq(S.Eq),
+  })
+
 // Which dialog to open: `update` opens it, the form of a new feed or folder
 // empty, and the one of a folder renamed with its name
 export type DialogRequest =
@@ -102,15 +143,32 @@ export type DialogRequest =
 export type Menu =
   { _tag: 'Feed'; url: string } | { _tag: 'Folder'; id: string }
 
+export const MenuEq: EqClass.Eq<Menu> = EqClass.fromEquals((x, y) => {
+  switch (x._tag) {
+    case 'Feed':
+      return y._tag === 'Feed' && x.url === y.url
+    case 'Folder':
+      return y._tag === 'Folder' && x.id === y.id
+  }
+})
+
 // Where a feed dragged in the Feeds panel would go: into a folder, or out of
 // any (`null`)
 export type FolderTarget = { folderId: string | null }
+
+export const FolderTargetEq: EqClass.Eq<FolderTarget> =
+  EqClass.struct<FolderTarget>({ folderId: NullableEq(S.Eq) })
 
 // A feed dragged in the Feeds panel, and where it is over, for the highlight
 export interface FeedDrag {
   url: string
   over: FolderTarget | null
 }
+
+export const FeedDragEq: EqClass.Eq<FeedDrag> = EqClass.struct<FeedDrag>({
+  url: S.Eq,
+  over: NullableEq(FolderTargetEq),
+})
 
 // What the Feeds panel is doing: a menu open or a feed dragged, never both,
 // so opening one ends the other
@@ -133,6 +191,9 @@ export interface SelectedArticle {
   id: string
   copied: boolean
 }
+
+export const SelectedArticleEq: EqClass.Eq<SelectedArticle> =
+  EqClass.struct<SelectedArticle>({ id: S.Eq, copied: B.Eq })
 
 export interface Model {
   // The panels of the page
