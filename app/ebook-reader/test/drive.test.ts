@@ -38,6 +38,7 @@ describe('where the books added go', () => {
               id: 'a',
               fileName: 'a.epub',
               folder: '/Books',
+              subfolder: '',
               modifiedAt: 0,
               source: 'local',
               cached: true,
@@ -51,6 +52,8 @@ describe('where the books added go', () => {
       () => undefined,
     )
     expect(props.driveTakesBooks).toBe(false)
-    expect(props.rows?.map((row) => row.movable)).toEqual([false])
+    expect(props.groups?.[0]?.books.map((row) => row.movable)).toEqual([false])
+    // Nor a Google Drive group it could never fill
+    expect(props.groups?.map((group) => group.kind)).toEqual(['folder'])
   })
 })

@@ -91,6 +91,7 @@ impl App {
                 imported: file.imported,
                 file_name: file.name,
                 folder: String::new(),
+                subfolder: String::new(),
                 modified_at: file.modified_at,
                 source: Source::Drive,
             });

@@ -254,6 +254,7 @@ describe('the counts of the Library tab', () => {
     id,
     fileName: `${id}.epub`,
     folder: source === 'local' ? '/Books' : '',
+    subfolder: '',
     modifiedAt: 0,
     source,
     cached: false,

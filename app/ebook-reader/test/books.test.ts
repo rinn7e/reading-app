@@ -21,6 +21,7 @@ const stateWith = (count: number): LibraryState => ({
     id: String(n),
     fileName: `${n}.epub`,
     folder: '/books',
+    subfolder: '',
     modifiedAt: 0,
     source: 'local' as const,
     cached: true,

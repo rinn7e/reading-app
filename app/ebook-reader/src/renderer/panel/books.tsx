@@ -9,6 +9,7 @@ import {
   IconBrandGoogleDrive,
   IconCloudDownload,
   IconCloudUpload,
+  IconDeviceLaptop,
   IconLoader2,
   IconPlus,
   IconRefresh,
@@ -21,12 +22,19 @@ import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
+import { folderRowView } from 'reader-ui/folder'
 import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
 import { SCROLLBAR } from 'reader-ui/style'
 import { unreadCountView } from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { driveTakesBooks } from '../drive'
+import {
+  type BookGroup,
+  type Shelved,
+  bookGroupsOf,
+  getBookGroupsEq,
+} from '../group'
 import { unreadCount } from '../library'
 import { ICON_BUTTON, PANEL_HEADER, SIDE_ROW, emptyView } from '../style'
 import { type Model, type Msg, openIdOf } from '../type'
@@ -96,7 +104,9 @@ const BookRowView = ({
         onClick={() => dispatch({ _tag: 'OpenBook', id })}
         className={clsx(
           SIDE_ROW,
-          movable ? 'items-start pr-16' : 'items-start pr-9',
+          // The count of the chapters not read at the right edge, lined up
+          // down the panel; the buttons of the row cover it on hover
+          'items-start',
           'disabled:cursor-default disabled:opacity-60',
           current && 'bg-theme-hover font-medium',
         )}
@@ -106,21 +116,10 @@ const BookRowView = ({
           <span className='truncate'>
             {read?.title ?? fileName.replace(/\.epub$/i, '')}
           </span>
-          <span className='text-theme-text-muted flex items-center gap-1 truncate text-xs font-normal'>
-            {inDrive && (
-              <IconBrandGoogleDrive
-                size='0.75rem'
-                aria-label='In Google Drive'
-                className='shrink-0'
-              />
-            )}
+          <span className='text-theme-text-muted truncate text-xs font-normal'>
             {error !== null
               ? 'Cannot be opened (locked to Apple Books?)'
-              : read === null
-                ? inDrive
-                  ? 'Google Drive'
-                  : 'Reading…'
-                : (read.author ?? '')}
+              : (read?.author ?? '')}
           </span>
         </span>
         {/* The chapters not read yet, as the unread count of a feed */}
@@ -139,7 +138,7 @@ const BookRowView = ({
           }
           className={clsx(
             ICON_BUTTON,
-            'text-theme-text-muted absolute top-1 right-8 opacity-0 group-hover:opacity-100 focus:opacity-100',
+            'text-theme-text-muted bg-theme-hover absolute top-1 right-8 opacity-0 group-hover:opacity-100 focus:opacity-100',
           )}
         >
           <IconCloudUpload size='0.875rem' />
@@ -158,7 +157,7 @@ const BookRowView = ({
         }
         className={clsx(
           ICON_BUTTON,
-          'text-theme-text-muted absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus:opacity-100',
+          'text-theme-text-muted bg-theme-hover absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus:opacity-100',
         )}
       >
         <IconTrash size='0.875rem' />
@@ -169,10 +168,15 @@ const BookRowView = ({
 
 export const BookRowMemo = memo(BookRowView, BookRowPropsEq.equals)
 
+export const BookGroupsEq = getBookGroupsEq(BookRowEq)
+
 export interface BooksPanelProps {
   handle: DragHandle
-  // The books by title, none before the library is first looked at
-  rows: BookRow[] | null
+  // The books grouped by where they are kept, none before the library is
+  // first looked at
+  groups: BookGroup<BookRow>[] | null
+  // The groups closed, by their id (`ToggleGroup`)
+  closedGroups: string[]
   // Books found are being read for their title
   adding: boolean
   // Google Drive takes the books added (`driveTakesBooks`)
@@ -187,7 +191,8 @@ export interface BooksPanelProps {
 export const BooksPanelPropsEq: EqClass.Eq<BooksPanelProps> =
   EqClass.struct<BooksPanelProps>({
     handle: DragHandleEq,
-    rows: NullableEq(A.getEq(BookRowEq)),
+    groups: BookGroupsEq,
+    closedGroups: A.getEq(S.Eq),
     adding: B.Eq,
     driveTakesBooks: B.Eq,
     canImport: B.Eq,
@@ -195,9 +200,70 @@ export const BooksPanelPropsEq: EqClass.Eq<BooksPanelProps> =
     dispatch: EqAlways,
   })
 
+// A group: its row opens and closes it, and when open its books follow,
+// then its subfolders, each a group of its own. A line parts the groups of
+// the top (each library folder and Google Drive), not the subfolders
+const groupView = (
+  group: BookGroup<BookRow>,
+  closedGroups: string[],
+  dispatch: Dispatcher<Msg>,
+  top = false,
+): React.ReactNode => {
+  const open = !closedGroups.includes(group.id)
+  const empty = group.books.length === 0 && group.groups.length === 0
+  return (
+    <li
+      key={group.id}
+      className={clsx(
+        'flex flex-col gap-0.5',
+        top && 'border-theme-line border-t pt-1.5 first:border-t-0 first:pt-0',
+      )}
+    >
+      {folderRowView({
+        name: group.name,
+        open,
+        onToggle: () => dispatch({ _tag: 'ToggleGroup', id: group.id }),
+        // A library folder is on this computer, a subfolder is a folder,
+        // and Google Drive is the cloud
+        ...(group.kind === 'drive'
+          ? {
+              icon: (
+                <IconBrandGoogleDrive
+                  size='0.875rem'
+                  className='text-theme-text-muted shrink-0'
+                />
+              ),
+            }
+          : top && {
+              icon: (
+                <IconDeviceLaptop
+                  size='0.875rem'
+                  className='text-theme-text-muted shrink-0'
+                />
+              ),
+            }),
+      })}
+      {open && (
+        <ul aria-label={group.name} className='flex flex-col gap-0.5 pl-4'>
+          {group.books.map((row) => (
+            <BookRowMemo key={row.id} row={row} dispatch={dispatch} />
+          ))}
+          {group.groups.map((sub) => groupView(sub, closedGroups, dispatch))}
+          {empty && (
+            <li className='text-theme-text-muted py-1 pl-2 text-xs'>
+              No books here yet
+            </li>
+          )}
+        </ul>
+      )}
+    </li>
+  )
+}
+
 const BooksPanelView = ({
   handle,
-  rows,
+  groups,
+  closedGroups,
   adding,
   driveTakesBooks: takesBooks,
   canImport,
@@ -259,9 +325,11 @@ const BooksPanelView = ({
       </button>
     </header>
     <div className={clsx('flex min-h-0 flex-1 flex-col p-2', SCROLLBAR)}>
-      {rows === null ? (
+      {groups === null ? (
         emptyView('Looking for your books…')
-      ) : rows.length === 0 ? (
+      ) : groups.every(
+          (group) => group.books.length === 0 && group.groups.length === 0,
+        ) ? (
         <>
           <button
             type='button'
@@ -284,10 +352,10 @@ const BooksPanelView = ({
           )}
         </>
       ) : (
-        <ul aria-label='Books' className='flex flex-col gap-0.5'>
-          {rows.map((row) => (
-            <BookRowMemo key={row.id} row={row} dispatch={dispatch} />
-          ))}
+        <ul aria-label='Books' className='flex flex-col gap-1.5'>
+          {groups.map((group) =>
+            groupView(group, closedGroups, dispatch, true),
+          )}
         </ul>
       )}
     </div>
@@ -296,34 +364,38 @@ const BooksPanelView = ({
 
 export const BooksPanelMemo = memo(BooksPanelView, BooksPanelPropsEq.equals)
 
-// The books of the library by title, as the Books panel shows them
-const bookRowsOf = (model: Model, takesBooks: boolean): BookRow[] => {
+// The books of the library, each with where it is kept, for the groups of
+// the Books panel
+const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
   const open = openIdOf(model)
-  return (model.library?.files ?? [])
-    .map((file): BookRow => {
-      const book = model.books.find((each) => each.id === file.id) ?? null
-      const error = model.unreadable[file.id] ?? null
-      const inDrive = file.source === 'drive'
-      return {
-        id: file.id,
-        fileName: file.fileName,
-        inDrive,
-        read:
-          book === null
-            ? null
-            : {
-                title: book.title,
-                author: book.author,
-                unread: unreadCount(book) ?? 0,
-              },
-        error,
-        current: open === file.id,
-        movable: !inDrive && takesBooks && error === null && !model.driveBusy,
-      }
-    })
-    .sort((a, b) =>
-      (a.read?.title ?? a.fileName).localeCompare(b.read?.title ?? b.fileName),
-    )
+  return (model.library?.files ?? []).map((file): Shelved<BookRow> => {
+    const book = model.books.find((each) => each.id === file.id) ?? null
+    const error = model.unreadable[file.id] ?? null
+    const inDrive = file.source === 'drive'
+    const row: BookRow = {
+      id: file.id,
+      fileName: file.fileName,
+      inDrive,
+      read:
+        book === null
+          ? null
+          : {
+              title: book.title,
+              author: book.author,
+              unread: unreadCount(book) ?? 0,
+            },
+      error,
+      current: open === file.id,
+      movable: !inDrive && takesBooks && error === null && !model.driveBusy,
+    }
+    return {
+      row,
+      source: file.source,
+      folder: file.folder,
+      subfolder: file.subfolder,
+      sortKey: row.read?.title ?? row.fileName,
+    }
+  })
 }
 
 // What the Books panel shows of the model
@@ -338,7 +410,15 @@ export const booksPanelProps = (
   )
   return {
     handle,
-    rows: model.library === null ? null : bookRowsOf(model, takesBooks),
+    groups:
+      model.library === null
+        ? null
+        : bookGroupsOf(
+            shelvedOf(model, takesBooks),
+            model.library.settings.folders,
+            takesBooks,
+          ),
+    closedGroups: model.closedGroups,
     adding: model.readingTitles > 0,
     driveTakesBooks: takesBooks,
     canImport:

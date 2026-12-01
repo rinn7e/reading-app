@@ -38,6 +38,7 @@ import { type Dispatcher } from 'tea-cup-fp'
 import { type DriveStatus, DriveStatusEq } from '../shared/api'
 import { APP_NAME } from './app'
 import { driveTakesBooks, emailOf } from './drive'
+import { folderText, inAppleBooks } from './folder'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { BUTTON, ICON_BUTTON } from './style'
 import { SNAPSHOT_VERSION } from './sync/snapshot'
@@ -47,14 +48,6 @@ import { APP_COMMIT, APP_VERSION, BUILD_DATE } from './version'
 
 // The dialog open over the window, as a memo component: typing in it
 // redraws it alone, and a scroll of the reader leaves it alone
-
-// The folder of Apple Books: a book removed there leaves Apple Books too
-const inAppleBooks = (folder: string) =>
-  folder.includes('iCloud~com~apple~iBooks') ||
-  folder.includes('com.apple.BKAgentService')
-
-// A folder for people: the home folder as `~`
-const folderText = (folder: string) => folder.replace(/^\/Users\/[^/]+/, '~')
 
 // A library folder, as the Library tab shows it
 export interface FolderRow {

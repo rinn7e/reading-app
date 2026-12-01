@@ -23,6 +23,7 @@ import {
   FolderRowEq,
 } from '../src/renderer/dialog'
 import { type LabelRun, LabelRunEq } from '../src/renderer/epub/epub'
+import { type BookGroup, getBookGroupEq } from '../src/renderer/group'
 import {
   type BookRead,
   BookReadEq,
@@ -83,6 +84,23 @@ const row: BookRow = {
   current: false,
   movable: true,
 }
+
+const group: BookGroup<BookRow> = {
+  id: '/Books',
+  name: 'Books',
+  kind: 'folder',
+  books: [row],
+  groups: [
+    {
+      id: '/Books/Old',
+      name: 'Old',
+      kind: 'folder',
+      books: [],
+      groups: [],
+    },
+  ],
+}
+const BookGroupEq = getBookGroupEq(BookRowEq)
 
 const run: LabelRun = { text: 'One', bold: false, italic: false }
 const item: TocItem = {
@@ -165,11 +183,19 @@ describe('the Eq of the props of each memoized view', () => {
       { row, dispatch },
       { row: [{ ...row, current: true }] },
     )
+    checkPropsEq(BookGroupEq, group, {
+      id: ['/More'],
+      name: ['More'],
+      kind: ['drive'],
+      books: [[], [{ ...row, read: null }]],
+      groups: [[], [{ ...group, groups: [{ ...group, name: 'Deeper' }] }]],
+    })
     checkPropsEq<BooksPanelProps>(
       BooksPanelPropsEq,
       {
         handle,
-        rows: [row],
+        groups: [group],
+        closedGroups: [],
         adding: false,
         driveTakesBooks: false,
         canImport: false,
@@ -178,7 +204,8 @@ describe('the Eq of the props of each memoized view', () => {
       },
       {
         handle: otherHandles,
-        rows: [null, [], [row, { ...row, id: 'b' }], [{ ...row, read: null }]],
+        groups: [null, [], [group, { ...group, id: '/More' }]],
+        closedGroups: [['/Books']],
         adding: [true],
         driveTakesBooks: [true],
         canImport: [true],

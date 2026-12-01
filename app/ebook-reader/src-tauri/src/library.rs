@@ -58,6 +58,9 @@ pub struct LibraryFile {
     pub file_name: String,
     /// The library folder, empty for a book of Drive
     pub folder: String,
+    /// The subfolders of the library folder the book is in, joined by `/`
+    /// (`Fiction/Old`), empty for a book right in it and for a book of Drive
+    pub subfolder: String,
     pub modified_at: f64,
     pub source: Source,
     /// Whether the book can be read here with no download: always for a
@@ -387,12 +390,33 @@ fn modified_ms(path: &Path) -> f64 {
         .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
 }
 
+/// The subfolders of a library folder a book found under it is in, joined
+/// by `/` whatever the system, empty for a book right in it
+fn subfolder_of(folder: &Path, book: &Path) -> String {
+    book.parent()
+        .and_then(|parent| parent.strip_prefix(folder).ok())
+        .map(|inner| {
+            inner
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .unwrap_or_default()
+}
+
 /// Every book of every library folder, each once (a folder inside another
-/// one counts once), with the folder it was found in
+/// one counts once, in the inner folder), with the folder it was found in
 pub fn scan_library(settings: &LibrarySettings) -> Vec<FoundBook> {
     let mut seen = HashSet::new();
     let mut books = Vec::new();
-    for folder in &settings.folders {
+    // The deepest folders first, so a book in a library folder inside
+    // another one is in the inner one, whatever the order of the library
+    let mut folders: Vec<&String> = settings.folders.iter().collect();
+    folders.sort_by_key(|folder| {
+        std::cmp::Reverse(normalize(Path::new(folder.as_str())).components().count())
+    });
+    for folder in folders {
         for path in scan_folder(Path::new(folder)) {
             let id = id_of(&path);
             if !seen.insert(id.clone()) {
@@ -407,6 +431,7 @@ pub fn scan_library(settings: &LibrarySettings) -> Vec<FoundBook> {
                         .to_string_lossy()
                         .into_owned(),
                     folder: folder.clone(),
+                    subfolder: subfolder_of(Path::new(folder), &path),
                     modified_at: modified_ms(&path),
                     source: Source::Local,
                     cached: true,
@@ -502,7 +527,7 @@ mod tests {
         let outer = root.to_string_lossy().into_owned();
         let inner = root.join("inner").to_string_lossy().into_owned();
         let found = scan_library(&LibrarySettings {
-            folders: vec![outer.clone(), inner],
+            folders: vec![outer.clone(), inner.clone()],
             add_to: outer.clone(),
         });
         let files: Vec<_> = found
@@ -511,10 +536,71 @@ mod tests {
             .collect();
         assert_eq!(
             files,
-            [("a.epub", outer.as_str()), ("b.epub", outer.as_str())]
+            [("b.epub", inner.as_str()), ("a.epub", outer.as_str())]
         );
-        assert_eq!(found[0].file.id, id_of(&root.join("a.epub")));
-        assert!(found[0].file.modified_at > 0.0);
+        assert_eq!(found[1].file.id, id_of(&root.join("a.epub")));
+        assert!(found[1].file.modified_at > 0.0);
+    }
+
+    #[test]
+    fn scan_of_the_library_gives_a_book_to_the_deepest_library_folder() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        write(&root.join("Fiction/Old/b.epub"), b"b");
+        let outer = root.to_string_lossy().into_owned();
+        let inner = root.join("Fiction").to_string_lossy().into_owned();
+        // Whichever order the library lists them in
+        for folders in [
+            vec![outer.clone(), inner.clone()],
+            vec![inner.clone(), outer.clone()],
+        ] {
+            let found = scan_library(&LibrarySettings {
+                folders,
+                add_to: outer.clone(),
+            });
+            let places: Vec<_> = found
+                .iter()
+                .map(|b| (b.file.folder.as_str(), b.file.subfolder.as_str()))
+                .collect();
+            assert_eq!(places, [(inner.as_str(), "Old")]);
+        }
+    }
+
+    #[test]
+    fn scan_of_the_library_names_the_folder_and_subfolder_of_each_book() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        write(&root.join("a/Books/Same.epub"), b"same");
+        write(&root.join("a/Books/Fiction/Old/Deep.epub"), b"deep");
+        write(&root.join("b/Books/Same.epub"), b"same");
+        folder_book(&root.join("b/Books/Apple/Kept.epub"));
+        let a = root.join("a/Books").to_string_lossy().into_owned();
+        let b = root.join("b/Books").to_string_lossy().into_owned();
+        let found = scan_library(&LibrarySettings {
+            folders: vec![a.clone(), b.clone()],
+            add_to: a.clone(),
+        });
+        let places: Vec<_> = found
+            .iter()
+            .map(|book| {
+                (
+                    book.file.file_name.as_str(),
+                    book.file.folder.as_str(),
+                    book.file.subfolder.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            places,
+            [
+                ("Deep.epub", a.as_str(), "Fiction/Old"),
+                ("Same.epub", a.as_str(), ""),
+                ("Kept.epub", b.as_str(), "Apple"),
+                ("Same.epub", b.as_str(), ""),
+            ]
+        );
+        // Two copies of one book are two books, one in each folder
+        assert_ne!(found[1].file.id, found[3].file.id);
     }
 
     #[test]

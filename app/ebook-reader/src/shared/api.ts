@@ -26,6 +26,9 @@ export interface LibraryFile {
   fileName: string
   // The library folder, empty for a book of Drive
   folder: string
+  // The subfolders of the library folder the book is in, joined by `/`
+  // (`Fiction/Old`), empty for a book right in it and for a book of Drive
+  subfolder: string
   modifiedAt: number
   source: 'local' | 'drive'
   // Whether it reads with no download: a book of Drive once read here

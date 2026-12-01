@@ -108,6 +108,9 @@ export interface Model {
   // What was read from each book found (its title and author) and the
   // place reached in it, by its id, kept on this device
   books: Book[]
+  // The groups of the Books panel closed, by their id (`group.ts`), kept
+  // on this device
+  closedGroups: string[]
   // Why a book found cannot be read (a book bought in Apple Books, locked
   // to it), by its id, so it is not read again on every scan
   unreadable: Record<string, string>
@@ -164,6 +167,8 @@ export const openIdOf = (model: Model): string | null => {
 
 export type Msg =
   | { _tag: 'NoOp' }
+  // A group of the Books panel opened or closed by its chevron
+  | { _tag: 'ToggleGroup'; id: string }
   | { _tag: 'Layout'; msg: LayoutMsg<Panel> }
   | { _tag: 'Reading'; msg: ReadingMsg }
   | { _tag: 'Theme'; msg: ThemeMsg }
