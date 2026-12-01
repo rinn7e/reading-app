@@ -44,6 +44,9 @@ targets:
     info:
       path: ebook-reader_iOS/Info.plist
       properties:
+        # The name under the icon on the home screen, short enough not to be
+        # cut (the app itself stays R7E Ebook Reader)
+        CFBundleDisplayName: R7E Ebook
         LSRequiresIPhoneOS: true
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
