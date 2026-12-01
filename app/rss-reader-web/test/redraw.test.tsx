@@ -191,6 +191,28 @@ describe('a message redraws only the views whose props it changes', () => {
     })
   })
 
+  it('a favicon that fails to load says so', () => {
+    show(start)
+    const icon = container.querySelector('li img')
+    expect(icon).toBeInstanceOf(HTMLImageElement)
+    act(() => icon?.dispatchEvent(new Event('error')))
+    expect(sent).toEqual([
+      { _tag: 'IconFailed', icon: icon?.getAttribute('src') },
+    ])
+  })
+
+  it('a favicon that fails redraws the rows of its site and the reader showing one', () => {
+    const { redrawn } = run(reading(), [
+      { _tag: 'IconFailed', icon: 'https://a.example/favicon.ico' },
+    ])
+    expect(redrawn).toEqual({
+      ArticlesPanelView: 1,
+      // The two articles of A, not the one of B
+      ArticleRowView: 2,
+      ReaderPanelView: 1,
+    })
+  })
+
   // The reader keeps no place in an article, so a scroll sends no message:
   // this keeps it so, as a message per scroll event would redraw the page
   it('scrolling the reader sends nothing and redraws nothing', () => {

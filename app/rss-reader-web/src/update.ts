@@ -156,6 +156,7 @@ export const modelWith = (
   syncSeq: 0,
   outdated: false,
   workerVersion: { _tag: 'Unknown' },
+  failedIcons: [],
 })
 
 export const init = (): [Model, Cmd<Msg>] => {
@@ -1447,6 +1448,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           Cmd.none(),
         ]),
       )
+    case 'IconFailed':
+      return [
+        model.failedIcons.includes(msg.icon)
+          ? model
+          : { ...model, failedIcons: [...model.failedIcons, msg.icon] },
+        Cmd.none(),
+      ]
     case 'ToggleFolder':
       return withClosedFolders(
         model,

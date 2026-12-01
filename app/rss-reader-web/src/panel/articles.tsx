@@ -10,6 +10,7 @@ import * as EqClass from 'fp-ts/Eq'
 import * as B from 'fp-ts/boolean'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
+import { isPrivateUrl, servedLocally } from 'reader-ui/html/address'
 import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
 import { SCROLLBAR } from 'reader-ui/style'
 import {
@@ -33,11 +34,18 @@ import { feedOf, libraryOf, selectionTitle, visibleArticles } from '../update'
 
 // The Articles panel: the articles of the selection, newest first
 
-// An article as its row and the reader show it, with the name of its feed
-// and its date (`articleItemOf`)
+// An article as its row and the reader show it: its source (the name and
+// favicon of its feed), its date and the summary worth showing
+// (`articleItemOf`)
 export interface ArticleItem {
   article: Article
   feedTitle: string | null
+  // The favicon of the site of the feed, none when it failed or the page
+  // may not ask for it: the first letter of the feed shows instead
+  icon: string | null
+  // The summary under the title, none when it says nothing more
+  // (`shownSummary`)
+  summary: string | null
   date: string
 }
 
@@ -45,19 +53,165 @@ export const ArticleItemEq: EqClass.Eq<ArticleItem> =
   EqClass.struct<ArticleItem>({
     article: ArticleEq,
     feedTitle: NullableEq(S.Eq),
+    icon: NullableEq(S.Eq),
+    summary: NullableEq(S.Eq),
     date: S.Eq,
   })
+
+// The favicon a site keeps at its root, asked of the site itself (no
+// service of a third party learns what the reader follows). A site of the
+// device or its network is asked only by a page served there, as for its
+// feed (`fetchText`)
+export const iconOf = (
+  feed: Feed,
+  allowLocal: boolean = servedLocally(),
+): string | null => {
+  const site = urlOf(feed.siteUrl ?? feed.url)
+  return site === null ||
+    (site.protocol !== 'http:' && site.protocol !== 'https:') ||
+    (!allowLocal && isPrivateUrl(site))
+    ? null
+    : `${site.origin}/favicon.ico`
+}
+
+const urlOf = (text: string): URL | null => {
+  try {
+    return new URL(text)
+  } catch {
+    return null
+  }
+}
+
+// The words of a text, to compare two texts whatever their case and
+// punctuation (the vowel signs of a script such as Khmer or Hindi stay:
+// they tell words apart)
+const wordsOf = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim()
+
+// What some feeds give as the whole summary: the label of a link (Hacker
+// News gives "Comments")
+const LINK_LABELS = new Set([
+  'comments',
+  'comment',
+  'discuss',
+  'discussion',
+  'link',
+  'permalink',
+  'source',
+  'more',
+  'read more',
+  'continue reading',
+  'article url',
+])
+
+// The summary of an article, unless it says nothing more than its title:
+// empty, a link label, a bare address, or the title again (whole or cut
+// off)
+export const shownSummary = (article: Article): string | null => {
+  const summary = wordsOf(article.summary)
+  const title = wordsOf(article.title)
+  return summary === '' ||
+    LINK_LABELS.has(summary) ||
+    /^\d+ comments?$/.test(summary) ||
+    /^https?:\/\/\S+$/.test(article.summary.trim()) ||
+    title.startsWith(summary)
+    ? null
+    : article.summary
+}
+
+// The feed of an article as its source line shows it: worked out once per
+// feed, not once per article
+export interface Source {
+  title: string
+  icon: string | null
+}
+
+export const sourceOf = (feed: Feed, failedIcons: string[]): Source => {
+  const icon = iconOf(feed)
+  return {
+    title: feed.title,
+    icon: icon !== null && failedIcons.includes(icon) ? null : icon,
+  }
+}
 
 // The date is worked out here, not in a view: it reads the year of today,
 // which a memo view would not see change
 export const articleItemOf = (
   article: Article,
-  feedTitle: string | null,
+  source: Source | null,
 ): ArticleItem => ({
   article,
-  feedTitle,
+  feedTitle: source?.title ?? null,
+  icon: source?.icon ?? null,
+  summary: shownSummary(article),
   date: dateLabel(articleTime(article)),
 })
+
+// The letter that stands for a feed with no favicon: the first letter or
+// digit of its name, as the reader sees one character (a grapheme, so a
+// Khmer or Hindi cluster stays whole; `[Blog]` gives B). Firefox has
+// `Intl.Segmenter` only since 125, after browsers the build still
+// targets: there it takes the first letter or digit with its marks
+const GRAPHEMES =
+  'Segmenter' in Intl
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null
+
+export const letterOf = (
+  title: string | null,
+  graphemes: Intl.Segmenter | null = GRAPHEMES,
+): string =>
+  title === null
+    ? ''
+    : graphemes !== null
+      ? (Array.from(graphemes.segment(title), (each) => each.segment).find(
+          (grapheme) => /^[\p{L}\p{N}]/u.test(grapheme),
+        ) ?? '')
+      : (title.match(/[\p{L}\p{N}]\p{M}*/u)?.[0] ?? '')
+
+// The icon of a feed: its favicon, or the first letter of its name when
+// it has none or it fails to load (`IconFailed`)
+const feedIconView = (
+  feedTitle: string | null,
+  icon: string | null,
+  dispatch: Dispatcher<Msg>,
+) =>
+  icon !== null ? (
+    <img
+      src={icon}
+      alt=''
+      aria-hidden='true'
+      referrerPolicy='no-referrer'
+      loading='lazy'
+      onError={() => dispatch({ _tag: 'IconFailed', icon })}
+      className='h-4 w-4 shrink-0 rounded-sm object-contain'
+    />
+  ) : (
+    <span
+      aria-hidden='true'
+      className='bg-theme-hover text-theme-text-muted flex h-4 w-4 shrink-0 items-center justify-center rounded-sm text-[0.625rem] leading-none font-semibold uppercase'
+    >
+      {letterOf(feedTitle)}
+    </span>
+  )
+
+// Where an article comes from, the line above its title in its row and in
+// the reader: the icon and name of its feed, and its date at the right end
+export const sourceView = (
+  { feedTitle, icon, date }: ArticleItem,
+  dispatch: Dispatcher<Msg>,
+) => (
+  <span className='flex min-w-0 items-center gap-2.5 text-xs'>
+    {feedIconView(feedTitle, icon, dispatch)}
+    <span className='text-theme-text-main min-w-0 flex-1 truncate font-medium'>
+      {feedTitle}
+    </span>
+    <span className='text-theme-text-muted shrink-0 tabular-nums'>{date}</span>
+  </span>
+)
 
 export interface ArticleRowProps {
   item: ArticleItem
@@ -72,11 +226,7 @@ export const ArticleRowPropsEq: EqClass.Eq<ArticleRowProps> =
     dispatch: EqAlways,
   })
 
-const ArticleRowView = ({
-  item: { article, feedTitle, date },
-  selected,
-  dispatch,
-}: ArticleRowProps) => (
+const ArticleRowView = ({ item, selected, dispatch }: ArticleRowProps) => (
   <li
     className={clsx(
       'border-theme-line group relative border-b',
@@ -86,34 +236,37 @@ const ArticleRowView = ({
     <button
       type='button'
       aria-current={selected ? 'true' : undefined}
-      onClick={() => dispatch({ _tag: 'SelectArticle', id: article.id })}
-      className='hover:bg-theme-hover flex w-full gap-2.5 py-3 pr-10 pl-3 text-left'
+      onClick={() => dispatch({ _tag: 'SelectArticle', id: item.article.id })}
+      className='hover:bg-theme-hover flex w-full flex-col gap-1 py-3 pr-10 pl-3 text-left'
     >
-      <span className='pt-1.5' aria-hidden='true'>
-        {unreadDotView(article.read)}
-      </span>
-      <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
-        <span className={clsx('text-sm', !article.read && UNREAD_TITLE)}>
-          {article.title}
+      {sourceView(item, dispatch)}
+      {/* The dot sits under the icon of the source, so the title lines up
+          with the name of the feed */}
+      <span className='flex gap-2.5'>
+        <span
+          className='flex w-4 shrink-0 justify-center pt-1.5'
+          aria-hidden='true'
+        >
+          {unreadDotView(item.article.read)}
         </span>
-        <span className='text-theme-text-muted text-xs'>
-          {feedTitle} · {date}
+        <span className={clsx('text-sm', !item.article.read && UNREAD_TITLE)}>
+          {item.article.title}
         </span>
-        {article.summary !== '' && (
-          <span className='text-theme-text-muted line-clamp-2 text-xs'>
-            {article.summary}
-          </span>
-        )}
       </span>
+      {item.summary !== null && (
+        <span className='text-theme-text-muted line-clamp-2 pt-0.5 pl-6.5 text-xs'>
+          {item.summary}
+        </span>
+      )}
     </button>
     <button
       type='button'
-      aria-label={markLabel(article.read)}
-      title={markLabel(article.read)}
-      onClick={() => dispatch({ _tag: 'ToggleRead', id: article.id })}
+      aria-label={markLabel(item.article.read)}
+      title={markLabel(item.article.read)}
+      onClick={() => dispatch({ _tag: 'ToggleRead', id: item.article.id })}
       className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-2.5 right-2 flex h-7 w-7 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
     >
-      {markIconView(article.read)}
+      {markIconView(item.article.read)}
     </button>
   </li>
 )
@@ -276,8 +429,11 @@ export const articlesPanelProps = (
 ): ArticlesPanelProps => {
   const articles = visibleArticles(model)
   const selection = model.selection
-  const titles = new Map(
-    libraryOf(model).feeds.map((feed) => [feed.url, feed.title]),
+  const sources = new Map(
+    libraryOf(model).feeds.map((feed) => [
+      feed.url,
+      sourceOf(feed, model.failedIcons),
+    ]),
   )
   return {
     handle,
@@ -285,7 +441,7 @@ export const articlesPanelProps = (
     feed:
       selection._tag === 'Feed' ? (feedOf(model, selection.url) ?? null) : null,
     items: articles.map((article) =>
-      articleItemOf(article, titles.get(article.feedUrl) ?? null),
+      articleItemOf(article, sources.get(article.feedUrl) ?? null),
     ),
     empty: emptyText(model, articles),
     selectedId: model.selectedArticle?.id ?? null,

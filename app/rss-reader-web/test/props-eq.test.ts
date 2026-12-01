@@ -97,6 +97,24 @@ const article: Article = {
   read: false,
   content: '<p>One</p>',
 }
+// An article as the Articles panel and the reader show it
+const item: ArticleItem = {
+  article,
+  feedTitle: 'A',
+  icon: 'https://a.example/favicon.ico',
+  summary: 'The first',
+  date: '1 Jan',
+}
+// Every field of an item changed, one at a time (but its article)
+const otherItems: ArticleItem[] = [
+  { ...item, feedTitle: 'B' },
+  { ...item, feedTitle: null },
+  { ...item, icon: 'https://b.example/favicon.ico' },
+  { ...item, icon: null },
+  { ...item, summary: 'Another' },
+  { ...item, summary: null },
+  { ...item, date: '1 Jan 2025' },
+]
 const otherArticles: Article[] = [
   { ...article, id: articleIdOf(FEED, 'g2') },
   { ...article, feedUrl: 'https://b.example/feed.xml' },
@@ -189,21 +207,17 @@ describe('the views of the reader redraw on every change they show', () => {
   })
 
   it('an article of the Articles panel', () => {
-    const item: ArticleItem = { article, feedTitle: 'A', date: '1 Jan' }
     const base: ArticleRowProps = { item, selected: false, dispatch }
     checkPropsEq(ArticleRowPropsEq, base, {
       item: [
         ...otherArticles.map((each) => ({ ...item, article: each })),
-        { ...item, feedTitle: 'B' },
-        { ...item, feedTitle: null },
-        { ...item, date: '1 Jan 2025' },
+        ...otherItems,
       ],
       selected: [true],
     })
   })
 
   it('the Articles panel', () => {
-    const item: ArticleItem = { article, feedTitle: 'A', date: '1 Jan' }
     const base: ArticlesPanelProps = {
       handle,
       title: 'A',
@@ -221,8 +235,7 @@ describe('the views of the reader redraw on every change they show', () => {
         [],
         [item, item],
         ...otherArticles.map((each) => [{ ...item, article: each }]),
-        [{ ...item, feedTitle: 'B' }],
-        [{ ...item, date: '1 Jan 2025' }],
+        ...otherItems.map((each) => [each]),
       ],
       empty: ['All read.'],
       selectedId: [article.id],
@@ -233,7 +246,7 @@ describe('the views of the reader redraw on every change they show', () => {
     const base: ReaderPanelProps = {
       handle,
       selected: { id: article.id, copied: false },
-      item: { article, feedTitle: 'A', date: '1 Jan' },
+      item,
       reading: DEFAULT_READING,
       readingOpen: false,
       focused: false,
@@ -248,13 +261,8 @@ describe('the views of the reader redraw on every change they show', () => {
       ],
       item: [
         null,
-        ...otherArticles.map((each) => ({
-          article: each,
-          feedTitle: 'A',
-          date: '1 Jan',
-        })),
-        { article, feedTitle: null, date: '1 Jan' },
-        { article, feedTitle: 'A', date: '1 Jan 2025' },
+        ...otherArticles.map((each) => ({ ...item, article: each })),
+        ...otherItems,
       ],
       reading: [
         { ...DEFAULT_READING, fontSize: 20 },

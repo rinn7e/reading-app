@@ -36,7 +36,14 @@ import {
   SelectedArticleEq,
 } from '../type'
 import { feedOf, libraryOf } from '../update'
-import { type ArticleItem, ArticleItemEq, articleItemOf } from './articles'
+import {
+  type ArticleItem,
+  ArticleItemEq,
+  type Source,
+  articleItemOf,
+  sourceOf,
+  sourceView,
+} from './articles'
 
 // The Reader panel: the article chosen, and the reading settings it opens
 // from its header
@@ -65,12 +72,14 @@ export const ReaderPanelPropsEq: EqClass.Eq<ReaderPanelProps> =
 
 // The article chosen, whole when its feed gives its content
 const articleView = ({
-  item: { article, feedTitle, date },
+  item,
   reading,
   focused,
-}: Pick<ReaderPanelProps, 'reading' | 'focused'> & {
+  dispatch,
+}: Pick<ReaderPanelProps, 'reading' | 'focused' | 'dispatch'> & {
   item: ArticleItem
 }) => {
+  const { article } = item
   const content = articleContent(article)
   return (
     <div className={clsx('min-h-0 flex-1', SCROLLBAR)}>
@@ -92,9 +101,7 @@ const articleView = ({
           }}
         >
           <header className='flex flex-col gap-2'>
-            <span className='text-theme-text-muted text-xs'>
-              {feedTitle} · {date}
-            </span>
+            {sourceView(item, dispatch)}
             <h1 className='reading-title leading-tight font-semibold text-balance'>
               {article.title}
             </h1>
@@ -200,12 +207,17 @@ const ReaderPanelView = ({
         Choose an article to read it here.
       </p>
     ) : (
-      articleView({ item, reading, focused })
+      articleView({ item, reading, focused, dispatch })
     )}
   </>
 )
 
 export const ReaderPanelMemo = memo(ReaderPanelView, ReaderPanelPropsEq.equals)
+
+const sourceOfFeed = (model: Model, url: string): Source | null => {
+  const feed = feedOf(model, url)
+  return feed === undefined ? null : sourceOf(feed, model.failedIcons)
+}
 
 // What the Reader panel shows of the model
 export const readerPanelProps = (
@@ -223,7 +235,7 @@ export const readerPanelProps = (
     item:
       article === null
         ? null
-        : articleItemOf(article, feedOf(model, article.feedUrl)?.title ?? null),
+        : articleItemOf(article, sourceOfFeed(model, article.feedUrl)),
     reading: model.reading,
     readingOpen: isFloatingOpen(model.layout, 'reading'),
     focused: isFocused(model.layout),
