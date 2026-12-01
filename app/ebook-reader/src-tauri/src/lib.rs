@@ -228,6 +228,31 @@ impl App {
         Ok(self.scan())
     }
 
+    /// Clears what the app keeps for this device, for Log out and Delete
+    /// account: the files of Google Drive here (`forget_files`), the
+    /// library settings back to their default, as on a first start, then
+    /// the connection (`forget_connection`, the token never revoked). The books of the library folders and the files in
+    /// Drive stay
+    fn reset_device(&self) -> Answer<()> {
+        // What may fail first, so a failure leaves Drive in use and the
+        // library as it was, as the window keeps its keys when the clearing
+        // stops: the copies of Drive, then the settings, then the connection
+        self.drive.forget_files().map_err(failed)?;
+        {
+            let _lock = self.settings_lock.lock().unwrap();
+            // A phone keeps only where new books go, and reads none as Drive
+            if self.documents.is_some() {
+                drive::unless_missing(fs::remove_file(self.settings_path())).map_err(failed)?;
+            } else {
+                self.save_settings(&library::default_settings(&self.home))
+                    .map_err(failed)?;
+            }
+        }
+        self.drive.forget_connection();
+        self.paths.lock().unwrap().clear();
+        Ok(())
+    }
+
     fn path_of(&self, id: &str) -> Answer<PathBuf> {
         library::is_library_id(id)
             .then(|| self.paths.lock().unwrap().get(id).cloned())
@@ -519,6 +544,14 @@ async fn drive_email(handle: AppHandle, token: String) -> Answer<Option<String>>
 #[tauri::command]
 async fn drive_disconnect(handle: AppHandle, token: Option<String>) -> Answer<LibraryState> {
     blocking(move || app_of(&handle).disconnect_drive(token.as_deref())).await?
+}
+
+/// Log out and Delete account: clears what the app keeps
+/// here (`App::reset_device`); the window then clears its own keys and
+/// starts again as new
+#[tauri::command]
+async fn reset_device(handle: AppHandle) -> Answer<()> {
+    blocking(move || app_of(&handle).reset_device()).await?
 }
 
 /// A book of a library folder moved to Google Drive: uploaded, then its file
@@ -876,6 +909,7 @@ pub fn run() {
             drive_import,
             drive_email,
             move_to_drive,
+            reset_device,
         ])
         .build(tauri::generate_context!())
         .expect("the ebook reader could not start")
@@ -1031,6 +1065,94 @@ mod tests {
         app.change_settings(library::with_add_to_drive).unwrap();
         app.add_picked(&[picked]).unwrap();
         assert_eq!(uploaded(&drive), ["Cloud.epub", "Picked.epub"]);
+    }
+
+    #[test]
+    fn resetting_the_device_clears_the_app_and_leaves_the_books_of_the_user() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let app = app_with_drive(&dir, &drive);
+        // A book of Drive read here, and a library folder of the user with
+        // a book in it, chosen for new books
+        let file = app.drive.upload("Cloud.epub", b"c").unwrap();
+        app.scan();
+        assert!(app.drive.is_cached(&file.id));
+        let more = dir.path().join("More");
+        let more_name = more.to_string_lossy().into_owned();
+        app.change_settings(|settings| library::with_folder(settings, &more_name))
+            .unwrap();
+        app.choose_folder(&more_name).unwrap();
+        app.add_named("Here.epub", b"h").unwrap();
+
+        app.reset_device().unwrap();
+
+        // The settings are the ones of a first start, Drive is forgotten here
+        // with its list and copies, and the token still works at Google
+        assert_eq!(
+            app.load_settings(),
+            library::default_settings(&dir.path().join("home"))
+        );
+        assert!(!app.drive.status().connected);
+        assert!(!app.drive.is_cached(&file.id));
+        assert!(!dir.path().join("data/drive.json").exists());
+        assert!(!dir.path().join("data/drive").exists());
+        assert_eq!(drive.0.lock().unwrap().refresh_tokens, vec!["r"]);
+        // The books of the user stay: the file of the folder, and the one
+        // in Drive
+        assert!(more.join("Here.epub").is_file());
+        assert_eq!(uploaded(&drive), ["Cloud.epub"]);
+        let state = app.scan();
+        assert!(state.files.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_reset_that_fails_leaves_the_library_and_drive_as_they_were() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let app = app_with_drive(&dir, &drive);
+        app.drive.upload("Cloud.epub", b"c").unwrap();
+        let more = dir.path().join("More");
+        let more_name = more.to_string_lossy().into_owned();
+        app.change_settings(|settings| library::with_folder(settings, &more_name))
+            .unwrap();
+        let before = app.load_settings();
+        let cache = dir.path().join("data/drive");
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = app.reset_device();
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(result.is_err());
+        assert_eq!(app.load_settings(), before);
+        assert!(app.drive.status().connected);
+        // Tried again, it clears
+        app.reset_device().unwrap();
+        assert!(!app.drive.status().connected);
+    }
+
+    #[test]
+    fn resetting_a_phone_keeps_its_library_the_documents_folder() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let documents = dir.path().join("Documents");
+        let mut app = app_with_drive(&dir, &drive);
+        app.documents = Some(documents.clone());
+        app.change_settings(|settings| {
+            library::with_add_to(settings, &documents.to_string_lossy(), true)
+        })
+        .unwrap();
+        assert_ne!(
+            app.load_settings(),
+            library::phone_settings(None, &documents)
+        );
+        app.reset_device().unwrap();
+        assert!(!app.settings_path().exists());
+        assert_eq!(
+            app.load_settings(),
+            library::phone_settings(None, &documents)
+        );
+        // Twice is fine: nothing left to remove
+        app.reset_device().unwrap();
     }
 
     #[test]

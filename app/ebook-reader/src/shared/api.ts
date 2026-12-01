@@ -137,5 +137,10 @@ export interface BooksApi {
   // Uploads a book of a library folder to Drive and moves its file to the
   // Trash: its new id, and why its file stayed when it could not go
   moveToDrive: (id: string) => Promise<MovedToDrive>
+  // Clears what the app keeps for this device, for Log out and Delete
+  // account: the connection of Google Drive kept here (forgotten, never
+  // revoked), its list and its copies of books, and the library settings
+  // back to their default. Book files and files in Drive stay
+  resetDevice: () => Promise<void>
   openUrl: (url: string) => Promise<void>
 }
