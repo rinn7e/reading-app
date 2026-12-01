@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { driveTakesBooks } from '../src/renderer/drive'
+import { driveTakesBooks, driveTakesNewBooks } from '../src/renderer/drive'
 import { booksPanelProps } from '../src/renderer/panel/books'
 import { modelWith } from '../src/renderer/update'
 import { type DriveStatus } from '../src/shared/api'
@@ -27,12 +27,24 @@ describe('where the books added go', () => {
     expect(driveTakesBooks(true, WITHOUT_CLIENT)).toBe(false)
   })
 
+  it('goes to Google Drive only while it is chosen for new books', () => {
+    const settings = { folders: ['/Books'], addTo: '/Books' }
+    const chosen = { ...settings, addToDrive: true }
+    const folder = { ...settings, addToDrive: false }
+    expect(driveTakesNewBooks(chosen, true, WITH_CLIENT)).toBe(true)
+    expect(driveTakesNewBooks(folder, true, WITH_CLIENT)).toBe(false)
+    expect(driveTakesNewBooks(chosen, false, WITH_CLIENT)).toBe(false)
+    expect(driveTakesNewBooks(chosen, true, WITHOUT_CLIENT)).toBe(false)
+    // Before the library is first looked at, as the app chooses at first
+    expect(driveTakesNewBooks(null, true, null)).toBe(true)
+  })
+
   it('offers no upload or move in a build without a client', () => {
     const props = booksPanelProps(
       {
         ...modelWith([], undefined, { token: 'refresh', at: 1 }),
         library: {
-          settings: { folders: ['/Books'], addTo: '/Books' },
+          settings: { folders: ['/Books'], addTo: '/Books', addToDrive: true },
           files: [
             {
               id: 'a',

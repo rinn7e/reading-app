@@ -41,7 +41,11 @@ const file = (
 const model: Model = {
   ...modelWith(),
   library: {
-    settings: { folders: ['/me/Books', '/me/Novels'], addTo: '/me/Books' },
+    settings: {
+      folders: ['/me/Books', '/me/Novels'],
+      addTo: '/me/Books',
+      addToDrive: true,
+    },
     files: [
       file('top', '/me/Books'),
       file('deep', '/me/Books', 'Fiction/Old'),

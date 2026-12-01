@@ -11,10 +11,13 @@ import * as S from 'fp-ts/string'
 // library folders and reads the books in them; the window keeps what it read
 // from each book (its title and author) and the place reached in it
 
-// The library folders, and the one the books added with the + go to
+// The library folders, and where the books added with the + go: the folder
+// for new books (`addTo`), unless Google Drive is chosen (`addToDrive`) and
+// takes them (`takes_books` of the app). Kept on this device only
 export interface LibrarySettings {
   folders: string[]
   addTo: string
+  addToDrive: boolean
 }
 
 // A book found in a library folder, named by an id made from its path (the
@@ -97,8 +100,8 @@ export interface MovedToDrive {
 export interface BooksApi {
   library: () => Promise<LibraryState>
   // Asks for EPUB books with the dialog of the system and copies them into
-  // the folder new books go to, or uploads them to Google Drive while it is
-  // connected. From Apple Books, the dialog opens in its folder
+  // the folder for new books, or uploads them to Google Drive when it is
+  // chosen and connected. From Apple Books, the dialog opens in its folder
   add: (from?: 'apple-books') => Promise<LibraryState>
   // Copies in books dropped on the window, or uploads them
   addFiles: (files: File[]) => Promise<LibraryState>
@@ -106,7 +109,10 @@ export interface BooksApi {
   // are; from Apple Books, the dialog opens in its folder
   addFolder: (from?: 'apple-books') => Promise<LibraryState>
   removeFolder: (folder: string) => Promise<LibraryState>
+  // Chooses a library folder for new books, also while Drive is connected
   setAddTo: (folder: string) => Promise<LibraryState>
+  // Chooses Google Drive for new books, which it takes while it is connected
+  setAddToDrive: () => Promise<LibraryState>
   read: (id: string) => Promise<Uint8Array>
   // Where a book is on this computer, for a reference an agent can follow
   // (Copy reference); the only time the window learns a path

@@ -16,7 +16,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 const { books } = await import('../src/renderer/books')
 
 const stateWith = (count: number): LibraryState => ({
-  settings: { folders: ['/books'], addTo: '/books' },
+  settings: { folders: ['/books'], addTo: '/books', addToDrive: true },
   files: Array.from({ length: count }, (_, n) => ({
     id: String(n),
     fileName: `${n}.epub`,
@@ -88,6 +88,22 @@ describe('books dropped on the window', () => {
     expect(invoke.mock.calls.map(([command]) => command)).toEqual([
       'add_book_file',
       'add_book_file',
+    ])
+  })
+})
+
+describe('the place for new books', () => {
+  beforeEach(() => {
+    invoke.mockReset()
+    invoke.mockResolvedValue(stateWith(0))
+  })
+
+  it('asks the app for a folder or for Google Drive', async () => {
+    await books.setAddTo('/books')
+    await books.setAddToDrive()
+    expect(invoke.mock.calls).toEqual([
+      ['set_add_to', { folder: '/books' }],
+      ['set_add_to_drive', undefined],
     ])
   })
 })

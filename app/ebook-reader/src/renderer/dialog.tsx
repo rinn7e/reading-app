@@ -18,7 +18,7 @@ import * as EqClass from 'fp-ts/Eq'
 import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
-import { memo } from 'react'
+import { type ReactNode, memo } from 'react'
 import { dialogView } from 'reader-ui/layout/view'
 import { type ProfileModel, ProfileModelEq } from 'reader-ui/profile/profile'
 import { ProfileContentMemo } from 'reader-ui/profile/view'
@@ -37,7 +37,7 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { type DriveStatus, DriveStatusEq } from '../shared/api'
 import { APP_NAME } from './app'
-import { driveTakesBooks, emailOf } from './drive'
+import { driveTakesBooks, driveTakesNewBooks, emailOf } from './drive'
 import { folderText, inAppleBooks } from './folder'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { BUTTON, ICON_BUTTON } from './style'
@@ -54,7 +54,8 @@ export interface FolderRow {
   folder: string
   // The books found in it
   count: number
-  // New books go to it
+  // Chosen for new books: the one place of the Library tab that is, or
+  // none while Google Drive is
   addTo: boolean
 }
 
@@ -77,6 +78,8 @@ export interface DriveShown {
   count: number
   // The books imported from elsewhere in Drive, which stay where they are
   imported: number
+  // Chosen for new books, which its folder then takes (`driveTakesNewBooks`)
+  addTo: boolean
   // The sync key is on, so the other devices read them too
   keyOn: boolean
   // Being connected in the browser, or a book moved to it
@@ -89,6 +92,7 @@ export const DriveShownEq: EqClass.Eq<DriveShown> = EqClass.struct<DriveShown>({
   email: NullableEq(S.Eq),
   count: N.Eq,
   imported: N.Eq,
+  addTo: B.Eq,
   keyOn: B.Eq,
   busy: B.Eq,
 })
@@ -200,15 +204,28 @@ const booksText = (count: number) => (count === 1 ? '1 book' : `${count} books`)
 const cloudLibraryOn = ({ connected, status }: DriveShown) =>
   driveTakesBooks(connected, status)
 
+// The mark of the place chosen for new books, or the button that chooses
+// another one: one place of the Library tab has the mark, a library folder
+// or the folder of Google Drive
+const newBooksView = (chosen: boolean, choose: () => void) =>
+  chosen ? (
+    <span className='bg-theme-panel text-theme-text-muted rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap'>
+      Folder for new books
+    </span>
+  ) : (
+    <button type='button' onClick={choose} className={BUTTON}>
+      Use for new books
+    </button>
+  )
+
 // The Local Library: the library folders, like the library folders of a
-// game store: their books are read where they are, and one of them takes
-// the books added while Google Drive is not connected. The library keeps
+// game store: their books are read where they are, and one of them may take
+// the books added, also while Google Drive is connected. The library keeps
 // at least one folder, so the only one cannot be removed
 const localLibraryView = ({
   dispatch,
   folders,
-  cloud,
-}: Send & { folders: FolderRow[]; cloud: boolean }) => {
+}: Send & { folders: FolderRow[] }) => {
   const last = folders.length === 1
   const count = folders.reduce((sum, row) => sum + row.count, 0)
   return settingsSectionView({
@@ -218,11 +235,6 @@ const localLibraryView = ({
         <p className='text-theme-text-muted text-xs'>
           The EPUB files in these folders of this computer, and in their
           subfolders, read where they are ({booksText(count)}).
-        </p>
-        <p className='text-xs'>
-          {cloud
-            ? 'Books you add with the + or drop on the window go to Google Drive, in the Cloud Library below, while it is connected. The folder for new books takes them again once Drive is disconnected.'
-            : 'Books you add with the + or drop on the window are copied into the folder for new books.'}
         </p>
         {folders.length > 0 && (
           <ul className='border-theme-line divide-theme-line flex flex-col divide-y rounded-lg border'>
@@ -237,18 +249,8 @@ const localLibraryView = ({
                     {inAppleBooks(folder) && ' · Apple Books'}
                   </span>
                 </span>
-                {addTo ? (
-                  <span className='bg-theme-panel text-theme-text-muted rounded-full px-2.5 py-0.5 text-xs font-medium'>
-                    {cloud ? 'Folder for new books' : 'New books go here'}
-                  </span>
-                ) : (
-                  <button
-                    type='button'
-                    onClick={() => dispatch({ _tag: 'SetAddTo', folder })}
-                    className={BUTTON}
-                  >
-                    {cloud ? 'Use for new books' : 'Put new books here'}
-                  </button>
+                {newBooksView(addTo, () =>
+                  dispatch({ _tag: 'SetAddTo', folder }),
                 )}
                 <button
                   type='button'
@@ -305,14 +307,22 @@ const localLibraryView = ({
   })
 }
 
-// A line of the Cloud Library: where its books are, and how many
-const cloudRowView = (label: string, hint: string, count: number) => (
+// A line of the Cloud Library: where its books are, how many, and for the
+// folder of the app, whether it takes new books
+const cloudRowView = (
+  label: string,
+  hint: string,
+  count: number,
+  newBooks?: ReactNode,
+) => (
   <li className='flex items-center gap-2 px-3 py-2'>
     <span className='flex min-w-0 flex-1 flex-col'>
       <span className='truncate text-sm'>{label}</span>
-      <span className='text-theme-text-muted text-xs'>{hint}</span>
+      <span className='text-theme-text-muted text-xs'>
+        {booksText(count)} · {hint}
+      </span>
     </span>
-    <span className='text-theme-text-muted text-xs'>{booksText(count)}</span>
+    {newBooks}
   </li>
 )
 
@@ -321,7 +331,7 @@ const cloudRowView = (label: string, hint: string, count: number) => (
 // that carries the connection to the other devices
 const cloudLibraryView = ({
   dispatch,
-  drive: { status, email, count, imported, busy },
+  drive: { status, email, count, imported, addTo, busy },
 }: Send & { drive: DriveShown }) =>
   settingsSectionView({
     title: 'Cloud Library',
@@ -340,8 +350,9 @@ const cloudLibraryView = ({
         <ul className='border-theme-line divide-theme-line flex flex-col divide-y rounded-lg border'>
           {cloudRowView(
             'R7E Ebook Reader folder',
-            'In your Google Drive; books you add are uploaded here',
+            'In your Google Drive',
             count,
+            newBooksView(addTo, () => dispatch({ _tag: 'SetAddToDrive' })),
           )}
           {cloudRowView(
             'Imported from elsewhere in your Drive',
@@ -381,7 +392,7 @@ const libraryTabView = ({
   const cloud = cloudLibraryOn(shown.drive)
   return (
     <div className='divide-theme-line flex flex-col divide-y'>
-      {localLibraryView({ dispatch, folders: shown.folders, cloud })}
+      {localLibraryView({ dispatch, folders: shown.folders })}
       {cloud && cloudLibraryView({ dispatch, drive: shown.drive })}
     </div>
   )
@@ -393,7 +404,7 @@ const libraryTabView = ({
 // the user knows which Drive holds the books
 const driveView = ({
   dispatch,
-  drive: { status, connected, email, count, keyOn, busy },
+  drive: { status, connected, email, count, addTo, keyOn, busy },
 }: Send & { drive: DriveShown }) => (
   <div className={CARD}>
     {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
@@ -412,9 +423,11 @@ const driveView = ({
         <p className='text-theme-text-muted text-xs'>
           {email === null ? 'Connected: your' : 'Your'} books are in the R7E
           Ebook Reader folder of your Google Drive (
-          {count === 1 ? '1 book' : `${count} books`}), and books you add are
-          uploaded there. Books imported from elsewhere in your Drive stay where
-          they are.{' '}
+          {count === 1 ? '1 book' : `${count} books`}),{' '}
+          {addTo
+            ? 'and books you add are uploaded there.'
+            : 'and books you add go to the library folder chosen for them in the Library tab.'}{' '}
+          Books imported from elsewhere in your Drive stay where they are.{' '}
           {keyOn
             ? 'Every device of your sync key reads them, with no Google sign in of its own.'
             : 'Turn on sync to read them on your other devices, with no Google sign in of their own.'}
@@ -658,8 +671,13 @@ export const dialogShown = (model: Model): DialogShown | null => {
     case undefined:
       return null
     case 'Settings': {
-      const settings = model.library?.settings
+      const settings = model.library?.settings ?? null
       const files = model.library?.files ?? []
+      const connected = model.drive.token !== null
+      const status = model.library?.drive ?? null
+      // One place takes new books: Drive when chosen and taking books, else
+      // the folder for new books
+      const toDrive = driveTakesNewBooks(settings, connected, status)
       return {
         ...dialog,
         profile: model.profile,
@@ -670,17 +688,18 @@ export const dialogShown = (model: Model): DialogShown | null => {
         folders: (settings?.folders ?? []).map((folder) => ({
           folder,
           count: files.filter((file) => file.folder === folder).length,
-          addTo: settings?.addTo === folder,
+          addTo: !toDrive && settings?.addTo === folder,
         })),
         drive: {
-          status: model.library?.drive ?? null,
-          connected: model.drive.token !== null,
+          status,
+          connected,
           email: emailOf(model.drive),
           // The books of the folder; imported ones stay where they are
           count: files.filter(
             (file) => file.source === 'drive' && !file.imported,
           ).length,
           imported: files.filter((file) => file.imported).length,
+          addTo: toDrive,
           keyOn: model.sync._tag === 'KeyOn',
           busy: model.driveBusy,
         },

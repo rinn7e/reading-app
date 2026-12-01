@@ -564,6 +564,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return toLibrary(model, () => window.books.removeFolder(msg.folder))
     case 'SetAddTo':
       return toLibrary(model, () => window.books.setAddTo(msg.folder))
+    case 'SetAddToDrive':
+      return toLibrary(model, () => window.books.setAddToDrive())
     case 'ToggleGroup': {
       const closedGroups = toggledGroups(model.closedGroups, msg.id)
       return [{ ...model, closedGroups }, saveClosedGroupsCmd(closedGroups)]

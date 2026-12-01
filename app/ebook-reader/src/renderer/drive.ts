@@ -6,7 +6,7 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { type Store } from 'reader-ui/store'
 
-import { type DriveStatus } from '../shared/api'
+import { type DriveStatus, type LibrarySettings } from '../shared/api'
 
 // The connection of Google Drive on this device: the refresh token the app
 // uses (`drive.rs`), none when Drive is not connected, when it was
@@ -30,14 +30,24 @@ export const NO_DRIVE: DriveConnection = { token: null, at: 0 }
 
 const DRIVE_KEY = 'drive:v1'
 
-// Whether Google Drive takes the books added (and moved): a token in use,
-// which this window gives the app (`drive_use`), in a build with a Google
-// client, the rule of `takes_books` of the app. Before the library is first
+// Whether Google Drive can take books (added when it is chosen for them,
+// `driveTakesNewBooks`, and moved): a token in use, which this window gives
+// the app (`drive_use`), in a build with a Google client, the rule of
+// `takes_books` of the app. Before the library is first
 // looked at (no status yet) the build is taken to have one
 export const driveTakesBooks = (
   connected: boolean,
   status: DriveStatus | null,
 ) => connected && status?.available !== false
+
+// Whether Google Drive is the place for new books: chosen in the Library
+// tab (`addToDrive`, chosen again whenever it is disconnected) and taking
+// books, the rule of `new_books` of the app; else the folder for new books
+export const driveTakesNewBooks = (
+  settings: LibrarySettings | null,
+  connected: boolean,
+  status: DriveStatus | null,
+) => settings?.addToDrive !== false && driveTakesBooks(connected, status)
 
 export const decodeDrive = (raw: string | null): DriveConnection => {
   if (raw === null) {

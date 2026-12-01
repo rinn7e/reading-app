@@ -109,7 +109,7 @@ describe('books dropped on the window', () => {
 
   it('adds a drop one by one, past a book that cannot be written', async () => {
     const stateOf = (names: string[]): LibraryState => ({
-      settings: { folders: ['/b'], addTo: '/b' },
+      settings: { folders: ['/b'], addTo: '/b', addToDrive: true },
       files: names.map((name) => ({
         id: name,
         fileName: name,

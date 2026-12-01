@@ -50,6 +50,7 @@ export const books: BooksApi = {
   addFolder: (from) => library('add_folder', { from: from ?? null }),
   removeFolder: (folder) => library('remove_folder', { folder }),
   setAddTo: (folder) => library('set_add_to', { folder }),
+  setAddToDrive: () => library('set_add_to_drive'),
   read: async (id) =>
     new Uint8Array(await invoke<ArrayBuffer>('read_book', { id })),
   path: (id) => invoke<BookPath>('book_path', { id }),
