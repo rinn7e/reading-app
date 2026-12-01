@@ -138,13 +138,15 @@ export const loadAll = async (): Promise<Stored> => {
 }
 
 // Writes feeds, articles, read marks, folders and removals, and removes
-// articles and folders, in one transaction. With `clear`, everything kept is cleared first, in the
-// same transaction (the requests of a transaction run in order), so a
-// replace never leaves the device half cleared
+// feeds with their articles, articles and folders, in one transaction. With
+// `clear`, everything kept is cleared first, in the same transaction (the
+// requests of a transaction run in order), so a replace never leaves the
+// device half cleared
 export const saveChanges = async ({
   feeds = [],
   articles = [],
   removedArticleIds = [],
+  removedFeedUrls = [],
   readMarks = [],
   feedRemovals = [],
   folders = [],
@@ -155,6 +157,7 @@ export const saveChanges = async ({
   feeds?: Feed[]
   articles?: Article[]
   removedArticleIds?: string[]
+  removedFeedUrls?: string[]
   readMarks?: ReadMark[]
   feedRemovals?: FeedRemoval[]
   folders?: Folder[]
@@ -177,6 +180,16 @@ export const saveChanges = async ({
     ...feeds.map((feed) => tx.objectStore('feeds').put(feed)),
     ...articles.map((article) => tx.objectStore('articles').put(article)),
     ...removedArticleIds.map((id) => tx.objectStore('articles').delete(id)),
+    ...removedFeedUrls.map(async (url) => {
+      const ids = await tx
+        .objectStore('articles')
+        .index('feedUrl')
+        .getAllKeys(url)
+      await Promise.all([
+        tx.objectStore('feeds').delete(url),
+        ...ids.map((id) => tx.objectStore('articles').delete(id)),
+      ])
+    }),
     ...readMarks.map((mark) => tx.objectStore('readMarks').put(mark)),
     ...feedRemovals.map((removal) =>
       tx.objectStore('feedRemovals').put(removal),
@@ -191,16 +204,8 @@ export const saveChanges = async ({
 }
 
 // Removes a feed and all of its articles
-export const removeFeed = async (url: string): Promise<void> => {
-  const database = await db()
-  const tx = database.transaction(['feeds', 'articles'], 'readwrite')
-  const ids = await tx.objectStore('articles').index('feedUrl').getAllKeys(url)
-  await Promise.all([
-    tx.objectStore('feeds').delete(url),
-    ...ids.map((id) => tx.objectStore('articles').delete(id)),
-    tx.done,
-  ])
-}
+export const removeFeed = (url: string): Promise<void> =>
+  saveChanges({ removedFeedUrls: [url] })
 
 // Deletes the database, for Log out and Delete account: closed here first,
 // and in the other tabs, which are told by `blocking`, stop using it and ask

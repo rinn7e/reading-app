@@ -47,6 +47,49 @@ describe('the storage on this device', () => {
   })
 })
 
+describe('removing every feed at once', () => {
+  it('removes feeds with their articles and folders, keeps their removals and the read marks, in one save', async () => {
+    const other: Feed = { ...feed, url: 'https://b.example/rss', title: 'B' }
+    const kept: Feed = { ...feed, url: 'https://c.example/rss', title: 'C' }
+    const keptArticle = { ...article('k'), feedUrl: kept.url }
+    const news = { id: 'f-news', name: 'News', at: 1 }
+    const mark = { id: 'x', read: true, at: 2 }
+    await saveChanges({
+      feeds: [feed, other, kept],
+      articles: [
+        article('x'),
+        { ...article('z'), feedUrl: other.url },
+        keptArticle,
+      ],
+      readMarks: [mark],
+      folders: [news],
+    })
+    await saveChanges({
+      removedFeedUrls: [feed.url, other.url],
+      feedRemovals: [
+        { url: feed.url, at: 3 },
+        { url: other.url, at: 3 },
+      ],
+      removedFolderIds: [news.id],
+      folderRemovals: [{ id: news.id, at: 3 }],
+    })
+    // Only the feeds named go, with their own articles
+    expect(await loadAll()).toEqual({
+      feeds: [kept],
+      articles: [keptArticle],
+      readMarks: [mark],
+      feedRemovals: [
+        { url: feed.url, at: 3 },
+        { url: other.url, at: 3 },
+      ],
+      folders: [],
+      folderRemovals: [{ id: news.id, at: 3 }],
+    })
+    await removeFeed(kept.url)
+    expect((await loadAll()).articles).toEqual([])
+  })
+})
+
 describe('the folders on this device', () => {
   it('keeps folders and their removals, and removes a folder', async () => {
     const news = { id: 'f-news', name: 'News', at: 1 }
