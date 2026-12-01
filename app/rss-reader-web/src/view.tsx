@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { NullableEq } from '@rinn7e/tea-cup-prelude'
 import {
   IconArticle,
   IconListDetails,
@@ -17,16 +18,22 @@ import {
   dialogView,
   panelsView,
 } from 'reader-ui/layout/view'
+import { overlayView } from 'reader-ui/overlay/view'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { APP_NAME, LAYOUT, type NormalPanel } from './app'
-import { DialogMemo, dialogShown } from './dialog'
+import {
+  DialogMemo,
+  type DialogShown,
+  DialogShownEq,
+  dialogShown,
+} from './dialog'
 import { logoView } from './logo'
 import { ArticlesPanelMemo, articlesPanelProps } from './panel/articles'
 import { FeedsPanelMemo, feedsPanelProps } from './panel/feeds'
 import { ReaderPanelMemo, readerPanelProps } from './panel/reader'
 import { BUTTON } from './style'
-import { type Model, type Msg } from './type'
+import { type Dialog, DialogEq, type Model, type Msg, dialogOf } from './type'
 
 // The page: the top bar, the panels and the dialog open, each a memo
 // component (`doc/code-convention.md`, section Views), with the props
@@ -56,6 +63,8 @@ export const appView = ({ model, dispatch }: Props) => {
     switch (msg._tag) {
       case 'Layout':
         return dispatch(msg)
+      case 'OpenSearch':
+        return dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'Search' } })
       case 'OpenSettings':
         return dispatch({
           _tag: 'OpenDialog',
@@ -66,7 +75,6 @@ export const appView = ({ model, dispatch }: Props) => {
         return undefined
     }
   }
-  const dialog = dialogShown(model)
   return (
     <div className='flex h-full flex-col'>
       <TopBarMemo
@@ -74,11 +82,12 @@ export const appView = ({ model, dispatch }: Props) => {
         config={LAYOUT}
         labels={PANEL_LABELS}
         logo={LOGO}
+        searchOpen={dialogOf(model)?._tag === 'Search'}
         settings={{
           profile: model.profile,
           appName: APP_NAME,
           title: SETTINGS_TITLE,
-          open: model.dialog?._tag === 'Settings',
+          open: dialogOf(model)?._tag === 'Settings',
         }}
         navigation={null}
         titleBar={null}
@@ -136,7 +145,18 @@ export const appView = ({ model, dispatch }: Props) => {
             ),
         })}
       </div>
-      {dialog !== null && <DialogMemo dialog={dialog} dispatch={dispatch} />}
+      {/* A dialog on a desktop, a sheet from the bottom on a phone */}
+      {overlayView<Dialog, never, DialogShown | null>({
+        model: model.dialog,
+        dispatch: (msg) => dispatch({ _tag: 'DialogOverlay', msg }),
+        itemEq: DialogEq,
+        parent: dialogShown(model),
+        parentEq: NullableEq(DialogShownEq),
+        render: (_dialog, surface, _send, shown) =>
+          shown === null ? null : (
+            <DialogMemo dialog={shown} surface={surface} dispatch={dispatch} />
+          ),
+      })}
     </div>
   )
 }

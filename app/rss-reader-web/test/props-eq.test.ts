@@ -245,7 +245,7 @@ describe('the views of the reader redraw on every change they show', () => {
   it('the Reader panel', () => {
     const base: ReaderPanelProps = {
       handle,
-      selected: { id: article.id, copied: false },
+      selected: { id: article.id, copied: false, marks: [] },
       item,
       reading: DEFAULT_READING,
       readingOpen: false,
@@ -256,8 +256,9 @@ describe('the views of the reader redraw on every change they show', () => {
       handle: [lockedHandle],
       selected: [
         null,
-        { id: article.id, copied: true },
-        { id: 'other', copied: false },
+        { id: article.id, copied: true, marks: [] },
+        { id: article.id, copied: false, marks: ['found'] },
+        { id: 'other', copied: false, marks: [] },
       ],
       item: [
         null,
@@ -308,6 +309,34 @@ describe('the open dialog redraws on every change it shows', () => {
     folders: 3,
     synced: true,
   }
+  const REQUEST = { words: ['perfect'], scope: null, field: 'both' as const }
+  const search: Extract<DialogShown, { _tag: 'Search' }> = {
+    _tag: 'Search',
+    search: {
+      query: 'perfect',
+      scope: null,
+      field: 'both',
+      seq: 1,
+      run: {
+        _tag: 'Searching',
+        hits: [
+          {
+            key: article.id,
+            title: [{ text: 'Perfect', marked: true }],
+            where: 'A',
+            excerpt: null,
+            target: article.id,
+          },
+        ],
+        request: REQUEST,
+        sources: [article.id, 'other'],
+        searched: 1,
+        skipped: 0,
+      },
+    },
+    sources: [{ id: FEED, name: 'A' }],
+  }
+  const searching = search.search.run
   const settings: DialogShown = {
     _tag: 'Settings',
     tab: 'profile',
@@ -331,12 +360,13 @@ describe('the open dialog redraws on every change it shows', () => {
   }
 
   it('its props', () => {
-    const base: DialogProps = { dialog: addFeed, dispatch }
+    const base: DialogProps = { dialog: addFeed, surface: 'Dialog', dispatch }
     checkPropsEq(DialogPropsEq, base, {
       dialog: [
         removeFeed,
         { _tag: 'AddFeed', url: 'b', adding: { _tag: 'Idle' } },
       ],
+      surface: ['BottomSheet'],
     })
   })
 
@@ -348,6 +378,7 @@ describe('the open dialog redraws on every change it shows', () => {
       removeFolder,
       removeAllFeeds,
       settings,
+      search,
     ])
     checkPropsEq(DialogShownEq, addFeed, {
       _tag: [],
@@ -412,6 +443,68 @@ describe('the open dialog redraws on every change it shows', () => {
       ],
       hasFeeds: [false],
       hasFolders: [true],
+    })
+    checkPropsEq(DialogShownEq, search, {
+      _tag: [],
+      search: [
+        { ...search.search, query: 'other' },
+        { ...search.search, scope: FEED },
+        { ...search.search, field: 'title' },
+        { ...search.search, seq: 2 },
+        { ...search.search, run: { _tag: 'Idle' } },
+        {
+          ...search.search,
+          run: { _tag: 'Waiting', request: REQUEST, hits: [] },
+        },
+        {
+          ...search.search,
+          run: {
+            _tag: 'Done',
+            request: REQUEST,
+            hits: [],
+            total: 1,
+            skipped: 0,
+          },
+        },
+        ...(searching._tag === 'Searching'
+          ? [
+              { ...searching, request: { ...REQUEST, words: ['other'] } },
+              { ...searching, request: { ...REQUEST, scope: FEED } },
+              {
+                ...searching,
+                request: { ...REQUEST, field: 'title' as const },
+              },
+              { ...searching, sources: [article.id] },
+              { ...searching, hits: [] },
+              {
+                ...searching,
+                hits: searching.hits.map((each) => ({ ...each, key: 'k' })),
+              },
+              {
+                ...searching,
+                hits: searching.hits.map((each) => ({ ...each, title: [] })),
+              },
+              {
+                ...searching,
+                hits: searching.hits.map((each) => ({ ...each, where: 'B' })),
+              },
+              {
+                ...searching,
+                hits: searching.hits.map((each) => ({
+                  ...each,
+                  excerpt: [{ text: 'x', marked: false }],
+                })),
+              },
+              {
+                ...searching,
+                hits: searching.hits.map((each) => ({ ...each, target: 'b' })),
+              },
+              { ...searching, searched: 2 },
+              { ...searching, skipped: 1 },
+            ].map((run) => ({ ...search.search, run }))
+          : []),
+      ],
+      sources: [[], [{ id: FEED, name: 'Other' }]],
     })
   })
 })

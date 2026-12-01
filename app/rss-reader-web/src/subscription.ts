@@ -4,7 +4,7 @@
  */
 import { DocumentEvents, WindowEvents } from 'react-tea-cup'
 import { floatingSidesOf, openFloatingOf } from 'reader-ui/layout/layout'
-import { screenChanges } from 'reader-ui/overlay/overlay'
+import { overlaySubscriptions, screenChanges } from 'reader-ui/overlay/overlay'
 import { type FollowedSetting, followedSetting } from 'reader-ui/storage/follow'
 import { Sub, Time } from 'tea-cup-fp'
 
@@ -15,7 +15,7 @@ import {
   SCHEMA_KEY,
   STORAGE_PREFIX,
 } from './storage/schema'
-import { type Model, type Msg } from './type'
+import { type Dialog, type Model, type Msg, dialogOf } from './type'
 import { SYNC_EVERY_MS, menuOf } from './update'
 import { decodeAppUrl } from './url'
 
@@ -84,6 +84,11 @@ export const subscriptions = (model: Model): Sub<Msg> =>
       _tag: 'Layout',
       msg: { _tag: 'ScreenChanged', screen },
     })),
+    // A sheet of a dialog follows a drag of its own
+    overlaySubscriptions<Dialog, never>(model.dialog).map((msg): Msg => ({
+      _tag: 'DialogOverlay',
+      msg,
+    })),
     // The back and forward of the browser (the writes of the page itself
     // fire no popstate)
     windowEvents.on('popstate', (): Msg => ({
@@ -104,14 +109,14 @@ export const subscriptions = (model: Model): Sub<Msg> =>
           })),
         ])
       : Sub.none(),
-    model.dialog !== null ||
+    dialogOf(model) !== null ||
     menuOf(model) !== null ||
     openFloatingOf(model.layout).length > 0 ||
     floatingSidesOf(model.layout).length > 0
       ? documentEvents.on('keydown', (event): Msg =>
           event.key !== 'Escape'
             ? { _tag: 'NoOp' }
-            : model.dialog !== null
+            : dialogOf(model) !== null
               ? { _tag: 'CloseDialog' }
               : menuOf(model) !== null
                 ? { _tag: 'CloseMenu' }
@@ -119,7 +124,7 @@ export const subscriptions = (model: Model): Sub<Msg> =>
         )
       : Sub.none(),
     // A press outside the menu (and its button) closes it
-    menuOf(model) !== null && model.dialog === null
+    menuOf(model) !== null && dialogOf(model) === null
       ? documentEvents.on('pointerdown', (event): Msg =>
           event.target instanceof Element &&
           event.target.closest('[data-menu]') !== null
@@ -130,7 +135,7 @@ export const subscriptions = (model: Model): Sub<Msg> =>
     // A press outside the floating panels (and their icons) closes them
     (openFloatingOf(model.layout).length > 0 ||
       floatingSidesOf(model.layout).length > 0) &&
-    model.dialog === null
+    dialogOf(model) === null
       ? documentEvents.on('pointerdown', (event): Msg =>
           event.target instanceof Element &&
           event.target.closest('[data-floating]') !== null

@@ -13,13 +13,22 @@ import {
 } from '@tabler/icons-react'
 import clsx from 'clsx'
 import * as EqClass from 'fp-ts/Eq'
+import * as A from 'fp-ts/ReadonlyArray'
 import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
-import { dialogView } from 'reader-ui/layout/view'
+import { dialogOnView } from 'reader-ui/layout/view'
+import { type Surface, itemOf } from 'reader-ui/overlay/overlay'
 import { type ProfileState, ProfileStateEq } from 'reader-ui/profile/profile'
 import { ProfileContentMemo } from 'reader-ui/profile/view'
+import { type SearchModel } from 'reader-ui/search/search'
+import {
+  type SearchSource,
+  SearchSourceEq,
+  type SearchTexts,
+  searchDialogParts,
+} from 'reader-ui/search/view'
 import { type WorkerVersion, WorkerVersionEq } from 'reader-ui/settings/version'
 import {
   ThemeSettingsMemo,
@@ -50,6 +59,7 @@ import {
   type Msg,
   type NameFolderDialog,
   NameFolderDialogEq,
+  SearchEq,
   type SettingsTab,
 } from './type'
 import { feedOf, folderOf, libraryOf } from './update'
@@ -91,11 +101,18 @@ export type DialogShown =
       // itself, none while sync is off
       devices: DevicesShown | null
     }
+  | {
+      _tag: 'Search'
+      search: SearchModel<string>
+      // The feeds it can be narrowed to, by name
+      sources: SearchSource[]
+    }
 
 type RemoveFeedShown = Extract<DialogShown, { _tag: 'RemoveFeed' }>
 type RemoveFolderShown = Extract<DialogShown, { _tag: 'RemoveFolder' }>
 type RemoveAllFeedsShown = Extract<DialogShown, { _tag: 'RemoveAllFeeds' }>
 type SettingsShown = Extract<DialogShown, { _tag: 'Settings' }>
+type SearchShown = Extract<DialogShown, { _tag: 'Search' }>
 
 const RemoveFeedShownEq: EqClass.Eq<RemoveFeedShown> =
   EqClass.struct<RemoveFeedShown>({
@@ -133,6 +150,12 @@ const SettingsShownEq: EqClass.Eq<SettingsShown> =
     devices: NullableEq(DevicesShownEq),
   })
 
+const SearchShownEq: EqClass.Eq<SearchShown> = EqClass.struct<SearchShown>({
+  _tag: S.Eq,
+  search: SearchEq,
+  sources: A.getEq(SearchSourceEq),
+})
+
 export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
   (x, y) => {
     switch (x._tag) {
@@ -148,18 +171,22 @@ export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
         return y._tag === 'RemoveAllFeeds' && RemoveAllFeedsShownEq.equals(x, y)
       case 'Settings':
         return y._tag === 'Settings' && SettingsShownEq.equals(x, y)
+      case 'Search':
+        return y._tag === 'Search' && SearchShownEq.equals(x, y)
     }
   },
 )
 
 export interface DialogProps {
   dialog: DialogShown
+  surface: Surface
   dispatch: Dispatcher<Msg>
 }
 
 export const DialogPropsEq: EqClass.Eq<DialogProps> =
   EqClass.struct<DialogProps>({
     dialog: DialogShownEq,
+    surface: S.Eq,
     dispatch: EqAlways,
   })
 
@@ -171,13 +198,18 @@ const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
 
 type Send = { dispatch: Dispatcher<Msg> }
 
+// A dialog drawn on the surface of its overlay: a dialog on a desktop, a
+// sheet from the bottom on a phone
+type OnSurface = Send & { surface: Surface }
+
 // The form of a new feed, in its dialog
 const addFeedDialogView = ({
   dispatch,
   form,
-}: Send & { form: AddFeedDialog }) => {
+  surface,
+}: OnSurface & { form: AddFeedDialog }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
-  return dialogView({
+  return dialogOnView(surface, {
     title: 'Add a feed',
     description: 'The address of a feed, or of a site that has one.',
     onClose: close,
@@ -195,6 +227,7 @@ const addFeedDialogView = ({
           autoComplete='off'
           // The dialog opens to type in it
           autoFocus
+          data-autofocus=''
           aria-label='The address of a feed or a site'
           placeholder='example.com/feed'
           value={form.url}
@@ -229,9 +262,10 @@ const addFeedDialogView = ({
 const removeFeedDialogView = ({
   dispatch,
   shown,
-}: Send & { shown: RemoveFeedShown }) => {
+  surface,
+}: OnSurface & { shown: RemoveFeedShown }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
-  return dialogView({
+  return dialogOnView(surface, {
     title: 'Stop following this feed?',
     description: `${shown.title ?? 'This feed'} and its articles will be removed from this device.`,
     onClose: close,
@@ -245,6 +279,7 @@ const removeFeedDialogView = ({
           // The answer that changes something waits for a choice, so the
           // dialog opens on it
           autoFocus
+          data-autofocus=''
           onClick={() => dispatch({ _tag: 'RemoveFeed', url: shown.url })}
           className={clsx(BUTTON, 'text-theme-danger')}
         >
@@ -260,9 +295,10 @@ const removeFeedDialogView = ({
 const nameFolderDialogView = ({
   dispatch,
   form,
-}: Send & { form: NameFolderDialog }) => {
+  surface,
+}: OnSurface & { form: NameFolderDialog }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
-  return dialogView({
+  return dialogOnView(surface, {
     title: form.id === null ? 'New folder' : 'Rename the folder',
     description:
       form.id === null
@@ -282,6 +318,7 @@ const nameFolderDialogView = ({
           autoComplete='off'
           // The dialog opens to type in it
           autoFocus
+          data-autofocus=''
           aria-label='The name of the folder'
           placeholder='News'
           value={form.name}
@@ -314,9 +351,10 @@ const nameFolderDialogView = ({
 const removeFolderDialogView = ({
   dispatch,
   shown,
-}: Send & { shown: RemoveFolderShown }) => {
+  surface,
+}: OnSurface & { shown: RemoveFolderShown }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
-  return dialogView({
+  return dialogOnView(surface, {
     title: 'Delete this folder?',
     description: `${shown.name ?? 'This folder'} goes; its feeds stay, out of any folder.`,
     onClose: close,
@@ -330,6 +368,7 @@ const removeFolderDialogView = ({
           // The answer that changes something waits for a choice, so the
           // dialog opens on it
           autoFocus
+          data-autofocus=''
           onClick={() => dispatch({ _tag: 'RemoveFolder', id: shown.id })}
           className={clsx(BUTTON, 'text-theme-danger')}
         >
@@ -346,8 +385,9 @@ const counted = (count: number, one: string, many: string): string =>
 
 const removeAllFeedsDialogView = ({
   dispatch,
+  surface,
   shown,
-}: Send & { shown: RemoveAllFeedsShown }) => {
+}: OnSurface & { shown: RemoveAllFeedsShown }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
   const going = [
     ...(shown.feeds === 0
@@ -365,7 +405,7 @@ const removeAllFeedsDialogView = ({
     shown.feeds === 0
       ? `${kept}.`
       : `${kept}, so an article read before stays read if its feed comes back.`
-  return dialogView({
+  return dialogOnView(surface, {
     title: shown.feeds === 0 ? 'Remove all folders?' : 'Remove all feeds?',
     description: shown.synced
       ? `${going} will be removed, here and on every device of your sync key. ${stays}`
@@ -381,6 +421,7 @@ const removeAllFeedsDialogView = ({
           // The answer that changes something waits for a choice, so the
           // dialog opens on it
           autoFocus
+          data-autofocus=''
           onClick={() => dispatch({ _tag: 'RemoveAllFeeds' })}
           className={clsx(BUTTON, 'text-theme-danger')}
         >
@@ -530,9 +571,11 @@ const profileTabView = ({
 // export, and sync) and the customizing of its look, a tab each
 const settingsDialogView = ({
   dispatch,
+  surface,
   shown,
-}: Send & { shown: SettingsShown }) =>
+}: OnSurface & { shown: SettingsShown }) =>
   settingsDialogShellView({
+    surface,
     tabs: SETTINGS_TABS,
     current: shown.tab,
     onTab: (each) => dispatch({ _tag: 'ShowSettingsTab', tab: each }),
@@ -550,28 +593,57 @@ const settingsDialogView = ({
       ),
   })
 
-const DialogView = ({ dialog, dispatch }: DialogProps) => {
+// What a search counts and leaves out
+const SEARCH_TEXTS: SearchTexts = {
+  everything: 'Every feed',
+  sourceOne: 'article',
+  sourceMany: 'articles',
+  skippedOne: 'article left out',
+  skippedMany: 'articles left out',
+}
+
+// The search of the articles kept here, by title, content or both
+const searchDialogView = ({
+  dispatch,
+  surface,
+  shown,
+}: OnSurface & { shown: SearchShown }) =>
+  dialogOnView(
+    surface,
+    searchDialogParts({
+      search: shown.search,
+      sources: shown.sources,
+      texts: SEARCH_TEXTS,
+      dispatch: (msg) => dispatch({ _tag: 'Search', msg }),
+      onClose: () => dispatch({ _tag: 'CloseDialog' }),
+    }),
+  )
+
+const DialogView = ({ dialog, surface, dispatch }: DialogProps) => {
   switch (dialog._tag) {
     case 'Settings':
-      return settingsDialogView({ dispatch, shown: dialog })
+      return settingsDialogView({ dispatch, surface, shown: dialog })
     case 'AddFeed':
-      return addFeedDialogView({ dispatch, form: dialog })
+      return addFeedDialogView({ dispatch, surface, form: dialog })
     case 'RemoveFeed':
-      return removeFeedDialogView({ dispatch, shown: dialog })
+      return removeFeedDialogView({ dispatch, surface, shown: dialog })
     case 'NameFolder':
-      return nameFolderDialogView({ dispatch, form: dialog })
+      return nameFolderDialogView({ dispatch, surface, form: dialog })
     case 'RemoveFolder':
-      return removeFolderDialogView({ dispatch, shown: dialog })
+      return removeFolderDialogView({ dispatch, surface, shown: dialog })
     case 'RemoveAllFeeds':
-      return removeAllFeedsDialogView({ dispatch, shown: dialog })
+      return removeAllFeedsDialogView({ dispatch, surface, shown: dialog })
+    case 'Search':
+      return searchDialogView({ dispatch, surface, shown: dialog })
   }
 }
 
 export const DialogMemo = memo(DialogView, DialogPropsEq.equals)
 
-// What the open dialog shows of the model, none when no dialog is open
+// What the open dialog shows of the model, also while it slides away, none
+// once it is gone
 export const dialogShown = (model: Model): DialogShown | null => {
-  const dialog = model.dialog
+  const dialog = itemOf(model.dialog)
   switch (dialog?._tag) {
     case undefined:
       return null
@@ -603,6 +675,13 @@ export const dialogShown = (model: Model): DialogShown | null => {
           model.settingsSync,
           model.sync._tag === 'KeyOn',
         ),
+      }
+    case 'Search':
+      return {
+        ...dialog,
+        sources: [...libraryOf(model).feeds]
+          .sort((a, b) => a.title.localeCompare(b.title))
+          .map((feed) => ({ id: feed.url, name: feed.title })),
       }
   }
 }
