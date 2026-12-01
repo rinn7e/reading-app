@@ -5,6 +5,7 @@
 import { floatingSidesOf, layoutWith } from 'reader-ui/layout/layout'
 import { ASIDE_KEY } from 'reader-ui/profile/profile'
 import { AccountDeletedError } from 'reader-ui/sync/remote'
+import { EMPTY_SETTINGS_BOX } from 'reader-ui/sync/settings'
 import { type Cmd } from 'tea-cup-fp'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -483,7 +484,7 @@ describe('syncing with the other devices', () => {
       pulled: {
         version: 1,
         snapshot: {
-          v: 3,
+          v: 4,
           feeds: {
             'https://new.example/feed': {
               title: 'New',
@@ -497,6 +498,7 @@ describe('syncing with the other devices', () => {
           read: {},
           profile: { name: 'Work', seed: 9, at: 5 },
           folders: {},
+          settings: EMPTY_SETTINGS_BOX,
         },
       },
     })
@@ -522,11 +524,12 @@ describe('syncing with the other devices', () => {
       pulled: {
         version: 1,
         snapshot: {
-          v: 3,
+          v: 4,
           feeds: {},
           read: {},
           profile: { name: 'Gentle Tiger', seed: 4, at: 0 },
           folders: {},
+          settings: EMPTY_SETTINGS_BOX,
         },
       },
     })
@@ -555,7 +558,7 @@ describe('syncing with the other devices', () => {
       pulled: {
         version: 3,
         snapshot: {
-          v: 3,
+          v: 4,
           feeds: {
             'https://new.example/feed': {
               title: 'New',
@@ -577,6 +580,7 @@ describe('syncing with the other devices', () => {
           read: { [articleIdOf(FEED, 'g1')]: [1, later - 1] },
           profile: { name: 'Work', seed: 9, at: later - 2 },
           folders: {},
+          settings: EMPTY_SETTINGS_BOX,
         },
       },
     })
@@ -853,7 +857,14 @@ describe('the profile of the sync account', () => {
         at: Date.now(),
         pulled: {
           version: 1,
-          snapshot: { v: 3, feeds: {}, read: {}, profile, folders: {} },
+          snapshot: {
+            v: 4,
+            feeds: {},
+            read: {},
+            profile,
+            folders: {},
+            settings: EMPTY_SETTINGS_BOX,
+          },
         },
       },
       model,
@@ -1513,7 +1524,7 @@ describe('folders', () => {
       pulled: {
         version: 2,
         snapshot: {
-          v: 3,
+          v: 4,
           feeds: {
             // Moved out of News on another device
             [FEED]: {
@@ -1540,6 +1551,7 @@ describe('folders', () => {
             // Removed on another device, while it is shown here
             [tech.id]: { name: '', at: 0, removedAt: later - 5 },
           },
+          settings: EMPTY_SETTINGS_BOX,
         },
       },
     })

@@ -11,8 +11,10 @@ import {
   floatingSidesOf,
   initLayout,
   isFocused,
+  layoutSaved,
   layoutUpdate,
   phonePanelOf,
+  storedLayoutOf,
 } from 'reader-ui/layout/layout'
 import { readScreen } from 'reader-ui/overlay/overlay'
 import { accountProfileMsg } from 'reader-ui/profile/account'
@@ -27,6 +29,7 @@ import { profileEntryOf, syncedProfileMsg } from 'reader-ui/profile/sync'
 import {
   DEFAULT_READING,
   type Reading,
+  ReadingEq,
   initReading,
   readingUpdate,
 } from 'reader-ui/reading/reading'
@@ -47,8 +50,24 @@ import {
   startRun,
 } from 'reader-ui/sync/run'
 import {
+  EMPTY_SETTINGS_BOX,
+  EMPTY_SETTINGS_SYNC,
+  type Settings,
+  type SettingsBox,
+  type SettingsSyncStep,
+  applySettingsBox,
+  changedSettings,
+  freshSettingsSync,
+  loadSettingsSync,
+  makeDeviceCmd,
+  saveSettingsSyncCmd,
+  settingsBoxOf,
+  settingsSyncUpdate,
+} from 'reader-ui/sync/settings'
+import {
   DEFAULT_THEME,
   type ThemeModel,
+  ThemeModelEq,
   loadTheme,
   themeUpdate,
 } from 'reader-ui/theme/theme'
@@ -145,6 +164,7 @@ export const modelWith = (
   sync,
   theme,
   profile,
+  settingsSync: EMPTY_SETTINGS_SYNC,
   load: { _tag: 'Loading' },
   selection: { _tag: 'All' },
   selectedArticle: null,
@@ -161,22 +181,31 @@ export const modelWith = (
 
 export const init = (): [Model, Cmd<Msg>] => {
   const sync = initSync()
+  const settingsSync = loadSettingsSync(STORE)
+  const model: Model = {
+    ...modelWith(
+      initLayout(LAYOUT, STORE, readScreen()),
+      initReading(STORE),
+      sync,
+      loadTheme(STORE),
+      // The profile of the sync account, none without one
+      loadProfile(PROFILE_ENV, sync._tag === 'KeyOn'),
+    ),
+    closedFolders: decodeClosedFolders(STORE.read(FOLDERS_KEY)),
+    settingsSync,
+    // What the clearing of this device left to say (the account of its
+    // sync key deleted on another device)
+    notice: takeStartNotice(RSS_SCHEMA),
+  }
   return [
-    {
-      ...modelWith(
-        initLayout(LAYOUT, STORE, readScreen()),
-        initReading(STORE),
-        sync,
-        loadTheme(STORE),
-        // The profile of the sync account, none without one
-        loadProfile(PROFILE_ENV, sync._tag === 'KeyOn'),
-      ),
-      closedFolders: decodeClosedFolders(STORE.read(FOLDERS_KEY)),
-      // What the clearing of this device left to say (the account of its
-      // sync key deleted on another device)
-      notice: takeStartNotice(RSS_SCHEMA),
-    },
-    loadCmd(),
+    model,
+    Cmd.batch([
+      loadCmd(),
+      // This device gets its id, once (`reader-ui/sync/settings`)
+      settingsSync.device === null
+        ? makeDeviceCmd().map((msg): Msg => ({ _tag: 'SettingsSync', msg }))
+        : Cmd.none(),
+    ]),
   ]
 }
 
@@ -719,6 +748,7 @@ export const localSnapshot = (
   // None: this device sends no profile (no account yet, or a join with
   // Replace, which takes the synced one)
   profile: ProfileState,
+  settings: SettingsBox = EMPTY_SETTINGS_BOX,
 ): Snapshot =>
   snapshotOf(
     library.feeds,
@@ -732,7 +762,124 @@ export const localSnapshot = (
         at,
       })),
     },
+    settings,
   )
+
+// --- The settings of the sync account (`reader-ui/sync/settings`)
+
+const settingsOf = (model: Model): Settings => ({
+  theme: model.theme,
+  reading: model.reading,
+})
+
+// The settings of this device in the box (with `replace`, a join with
+// Replace, none of the account)
+const settingsBoxHere = (model: Model, replace: boolean): SettingsBox =>
+  settingsBoxOf(
+    model.settingsSync,
+    settingsOf(model),
+    storedLayoutOf(model.layout),
+    replace,
+  )
+
+// Settings and a layout from the box or from another device, shown here
+// with no stamp of a change
+const showSettings = (
+  [model, cmd]: [Model, Cmd<Msg>],
+  settings: Settings | null,
+  layout: unknown,
+): [Model, Cmd<Msg>] => {
+  const msgs: Msg[] = []
+  if (settings !== null && !ThemeModelEq.equals(settings.theme, model.theme)) {
+    msgs.push({ _tag: 'Theme', msg: { _tag: 'Synced', theme: settings.theme } })
+  }
+  if (settings !== null && !ReadingEq.equals(settings.reading, model.reading)) {
+    msgs.push({
+      _tag: 'Reading',
+      msg: { _tag: 'Synced', reading: settings.reading },
+    })
+  }
+  if (layout !== null && layout !== undefined) {
+    msgs.push({ _tag: 'Layout', msg: { _tag: 'Restore', layout } })
+  }
+  return msgs.reduce<[Model, Cmd<Msg>]>(
+    ([each, cmds], msg) => {
+      const [next, nextCmd] = update(msg, each)
+      return [next, Cmd.batch([cmds, nextCmd])]
+    },
+    [model, cmd],
+  )
+}
+
+// A step of the settings of the sync account made true; a change of what
+// this device sends syncs soon
+const settingsSyncStep = (
+  model: Model,
+  step: SettingsSyncStep,
+): [Model, Cmd<Msg>] => {
+  const shown = showSettings(
+    [
+      { ...model, settingsSync: step.model },
+      step.cmd.map((msg): Msg => ({ _tag: 'SettingsSync', msg })),
+    ],
+    step.settings,
+    step.layout,
+  )
+  return step.changed ? syncSoon(shown) : shown
+}
+
+// Settings changed here by the user: stamped, for the account or for this
+// device
+const settingsChanged = (
+  before: Model,
+  [after, cmd]: [Model, Cmd<Msg>],
+): [Model, Cmd<Msg>] => {
+  const names = changedSettings(settingsOf(before), settingsOf(after))
+  if (names.length === 0) {
+    return [after, cmd]
+  }
+  const [stamped, stampCmd] = settingsSyncStep(
+    after,
+    settingsSyncUpdate(
+      { _tag: 'Changed', names },
+      after.settingsSync,
+      settingsOf(after),
+      STORE,
+    ),
+  )
+  return [stamped, Cmd.batch([cmd, stampCmd])]
+}
+
+// The settings of a merged box made true here: the account settings this
+// device does not keep for itself (as another tab may have stored it
+// since), and the devices of the key; after a join with Replace
+// (`replace`), the defaults for the settings the key has none of
+const applySettings = (
+  [model, cmd]: [Model, Cmd<Msg>],
+  box: SettingsBox,
+  replace: boolean,
+): [Model, Cmd<Msg>] => {
+  const applied = applySettingsBox(
+    freshSettingsSync(model.settingsSync, STORE),
+    settingsOf(model),
+    box,
+    replace,
+  )
+  return showSettings(
+    [
+      { ...model, settingsSync: applied.model },
+      Cmd.batch([
+        cmd,
+        saveSettingsSyncCmd(STORE, applied.model).map((msg): Msg => ({
+          _tag: 'SettingsSync',
+          msg,
+        })),
+      ]),
+    ],
+    applied.settings,
+    null,
+  )
+}
 
 // A merged snapshot made true on this device: the feeds followed elsewhere
 // are added and read from the web, the ones removed elsewhere removed, the
@@ -1199,25 +1346,47 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       })
     case 'Layout': {
       const [layout, cmd] = layoutUpdate(msg.msg, model.layout, LAYOUT, STORE)
-      return [
+      const next: [Model, Cmd<Msg>] = [
         { ...model, layout },
         cmd.map((layoutMsg): Msg => ({ _tag: 'Layout', msg: layoutMsg })),
       ]
+      // A layout changed here goes in the entry of this device; one taken
+      // from another device is stamped by its step
+      if (msg.msg._tag === 'Restore' || !layoutSaved(model.layout, layout)) {
+        return next
+      }
+      const [stamped, stampCmd] = update(
+        { _tag: 'SettingsSync', msg: { _tag: 'LayoutChanged' } },
+        next[0],
+      )
+      return [stamped, Cmd.batch([next[1], stampCmd])]
     }
     case 'Reading': {
       const [reading, cmd] = readingUpdate(msg.msg, model.reading, STORE)
-      return [
+      const next: [Model, Cmd<Msg>] = [
         { ...model, reading },
         cmd.map((readingMsg): Msg => ({ _tag: 'Reading', msg: readingMsg })),
       ]
+      return msg.msg._tag === 'Synced' ? next : settingsChanged(model, next)
     }
     case 'Theme': {
       const [theme, cmd] = themeUpdate(msg.msg, model.theme, STORE)
-      return [
+      const next: [Model, Cmd<Msg>] = [
         { ...model, theme },
         cmd.map((themeMsg): Msg => ({ _tag: 'Theme', msg: themeMsg })),
       ]
+      return msg.msg._tag === 'Synced' ? next : settingsChanged(model, next)
     }
+    case 'SettingsSync':
+      return settingsSyncStep(
+        model,
+        settingsSyncUpdate(
+          msg.msg,
+          model.settingsSync,
+          settingsOf(model),
+          STORE,
+        ),
+      )
     case 'Profile': {
       const [profile, cmd] = profileUpdate(msg.msg, model.profile, PROFILE_ENV)
       const next: [Model, Cmd<Msg>] = [
@@ -1236,17 +1405,25 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         _tag: 'Sync',
         msg: syncMsg,
       }))
-      const next: Model = { ...model, sync }
+      const keyed: Model = { ...model, sync }
+      const newKey = model.sync._tag === 'Off' && sync._tag === 'KeyOn'
+      // Another key: the settings of the account and the devices of the
+      // key before are forgotten (`reader-ui/sync/settings`)
+      const [next, keyCmd]: [Model, Cmd<Msg>] = newKey
+        ? update({ _tag: 'SettingsSync', msg: { _tag: 'NewKey' } }, keyed)
+        : [keyed, Cmd.none()]
       // An account just created or joined: the first sync merges this
       // device with what the key holds already. Log out confirmed: one last
       // sync, then the device is cleared
-      const [started, startCmd]: [Model, Cmd<Msg>] =
-        model.sync._tag === 'Off' && sync._tag === 'KeyOn'
-          ? startSync(next)
-          : !isLastSyncDue(model.sync) && isLastSyncDue(sync)
-            ? lastSync(next)
-            : [next, Cmd.none()]
-      return followAccount(model, [started, Cmd.batch([childCmd, startCmd])])
+      const [started, startCmd]: [Model, Cmd<Msg>] = newKey
+        ? startSync(next)
+        : !isLastSyncDue(model.sync) && isLastSyncDue(sync)
+          ? lastSync(next)
+          : [next, Cmd.none()]
+      return followAccount(model, [
+        started,
+        Cmd.batch([childCmd, keyCmd, startCmd]),
+      ])
     }
     case 'CopyArticle': {
       const article = libraryOf(model).articles.find((a) => a.id === msg.id)
@@ -1651,7 +1828,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           : model
         const baseLibrary = replace ? EMPTY_LIBRARY : library
         const merged = mergeSnapshots(
-          localSnapshot(baseLibrary, replace ? null : model.profile),
+          localSnapshot(
+            baseLibrary,
+            replace ? null : model.profile,
+            settingsBoxHere(model, replace),
+          ),
           remote ?? EMPTY_SNAPSHOT,
           msg.at,
         )
@@ -1666,7 +1847,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           : replaced
         // The name and picture chosen last, on every device; an account
         // with none in its box (joined here) gets one, sent at the next sync
-        const [applied, profileCmd] = update(
+        const [profiled, profileCmd] = update(
           {
             _tag: 'Profile',
             msg:
@@ -1676,7 +1857,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           },
           withFeeds,
         )
-        const applyCmd = Cmd.batch([feedsCmd, profileCmd])
+        // The settings of the account, and the devices of the key
+        const [applied, settingsCmd] = applySettings(
+          [profiled, Cmd.none()],
+          merged.settings,
+          replace,
+        )
+        const applyCmd = Cmd.batch([feedsCmd, profileCmd, settingsCmd])
         // Nothing new for the server: the sync is over
         if (remote !== null && sameSnapshot(merged, remote)) {
           const [finished, finishCmd] = syncFinished(applied, msg.at)

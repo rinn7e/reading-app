@@ -2,6 +2,14 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import {
+  DEFAULT_SETTINGS,
+  EMPTY_SETTINGS_BOX,
+  EMPTY_SETTINGS_SYNC,
+  type SettingsBox,
+  applySettingsBox,
+  settingsBoxOf,
+} from 'reader-ui/sync/settings'
 import { describe, expect, it } from 'vitest'
 
 import { type Feed, type Folder } from '../src/common/type/feed'
@@ -15,6 +23,7 @@ import {
   sameSnapshot,
   snapshotOf,
 } from '../src/sync/snapshot'
+import format3 from './fixture/sync-snapshot-format-3.json'
 
 const feed = (url: string, addedAt: number): Feed => ({
   url,
@@ -93,9 +102,9 @@ describe('the format of a synced snapshot', () => {
   const v1 = { v: 1, feeds: {}, read: { x: [1, 5] } }
 
   it('reads a box of a newer format as newer, so it is never overwritten', () => {
-    expect(readSnapshot('{"v":4,"feeds":{}}')).toEqual({
+    expect(readSnapshot('{"v":5,"feeds":{}}')).toEqual({
       _tag: 'Newer',
-      version: 4,
+      version: 5,
     })
   })
 
@@ -175,7 +184,14 @@ describe('the profile in a synced snapshot', () => {
     const read = readSnapshot('{"v":1,"feeds":{},"read":{}}')
     expect(read).toEqual({
       _tag: 'Read',
-      snapshot: { v: 3, feeds: {}, read: {}, profile: null, folders: {} },
+      snapshot: {
+        v: 4,
+        feeds: {},
+        read: {},
+        profile: null,
+        folders: {},
+        settings: EMPTY_SETTINGS_BOX,
+      },
     })
     expect(
       mergeSnapshots(withProfile(work), EMPTY_SNAPSHOT, NOW).profile,
@@ -209,7 +225,7 @@ describe('the folders in a synced snapshot', () => {
     expect(read).toEqual({
       _tag: 'Read',
       snapshot: {
-        v: 3,
+        v: 4,
         feeds: {
           a: {
             title: 'A',
@@ -223,6 +239,7 @@ describe('the folders in a synced snapshot', () => {
         read: { x: [1, 6] },
         profile: { name: 'Work', seed: 9, at: 7 },
         folders: {},
+        settings: EMPTY_SETTINGS_BOX,
       },
     })
     // A feed new here from that box is in no folder
@@ -481,5 +498,136 @@ describe('the folder of a feed, over every order of changes on two devices', () 
         ).toEqual(expected)
       }
     }
+  })
+})
+
+describe('the settings in a synced snapshot', () => {
+  const laptop = { id: 'laptop-id', name: 'MacBook' }
+  const phone = { id: 'phone-id', name: 'Phone' }
+  const LAYOUT_HERE = {
+    order: ['feeds', 'articles', 'content'],
+    hidden: [],
+    widths: { feeds: 16, articles: 22, content: 30 },
+    locked: false,
+  }
+  const withSettings = (settings: SettingsBox) =>
+    snapshotOf([], [], [], null, undefined, settings)
+
+  it('come as none from a box of format 3, as a real release wrote it', () => {
+    const read = readSnapshot(JSON.stringify(format3))
+    expect(read._tag).toBe('Read')
+    const snapshot = read._tag === 'Read' ? read.snapshot : EMPTY_SNAPSHOT
+    // The rest of the box as it was
+    expect(snapshot).toEqual({
+      ...format3,
+      v: 4,
+      settings: EMPTY_SETTINGS_BOX,
+    })
+    // Merged with a device of format 4, its settings go in
+    const merged = mergeSnapshots(
+      snapshot,
+      withSettings({ account: { theme: ['cream', at(1)] }, devices: {} }),
+      NOW,
+    )
+    expect(merged.settings.account).toEqual({ theme: ['cream', at(1)] })
+  })
+
+  it('take the later change of each account setting, whichever device merges', () => {
+    const a = withSettings({
+      account: { theme: ['cream', at(10)], 'reading.fontSize': [20, at(40)] },
+      devices: {},
+    })
+    const b = withSettings({
+      account: { theme: ['gray', at(20)], 'reading.fontSize': [14, at(30)] },
+      devices: {},
+    })
+    const merged = mergeSnapshots(a, b, NOW)
+    expect(merged.settings.account).toEqual({
+      theme: ['gray', at(20)],
+      'reading.fontSize': [20, at(40)],
+    })
+    expect(sameSnapshot(merged, mergeSnapshots(b, a, NOW))).toBe(true)
+    expect(sameSnapshot(merged, a)).toBe(false)
+  })
+
+  it('keep the layout of each device, and what it keeps for itself', () => {
+    const here = settingsBoxOf(
+      { ...EMPTY_SETTINGS_SYNC, device: laptop, own: ['scheme'], at: at(5) },
+      {
+        ...DEFAULT_SETTINGS,
+        theme: { ...DEFAULT_SETTINGS.theme, scheme: 'dark' },
+      },
+      LAYOUT_HERE,
+    )
+    const there = settingsBoxOf(
+      { ...EMPTY_SETTINGS_SYNC, device: phone, at: at(6) },
+      DEFAULT_SETTINGS,
+      null,
+    )
+    const merged = mergeSnapshots(withSettings(here), withSettings(there), NOW)
+    expect(merged.settings.devices[laptop.id]).toEqual({
+      name: 'MacBook',
+      at: at(5),
+      layout: LAYOUT_HERE,
+      own: { scheme: 'dark' },
+    })
+    // The phone sees the scheme of the account, not the one of the laptop
+    const onPhone = applySettingsBox(
+      { ...EMPTY_SETTINGS_SYNC, device: phone },
+      DEFAULT_SETTINGS,
+      merged.settings,
+    )
+    expect(onPhone.settings.theme.scheme).toBe('auto')
+    expect(Object.keys(onPhone.model.devices).sort()).toEqual([
+      laptop.id,
+      phone.id,
+    ])
+  })
+
+  it('keep a setting a device keeps for itself, and give the account back', () => {
+    const kept = {
+      ...EMPTY_SETTINGS_SYNC,
+      device: phone,
+      own: ['scheme' as const],
+    }
+    const box = mergeSnapshots(
+      withSettings({ account: { scheme: ['dark', at(9)] }, devices: {} }),
+      EMPTY_SNAPSHOT,
+      NOW,
+    ).settings
+    const shownLight = {
+      ...DEFAULT_SETTINGS,
+      theme: { ...DEFAULT_SETTINGS.theme, scheme: 'light' as const },
+    }
+    // Kept here: the account changes nothing
+    expect(applySettingsBox(kept, shownLight, box).settings.theme.scheme).toBe(
+      'light',
+    )
+    // Not kept: the account value
+    expect(
+      applySettingsBox({ ...kept, own: [] }, shownLight, box).settings.theme
+        .scheme,
+    ).toBe('dark')
+    // What it keeps goes in its entry, never in the account
+    const sent = settingsBoxOf(
+      { ...kept, account: box.account },
+      shownLight,
+      null,
+    )
+    expect(sent.account).toEqual({ scheme: ['dark', at(9)] })
+    expect(sent.devices[phone.id]?.own).toEqual({ scheme: 'light' })
+  })
+
+  it('read back as written', () => {
+    const snapshot = withSettings({
+      account: { darkerText: [true, at(1)] },
+      devices: {
+        [laptop.id]: { name: 'MacBook', at: at(2), layout: null, own: {} },
+      },
+    })
+    expect(readSnapshot(JSON.stringify(snapshot))).toEqual({
+      _tag: 'Read',
+      snapshot,
+    })
   })
 })
