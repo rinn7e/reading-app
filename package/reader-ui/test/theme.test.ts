@@ -9,6 +9,7 @@ import {
   DEFAULT_THEME,
   FONT_SIZE_PX,
   THEMES,
+  type ThemeId,
   type ThemeModel,
   type ThemeMsg,
   decodeTheme,
@@ -19,6 +20,22 @@ import {
 
 const step = (model: ThemeModel, msg: ThemeMsg) =>
   themeUpdate(msg, model, memoryStore())[0]
+
+// The contrast ratio of two colors `#rrggbb`, as WCAG 2 counts it
+const luminance = (hex: string): number => {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const value = parseInt(hex.slice(at, at + 2), 16) / 255
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  }) as [number, number, number]
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a: string, b: string): number => {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [
+    number,
+    number,
+  ]
+  return (light + 0.05) / (dark + 0.05)
+}
 
 describe('the color theme', () => {
   it('starts on Plain, following the system', () => {
@@ -43,6 +60,32 @@ describe('the color theme', () => {
     for (const theme of THEMES) {
       expect(theme.light.bg).not.toBe(theme.dark.bg)
       expect(theme.light['text-main']).not.toBe(theme.dark['text-main'])
+    }
+  })
+
+  it('draws the main text dark and firm, the muted text apart', () => {
+    // The main text of each palette before issue #50, which drew it
+    // darker: its contrast never goes below what it was
+    const before: Record<ThemeId, { light: string; dark: string }> = {
+      plain: { light: '#1f2328', dark: '#e6e6e6' },
+      cream: { light: '#073642', dark: '#eee8d5' },
+      gray: { light: '#383a42', dark: '#dcdfe4' },
+    }
+    for (const theme of THEMES) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const palette = theme[scheme]
+        const main = contrast(palette['text-main'], palette.bg)
+        // Near black on a light background, near white on a dark one, as a
+        // book on white in Apple Books
+        expect(main).toBeGreaterThanOrEqual(12)
+        expect(main).toBeGreaterThan(
+          contrast(before[theme.id][scheme], palette.bg),
+        )
+        // The muted text stays a softer shade
+        expect(contrast(palette['text-muted'], palette.bg)).toBeLessThan(
+          main / 1.5,
+        )
+      }
     }
   })
 
