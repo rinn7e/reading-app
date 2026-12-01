@@ -333,6 +333,7 @@ const moveTo = (
     chapter: index,
     content: sameChapter ? book.content : null,
     target,
+    moveTarget: target,
     moveSeq: book.moveSeq + 1,
   }
   const placed = withPosition(
@@ -595,6 +596,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         chapter: -1,
         content: null,
         target: { _tag: 'Top' },
+        moveTarget: { _tag: 'Top' },
         moveSeq: 0,
       }
       // The chapters counted, from the book as it is now: for a book kept

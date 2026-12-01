@@ -281,6 +281,13 @@ describe('the URL', () => {
     // A scroll of the reader leaves it
     const scrolled = step(placed, { _tag: 'Scrolled', progress: 0.6 })
     expect(placeOf(scrolled)).toBe('?book=a&chapter=2&at=0.6')
+    // But not the move the chapter went to, so the chapter stays as it is
+    const moveOf = (model: Model) =>
+      model.opening._tag === 'Open'
+        ? [model.opening.book.moveTarget, model.opening.book.moveSeq]
+        : null
+    expect(moveOf(scrolled)).toEqual(moveOf(placed))
+    expect(moveOf(scrolled)?.[0]).toEqual({ _tag: 'Fragment', id: 'note' })
   })
 
   it('replaces the entry for a change that is not a move', () => {
