@@ -26,6 +26,7 @@
     "./settings/version": "./src/settings/version.ts",
     "./storage/schema": "./src/storage/schema.ts",
     "./storage/boot-screen": "./src/storage/boot-screen.tsx",
+    "./storage/steps": "./src/storage/steps.ts",
     "./unread": "./src/unread.tsx",
     "./sync/words": "./src/sync/words.ts",
     "./sync/crypto": "./src/sync/crypto.ts",

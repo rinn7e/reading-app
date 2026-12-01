@@ -199,6 +199,7 @@ describe('the shared views redraw on every change they show', () => {
           { ...reading, lineHeight: 2 },
           { ...reading, width: 'wide' },
           { ...reading, font: 'sans' },
+          { ...reading, font: 'palatino' },
           { ...reading, sentenceLines: true },
           { ...reading, position: 0.2 },
           { ...reading, focusPosition: 0.2 },

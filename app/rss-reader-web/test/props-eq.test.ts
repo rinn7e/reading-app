@@ -261,6 +261,7 @@ describe('the views of the reader redraw on every change they show', () => {
         { ...DEFAULT_READING, lineHeight: 2 },
         { ...DEFAULT_READING, width: 'wide' },
         { ...DEFAULT_READING, font: 'sans' },
+        { ...DEFAULT_READING, font: 'palatino' },
         { ...DEFAULT_READING, sentenceLines: true },
         { ...DEFAULT_READING, position: 0 },
         { ...DEFAULT_READING, focusPosition: 0 },

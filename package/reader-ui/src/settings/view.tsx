@@ -16,6 +16,8 @@ import {
   FONT_SIZE,
   LINE_HEIGHT,
   POSITION,
+  READING_FONTS,
+  READING_FONT_NAME,
   type Reading,
   ReadingEq,
   type ReadingFont,
@@ -23,6 +25,7 @@ import {
   type ReadingWidth,
   canGrow,
   canShrink,
+  readingFontFamily,
 } from '../reading/reading'
 import { formatText } from '../storage/schema'
 import { SCROLLBAR_SMALL } from '../style'
@@ -93,7 +96,8 @@ export const choiceView = <A extends string>({
   onChoose,
 }: {
   label: string
-  options: { value: A; label: string }[]
+  // `family` draws the label in a font of its own (the fonts of the reader)
+  options: { value: A; label: string; family?: string }[]
   value: A
   onChoose: (value: A) => void
 }) => (
@@ -107,6 +111,11 @@ export const choiceView = <A extends string>({
           role='radio'
           aria-checked={option.value === value}
           onClick={() => onChoose(option.value)}
+          style={
+            option.family === undefined
+              ? undefined
+              : { fontFamily: option.family }
+          }
           className={clsx(
             'rounded-md border px-2 py-1 text-xs',
             option.value === value
@@ -224,10 +233,12 @@ export const readingView = ({
       })}
       {choiceView<ReadingFont>({
         label: 'Font',
-        options: [
-          { value: 'sans', label: 'Sans' },
-          { value: 'serif', label: 'Serif' },
-        ],
+        // Each named by its font, and drawn in it
+        options: READING_FONTS.map((font) => ({
+          value: font,
+          label: READING_FONT_NAME[font],
+          family: readingFontFamily(font),
+        })),
         value: reading.font,
         onChoose: (font) => send({ _tag: 'SetFont', font }),
       })}

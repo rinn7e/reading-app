@@ -147,15 +147,42 @@ button:disabled {
   font-size: calc(var(--reading-size, 16px) * 1.5);
 }
 
-/* The serif font of the settings of the reader, also for what an app sets
-   in the font of the text (`.reading-font`, such as the contents of a book) */
-.reading-serif .article-content,
-.reading-serif .reading-title,
-.reading-serif.reading-font,
-.reading-serif .reading-font {
-  font-family:
+/* The fonts of the settings of the reader (`READING_FONTS`), only fonts the
+   systems already have: the system sans (San Francisco on Apple devices),
+   Iowan Old Style, and Palatino (Palatino Linotype on Windows) */
+:root {
+  --reading-font-sans:
+    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --reading-font-iowan:
     'Iowan Old Style', 'Charter', 'Source Serif Pro', Georgia,
     'Times New Roman', serif;
+  --reading-font-palatino:
+    Palatino, 'Palatino Linotype', 'Book Antiqua', 'URW Palladio L', Georgia,
+    serif;
+}
+
+/* The font chosen, on the article and its title, and on what an app sets in
+   the font of the text (`.reading-font`, such as the contents of a book) */
+.reading-sans .article-content,
+.reading-sans .reading-title,
+.reading-sans.reading-font,
+.reading-sans .reading-font {
+  font-family: var(--reading-font-sans);
+}
+
+.reading-iowan .article-content,
+.reading-iowan .reading-title,
+.reading-iowan.reading-font,
+.reading-iowan .reading-font {
+  font-family: var(--reading-font-iowan);
+}
+
+.reading-palatino .article-content,
+.reading-palatino .reading-title,
+.reading-palatino.reading-font,
+.reading-palatino .reading-font {
+  font-family: var(--reading-font-palatino);
 }
 
 /* A gap between blocks that follow each other, also inside the wrappers a

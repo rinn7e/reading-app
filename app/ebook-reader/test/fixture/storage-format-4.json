@@ -1,0 +1,6 @@
+{
+  "ebook-reader:schema": "4",
+  "ebook-reader:reading:v1": "{\"fontSize\":16,\"lineHeight\":1.7,\"width\":\"narrow\",\"font\":\"serif\",\"sentenceLines\":false,\"position\":0.5,\"focusPosition\":0.5}",
+  "ebook-reader:profile:v1": "{\"name\":\"Tidy Badger\",\"seed\":2646156972,\"introduced\":false,\"changedAt\":0}",
+  "ebook-reader:library:v1": "{\"books\":[{\"id\":\"sample\",\"title\":\"The Sample Book\",\"author\":\"A. Writer\",\"addedAt\":1796104869006,\"position\":{\"chapter\":2,\"progress\":0,\"at\":1796104869975},\"read\":[2],\"marks\":{\"2\":1796104869975},\"chapters\":[0,1,2]}]}"
+}

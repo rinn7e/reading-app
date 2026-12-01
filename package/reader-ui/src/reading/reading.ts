@@ -23,8 +23,38 @@ export const ReadingWidthCodec = t.union([
 ])
 export type ReadingWidth = t.TypeOf<typeof ReadingWidthCodec>
 
-export const ReadingFontCodec = t.union([t.literal('sans'), t.literal('serif')])
+// The fonts of the text, each one the systems already have, so nothing is
+// downloaded: the system sans (San Francisco on Apple devices), Iowan Old
+// Style, a light serif, and Palatino, a serif with stronger strokes
+export const ReadingFontCodec = t.union([
+  t.literal('sans'),
+  t.literal('iowan'),
+  t.literal('palatino'),
+])
 export type ReadingFont = t.TypeOf<typeof ReadingFontCodec>
+
+// The fonts in the order the settings show them
+export const READING_FONTS: ReadingFont[] = ReadingFontCodec.types.map(
+  (type) => type.value,
+)
+
+// The name of each font, which its button of the settings shows
+export const READING_FONT_NAME: Record<ReadingFont, string> = {
+  sans: 'San Francisco',
+  iowan: 'Iowan',
+  palatino: 'Palatino',
+}
+
+// The class that sets the font on the text of the reader (`.reading-<font>`
+// of `reader.css`), and its family, to draw a sample in it (its button)
+export const readingFontClass = (font: ReadingFont): string => `reading-${font}`
+export const readingFontFamily = (font: ReadingFont): string =>
+  `var(--reading-font-${font})`
+
+// The font as kept: also `serif`, the name of Iowan before app data format
+// 5, which the migration of each app renames (`readingFontByName`) and the
+// decoder still reads as Iowan
+const StoredFontCodec = t.union([ReadingFontCodec, t.literal('serif')])
 
 const ReadingFieldsCodec = t.type({
   // The size of the text, in pixels (a multiple of `READING_BASE_PX`
@@ -33,7 +63,7 @@ const ReadingFieldsCodec = t.type({
   // The height of a line, as a multiple of the size of the text
   lineHeight: t.number,
   width: ReadingWidthCodec,
-  font: ReadingFontCodec,
+  font: StoredFontCodec,
 })
 // One sentence per line (`breakSentences`) and the position of the column;
 // settings kept before them have none, and get the defaults
@@ -45,7 +75,8 @@ const ReadingCodec = t.intersection([
     focusPosition: t.number,
   }),
 ])
-export type Reading = t.TypeOf<typeof ReadingFieldsCodec> & {
+export type Reading = Omit<t.TypeOf<typeof ReadingFieldsCodec>, 'font'> & {
+  font: ReadingFont
   sentenceLines: boolean
   // Where the column sits in the reader, from its left edge (0) through the
   // middle (0.5) to its right edge (1), for a screen that is not straight
@@ -70,7 +101,7 @@ export const DEFAULT_READING: Reading = {
   lineHeight: 1.7,
   width: 'medium',
   // A serif for a new reader, made for long reading
-  font: 'serif',
+  font: 'iowan',
   // Flowing text for a new reader; one sentence per line is a choice
   sentenceLines: false,
   position: 0.5,
@@ -107,6 +138,7 @@ export const decodeReading = (raw: string | null): Reading => {
     return isRight(decoded)
       ? clampReading({
           ...decoded.right,
+          font: decoded.right.font === 'serif' ? 'iowan' : decoded.right.font,
           // Kept before the choice existed: on, as they had it then
           sentenceLines: decoded.right.sentenceLines ?? true,
           position: decoded.right.position ?? DEFAULT_READING.position,

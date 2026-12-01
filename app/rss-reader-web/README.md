@@ -28,7 +28,7 @@ Open [reader.rinn7e.com/rss](https://reader.rinn7e.com/rss/) in your browser: th
 - **Follow Feeds**: Paste the address of a feed (RSS 2.0, RSS 1.0, Atom or JSON Feed) or of a site, which is followed to the feed its page points to.
 - **Folders**: Keep feeds in folders, one level as in NetNewsWire: make, rename and delete a folder (its feeds stay), and move a feed in or out by dragging it onto a folder or from its menu. A folder shows the articles of all its feeds, with their unread count, and opens and closes to show them.
 - **Read**: All articles, the unread ones, a folder or one feed, newest first, and the whole article in the reader when the feed gives it, with a link to the original. Reading an article marks it read.
-- **Read Your Way**: The Aa button sets the size of the text, the space between lines, the width of the column, its position (for a screen that is not straight ahead of you), a sans or serif font, and one sentence per line.
+- **Read Your Way**: The Aa button sets the size of the text, the space between lines, the width of the column, its position (for a screen that is not straight ahead of you), the font (San Francisco, Iowan or Palatino, each button drawn in its own font), and one sentence per line.
 - **Your Layout**: On a desktop, show, hide, move and resize the panels (feeds, articles, reader), lock them in place, or focus on the reader with the others floating over it. On a phone, one panel at a time.
 - **Themes**: Plain, Solarized or One, each light, dark or following your system.
 - **Sync, With No Account**: A sync key of 6 words shares your feeds and what you have read between your devices. Everything is encrypted on the device first, so the sync server only keeps a sealed box it cannot open.

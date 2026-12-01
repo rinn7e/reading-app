@@ -11,6 +11,7 @@ import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
 import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
+import { type ReadingFont, readingFontClass } from 'reader-ui/reading/reading'
 import { SCROLLBAR } from 'reader-ui/style'
 import {
   UNREAD_TITLE,
@@ -305,7 +306,7 @@ export interface TocPanelProps {
   // In the font of the book and sized from its text size, as the reading
   // settings say
   fontSize: number
-  serif: boolean
+  font: ReadingFont
   // The device has no hover (`TocRowProps`)
   touch: boolean
   dispatch: Dispatcher<Msg>
@@ -316,7 +317,7 @@ export const TocPanelPropsEq: EqClass.Eq<TocPanelProps> =
     handle: DragHandleEq,
     contents: NullableEq(TocContentsEq),
     fontSize: N.Eq,
-    serif: B.Eq,
+    font: S.Eq,
     touch: B.Eq,
     dispatch: EqAlways,
   })
@@ -325,7 +326,7 @@ const TocPanelView = ({
   handle,
   contents,
   fontSize,
-  serif,
+  font,
   touch,
   dispatch,
 }: TocPanelProps) => (
@@ -362,7 +363,7 @@ const TocPanelView = ({
       style={{ fontSize: `${fontSize}px` }}
       className={clsx(
         'reading-font flex min-h-0 flex-1 flex-col p-2',
-        serif && 'reading-serif',
+        readingFontClass(font),
         SCROLLBAR,
       )}
     >
@@ -435,7 +436,7 @@ export const tocPanelProps = (
             canMarkUnread: kept !== undefined && kept.read.length > 0,
           },
     fontSize: model.reading.fontSize,
-    serif: model.reading.font === 'serif',
+    font: model.reading.font,
     touch: model.touch,
     dispatch,
   }
