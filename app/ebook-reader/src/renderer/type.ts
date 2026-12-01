@@ -53,6 +53,9 @@ export interface OpenBook {
   // of the reader (`Scrolled`, not the jump of the move, `Placed`): where
   // the reader is in it, for the URL
   target: Target
+  // The target of the last move, which a scroll leaves as it is: the place
+  // the reader goes to, once per move
+  moveTarget: Target
   // Counts the moves, so the reader goes to the target of each once
   moveSeq: number
 }
