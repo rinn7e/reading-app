@@ -37,7 +37,7 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { type DriveStatus, DriveStatusEq } from '../shared/api'
 import { APP_NAME } from './app'
-import { emailOf } from './drive'
+import { driveTakesBooks, emailOf } from './drive'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { BUTTON, ICON_BUTTON } from './style'
 import { SNAPSHOT_VERSION } from './sync/snapshot'
@@ -71,7 +71,8 @@ export const FolderRowEq: EqClass.Eq<FolderRow> = EqClass.struct<FolderRow>({
   addTo: B.Eq,
 })
 
-// Google Drive, as its card shows it
+// Google Drive, as its card of the Profile tab and the Cloud Library of
+// the Library tab show it
 export interface DriveShown {
   // None before the library is first looked at
   status: DriveStatus | null
@@ -79,8 +80,10 @@ export interface DriveShown {
   // The email of the account connected, kept with the connection or read
   // from Drive
   email: string | null
-  // The books in Drive
+  // The books of the R7E Ebook Reader folder of Drive
   count: number
+  // The books imported from elsewhere in Drive, which stay where they are
+  imported: number
   // The sync key is on, so the other devices read them too
   keyOn: boolean
   // Being connected in the browser, or a book moved to it
@@ -92,6 +95,7 @@ export const DriveShownEq: EqClass.Eq<DriveShown> = EqClass.struct<DriveShown>({
   connected: B.Eq,
   email: NullableEq(S.Eq),
   count: N.Eq,
+  imported: N.Eq,
   keyOn: B.Eq,
   busy: B.Eq,
 })
@@ -197,22 +201,35 @@ const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
 
 type Send = { dispatch: Dispatcher<Msg> }
 
-// The library folders, like the library folders of a game store: their
-// books are read where they are, and one of them takes the books added.
-// The library keeps at least one folder, so the only one cannot be removed
-const libraryView = ({
+const booksText = (count: number) => (count === 1 ? '1 book' : `${count} books`)
+
+// The Cloud Library is there while Google Drive takes the books added
+const cloudLibraryOn = ({ connected, status }: DriveShown) =>
+  driveTakesBooks(connected, status)
+
+// The Local Library: the library folders, like the library folders of a
+// game store: their books are read where they are, and one of them takes
+// the books added while Google Drive is not connected. The library keeps
+// at least one folder, so the only one cannot be removed
+const localLibraryView = ({
   dispatch,
   folders,
-}: Send & { folders: FolderRow[] }) => {
+  cloud,
+}: Send & { folders: FolderRow[]; cloud: boolean }) => {
   const last = folders.length === 1
+  const count = folders.reduce((sum, row) => sum + row.count, 0)
   return settingsSectionView({
-    title: 'Library folders',
+    title: 'Local Library',
     children: (
       <>
         <p className='text-theme-text-muted text-xs'>
-          Your books are the EPUB files in these folders, and in their
-          subfolders, read where they are. Books you add with the + are copied
-          into the one marked for new books.
+          The EPUB files in these folders of this computer, and in their
+          subfolders, read where they are ({booksText(count)}).
+        </p>
+        <p className='text-xs'>
+          {cloud
+            ? 'Books you add with the + or drop on the window go to Google Drive, in the Cloud Library below, while it is connected. The folder for new books takes them again once Drive is disconnected.'
+            : 'Books you add with the + or drop on the window are copied into the folder for new books.'}
         </p>
         {folders.length > 0 && (
           <ul className='border-theme-line divide-theme-line flex flex-col divide-y rounded-lg border'>
@@ -223,13 +240,13 @@ const libraryView = ({
                     {folderText(folder)}
                   </span>
                   <span className='text-theme-text-muted text-xs'>
-                    {count === 1 ? '1 book' : `${count} books`}
+                    {booksText(count)}
                     {inAppleBooks(folder) && ' · Apple Books'}
                   </span>
                 </span>
                 {addTo ? (
                   <span className='bg-theme-panel text-theme-text-muted rounded-full px-2.5 py-0.5 text-xs font-medium'>
-                    New books go here
+                    {cloud ? 'Folder for new books' : 'New books go here'}
                   </span>
                 ) : (
                   <button
@@ -237,7 +254,7 @@ const libraryView = ({
                     onClick={() => dispatch({ _tag: 'SetAddTo', folder })}
                     className={BUTTON}
                   >
-                    Put new books here
+                    {cloud ? 'Use for new books' : 'Put new books here'}
                   </button>
                 )}
                 <button
@@ -293,6 +310,88 @@ const libraryView = ({
       </>
     ),
   })
+}
+
+// A line of the Cloud Library: where its books are, and how many
+const cloudRowView = (label: string, hint: string, count: number) => (
+  <li className='flex items-center gap-2 px-3 py-2'>
+    <span className='flex min-w-0 flex-1 flex-col'>
+      <span className='truncate text-sm'>{label}</span>
+      <span className='text-theme-text-muted text-xs'>{hint}</span>
+    </span>
+    <span className='text-theme-text-muted text-xs'>{booksText(count)}</span>
+  </li>
+)
+
+// The Cloud Library: the books of Google Drive, while it is connected.
+// Connecting and disconnecting stay in the Profile tab, with the sync key
+// that carries the connection to the other devices
+const cloudLibraryView = ({
+  dispatch,
+  drive: { status, email, count, imported, busy },
+}: Send & { drive: DriveShown }) =>
+  settingsSectionView({
+    title: 'Cloud Library',
+    children: (
+      <div className={CARD}>
+        {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
+        <p className='text-xs'>
+          {email === null ? (
+            'Connected'
+          ) : (
+            <>
+              Connected as <span className='font-semibold'>{email}</span>
+            </>
+          )}
+        </p>
+        <ul className='border-theme-line divide-theme-line flex flex-col divide-y rounded-lg border'>
+          {cloudRowView(
+            'R7E Ebook Reader folder',
+            'In your Google Drive; books you add are uploaded here',
+            count,
+          )}
+          {cloudRowView(
+            'Imported from elsewhere in your Drive',
+            'Left where they are in your Drive, not copied into the folder',
+            imported,
+          )}
+        </ul>
+        {status?.error != null && (
+          <p className='text-theme-danger text-xs'>{status.error}</p>
+        )}
+        {status?.canImport === true && (
+          <button
+            type='button'
+            onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
+            disabled={busy}
+            title='Pick EPUB books anywhere in your Google Drive: they join the library where they are, with no copy'
+            className={clsx(BUTTON, 'self-center disabled:opacity-50')}
+          >
+            <IconCloudDownload size='0.875rem' />
+            Import from Google Drive
+          </button>
+        )}
+        <p className='text-theme-text-muted text-xs'>
+          Connect and disconnect Google Drive in the Profile tab, next to your
+          sync key, which carries it to your other devices.
+        </p>
+      </div>
+    ),
+  })
+
+// Where the books of the library come from: the folders of this computer,
+// and Google Drive while it is connected
+const libraryTabView = ({
+  dispatch,
+  shown,
+}: Send & { shown: SettingsShown }) => {
+  const cloud = cloudLibraryOn(shown.drive)
+  return (
+    <div className='divide-theme-line flex flex-col divide-y'>
+      {localLibraryView({ dispatch, folders: shown.folders, cloud })}
+      {cloud && cloudLibraryView({ dispatch, drive: shown.drive })}
+    </div>
+  )
 }
 
 // Google Drive, storage for the books and never an account: connected once,
@@ -437,7 +536,7 @@ const settingsTabView = ({
     case 'profile':
       return profileTabView({ dispatch, shown })
     case 'library':
-      return libraryView({ dispatch, folders: shown.folders })
+      return libraryTabView({ dispatch, shown })
     case 'customize':
       return (
         <ThemeSettingsMemo
@@ -450,7 +549,7 @@ const settingsTabView = ({
   }
 }
 
-// The settings of the app: the profile, the library folders and the look,
+// The settings of the app: the profile, the library and the look,
 // a tab each
 const settingsDialogView = ({
   dispatch,
@@ -588,6 +687,7 @@ export const dialogShown = (model: Model): DialogShown | null => {
           count: files.filter(
             (file) => file.source === 'drive' && !file.imported,
           ).length,
+          imported: files.filter((file) => file.imported).length,
           keyOn: model.sync._tag === 'KeyOn',
           busy: model.driveBusy,
         },
