@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import { loadProfile, pageTitle } from 'reader-ui/profile/profile'
 import { bootScreenView } from 'reader-ui/storage/boot-screen'
 import { prepareStorage, storedAsJson } from 'reader-ui/storage/schema'
+import { initSync } from 'reader-ui/sync/sync'
 import {
   followSystemScheme,
   injectTheme,
@@ -18,6 +19,7 @@ import './asset/index.css'
 import { books } from './books'
 import { AppProgram } from './program'
 import { EBOOK_SCHEMA } from './storage/schema'
+import { SYNC_ENV } from './sync/sync'
 
 // The app behind the window
 window.books = books
@@ -43,8 +45,11 @@ if (container) {
     )
   } else {
     // The name of this reader in the title of the window, which follows
-    // the title of the page (`on_document_title_changed`)
-    document.title = pageTitle(loadProfile(PROFILE_ENV), APP_NAME)
+    // the title of the page (`on_document_title_changed`), with an account
+    document.title = pageTitle(
+      loadProfile(PROFILE_ENV, initSync(SYNC_ENV)._tag === 'KeyOn'),
+      APP_NAME,
+    )
     root.render(<AppProgram />)
   }
 }

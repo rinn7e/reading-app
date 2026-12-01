@@ -498,7 +498,8 @@ describe('the Eq of the props of each memoized view', () => {
     checkPropsEq<Shown<'Settings'>>(DialogShownEq, settings, {
       _tag: [],
       tab: ['library', 'customize'],
-      profile: [{ ...DEFAULT_PROFILE, name: 'Work' }],
+      // None without a sync account
+      profile: [{ ...DEFAULT_PROFILE, name: 'Work' }, null],
       sync: [
         {
           _tag: 'Off',

@@ -26,6 +26,7 @@ import format1 from './fixture/storage-format-1.json'
 import format2 from './fixture/storage-format-2.json'
 import format3 from './fixture/storage-format-3.json'
 import format4 from './fixture/storage-format-4.json'
+import format5 from './fixture/storage-format-5.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -48,6 +49,8 @@ const storageWith = (entries: Record<string, string> = {}) => {
 
 const LIBRARY_KEY = 'ebook-reader:library:v1'
 const READING_KEY = 'ebook-reader:reading:v1'
+const PROFILE_KEY = 'ebook-reader:profile:v1'
+const ASIDE_KEY = 'ebook-reader:profile-aside:v1'
 
 describe('the steps of the stored format', () => {
   it('go up one by one to the current version', () => {
@@ -219,10 +222,9 @@ describe('the stored data of format 2', () => {
 })
 
 // What a release of format 3 stored, before the profile: format 4 keeps it
-// all, and the profile is made at random on the first start
+// all, and the profile comes with the sync account
 describe('the stored data of format 3', () => {
   const stored = format3 as Record<string, string>
-  const PROFILE_KEY = 'ebook-reader:profile:v1'
 
   it('is brought to the current format with nothing changed', () => {
     const storage = storageWith(stored)
@@ -254,16 +256,12 @@ describe('the stored data of format 3', () => {
     })
   })
 
-  it('starts with a random profile, kept for the next start', () => {
+  it('has no profile kept with its key, so its first sync takes the one of the account', () => {
     const storage = storageWith(stored)
     prepareStorage(storage, EBOOK_SCHEMA)
     const env = { store: storeOf(EBOOK_SCHEMA, storage), appName: APP_NAME }
-    const made = loadProfile(env)
-    expect(made).toMatchObject({ introduced: false, changedAt: 0 })
-    expect(made.name).not.toBe('')
-    expect(decodeProfile(storage.getItem(PROFILE_KEY))).toEqual(made)
-    // The next start reads the same one
-    expect(loadProfile(env)).toEqual(made)
+    expect(loadProfile(env, true)).toBeNull()
+    expect(storage.getItem(PROFILE_KEY)).toBeNull()
   })
 })
 
@@ -292,13 +290,76 @@ describe('the stored data of format 4', () => {
     expect(JSON.parse(storage.getItem(READING_KEY) ?? '{}')).toMatchObject({
       font: 'iowan',
     })
+    // With no sync key, the profile is set aside by the step of format 6
+    expect(storage.getItem(ASIDE_KEY)).toBe(stored[PROFILE_KEY])
     for (const [key, value] of Object.entries(stored)) {
-      if (key !== schemaKey(EBOOK_SCHEMA) && key !== READING_KEY) {
+      if (
+        key !== schemaKey(EBOOK_SCHEMA) &&
+        key !== READING_KEY &&
+        key !== PROFILE_KEY
+      ) {
         expect(storage.getItem(key)).toBe(value)
       }
     }
     expect(decodeLibrary(storage.getItem(LIBRARY_KEY))).toMatchObject([
       { id: 'sample', read: [2], position: { chapter: 2 } },
     ])
+  })
+})
+
+// What a release of format 5 stored, before the profile belonged to the
+// sync account: the random profile of a first start on a device with no
+// sync key, set aside for the account created later, and shown nowhere
+// meanwhile
+describe('the stored data of format 5', () => {
+  const stored = format5 as Record<string, string>
+
+  it('sets the profile aside with no sync key, nothing else changed', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage, EBOOK_SCHEMA)).toEqual({
+      _tag: 'Migrated',
+      from: 5,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    expect(storage.getItem(PROFILE_KEY)).toBeNull()
+    expect(storage.getItem(ASIDE_KEY)).toBe(stored[PROFILE_KEY])
+    const env = { store: storeOf(EBOOK_SCHEMA, storage), appName: APP_NAME }
+    expect(loadProfile(env, false)).toBeNull()
+    expect(decodeProfile(storage.getItem(ASIDE_KEY))).toEqual({
+      name: 'Sunny Fern',
+      seed: 880089721,
+      changedAt: 0,
+    })
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== schemaKey(EBOOK_SCHEMA) && key !== PROFILE_KEY) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+  })
+
+  it('sets the profile aside with a key joined whose first sync never went well', () => {
+    const storage = storageWith({
+      ...stored,
+      'ebook-reader:sync:v1': JSON.stringify({
+        key: 'acid-acorn-abacus-agent-alarm-album',
+        joining: true,
+      }),
+    })
+    expect(prepareStorage(storage, EBOOK_SCHEMA)._tag).toBe('Migrated')
+    expect(storage.getItem(PROFILE_KEY)).toBeNull()
+    expect(storage.getItem(ASIDE_KEY)).toBe(stored[PROFILE_KEY])
+  })
+
+  it('keeps the profile of a device with a sync key', () => {
+    const storage = storageWith({
+      ...stored,
+      'ebook-reader:sync:v1': JSON.stringify({
+        key: 'acid-acorn-abacus-agent-alarm-album',
+      }),
+    })
+    expect(prepareStorage(storage, EBOOK_SCHEMA)._tag).toBe('Migrated')
+    expect(storage.getItem(ASIDE_KEY)).toBeNull()
+    const env = { store: storeOf(EBOOK_SCHEMA, storage), appName: APP_NAME }
+    expect(loadProfile(env, true)).toMatchObject({ name: 'Sunny Fern' })
   })
 })
