@@ -294,6 +294,12 @@ describe('the open dialog redraws on every change it shows', () => {
     id: 'f1',
     name: 'News',
   }
+  const removeAllFeeds: DialogShown = {
+    _tag: 'RemoveAllFeeds',
+    feeds: 52,
+    folders: 3,
+    synced: true,
+  }
   const settings: DialogShown = {
     _tag: 'Settings',
     tab: 'profile',
@@ -309,6 +315,7 @@ describe('the open dialog redraws on every change it shows', () => {
     workerVersion: { _tag: 'Unknown' },
     systemDark: false,
     hasFeeds: true,
+    hasFolders: false,
   }
 
   it('its props', () => {
@@ -327,6 +334,7 @@ describe('the open dialog redraws on every change it shows', () => {
       removeFeed,
       nameFolder,
       removeFolder,
+      removeAllFeeds,
       settings,
     ])
     checkPropsEq(DialogShownEq, addFeed, {
@@ -349,6 +357,12 @@ describe('the open dialog redraws on every change it shows', () => {
       _tag: [],
       id: ['f2'],
       name: [null, 'Tech'],
+    })
+    checkPropsEq(DialogShownEq, removeAllFeeds, {
+      _tag: [],
+      feeds: [51],
+      folders: [0],
+      synced: [false],
     })
     checkPropsEq(DialogShownEq, settings, {
       _tag: [],
@@ -374,6 +388,7 @@ describe('the open dialog redraws on every change it shows', () => {
       workerVersion: [{ _tag: 'Loading' }],
       systemDark: [true],
       hasFeeds: [false],
+      hasFolders: [true],
     })
   })
 })

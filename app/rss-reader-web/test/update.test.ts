@@ -33,6 +33,7 @@ import {
   init,
   isStale,
   libraryOf,
+  localSnapshot,
   mergeFetched,
   modelWith,
   runFailed,
@@ -1252,6 +1253,144 @@ describe('folders', () => {
     expect(after.folderRemovals).toEqual({ [news.id]: 9 })
     expect(removed.selection).toEqual({ _tag: 'All' })
     expect(removed.closedFolders).toEqual([tech.id])
+  })
+
+  describe('removing every feed at once', () => {
+    const now = Date.now()
+    const mark = { id: articleIdOf(FEED, 'g2'), read: true, at: 5 }
+    // Folders closed and shown, an article open, a mark and a removal kept
+    const shown: Model = {
+      ...filed,
+      load: {
+        _tag: 'Ready',
+        library: {
+          ...libraryOf(filed),
+          readMarks: { [mark.id]: mark },
+          feedRemovals: { 'https://gone.example/feed': 3 },
+          folderRemovals: { 'f-gone': 4 },
+        },
+      },
+      selection: { _tag: 'Folder', id: news.id },
+      selectedArticle: { id: articleIdOf(FEED, 'g1'), copied: false },
+      closedFolders: [news.id],
+    }
+
+    it('closes the dialog and stamps the time of the removal', async () => {
+      const asked: Model = { ...shown, dialog: { _tag: 'RemoveAllFeeds' } }
+      const [closed, cmd] = update({ _tag: 'RemoveAllFeeds' }, asked)
+      expect(closed.dialog).toBeNull()
+      // Nothing goes before the time is stamped
+      expect(libraryOf(closed)).toEqual(libraryOf(asked))
+      const sent = await messagesOf(cmd)
+      expect(sent).toMatchObject([{ _tag: 'AllFeedsRemoved' }])
+    })
+
+    it('removes every feed, article and folder, each with its removal, and nothing else', () => {
+      const removed = step(shown, { _tag: 'AllFeedsRemoved', at: now })
+      expect(libraryOf(removed)).toEqual({
+        feeds: [],
+        articles: [],
+        folders: [],
+        readMarks: { [mark.id]: mark },
+        feedRemovals: {
+          'https://gone.example/feed': 3,
+          [FEED]: now,
+          [OTHER]: now,
+        },
+        folderRemovals: { 'f-gone': 4, [news.id]: now, [tech.id]: now },
+      })
+      expect(removed.selection).toEqual({ _tag: 'All' })
+      expect(removed.selectedArticle).toBeNull()
+      expect(removed.closedFolders).toEqual([])
+      // The profile, sync, theme, reading settings and layout stay
+      expect({
+        ...removed,
+        load: shown.load,
+        selection: shown.selection,
+        selectedArticle: shown.selectedArticle,
+        closedFolders: shown.closedFolders,
+      }).toEqual(shown)
+    })
+
+    const syncingOf = (model: Model): Model => ({
+      ...model,
+      sync: {
+        _tag: 'KeyOn',
+        key: keyOf('acid-acorn-abacus-agent-alarm-album'),
+        showKey: false,
+        copied: false,
+        status: { _tag: 'Idle' },
+        replacing: false,
+        joining: false,
+        leaving: { _tag: 'None' },
+      },
+    })
+
+    it('keeps the sync key and the profile, and syncs once', async () => {
+      const synced: Model = {
+        ...syncingOf(shown),
+        profile: { name: 'Work', seed: 3, changedAt: 4 },
+      }
+      const [removed, cmd] = update(
+        { _tag: 'AllFeedsRemoved', at: now },
+        synced,
+      )
+      expect(removed.sync).toEqual(synced.sync)
+      expect(removed.profile).toEqual(synced.profile)
+      expect(removed.syncSeq).toBe(synced.syncSeq + 1)
+      vi.useFakeTimers()
+      try {
+        const sent: Msg[] = []
+        cmd.execute((msg) => sent.push(msg))
+        await vi.runAllTimersAsync()
+        expect(sent.filter((msg) => msg._tag === 'SyncDue')).toEqual([
+          { _tag: 'SyncDue', seq: synced.syncSeq + 1 },
+        ])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('removes them on another device of the sync key, and an import brings them back on both', () => {
+      const pulledFrom = (model: Model, other: Model, at: number): Model =>
+        step(syncingOf(model), {
+          _tag: 'SyncPulled',
+          at,
+          pulled: {
+            version: 2,
+            snapshot: localSnapshot(libraryOf(other), null),
+          },
+        })
+      const here = step(shown, { _tag: 'AllFeedsRemoved', at: now })
+      const there = pulledFrom(filed, here, now + 1)
+      expect(libraryOf(there).feeds).toEqual([])
+      expect(libraryOf(there).articles).toEqual([])
+      expect(libraryOf(there).folders).toEqual([])
+      expect(libraryOf(there).feedRemovals).toMatchObject({
+        [FEED]: now,
+        [OTHER]: now,
+      })
+      // Imported again here, after the removal
+      const imported = step(here, {
+        _tag: 'OpmlRead',
+        subscriptions: [
+          { url: FEED, title: 'A', folder: 'News' },
+          { url: OTHER, title: 'B', folder: null },
+        ],
+        folderIds: { News: 'f-news-2' },
+        at: now + 10,
+      })
+      expect(libraryOf(imported).feeds.map((f) => f.url)).toEqual([FEED, OTHER])
+      expect(
+        feedsIn(libraryOf(imported), 'f-news-2').map((f) => f.url),
+      ).toEqual([FEED])
+      const back = pulledFrom(there, imported, now + 11)
+      expect(libraryOf(back).feeds.map((f) => f.url)).toEqual([FEED, OTHER])
+      expect(libraryOf(back).folders.map((f) => f.id)).toEqual(['f-news-2'])
+      expect(feedsIn(libraryOf(back), 'f-news-2').map((f) => f.url)).toEqual([
+        FEED,
+      ])
+    })
   })
 
   it('opens and closes a folder', () => {
