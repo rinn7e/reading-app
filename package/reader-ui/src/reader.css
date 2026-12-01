@@ -201,19 +201,6 @@ button:disabled {
   font-family: var(--reading-font-newyork);
 }
 
-/* Bold text (`boldText`): Medium for the fonts that have every weight, Bold
-   for Iowan and Palatino, which have nothing between Regular and Bold (a
-   weight between would draw Regular). Bold and headings stay bolder. */
-.reading-bold.reading-sans .article-content,
-.reading-bold.reading-newyork .article-content {
-  font-weight: 500;
-}
-
-.reading-bold.reading-iowan .article-content,
-.reading-bold.reading-palatino .article-content {
-  font-weight: 700;
-}
-
 /* A gap between blocks that follow each other, also inside the wrappers a
    book puts its text in (the `div`s of most EPUB chapters) */
 .article-content > * + *,

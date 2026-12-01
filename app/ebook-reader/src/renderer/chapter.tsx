@@ -16,7 +16,7 @@ import {
   READING_WIDTH,
   type Reading,
   ReadingEq,
-  readingTextClass,
+  readingFontClass,
 } from 'reader-ui/reading/reading'
 import { firstMatchOf } from 'reader-ui/search/match'
 import { SCROLLBAR } from 'reader-ui/style'
@@ -259,7 +259,7 @@ const ChapterView = ({
       style={{ minHeight: 0, flex: 1 }}
     >
       <article
-        className={clsx('px-6 py-8', readingTextClass(reading))}
+        className={clsx('px-6 py-8', readingFontClass(reading.font))}
         style={{
           '--reading-size': `${reading.fontSize}px`,
           '--reading-leading': reading.lineHeight,
