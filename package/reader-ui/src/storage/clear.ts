@@ -7,8 +7,9 @@ import { type Schema, type StorageLike, clearStored, schemaKey } from './schema'
 // Log out and Delete account, and a device whose account was deleted on
 // another one: everything an app keeps on
 // this device is cleared, and the page starts again as on a first visit
-// (the storage migration finds nothing and writes the current format, the
-// profile is made at random). The sync server is not touched
+// (the storage migration finds nothing and writes the current format, and
+// there is no profile, which comes with an account). The sync server is
+// not touched
 
 export interface DeviceClearing {
   // The keys of the app (every key of its prefix)

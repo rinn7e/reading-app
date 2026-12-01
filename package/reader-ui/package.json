@@ -17,6 +17,7 @@
     "./article-content": "./src/article-content.tsx",
     "./theme/theme": "./src/theme/theme.ts",
     "./reading/reading": "./src/reading/reading.ts",
+    "./profile/account": "./src/profile/account.ts",
     "./profile/profile": "./src/profile/profile.ts",
     "./profile/view": "./src/profile/view.tsx",
     "./profile/sync": "./src/profile/sync.ts",

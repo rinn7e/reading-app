@@ -14,7 +14,8 @@ import { type Store } from '../store'
 import { WORDS } from './words'
 
 // Syncing between devices, a child TEA component the apps share: the sync
-// key (turned on, shown, copied, joined with, turned off), how the last
+// key, which is the account (created, shown, copied, joined with, turned
+// off; the page makes or takes the profile of the account with it), how the last
 // sync went, and leaving the account on this device: Log out, or Delete
 // account. The sync itself (pull, merge, push) is run by the page of each
 // app, which holds what is synced (`SyncNow` in its `update.ts`); it tells
@@ -58,8 +59,8 @@ export type SyncStatus =
 // cleared, and the box stays on the server for the other devices of the
 // key. Delete account: with sync on the box is deleted from the server
 // first, so every device loses the account, then this device is cleared
-// the same way; with sync off the account is only on this device, which is
-// cleared. `AccountGone`: the account was deleted on another device, so
+// the same way; with sync off (no account, nothing on the server) this
+// device is cleared. `AccountGone`: the account was deleted on another device, so
 // this one is logged out and cleared too, and says so once it starts again
 export type Leave = 'LogOut' | 'DeleteAccount' | 'AccountGone'
 
@@ -178,7 +179,8 @@ export const SyncModelEq: EqClass.Eq<SyncModel> = EqClass.fromEquals((x, y) => {
 })
 
 export type SyncMsg =
-  | { _tag: 'TurnOnKey' }
+  // Create sync account: a new key, with the profile the page makes
+  | { _tag: 'CreateAccount' }
   | { _tag: 'KeyCreated'; key: SyncKey }
   | { _tag: 'JoinKeyChanged'; key: string }
   // Merge keeps the data of this device, Replace clears it first
@@ -514,7 +516,7 @@ export const syncUpdate = (
   env: SyncEnv,
 ): [SyncModel, Cmd<SyncMsg>] => {
   switch (msg._tag) {
-    case 'TurnOnKey':
+    case 'CreateAccount':
       return isLeaving(model) ? [model, Cmd.none()] : [model, createKeyCmd()]
     case 'KeyCreated':
       // A key made while this device is being cleared would be cleared too

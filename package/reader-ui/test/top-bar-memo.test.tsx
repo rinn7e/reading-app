@@ -12,7 +12,7 @@ import {
   topBarStateOf,
 } from '../src/layout/layout'
 import { TopBarMemo, type TopBarMsg } from '../src/layout/view'
-import { DEFAULT_PROFILE } from '../src/profile/profile'
+import { DEFAULT_PROFILE, type ProfileState } from '../src/profile/profile'
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -42,7 +42,7 @@ afterEach(() => {
 
 // The top bar of an app with back and forward (the ebook reader), and the
 // messages its buttons sent
-const render = () => {
+const render = (profile: ProfileState = DEFAULT_PROFILE) => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   const sent: TopBarMsg<Panel>[] = []
   const element = document.createElement('div')
@@ -57,7 +57,7 @@ const render = () => {
         labels={LABELS}
         logo='LOGO'
         settings={{
-          profile: DEFAULT_PROFILE,
+          profile,
           appName: 'App',
           title: 'Settings',
           open: false,
@@ -100,5 +100,14 @@ describe('the top bar as a memo component', () => {
     act(() => button('Settings of App').click())
     expect(sent).toEqual([{ _tag: 'OpenSettings' }])
     act(() => root.unmount())
+  })
+
+  it('says Settings with no sync account, and the name of the profile with one', () => {
+    const none = render(null)
+    expect(none.button('Settings').textContent).toBe('Settings')
+    act(() => none.root.unmount())
+    const named = render({ name: 'Work', seed: 3, changedAt: 0 })
+    expect(named.button('Settings of Work').textContent).toBe('Work')
+    act(() => named.root.unmount())
   })
 })
