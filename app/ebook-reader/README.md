@@ -23,7 +23,7 @@ The books of a library folder, the reader and the table of contents side by side
 
 ## Features
 
-- **Library Folders**: Like the library folders of a game store: your books are the EPUB files in the folders you pick (Settings, Library), in their subfolders too, read where they are, with no hidden copies. `~/Books` is the first one. Books added with the + or dropped on the window are copied into the folder marked for new books, and a book put in a library folder with Finder shows when you come back to the app.
+- **Library Folders**: Like the library folders of a game store: your books are the EPUB files in the folders you pick (Settings, Library), in their subfolders too, read where they are, with no hidden copies. `~/Books` is the first one. The library keeps at least one folder: add another before removing the last, and a library left with none gets `~/Books` back on start. Books added with the + or dropped on the window are copied into the folder marked for new books, and a book put in a library folder with Finder shows when you come back to the app.
 - **Read**: Chapter by chapter, with the table of contents beside the book (numbered, with the bold and italic of the book, in the font and text size you read it in), and links inside a book that go to their chapter. Images of the book show too.
 - **Copy Reference**: The link button of the reader copies a reference to the chapter on screen, to paste to an AI agent that can read the files of your computer (such as Claude Code): the book and the chapter, the file of the book, the file of the chapter inside it, and the command that reads it (`unzip -p` for an EPUB file, the file itself for a book kept as a folder).
 - **Where You Left Off**: Each book opens at the place you reached in it.
@@ -59,15 +59,15 @@ pnpm install
 pnpm --filter ebook-reader dev
 ```
 
-| Command            | Output                                                                                                               |
-| :----------------- | :------------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`         | The app with hot reload (run in this folder); the first run compiles the Rust side.                                  |
-| `pnpm run build`   | The window built into `out/` (the type check, then Vite).                                                            |
-| `pnpm run package` | A macOS app in `src-tauri/target/release/bundle/macos/`, for this Mac (not signed).                                  |
-| `pnpm test`        | The tests of the EPUB reader, the URL, the update, the drop, the calls to the app, the storage migration and sync.   |
-| `cargo test`       | The tests of the library folders, the ids, the copy, the settings and Google Drive on a fake Drive (in `src-tauri`). |
+| Command            | Output                                                                                                                                                  |
+| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm dev`         | The app with hot reload (run in this folder); the first run compiles the Rust side.                                                                     |
+| `pnpm run build`   | The window built into `out/` (the type check, then Vite).                                                                                               |
+| `pnpm run package` | A macOS app in `src-tauri/target/release/bundle/macos/`, for this Mac (not signed).                                                                     |
+| `pnpm test`        | The tests of the EPUB reader, the URL, the update, the drop, the calls to the app, the storage migration, sync and the library folders of the settings. |
+| `cargo test`       | The tests of the library folders, the ids, the copy, the settings and Google Drive on a fake Drive (in `src-tauri`).                                    |
 
-The dev server listens on port 5311; set `EBOOK_READER_PORT` to use another one (another checkout already on it). To try the app with sample books and leave your own library alone, point a debug build at another data folder, and write its `library.json` first with your sample folder (`{"folders": ["/tmp/ebook-books"], "addTo": "/tmp/ebook-books"}`): a folder with none starts with `~/Books`. The localStorage of the window is kept apart too (macOS 14 and later).
+The dev server listens on port 5311; set `EBOOK_READER_PORT` to use another one (another checkout already on it). To try the app with sample books and leave your own library alone, point a debug build at another data folder, and write its `library.json` first with your sample folder (`{"folders": ["/tmp/ebook-books"], "addTo": "/tmp/ebook-books"}`): a data folder with none, or a `library.json` with no folder, starts with `~/Books`. The localStorage of the window is kept apart too (macOS 14 and later).
 
 ```bash
 EBOOK_READER_DATA_DIR=/tmp/ebook-try pnpm dev

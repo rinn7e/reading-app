@@ -198,9 +198,14 @@ const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
 type Send = { dispatch: Dispatcher<Msg> }
 
 // The library folders, like the library folders of a game store: their
-// books are read where they are, and one of them takes the books added
-const libraryView = ({ dispatch, folders }: Send & { folders: FolderRow[] }) =>
-  settingsSectionView({
+// books are read where they are, and one of them takes the books added.
+// The library keeps at least one folder, so the only one cannot be removed
+const libraryView = ({
+  dispatch,
+  folders,
+}: Send & { folders: FolderRow[] }) => {
+  const last = folders.length === 1
+  return settingsSectionView({
     title: 'Library folders',
     children: (
       <>
@@ -209,48 +214,59 @@ const libraryView = ({ dispatch, folders }: Send & { folders: FolderRow[] }) =>
           subfolders, read where they are. Books you add with the + are copied
           into the one marked for new books.
         </p>
-        <ul className='border-theme-line divide-theme-line flex flex-col divide-y rounded-lg border'>
-          {folders.map(({ folder, count, addTo }) => (
-            <li key={folder} className='flex items-center gap-2 px-3 py-2'>
-              <span className='flex min-w-0 flex-1 flex-col'>
-                <span className='truncate text-sm' title={folder}>
-                  {folderText(folder)}
+        {folders.length > 0 && (
+          <ul className='border-theme-line divide-theme-line flex flex-col divide-y rounded-lg border'>
+            {folders.map(({ folder, count, addTo }) => (
+              <li key={folder} className='flex items-center gap-2 px-3 py-2'>
+                <span className='flex min-w-0 flex-1 flex-col'>
+                  <span className='truncate text-sm' title={folder}>
+                    {folderText(folder)}
+                  </span>
+                  <span className='text-theme-text-muted text-xs'>
+                    {count === 1 ? '1 book' : `${count} books`}
+                    {inAppleBooks(folder) && ' · Apple Books'}
+                  </span>
                 </span>
-                <span className='text-theme-text-muted text-xs'>
-                  {count === 1 ? '1 book' : `${count} books`}
-                  {inAppleBooks(folder) && ' · Apple Books'}
-                </span>
-              </span>
-              {addTo ? (
-                <span className='bg-theme-panel text-theme-text-muted rounded-full px-2.5 py-0.5 text-xs font-medium'>
-                  New books go here
-                </span>
-              ) : (
+                {addTo ? (
+                  <span className='bg-theme-panel text-theme-text-muted rounded-full px-2.5 py-0.5 text-xs font-medium'>
+                    New books go here
+                  </span>
+                ) : (
+                  <button
+                    type='button'
+                    onClick={() => dispatch({ _tag: 'SetAddTo', folder })}
+                    className={BUTTON}
+                  >
+                    Put new books here
+                  </button>
+                )}
                 <button
                   type='button'
-                  onClick={() => dispatch({ _tag: 'SetAddTo', folder })}
-                  className={BUTTON}
+                  aria-label={`Remove ${folderText(folder)} from the library`}
+                  title={
+                    last
+                      ? 'The only library folder cannot be removed'
+                      : 'Remove from the library (its files stay where they are)'
+                  }
+                  disabled={last}
+                  onClick={() => dispatch({ _tag: 'RemoveFolder', folder })}
+                  className={clsx(
+                    ICON_BUTTON,
+                    'disabled:cursor-default disabled:hover:bg-transparent',
+                  )}
                 >
-                  Put new books here
+                  <IconX size='0.875rem' />
                 </button>
-              )}
-              <button
-                type='button'
-                aria-label={`Remove ${folderText(folder)} from the library`}
-                title='Remove from the library (its files stay where they are)'
-                onClick={() => dispatch({ _tag: 'RemoveFolder', folder })}
-                className={ICON_BUTTON}
-              >
-                <IconX size='0.875rem' />
-              </button>
-            </li>
-          ))}
-          {folders.length === 0 && (
-            <li className='text-theme-text-muted px-3 py-2 text-xs'>
-              No library folder: add one to see your books.
-            </li>
-          )}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        )}
+        {last && (
+          <p className='text-theme-text-muted text-xs'>
+            There must be at least one library folder: add another one before
+            removing this one.
+          </p>
+        )}
         <div className='flex flex-wrap gap-2'>
           <button
             type='button'
@@ -277,6 +293,7 @@ const libraryView = ({ dispatch, folders }: Send & { folders: FolderRow[] }) =>
       </>
     ),
   })
+}
 
 // Google Drive, storage for the books and never an account: connected once,
 // its token kept in the box of the sync key, so the other devices of the
