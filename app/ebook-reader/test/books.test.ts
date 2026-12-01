@@ -26,6 +26,7 @@ const stateWith = (count: number): LibraryState => ({
     source: 'local' as const,
     cached: true,
     imported: false,
+    size: null,
   })),
   drive: {
     available: false,

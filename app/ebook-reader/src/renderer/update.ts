@@ -55,9 +55,13 @@ import {
   syncUpdate,
 } from 'reader-ui/sync/sync'
 import { loadTheme, themeUpdate } from 'reader-ui/theme/theme'
-import { Cmd, Task, Time } from 'tea-cup-fp'
+import { Cmd, type Dispatcher, Task, Time } from 'tea-cup-fp'
 
-import { type LibraryFile, type LibraryState } from '../shared/api'
+import {
+  DOWNLOAD_CANCELLED,
+  type LibraryFile,
+  type LibraryState,
+} from '../shared/api'
 import {
   type ActionsMsg,
   type RowActionMsg,
@@ -65,6 +69,7 @@ import {
   initActions,
 } from './actions'
 import { LAYOUT, ON_PHONE, PROFILE_ENV, type Panel, STORE } from './app'
+import { asksBeforeDownload, needsDownload } from './download'
 import {
   type DriveConnection,
   NO_DRIVE,
@@ -79,8 +84,9 @@ import {
   type Epub,
   chapterContent,
   chapterOf,
-  imageUrls,
+  freeImages as freeImagesOf,
   openEpub,
+  sourceOf,
 } from './epub/epub'
 import { loadClosedGroups, saveClosedGroups, toggledGroups } from './group'
 import {
@@ -170,6 +176,7 @@ export const modelWith = (
   opening: { _tag: 'None' },
   dialog: initOverlay(DIALOG_OVERLAY),
   readingTitles: 0,
+  downloads: {},
   scanSeq: 0,
   notice: null,
   copiedReference: null,
@@ -313,7 +320,7 @@ const dialogCmd = (change: () => Promise<LibraryState>): Cmd<Msg> =>
 const readBookCmd = (file: LibraryFile, at: number): Cmd<Msg> =>
   Task.attempt(
     Task.fromPromise(async (): Promise<Book> => {
-      const epub = openEpub(await window.books.read(file.id))
+      const epub = await openEpub(await sourceOf(window.books, file.id))
       return {
         id: file.id,
         title: epub.title,
@@ -338,7 +345,7 @@ const readBookCmd = (file: LibraryFile, at: number): Cmd<Msg> =>
 
 const openBookCmd = (id: string): Cmd<Msg> =>
   Task.attempt(
-    Task.fromPromise(async () => openEpub(await window.books.read(id))),
+    Task.fromPromise(async () => openEpub(await sourceOf(window.books, id))),
     (result) =>
       result.match<Msg>(
         (epub) => ({ _tag: 'BookOpened', id, epub }),
@@ -349,12 +356,63 @@ const openBookCmd = (id: string): Cmd<Msg> =>
 // Reads a chapter out of the book: its HTML and its images
 const chapterCmd = (book: OpenBook, chapter: number): Cmd<Msg> =>
   Task.attempt(
-    Task.fromLambda(() => chapterContent(book.epub, chapter, book.images.url)),
+    Task.fromPromise(() =>
+      chapterContent(book.epub, chapter, (path) =>
+        window.books.entry(book.id, path),
+      ),
+    ),
     (result) =>
       result.match<Msg>(
-        (content) => ({ _tag: 'ChapterLoaded', id: book.id, chapter, content }),
-        failed('Could not read the chapter'),
+        ({ html, base, images }) => ({
+          _tag: 'ChapterLoaded',
+          id: book.id,
+          chapter,
+          content: { html, base },
+          images,
+        }),
+        (error): Msg => ({
+          _tag: 'ChapterFailed',
+          id: book.id,
+          chapter,
+          error: errorText(error),
+        }),
       ),
+  )
+
+// Frees the images of a chapter no longer shown
+const freeImagesCmd = (images: string[]): Cmd<Msg> =>
+  images.length === 0
+    ? Cmd.none()
+    : Task.attempt(
+        Task.fromLambda(() => freeImagesOf(images)),
+        (): Msg => ({ _tag: 'NoOp' }),
+      )
+
+// Downloads a book of Drive, telling how far it is as the bytes arrive
+// (`download` of `BooksApi`), then whether it ended whole
+class DownloadCmd extends Cmd<Msg> {
+  constructor(private readonly id: string) {
+    super()
+  }
+
+  execute(dispatch: Dispatcher<Msg>): void {
+    const id = this.id
+    window.books
+      .download(id, (progress) =>
+        dispatch({ _tag: 'DownloadProgressed', id, progress }),
+      )
+      .then(
+        () => dispatch({ _tag: 'Downloaded', id }),
+        (error: unknown) =>
+          dispatch({ _tag: 'DownloadStopped', id, error: errorText(error) }),
+      )
+  }
+}
+
+const cancelDownloadCmd = (id: string): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(() => window.books.cancelDownload(id)),
+    (): Msg => ({ _tag: 'NoOp' }),
   )
 
 // A change of one book of the library
@@ -421,6 +479,7 @@ const moveTo = (
     ...book,
     chapter: index,
     content: sameChapter ? book.content : null,
+    failed: sameChapter ? book.failed : null,
     target,
     moveTarget: target,
     moveSeq: book.moveSeq + 1,
@@ -444,10 +503,7 @@ const moveTo = (
 }
 
 const freeImages = (model: Model) =>
-  Task.attempt(
-    Task.fromLambda(() => openBookOf(model)?.images.free()),
-    (): Msg => ({ _tag: 'NoOp' }),
-  )
+  freeImagesCmd(openBookOf(model)?.images ?? [])
 
 // A book the app can read: found by the last scan, and not
 // locked to another app
@@ -456,15 +512,75 @@ const isReadable = (model: Model, id: string): boolean =>
   model.library.files.some((file) => file.id === id) &&
   !(id in model.unreadable)
 
-// Opens a book, at a place or where it was left
+// Opens a book, at a place or where it was left. A book of Drive not read
+// here is downloaded first, its progress shown on its row and in the
+// Reader; on a phone a large one asks first (`asked` once it did)
 const startOpening = (
   model: Model,
   id: string,
   at: Place | null,
-): [Model, Cmd<Msg>] => [
-  { ...model, opening: { _tag: 'Opening', id, at } },
-  Cmd.batch([freeImages(model), openBookCmd(id)]),
-]
+  asked = false,
+): [Model, Cmd<Msg>] => {
+  const file = model.library?.files.find((each) => each.id === id)
+  // Another book opened leaves the failures of other downloads behind
+  const opening: Model = {
+    ...model,
+    opening: { _tag: 'Opening', id, at },
+    downloads: Object.fromEntries(
+      Object.entries(model.downloads).filter(
+        ([each, download]) => each === id || download._tag !== 'Failed',
+      ),
+    ),
+  }
+  if (!needsDownload(file)) {
+    return [opening, Cmd.batch([freeImages(model), openBookCmd(id)])]
+  }
+  // Opened again while it downloads: the same download goes on, with no
+  // question again
+  if (model.downloads[id]?._tag === 'Downloading') {
+    return [opening, freeImages(model)]
+  }
+  if (!asked && asksBeforeDownload(file, ON_PHONE)) {
+    // The book open stays open behind the question; one only named so far
+    // (by the URL on start, or being opened) gives way to the library, so a
+    // later scan does not ask again
+    const [shown, cmd] =
+      model.opening._tag === 'Open' || model.opening._tag === 'None'
+        ? [model, Cmd.none<Msg>()]
+        : closeBook(model)
+    const [asking, askCmd] = openDialog(shown, { _tag: 'BigDownload', id, at })
+    return [asking, Cmd.batch([cmd, askCmd])]
+  }
+  return [
+    {
+      ...opening,
+      downloads: {
+        ...opening.downloads,
+        [id]: { _tag: 'Downloading', received: 0, total: file?.size ?? null },
+      },
+    },
+    Cmd.batch([freeImages(model), new DownloadCmd(id)]),
+  ]
+}
+
+// The book open after a move to Drive whose chapter is to be read again
+// from its copy of Drive, which holds the same files: one being read from
+// the file gone now, or that could not be read
+export const rereadAfterMove = (model: Model, to: string): OpenBook | null => {
+  const book = openBookOf(model)
+  return book !== null &&
+    book.id === to &&
+    (book.content === null || book.failed !== null)
+    ? book
+    : null
+}
+
+// The downloads without one book's
+const withoutDownload = (
+  downloads: Model['downloads'],
+  id: string,
+): Model['downloads'] =>
+  Object.fromEntries(Object.entries(downloads).filter(([each]) => each !== id))
 
 // No book open: the library shows, also on a phone
 const closeBook = (model: Model): [Model, Cmd<Msg>] => {
@@ -782,6 +898,91 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         },
         Cmd.none(),
       ]
+    case 'DownloadBook': {
+      // As `OpenBook` does once answered: its contents slide in on a
+      // phone, showing the download, or its reader for a place asked
+      const [closed, closeCmd] = closeDialog(model)
+      return andThen(
+        andThen([closed, closeCmd], (shown) =>
+          startOpening(shown, msg.id, msg.at, true),
+        ),
+        (opening) => showOnPhone(opening, msg.at === null ? 'toc' : 'content'),
+      )
+    }
+    case 'DownloadProgressed':
+      // A progress that comes after the end is left
+      return model.downloads[msg.id]?._tag === 'Downloading'
+        ? [
+            {
+              ...model,
+              downloads: {
+                ...model.downloads,
+                [msg.id]: { _tag: 'Downloading', ...msg.progress },
+              },
+            },
+            Cmd.none(),
+          ]
+        : [model, Cmd.none()]
+    case 'Downloaded': {
+      const library =
+        model.library === null
+          ? null
+          : {
+              ...model.library,
+              files: model.library.files.map((file) =>
+                file.id === msg.id ? { ...file, cached: true } : file,
+              ),
+            }
+      const done: Model = {
+        ...model,
+        library,
+        downloads: withoutDownload(model.downloads, msg.id),
+      }
+      // The book still being opened opens; another picked meanwhile
+      // leaves this one downloaded for later
+      return model.opening._tag === 'Opening' && model.opening.id === msg.id
+        ? [done, openBookCmd(msg.id)]
+        : [done, Cmd.none()]
+    }
+    case 'DownloadStopped': {
+      // A download given up meanwhile (its book removed) leaves nothing
+      if (model.downloads[msg.id] === undefined) {
+        return [model, Cmd.none()]
+      }
+      const opening =
+        model.opening._tag === 'Opening' && model.opening.id === msg.id
+      if (msg.error === DOWNLOAD_CANCELLED) {
+        const cancelled: Model = {
+          ...model,
+          downloads: withoutDownload(model.downloads, msg.id),
+        }
+        return opening ? closeBook(cancelled) : [cancelled, Cmd.none()]
+      }
+      return [
+        {
+          ...model,
+          downloads: {
+            ...model.downloads,
+            [msg.id]: { _tag: 'Failed', error: msg.error },
+          },
+        },
+        Cmd.none(),
+      ]
+    }
+    case 'CancelDownload':
+      return [model, cancelDownloadCmd(msg.id)]
+    case 'RetryDownload': {
+      const at =
+        model.opening._tag === 'Opening' && model.opening.id === msg.id
+          ? model.opening.at
+          : null
+      // From the row of the library on a phone, its page slides in again,
+      // as for `OpenBook`; with no question (`asked`), the book is always
+      // the one opening
+      return andThen(startOpening(model, msg.id, at, true), (opening) =>
+        showOnPhone(opening, at === null ? 'toc' : 'content'),
+      )
+    }
     case 'OpenBook': {
       const open = openBookOf(model)
       // On a phone a book picked shows its table of contents first, as a
@@ -789,7 +990,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return open?.id === msg.id
         ? showOnPhone(model, 'toc')
         : andThen(startOpening(model, msg.id, null), (opening) =>
-            showOnPhone(opening, 'toc'),
+            // A large book of Drive that asks first slides nothing in
+            // before the answer
+            openIdOf(opening) === msg.id
+              ? showOnPhone(opening, 'toc')
+              : [opening, Cmd.none()],
           )
     }
     case 'BookOpened': {
@@ -806,9 +1011,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       const book: OpenBook = {
         id: msg.id,
         epub: msg.epub,
-        images: imageUrls(msg.epub),
+        images: [],
         chapter: -1,
         content: null,
+        failed: null,
         target: { _tag: 'Top' },
         moveTarget: { _tag: 'Top' },
         moveSeq: 0,
@@ -890,15 +1096,25 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'ChapterLoaded': {
       const book = openBookOf(model)
+      // Left meanwhile: its images are not shown
       if (book === null || book.id !== msg.id || book.chapter !== msg.chapter) {
-        return [model, Cmd.none()]
+        return [model, freeImagesCmd(msg.images)]
       }
       return [
         {
           ...model,
-          opening: { _tag: 'Open', book: { ...book, content: msg.content } },
+          opening: {
+            _tag: 'Open',
+            book: {
+              ...book,
+              content: msg.content,
+              images: msg.images,
+              failed: null,
+            },
+          },
         },
-        Cmd.none(),
+        // The images of the chapter shown before
+        freeImagesCmd(book.images),
       ]
     }
     case 'Scrolled':
@@ -1022,8 +1238,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     case 'RemoveBook': {
       // The file goes to the Trash; the place reached in it is forgotten
       const books = model.books.filter((book) => book.id !== msg.id)
-      const closing = openBookOf(model)?.id === msg.id
+      const closing = openIdOf(model) === msg.id
       const [closed, closeCmd] = closeDialog(model)
+      // A download of it on its way stops, with nothing kept
+      const downloading = model.downloads[msg.id]?._tag === 'Downloading'
       const [asked, trashCmd] = toLibrary(
         {
           ...closed,
@@ -1039,6 +1257,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
                   ),
                 },
           opening: closing ? { _tag: 'None' } : model.opening,
+          downloads: withoutDownload(model.downloads, msg.id),
         },
         () => window.books.trash(msg.id),
       )
@@ -1046,17 +1265,58 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         asked,
         Cmd.batch([
           closeCmd,
+          downloading ? cancelDownloadCmd(msg.id) : Cmd.none(),
           closing ? freeImages(model) : Cmd.none(),
           saveLibraryCmd(books),
           trashCmd,
         ]),
       ]
     }
+    case 'ChapterFailed': {
+      const book = openBookOf(model)
+      // Left meanwhile
+      if (book === null || book.id !== msg.id || book.chapter !== msg.chapter) {
+        return [model, Cmd.none()]
+      }
+      return [
+        {
+          ...model,
+          opening: { _tag: 'Open', book: { ...book, failed: msg.error } },
+        },
+        Cmd.none(),
+      ]
+    }
+    case 'RetryChapter': {
+      const book = openBookOf(model)
+      if (book === null || book.failed === null) {
+        return [model, Cmd.none()]
+      }
+      // A book of Drive with no copy here (one not kept after a move to
+      // Drive) is downloaded first, then opens at the same place
+      const file = model.library?.files.find((each) => each.id === book.id)
+      return needsDownload(file)
+        ? startOpening(model, book.id, {
+            chapter: book.chapter,
+            target: book.moveTarget,
+          })
+        : [
+            {
+              ...model,
+              opening: { _tag: 'Open', book: { ...book, failed: null } },
+            },
+            chapterCmd(book, book.chapter),
+          ]
+    }
     case 'Failed': {
       const noticed = { ...model, notice: msg.error }
       // A book being opened, or waiting for a scan that failed, is given
-      // up, and a phone goes back to the library
-      return model.opening._tag === 'Opening' || model.opening._tag === 'Wanted'
+      // up, and a phone goes back to the library; one still downloading
+      // stays, and opens once whole
+      const downloading =
+        model.opening._tag === 'Opening' &&
+        model.downloads[model.opening.id]?._tag === 'Downloading'
+      return (model.opening._tag === 'Opening' && !downloading) ||
+        model.opening._tag === 'Wanted'
         ? closeBook(noticed)
         : [noticed, Cmd.none()]
     }
@@ -1271,7 +1531,15 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
             : model.opening,
       }
       const [listed, cmd] = scanned(moved, msg.state, msg.seq)
-      return syncSoon([listed, Cmd.batch([cmd, saveLibraryCmd(moved.books)])])
+      const reading = rereadAfterMove(moved, msg.to)
+      const reread =
+        reading === null
+          ? Cmd.none<Msg>()
+          : chapterCmd(reading, reading.chapter)
+      return syncSoon([
+        listed,
+        Cmd.batch([cmd, saveLibraryCmd(moved.books), reread]),
+      ])
     }
   }
 }

@@ -47,6 +47,8 @@ import {
   ReaderBookEq,
   type ReaderChapter,
   ReaderChapterEq,
+  type ReaderDownload,
+  ReaderDownloadEq,
   type ReaderPanelProps,
   ReaderPanelPropsEq,
   type ReaderShown,
@@ -94,6 +96,7 @@ const row: BookRow = {
   error: null,
   current: false,
   movable: true,
+  download: null,
 }
 
 const group: BookGroup<BookRow> = {
@@ -196,6 +199,10 @@ describe('the Eq of the props of each memoized view', () => {
       error: ['Locked'],
       current: [true],
       movable: [false],
+      download: [
+        { _tag: 'Downloading', received: 0, total: 10 },
+        { _tag: 'Failed', error: 'Lost' },
+      ],
     })
     checkPropsEq<BookRowProps>(
       BookRowPropsEq,
@@ -292,10 +299,25 @@ describe('the Eq of the props of each memoized view', () => {
     })
     checkPropsEq<TocPanelProps>(
       TocPanelPropsEq,
-      { handle, contents, fontSize: 16, font: 'iowan', touch: false, dispatch },
+      {
+        handle,
+        contents,
+        download: null,
+        fontSize: 16,
+        font: 'iowan',
+        touch: false,
+        dispatch,
+      },
       {
         handle: otherHandles,
         contents: [null, { ...contents, canMarkRead: false }],
+        download: [
+          {
+            id: 'drive:a',
+            title: 'A',
+            download: { _tag: 'Downloading', received: 1, total: 10 },
+          },
+        ],
         fontSize: [18],
         font: ['sans', 'palatino'],
         touch: [true],
@@ -377,15 +399,36 @@ describe('the Eq of the props of each memoized view', () => {
       chapter: [1],
       chapters: [4],
     })
-    const open: ReaderShown = { _tag: 'Book', book, chapter }
+    const open: Extract<ReaderShown, { _tag: 'Book' }> = {
+      _tag: 'Book',
+      book,
+      chapter,
+      failed: null,
+    }
     checkPropsEq<Extract<ReaderShown, { _tag: 'Book' }>>(ReaderShownEq, open, {
       _tag: [],
       book: [{ ...book, copied: true }],
       chapter: [null, { ...chapter, moveSeq: 2 }],
+      failed: ['The book has no file c1.xhtml'],
+    })
+    const downloading: ReaderDownload = {
+      id: 'drive:a',
+      title: 'A',
+      download: { _tag: 'Downloading', received: 1, total: 10 },
+    }
+    checkPropsEq(ReaderDownloadEq, downloading, {
+      id: ['drive:b'],
+      title: ['B'],
+      download: [
+        { _tag: 'Downloading', received: 2, total: 10 },
+        { _tag: 'Downloading', received: 1, total: null },
+        { _tag: 'Failed', error: 'Lost' },
+      ],
     })
     checkVariantsDiffer(ReaderShownEq, [
       { _tag: 'None' },
-      { _tag: 'Opening' },
+      { _tag: 'Opening', download: null },
+      { _tag: 'Opening', download: downloading },
       open,
     ])
     checkPropsEq<ReaderPanelProps>(
@@ -503,12 +546,32 @@ describe('the Eq of the props of each memoized view', () => {
       inAppleBooks: [true],
     })
     // The same book in another dialog is another dialog
-    checkVariantsDiffer<DialogShown>(DialogShownEq, [settings, remove, move])
+    const big: Shown<'BigDownload'> = {
+      _tag: 'BigDownload',
+      id: 'drive:a',
+      at: null,
+      title: 'A',
+      size: 329_000_000,
+    }
+    checkPropsEq<Shown<'BigDownload'>>(DialogShownEq, big, {
+      _tag: [],
+      id: ['drive:b'],
+      at: [{ chapter: 2, target: { _tag: 'Top' } }],
+      title: [null, 'B'],
+      size: [null, 1],
+    })
+    checkVariantsDiffer<DialogShown>(DialogShownEq, [
+      settings,
+      remove,
+      move,
+      big,
+    ])
     // The dialog asked for, the payload of its overlay
     checkVariantsDiffer<Dialog>(DialogEq, [
       { _tag: 'Settings', tab: 'profile' },
       { _tag: 'RemoveBook', id: 'a' },
       { _tag: 'MoveToDrive', id: 'a' },
+      { _tag: 'BigDownload', id: 'a', at: null },
     ])
     checkPropsEq<Extract<Dialog, { _tag: 'Settings' }>>(
       DialogEq,
@@ -519,6 +582,11 @@ describe('the Eq of the props of each memoized view', () => {
       DialogEq,
       { _tag: 'RemoveBook', id: 'a' },
       { _tag: [], id: ['b'] },
+    )
+    checkPropsEq<Extract<Dialog, { _tag: 'BigDownload' }>>(
+      DialogEq,
+      { _tag: 'BigDownload', id: 'a', at: null },
+      { _tag: [], id: ['b'], at: [{ chapter: 1, target: { _tag: 'Top' } }] },
     )
     checkPropsEq<DialogProps>(
       DialogPropsEq,

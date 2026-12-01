@@ -26,6 +26,7 @@ const ROW: BookRow = {
   error: null,
   current: false,
   movable: true,
+  download: null,
 }
 
 const ITEM: TocItem = {

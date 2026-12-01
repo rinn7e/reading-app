@@ -2,8 +2,10 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { NullableEq } from '@rinn7e/tea-cup-prelude'
 import * as EqClass from 'fp-ts/Eq'
 import * as O from 'fp-ts/Option'
+import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
 import {
@@ -22,9 +24,14 @@ import { type Pulled, type Pushed } from 'reader-ui/sync/remote'
 import { type SyncModel, type SyncMsg } from 'reader-ui/sync/sync'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
 
-import { type ImportedFromDrive, type LibraryState } from '../shared/api'
+import {
+  type DownloadProgress,
+  type ImportedFromDrive,
+  type LibraryState,
+} from '../shared/api'
 import { type ActionsModel, type ActionsMsg } from './actions'
 import { type Panel } from './app'
+import { type Download } from './download'
 import { type DriveConnection } from './drive'
 import { type Epub } from './epub/epub'
 import { type Book } from './library'
@@ -64,15 +71,20 @@ export interface ChapterContent {
 export const ChapterContentEq: EqClass.Eq<ChapterContent> =
   EqClass.struct<ChapterContent>({ html: S.Eq, base: S.Eq })
 
-// The book open: read from its file once, then one chapter at a time
+// The book open: its package and contents read once, then one chapter at a
+// time with its images
 export interface OpenBook {
   id: string
   epub: Epub
-  // The `blob:` addresses of its images, freed when it closes
-  images: { url: (path: string) => string | null; free: () => void }
+  // The `blob:` addresses of the images of the chapter on screen, freed
+  // when another is shown or the book closes
+  images: string[]
   chapter: number
   // None while the chapter is being read
   content: ChapterContent | null
+  // Why the chapter on screen could not be read (its file gone meanwhile),
+  // shown with Retry in place of its content
+  failed: string | null
   // The place the reader was moved to in the chapter, followed by a scroll
   // of the reader (`Scrolled`, not the jump of the move, `Placed`): where
   // the reader is in it, for the URL
@@ -102,6 +114,14 @@ export type Dialog =
   | { _tag: 'Settings'; tab: SettingsTab }
   | { _tag: 'RemoveBook'; id: string }
   | { _tag: 'MoveToDrive'; id: string }
+  // A large book of Drive, on a phone: downloaded only once the user says
+  // so, at the place it was opened at
+  | { _tag: 'BigDownload'; id: string; at: Place | null }
+
+export const PlaceEq: EqClass.Eq<Place> = EqClass.struct<Place>({
+  chapter: N.Eq,
+  target: TargetEq,
+})
 
 export const DialogEq: EqClass.Eq<Dialog> = EqClass.fromEquals((x, y) => {
   switch (x._tag) {
@@ -110,6 +130,12 @@ export const DialogEq: EqClass.Eq<Dialog> = EqClass.fromEquals((x, y) => {
     case 'RemoveBook':
     case 'MoveToDrive':
       return y._tag === x._tag && S.Eq.equals(x.id, y.id)
+    case 'BigDownload':
+      return (
+        y._tag === 'BigDownload' &&
+        S.Eq.equals(x.id, y.id) &&
+        NullableEq(PlaceEq).equals(x.at, y.at)
+      )
   }
 })
 
@@ -122,6 +148,8 @@ const dialogKey = (dialog: Dialog): string => {
     case 'RemoveBook':
     case 'MoveToDrive':
       return `${dialog._tag}:${dialog.id}`
+    case 'BigDownload':
+      return `BigDownload:${dialog.id}`
   }
 }
 
@@ -166,6 +194,9 @@ export interface Model {
   dialog: OverlayModel<Dialog>
   // Books found being read for their title
   readingTitles: number
+  // The downloads of books of Drive, on their way or failed, by the id of
+  // the book: shown on its row and in the Reader while it is being opened
+  downloads: Record<string, Download>
   // Counts the requests to the library, so an answer older than the last
   // one (a scan that ran while a book went to the Trash) is not taken
   scanSeq: number
@@ -258,6 +289,15 @@ export type Msg =
   | { _tag: 'BookRead'; book: Book }
   | { _tag: 'BookUnreadable'; id: string; error: string }
   | { _tag: 'OpenBook'; id: string }
+  // The download of a book of Drive: asked for (from the question about a
+  // large book, at the place it was opened at), how far it is, ended
+  // (whole, or stopped with why), cancelled by the user, tried again
+  | { _tag: 'DownloadBook'; id: string; at: Place | null }
+  | { _tag: 'DownloadProgressed'; id: string; progress: DownloadProgress }
+  | { _tag: 'Downloaded'; id: string }
+  | { _tag: 'DownloadStopped'; id: string; error: string }
+  | { _tag: 'CancelDownload'; id: string }
+  | { _tag: 'RetryDownload'; id: string }
   | { _tag: 'BookOpened'; id: string; epub: Epub }
   | { _tag: 'ShowChapter'; chapter: number; target: Target }
   // The Next button: the chapter left counts as read
@@ -276,7 +316,12 @@ export type Msg =
       id: string
       chapter: number
       content: ChapterContent
+      // The `blob:` addresses of its images
+      images: string[]
     }
+  // A chapter that could not be read, and the Retry of the Reader
+  | { _tag: 'ChapterFailed'; id: string; chapter: number; error: string }
+  | { _tag: 'RetryChapter' }
   // The reader scrolled the chapter, which moves its place in it
   | { _tag: 'Scrolled'; progress: number }
   // The chapter scrolled to the target of a move by itself: the place

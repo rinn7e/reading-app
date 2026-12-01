@@ -34,6 +34,7 @@ const file = (
   source,
   cached: true,
   imported: false,
+  size: null,
 })
 
 // A library of two folders, a book in a subfolder of a subfolder, and a

@@ -22,8 +22,14 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { ON_PHONE } from '../app'
 import { ChapterMemo } from '../chapter'
+import {
+  type ShownDownload,
+  ShownDownloadEq,
+  downloadView,
+  shownDownloadOf,
+} from '../download'
 import { referenceKey } from '../reference'
-import { PANEL_HEADER, emptyView } from '../style'
+import { BUTTON, PANEL_HEADER, emptyView } from '../style'
 import {
   type ChapterContent,
   ChapterContentEq,
@@ -68,12 +74,24 @@ export const ReaderChapterEq: EqClass.Eq<ReaderChapter> =
     chapters: N.Eq,
   })
 
-// What the reader shows: no book, a book being opened, or the book open
-// with its chapter, none while the chapter is being read
+// A book of Drive being opened, downloaded first: its title, or its file
+// name before it was read, and how far the download is
+export type ReaderDownload = ShownDownload
+
+export const ReaderDownloadEq = ShownDownloadEq
+
+// What the reader shows: no book, a book being opened (with its download,
+// for a book of Drive not read here), or the book open with its chapter,
+// none while the chapter is being read, or why it could not be read
 export type ReaderShown =
   | { _tag: 'None' }
-  | { _tag: 'Opening' }
-  | { _tag: 'Book'; book: ReaderBook; chapter: ReaderChapter | null }
+  | { _tag: 'Opening'; download: ReaderDownload | null }
+  | {
+      _tag: 'Book'
+      book: ReaderBook
+      chapter: ReaderChapter | null
+      failed: string | null
+    }
 
 type BookShown = Extract<ReaderShown, { _tag: 'Book' }>
 
@@ -81,14 +99,19 @@ const BookShownEq: EqClass.Eq<BookShown> = EqClass.struct<BookShown>({
   _tag: S.Eq,
   book: ReaderBookEq,
   chapter: NullableEq(ReaderChapterEq),
+  failed: NullableEq(S.Eq),
 })
 
 export const ReaderShownEq: EqClass.Eq<ReaderShown> = EqClass.fromEquals(
   (x, y) => {
     switch (x._tag) {
       case 'None':
+        return y._tag === 'None'
       case 'Opening':
-        return y._tag === x._tag
+        return (
+          y._tag === 'Opening' &&
+          NullableEq(ReaderDownloadEq).equals(x.download, y.download)
+        )
       case 'Book':
         return y._tag === 'Book' && BookShownEq.equals(x, y)
     }
@@ -189,9 +212,26 @@ const ReaderPanelView = ({
       </section>
     )}
     {shown._tag === 'Opening' ? (
-      emptyView('Opening the book…')
+      shown.download === null ? (
+        emptyView('Opening the book…')
+      ) : (
+        downloadView({ ...shown.download, compact: false, dispatch })
+      )
     ) : shown._tag === 'None' ? (
       emptyView('Choose a book to read it here.')
+    ) : shown.chapter === null && shown.failed !== null ? (
+      <div className='flex flex-col items-center gap-3 px-4 py-6'>
+        <p className='text-theme-danger text-center text-sm' role='alert'>
+          Could not read the chapter: {shown.failed}
+        </p>
+        <button
+          type='button'
+          onClick={() => dispatch({ _tag: 'RetryChapter' })}
+          className={BUTTON}
+        >
+          Retry
+        </button>
+      </div>
     ) : shown.chapter === null ? (
       emptyView('Reading the chapter…')
     ) : (
@@ -214,8 +254,9 @@ const readerShownOf = (model: Model): ReaderShown => {
     case 'None':
       return { _tag: 'None' }
     case 'Wanted':
+      return { _tag: 'Opening', download: null }
     case 'Opening':
-      return { _tag: 'Opening' }
+      return { _tag: 'Opening', download: shownDownloadOf(model) }
     case 'Open': {
       const book = model.opening.book
       return {
@@ -235,6 +276,7 @@ const readerShownOf = (model: Model): ReaderShown => {
                 chapter: book.chapter,
                 chapters: book.epub.chapters.length,
               },
+        failed: book.content === null ? book.failed : null,
       }
     }
   }

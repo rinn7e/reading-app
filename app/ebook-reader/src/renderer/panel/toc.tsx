@@ -10,6 +10,7 @@ import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
+import { screenOf } from 'reader-ui/layout/layout'
 import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
 import { type ReadingFont, readingFontClass } from 'reader-ui/reading/reading'
 import { SCROLLBAR } from 'reader-ui/style'
@@ -22,6 +23,12 @@ import {
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { actionsButtonView, openActionsMsg } from '../actions'
+import {
+  type ShownDownload,
+  ShownDownloadEq,
+  downloadView,
+  shownDownloadOf,
+} from '../download'
 import {
   type Epub,
   type LabelRun,
@@ -303,6 +310,9 @@ export interface TocPanelProps {
   handle: DragHandle
   // None with no book open
   contents: TocContents | null
+  // On a phone, the download of the book being opened: its page slides in
+  // at once, over the row that shows it on a desktop
+  download: ShownDownload | null
   // In the font of the book and sized from its text size, as the reading
   // settings say
   fontSize: number
@@ -316,6 +326,7 @@ export const TocPanelPropsEq: EqClass.Eq<TocPanelProps> =
   EqClass.struct<TocPanelProps>({
     handle: DragHandleEq,
     contents: NullableEq(TocContentsEq),
+    download: NullableEq(ShownDownloadEq),
     fontSize: N.Eq,
     font: S.Eq,
     touch: B.Eq,
@@ -325,6 +336,7 @@ export const TocPanelPropsEq: EqClass.Eq<TocPanelProps> =
 const TocPanelView = ({
   handle,
   contents,
+  download,
   fontSize,
   font,
   touch,
@@ -367,18 +379,20 @@ const TocPanelView = ({
         SCROLLBAR,
       )}
     >
-      {contents === null
-        ? emptyView('The table of contents of the book open shows here.')
-        : contents.nodes.length === 0
-          ? emptyView('This book has no table of contents.')
-          : tocListView({
-              book: contents.book,
-              nodes: contents.nodes,
-              depth: 0,
-              markable: contents.markable,
-              touch,
-              dispatch,
-            })}
+      {contents === null && download !== null
+        ? downloadView({ ...download, compact: false, dispatch })
+        : contents === null
+          ? emptyView('The table of contents of the book open shows here.')
+          : contents.nodes.length === 0
+            ? emptyView('This book has no table of contents.')
+            : tocListView({
+                book: contents.book,
+                nodes: contents.nodes,
+                depth: 0,
+                markable: contents.markable,
+                touch,
+                dispatch,
+              })}
     </nav>
   </>
 )
@@ -435,6 +449,7 @@ export const tocPanelProps = (
             canMarkRead: kept !== undefined && unreadCount(kept) !== 0,
             canMarkUnread: kept !== undefined && kept.read.length > 0,
           },
+    download: screenOf(model.layout).phone ? shownDownloadOf(model) : null,
     fontSize: model.reading.fontSize,
     font: model.reading.font,
     touch: model.touch,

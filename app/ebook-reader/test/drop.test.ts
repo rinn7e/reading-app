@@ -119,6 +119,7 @@ describe('books dropped on the window', () => {
         source: 'local' as const,
         cached: true,
         imported: false,
+        size: null,
       })),
       drive: {
         available: false,

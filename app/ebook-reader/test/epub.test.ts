@@ -12,6 +12,7 @@ import {
   openEpub,
   resolvePath,
 } from '../src/renderer/epub/epub'
+import { zipSource } from './book-source'
 
 const CONTAINER = `<?xml version="1.0"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
@@ -84,8 +85,8 @@ const epub2 = () =>
   })
 
 describe('opening an EPUB book', () => {
-  it('reads its title, author and chapters in reading order', () => {
-    const book = openEpub(epub3())
+  it('reads its title, author and chapters in reading order', async () => {
+    const book = await openEpub(zipSource(epub3()))
     expect(book.title).toBe('A Short Book')
     expect(book.author).toBe('Ann Author')
     expect(book.chapters).toEqual([
@@ -94,8 +95,8 @@ describe('opening an EPUB book', () => {
     ])
   })
 
-  it('reads the contents of an EPUB 3 nav page, a heading with no link grouping its entries', () => {
-    const { toc } = openEpub(epub3())
+  it('reads the contents of an EPUB 3 nav page, a heading with no link grouping its entries', async () => {
+    const { toc } = await openEpub(zipSource(epub3()))
     expect(toc).toEqual([
       {
         label: 'One (4)',
@@ -125,8 +126,8 @@ describe('opening an EPUB book', () => {
     ])
   })
 
-  it('reads the contents of an EPUB 2 NCX file', () => {
-    const book = openEpub(epub2())
+  it('reads the contents of an EPUB 2 NCX file', async () => {
+    const book = await openEpub(zipSource(epub2()))
     expect(book.title).toBe('Old Book')
     expect(book.author).toBeNull()
     expect(book.toc.map((entry) => entry.label)).toEqual(['Chapter 1'])
@@ -136,11 +137,20 @@ describe('opening an EPUB book', () => {
     expect(chapterOf(book, book.toc[0]?.path ?? '')).toBe(0)
   })
 
-  it('says why a file is not a book', () => {
-    expect(() => openEpub(new Uint8Array([1, 2, 3]))).toThrow('not a zip')
-    expect(() => openEpub(zipSync({ 'a.txt': strToU8('hello') }))).toThrow(
+  it('says why a zip is not a book', async () => {
+    await expect(
+      openEpub(zipSource(zipSync({ 'a.txt': strToU8('hello') }))),
+    ).rejects.toThrow('META-INF/container.xml')
+  })
+
+  it('reads only its package and contents, no chapter or image', async () => {
+    const source = zipSource(epub3())
+    await openEpub(source)
+    expect(source.asked).toEqual([
       'META-INF/container.xml',
-    )
+      'OEBPS/content.opf',
+      'OEBPS/nav.xhtml',
+    ])
   })
 })
 
@@ -171,23 +181,143 @@ describe('the label of an entry of the contents', () => {
 })
 
 describe('a chapter of a book', () => {
-  it('gives the HTML of its body, its images from the book', () => {
-    const book = openEpub(epub3())
-    const asked: string[] = []
-    const { html, base } = chapterContent(book, 0, (path) => {
-      asked.push(path)
-      return 'blob:made'
-    })
-    expect(asked).toEqual(['OEBPS/images/dot.png'])
+  it('gives the HTML of its body, its images read from the book when shown', async () => {
+    const source = zipSource(epub3())
+    const book = await openEpub(source)
+    source.asked.length = 0
+    const made: { bytes: number[]; type: string }[] = []
+    const { html, base, images } = await chapterContent(
+      book,
+      0,
+      source.read,
+      (bytes, type) => {
+        made.push({ bytes: [...bytes], type })
+        return `blob:made-${made.length}`
+      },
+    )
+    // The chapter and its image, nothing else of the book
+    expect(source.asked).toEqual([
+      'OEBPS/text/one.xhtml',
+      'OEBPS/images/dot.png',
+    ])
+    expect(made).toEqual([{ bytes: [137, 80, 78, 71], type: 'image/png' }])
+    expect(images).toEqual(['blob:made-1'])
     expect(html).toContain('<h1>One</h1>')
-    expect(html).toContain('src="blob:made"')
+    expect(html).toContain('src="blob:made-1"')
     expect(html).not.toContain('<body')
     expect(base).toBe('https://book.invalid/OEBPS/text/one.xhtml')
   })
 
-  it('reads a page that is not well formed XHTML as HTML', () => {
-    const book = openEpub(epub2())
-    expect(chapterContent(book, 0, () => null).html).toContain('Old')
+  it('reads two chapters one after the other, each with its own files', async () => {
+    const source = zipSource(epub3())
+    const book = await openEpub(source)
+    source.asked.length = 0
+    const one = await chapterContent(book, 0, source.read, () => 'blob:one')
+    const two = await chapterContent(book, 1, source.read, () => 'blob:two')
+    expect(one.html).toContain('First.')
+    expect(two.html).toContain('Second.')
+    expect(two.images).toEqual([])
+    expect(source.asked).toEqual([
+      'OEBPS/text/one.xhtml',
+      'OEBPS/images/dot.png',
+      'OEBPS/text/two b.xhtml',
+    ])
+  })
+
+  it('reads an image named twice once, and many a few at a time', async () => {
+    const images = Array.from(
+      { length: 10 },
+      (_, n) => `OEBPS/images/p${n}.png`,
+    )
+    const source = zipSource(
+      zipSync({
+        mimetype: strToU8('application/epub+zip'),
+        'META-INF/container.xml': strToU8(CONTAINER),
+        'OEBPS/content.opf': strToU8(`<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Pictures</dc:title></metadata>
+  <manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest>
+  <spine><itemref idref="c1"/></spine>
+</package>`),
+        'OEBPS/c1.xhtml': strToU8(
+          chapter(
+            'Pictures',
+            `<img src="images/p0.png"/>${images.map((_, n) => `<img src="images/p${n}.png"/>`).join('')}`,
+          ),
+        ),
+        ...Object.fromEntries(
+          images.map((path) => [path, new Uint8Array([1])]),
+        ),
+      }),
+    )
+    const book = await openEpub(source)
+    let reading = 0
+    let most = 0
+    const asked: string[] = []
+    const { html, images: made } = await chapterContent(
+      book,
+      0,
+      async (path) => {
+        asked.push(path)
+        reading += 1
+        most = Math.max(most, reading)
+        const bytes = await source.read(path)
+        reading -= 1
+        return bytes
+      },
+      (_bytes, type) => `blob:${type}`,
+    )
+    expect(asked.filter((path) => path.endsWith('p0.png'))).toHaveLength(1)
+    expect(asked).toHaveLength(11)
+    expect(made).toHaveLength(10)
+    expect(most).toBeLessThanOrEqual(4)
+    expect(html.match(/src=/g)).toHaveLength(11)
+  })
+
+  it('leaves out an image the book does not have', async () => {
+    const source = zipSource(epub3())
+    const book = await openEpub(source)
+    const { html, images } = await chapterContent(
+      { ...book, names: book.chapters },
+      0,
+      source.read,
+      () => 'blob:never',
+    )
+    expect(html).not.toContain('src=')
+    expect(images).toEqual([])
+  })
+
+  it('leaves out an image that cannot be read, and shows the chapter', async () => {
+    const source = zipSource(epub3())
+    const book = await openEpub(source)
+    const { html, images } = await chapterContent(
+      book,
+      0,
+      (path) =>
+        path.endsWith('.png')
+          ? Promise.reject(new Error('gone'))
+          : source.read(path),
+      () => 'blob:never',
+    )
+    expect(html).toContain('First.')
+    expect(html).not.toContain('src=')
+    expect(images).toEqual([])
+  })
+
+  it('says why a chapter cannot be read', async () => {
+    const source = zipSource(epub3())
+    const book = await openEpub(source)
+    await expect(
+      chapterContent(book, 0, () => Promise.reject(new Error('gone'))),
+    ).rejects.toThrow('gone')
+  })
+
+  it('reads a page that is not well formed XHTML as HTML', async () => {
+    const source = zipSource(epub2())
+    const book = await openEpub(source)
+    expect(
+      (await chapterContent(book, 0, source.read, () => 'blob:x')).html,
+    ).toContain('Old')
   })
 })
 

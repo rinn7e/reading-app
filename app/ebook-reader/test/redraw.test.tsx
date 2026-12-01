@@ -13,7 +13,7 @@ import { type Book, START } from '../src/renderer/library'
 import { type Model, type Msg } from '../src/renderer/type'
 import { modelWith, update } from '../src/renderer/update'
 import { appView } from '../src/renderer/view'
-import { type LibraryState } from '../src/shared/api'
+import { type LibraryFile, type LibraryState } from '../src/shared/api'
 
 // Which memo components a message redraws: every `memo` of the window
 // counts the renders of its view, by the name of the view (`BookRowView`),
@@ -83,7 +83,7 @@ const EPUB: Epub = {
     entry('One', 'c0.xhtml'),
     entry('Part', null, [entry('Two', 'c1.xhtml'), entry('Three', 'c2.xhtml')]),
   ],
-  files: {},
+  names: [],
   mediaTypes: {},
 }
 
@@ -109,6 +109,7 @@ const LIBRARY: LibraryState = {
     source: 'local' as const,
     cached: true,
     imported: false,
+    size: null,
   })),
   drive: {
     available: false,
@@ -167,6 +168,7 @@ const reading = (): Model => {
       id: 'a',
       chapter: 0,
       content: { html: '<p>One.</p>', base: 'https://book.invalid/c0.xhtml' },
+      images: [],
     },
   ] satisfies Msg[]
   const picked = open.reduce(step, scanned)
@@ -272,6 +274,43 @@ describe('a message redraws only the views whose props it changes', () => {
         { _tag: 'Placed', progress: 0.5 },
       ]).redrawn,
     ).toEqual({})
+  })
+
+  it('a step of a download redraws its row and the Reader', () => {
+    const asked = step(reading(), { _tag: 'Rescan' })
+    const drive: LibraryFile = {
+      id: 'drive:c',
+      subfolder: '',
+      modifiedAt: 0,
+      imported: false,
+      fileName: 'C.epub',
+      folder: '',
+      source: 'drive' as const,
+      cached: false,
+      size: 10_000_000,
+    }
+    const opening = run(asked, [
+      {
+        _tag: 'Scanned',
+        state: { ...LIBRARY, files: [...LIBRARY.files, drive] },
+        seq: asked.scanSeq,
+      },
+      { _tag: 'OpenBook', id: 'drive:c' },
+    ])
+    expect(container.textContent).toContain('0.0 of 10 MB')
+    const moved = run(opening.model, [
+      {
+        _tag: 'DownloadProgressed',
+        id: 'drive:c',
+        progress: { received: 5_000_000, total: 10_000_000 },
+      },
+    ])
+    expect(moved.redrawn).toEqual({
+      BooksPanelView: 1,
+      BookRowView: 1,
+      ReaderPanelView: 1,
+    })
+    expect(container.textContent).toContain('5.0 of 10 MB')
   })
 
   it('a saved position redraws nothing', () => {
