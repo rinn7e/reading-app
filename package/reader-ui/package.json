@@ -46,6 +46,8 @@
     "./sync/devices": "./src/sync/devices.tsx",
     "./sync/view": "./src/sync/view.tsx",
     "./sync/run": "./src/sync/run.ts",
+    "./sync/backup": "./src/sync/backup.ts",
+    "./sync/backup-view": "./src/sync/backup-view.tsx",
     "./test/check-props-eq": "./test/check-props-eq.ts"
   },
   "scripts": {

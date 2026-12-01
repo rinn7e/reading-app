@@ -37,13 +37,22 @@ export const readSnapshotOf = <S>(
   format: SnapshotFormat<S>,
   text: string,
 ): SnapshotRead<S> => {
-  const target = format.steps[format.steps.length - 1]?.to ?? format.version
   let raw: unknown
   try {
     raw = JSON.parse(text)
   } catch {
     return { _tag: 'Broken' }
   }
+  return readSnapshotValue(format, raw)
+}
+
+// A snapshot already parsed from JSON (the one inside a backup file,
+// `reader-ui/sync/backup`), read the same way
+export const readSnapshotValue = <S>(
+  format: SnapshotFormat<S>,
+  raw: unknown,
+): SnapshotRead<S> => {
+  const target = format.steps[format.steps.length - 1]?.to ?? format.version
   if (typeof raw !== 'object' || raw === null || !('v' in raw)) {
     return { _tag: 'Broken' }
   }
