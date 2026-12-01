@@ -12,7 +12,7 @@ import { EBOOK_SCHEMA } from './storage/schema'
 // What makes the shared reader (`reader-ui`) the ebook reader: its name, its
 // panels, and where it keeps its settings
 
-export const APP_NAME = 'Ebook Reader'
+export const APP_NAME = 'R7E Ebook Reader'
 
 // The normal panels: the books, the reader, and the contents of the book
 export type Panel = 'books' | 'content' | 'toc'

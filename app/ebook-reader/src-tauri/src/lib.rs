@@ -537,7 +537,7 @@ fn create_window(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
     let opener = handle.clone();
     let navigator = handle.clone();
     let builder = WebviewWindowBuilder::new(handle, "main", WebviewUrl::default())
-        .title("Ebook Reader")
+        .title("R7E Ebook Reader")
         // The title of the window follows the title of the page, which
         // names the profile of this reader (`pageTitle`)
         .on_document_title_changed(|window, title| {

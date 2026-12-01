@@ -79,7 +79,7 @@ const feedLine = (indent: string, { url, title }: Subscription) =>
 // the feeds in none
 export const toOpml = (
   subscriptions: Subscription[],
-  title = 'RSS Reader subscriptions',
+  title = 'R7E RSS Reader subscriptions',
 ): string => {
   const folders = [
     ...new Set(
