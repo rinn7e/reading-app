@@ -5,7 +5,7 @@
 <h1 align="center">R7E Ebook Reader</h1>
 
 <p align="center">
-  A desktop app that reads your EPUB books in the same calm reader as the <a href="../rss-reader-web/">R7E RSS Reader</a>.
+  A desktop and iPhone app that reads your EPUB books in the same calm reader as the <a href="../rss-reader-web/">R7E RSS Reader</a>.
 </p>
 
 <p align="center">
@@ -36,6 +36,7 @@ The books of a library folder, the reader and the table of contents side by side
 - **Your Profile**: A name and a picture, made at random on the first start, tell your readers apart (one for work, one for personal): the name titles the window, and the top bar shows both once the settings were opened. Settings, Profile changes them, as in the R7E RSS Reader.
 - **Sync Without an Account**: Settings, Profile makes a key of 6 words, as in the R7E RSS Reader: type it on another device to bring your name and picture, and the places you reached and the chapters you read in your books of Google Drive there (books of a library folder stay on their computer, until you move them to Drive). Everything is encrypted on your device before it leaves, so the sync server keeps a sealed box it cannot open, and nobody can recover the key for you (see [the account model](../../doc/account-model.md)).
 - **Google Drive as Storage**: Connect Google Drive once, and your books live in an R7E Ebook Reader folder of your own Drive (found by a mark of the app, so you may rename it or move it): the other devices of your sync key list them, download a book when you open it (and keep it to read offline), and keep the same place and chapters read, with no Google sign in of their own. Books you add while it is connected are uploaded, unless you chose a library folder for new books in Settings, Library; the cloud button of a book of a library folder moves it there with its place. Import from Google Drive (in the Books panel and the Google Drive section) opens the Google Picker: the EPUB books you pick anywhere in your Drive join the library where they are, with no copy, and removing one leaves the file in your Drive. The app asks only for the files it makes or you pick for it (`drive.file`) and its hidden folder (`drive.appdata`), and the access is kept in your sync key, encrypted, with the email of the account, which the settings show only so you know which Drive is connected. Disconnecting stops Drive on every device. While Drive is connected, Settings, Library shows a Cloud Library section beside the Local Library: the account connected, the R7E Ebook Reader folder and the books imported from elsewhere in your Drive, each with its count, and Import from Google Drive; connecting and disconnecting stay in Settings, Profile, which the section points to.
+- **On the iPhone**: The same reader, one panel at a time (the books, the table of contents, the reader), held upright and clear of the notch and the home indicator. Your books are the EPUB files of the R7E Ebook Reader folder of the Files app, under On My iPhone: put books there from the Files app, or add them with the +, which opens the document picker and copies the books you pick. Removing a book deletes its file (a phone has no Trash). The sync key works as on the desktop. Google Drive is not on the iPhone yet: its sign in answers on a loopback address of the computer, which a phone cannot take ([#46](https://github.com/rinn7e/reading-app/issues/46)).
 - **Customize**: Plain, Solarized or One, each light, dark or following your system, and the font size of the app.
 - **Safe With Any Book**: A book is HTML written by anyone, so it shows only through DOMPurify (no scripts, styles or frames), in a window that can call only the few commands the app allows it.
 
@@ -60,19 +61,74 @@ pnpm install
 pnpm --filter ebook-reader dev
 ```
 
-| Command            | Output                                                                                                                                              |
-| :----------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`         | The app with hot reload (run in this folder); the first run compiles the Rust side.                                                                 |
-| `pnpm run build`   | The window built into `out/` (the type check, then Vite).                                                                                           |
-| `pnpm run package` | A macOS app in `src-tauri/target/release/bundle/macos/`, for this Mac (not signed).                                                                 |
-| `pnpm test`        | The tests of the EPUB reader, the URL, the update, the drop, the calls to the app, the storage migration, sync and the Library tab of the settings. |
-| `cargo test`       | The tests of the library folders, the ids, the copy, the settings and Google Drive on a fake Drive (in `src-tauri`).                                |
+| Command              | Output                                                                                                                                              |
+| :------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`           | The app with hot reload (run in this folder); the first run compiles the Rust side.                                                                 |
+| `pnpm run build`     | The window built into `out/` (the type check, then Vite).                                                                                           |
+| `pnpm run package`   | A macOS app in `src-tauri/target/release/bundle/macos/`, for this Mac (not signed).                                                                 |
+| `pnpm run ios:dev`   | The iPhone app on the iOS Simulator or an iPhone, with hot reload (see [iPhone](#iphone)).                                                          |
+| `pnpm run ios:build` | The iPhone app as an `.ipa`, signed for your development team (see [iPhone](#iphone)).                                                              |
+| `pnpm test`          | The tests of the EPUB reader, the URL, the update, the drop, the calls to the app, the storage migration, sync and the Library tab of the settings. |
+| `cargo test`         | The tests of the library folders, the ids, the copy, the settings and Google Drive on a fake Drive (in `src-tauri`).                                |
 
 The dev server listens on port 5311; set `EBOOK_READER_PORT` to use another one (another checkout already on it). To try the app with sample books and leave your own library alone, point a debug build at another data folder, and write its `library.json` first with your sample folder (`{"folders": ["/tmp/ebook-books"], "addTo": "/tmp/ebook-books"}`; `"addToDrive": false` keeps new books in that folder while Drive is connected): a data folder with none, or a `library.json` with no folder, starts with `~/Books`. The localStorage of the window is kept apart too (macOS 14 and later).
 
 ```bash
 EBOOK_READER_DATA_DIR=/tmp/ebook-try pnpm dev
 ```
+
+### iPhone
+
+The iPhone app is the iOS target of Tauri 2, built from the same code: the Rust side leaves out what a phone does not have (the Trash, the macOS title bar, the Reload menu, the folder dialogs, Google Drive) with `cfg(mobile)` and `cfg(desktop)`, and its library is the Documents folder of the app (`documents` of `App` in `src-tauri/src/lib.rs`), where a book is named by its path inside Documents (`phone_id_of`), since iOS moves the folder of an app when it is updated. You need Xcode (with an iOS Simulator runtime, Xcode, Settings, Components) and the iOS targets of Rust:
+
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+```
+
+Run it on the Simulator (any name of `xcrun simctl list devices available`, by its name, not its id, which makes Tauri open Xcode instead; with none, Tauri asks):
+
+```bash
+pnpm --filter ebook-reader run ios:dev "iPhone 17 Pro"
+```
+
+The Simulator needs no signing. To put sample books in its library, open the Files app of the Simulator and drop them in On My iPhone, R7E Ebook Reader, or copy them into the Documents folder of the app on the Mac (`xcrun simctl get_app_container booted technology.rinn7e.ebook-reader data`, then its `Documents`).
+
+#### Install it on your iPhone
+
+An iPhone runs only apps signed for it. The Apple development team that signs it comes from the environment (`APPLE_DEVELOPMENT_TEAM`, which Tauri reads) and is never committed, so each developer signs with their own:
+
+1. Sign in to Xcode with your Apple ID (Xcode, Settings, Accounts, +). A free Apple ID gets a Personal Team; a paid Apple Developer Program membership has its own team.
+2. Find the team id (10 characters): for a paid team on [the Membership page](https://developer.apple.com/account) of your account; for a Personal Team, it is the one next to `isFreeProvisioningTeam = 1` in `defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier`.
+3. On the iPhone, turn on Developer Mode (Settings, Privacy and Security, Developer Mode, then restart it), connect it to the Mac with a cable and answer Trust.
+4. Build the app for the iPhone and install it. `ios:build` signs it for the team and writes `app/ebook-reader/src-tauri/gen/apple/build/arm64/R7E Ebook Reader.ipa`; unzip it and install the app inside with `devicectl` (the name of your iPhone as Finder shows it, or its id from `xcrun devicectl list devices`):
+
+```bash
+APPLE_DEVELOPMENT_TEAM=<team id> pnpm --filter ebook-reader run ios:build
+```
+
+```bash
+cd app/ebook-reader/src-tauri/gen/apple/build/arm64 && unzip -o "R7E Ebook Reader.ipa" && xcrun devicectl device install app --device "<iPhone name>" "Payload/R7E Ebook Reader.app"
+```
+
+5. With a Personal Team, allow the app once on the iPhone: Settings, General, VPN and Device Management, your Apple ID, Trust. Its signature lasts 7 days (a year with a paid team): build and install again to keep it, your books and places stay.
+
+The app id, `technology.rinn7e.ebook-reader`, belongs to the team that registered it first; Apple refuses it to another team. Signing with another team, give the build an id of your own, for `ios:build` and `ios:dev` alike:
+
+```bash
+APPLE_DEVELOPMENT_TEAM=<team id> pnpm --filter ebook-reader run ios:build --config '{"identifier":"<your reverse domain>.ebook-reader"}'
+```
+
+Tauri writes that id into the Xcode project for the build, so put the project back afterwards (`git checkout -- app/ebook-reader/src-tauri/gen/apple`) and never commit it. After any build for an iPhone, check `git status`: the team must never be committed (the repository is public), and CI fails when `DEVELOPMENT_TEAM` shows up in `project.pbxproj`.
+
+The build talks to the deployed Worker for sync, as the desktop app does. To try a change on the iPhone with hot reload instead, run `ios:dev` with the team and the name of the iPhone; the iPhone then loads the page from this Mac over the network (Tauri gives Vite the address of the Mac, `TAURI_DEV_HOST`), so both must be on one network, and the app works only while the command runs:
+
+```bash
+APPLE_DEVELOPMENT_TEAM=<team id> pnpm --filter ebook-reader run ios:dev "<iPhone name>"
+```
+
+#### The Xcode project
+
+`tauri ios init` made the Xcode project in `src-tauri/gen/apple`, and it is committed, as the iOS app is defined there and nowhere else: `project.yml` (the spec XcodeGen builds `ebook-reader.xcodeproj` from), the project itself, `Info.plist` (with `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, which show the Documents folder in the Files app, and the scene life cycle the iOS 27 SDK requires), the app icon in `Assets.xcassets` (the logo on its green tile, full bleed, as iOS rounds the corners itself), the launch screen and the entry point in `Sources`. What a build makes is ignored (`.gitignore` there: `build/`, the Rust libraries in `Externals/`, the window copied into `assets/`, and the settings of each user in `xcuserdata/`). After a change of `project.yml`, run `xcodegen generate` in `src-tauri/gen/apple`: it needs the `Externals` and `assets` folders a build makes, so in a fresh clone run `mkdir -p Externals assets` there first. The project holds no development team: Tauri passes `APPLE_DEVELOPMENT_TEAM` to Xcode on each build.
 
 ### Google Drive
 

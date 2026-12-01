@@ -8,7 +8,7 @@ A pnpm workspace: apps that deploy on their own in `app/`, packages they share i
 app/
   rss-reader-web/          the RSS reader, a web app (Vite, React, react-tea-cup)
   rss-reader-worker/       its feed proxy and sync server, a Cloudflare Worker
-  ebook-reader/            the ebook reader, a desktop app (Tauri)
+  ebook-reader/            the ebook reader, a desktop and iPhone app (Tauri)
   reader-mode-extension/   the reader mode browser extension (planned, empty)
   landing-page/            the landing page of reader.rinn7e.com (static files)
 package/                   shared packages
@@ -44,6 +44,12 @@ The ebook reader has a Rust side too (`app/ebook-reader/src-tauri`), which needs
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+```
+
+The iPhone app compiles the same crate for iOS, which CI checks too (add the target once with `rustup target add aarch64-apple-ios`):
+
+```bash
+cargo clippy --target aarch64-apple-ios --all-targets -- -D warnings
 ```
 
 ## Picking up an issue

@@ -14,11 +14,11 @@ Every reading app has its own reader, its own settings and its own place where y
 
 ## Apps
 
-| App                                                  | What it does                    | State                                    |
-| :--------------------------------------------------- | :------------------------------ | :--------------------------------------- |
-| [R7E RSS Reader](app/rss-reader-web/)                | Read your feeds in the browser  | [Try it](https://reader.rinn7e.com/rss/) |
-| [R7E Ebook Reader](app/ebook-reader/)                | Read EPUB books on your desktop | In development, run from source          |
-| R7E Reading Extension (`app/reader-mode-extension/`) | Open any web page in the reader | Planned                                  |
+| App                                                  | What it does                               | State                                    |
+| :--------------------------------------------------- | :----------------------------------------- | :--------------------------------------- |
+| [R7E RSS Reader](app/rss-reader-web/)                | Read your feeds in the browser             | [Try it](https://reader.rinn7e.com/rss/) |
+| [R7E Ebook Reader](app/ebook-reader/)                | Read EPUB books on your desktop and iPhone | In development, run from source          |
+| R7E Reading Extension (`app/reader-mode-extension/`) | Open any web page in the reader            | Planned                                  |
 
 ## Screenshots
 
