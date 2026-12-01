@@ -164,6 +164,7 @@ describe('the shared views redraw on every change they show', () => {
         title: 'Table of contents',
         searchOpen: false,
         settings,
+        onPage: false,
         dispatch,
       },
       {
@@ -171,6 +172,7 @@ describe('the shared views redraw on every change they show', () => {
         title: ['Reader'],
         searchOpen: [true],
         settings: [{ ...settings, open: true }],
+        onPage: [true],
       },
     )
   })

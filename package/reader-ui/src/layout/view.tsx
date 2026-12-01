@@ -374,6 +374,10 @@ export interface PhoneBarProps {
   // Whether the search dialog is open
   searchOpen: boolean
   settings: SettingsButton
+  // Drawn in the color of the page with no line of its own, as bars that
+  // float over a text with a header under them (the reader of the ebook
+  // reader); else in the color of the panels, with its line
+  onPage: boolean
   dispatch: Dispatcher<PhoneBarMsg>
 }
 
@@ -383,6 +387,7 @@ export const PhoneBarPropsEq: EqClass.Eq<PhoneBarProps> =
     title: S.Eq,
     searchOpen: B.Eq,
     settings: SettingsButtonEq,
+    onPage: B.Eq,
     dispatch: EqAlways,
   })
 
@@ -391,9 +396,15 @@ const PhoneBarView = ({
   title,
   searchOpen,
   settings,
+  onPage,
   dispatch,
 }: PhoneBarProps) => (
-  <header className='bg-theme-panel border-theme-line border-b px-2 py-1 max-md:py-0'>
+  <header
+    className={clsx(
+      'px-2 py-1 max-md:py-0',
+      onPage ? 'bg-theme-bg' : 'bg-theme-panel border-theme-line border-b',
+    )}
+  >
     {phoneBarView({
       title,
       titleId: pageTitleId(page),

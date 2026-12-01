@@ -61,12 +61,14 @@ afterEach(() => {
 
 const TOP: Target = { _tag: 'Top' }
 
-const shown = (html: string) => {
+const shown = (html: string, target: Target = TOP) => {
   const onShownWhole = vi.fn()
   const onScrolled = vi.fn()
   const onPlaced = vi.fn()
+  const sent: Msg[] = []
   // What the chapter sends, by its kind
   const dispatch = (msg: Msg) => {
+    sent.push(msg)
     switch (msg._tag) {
       case 'ShownWhole':
         return onShownWhole()
@@ -83,7 +85,7 @@ const shown = (html: string) => {
     root.render(
       <ChapterMemo
         content={{ html, base: 'https://book.invalid/c1.xhtml' }}
-        moveTarget={TOP}
+        moveTarget={target}
         moveSeq={1}
         reading={DEFAULT_READING}
         focused={false}
@@ -95,7 +97,7 @@ const shown = (html: string) => {
       />,
     ),
   )
-  return { onShownWhole, onScrolled, onPlaced, container, root }
+  return { onShownWhole, onScrolled, onPlaced, sent, container, root }
 }
 
 // The area changed size: the observers are told
@@ -181,6 +183,19 @@ describe('a scroll of the chapter', () => {
     expect(onPlaced).not.toHaveBeenCalled()
   })
 
+  it('tells how far down it is, within the text, for the bars of a phone', () => {
+    size.client = 600
+    size.scroll = 2000
+    const { sent, container } = shown('<p>Long.</p>')
+    scrolledTo(container, 700)
+    // The bounce of a touch screen past the end
+    scrolledTo(container, 1500)
+    expect(sent.filter((msg) => msg._tag === 'Scrolled')).toEqual([
+      { _tag: 'Scrolled', progress: 0.5, top: 700 },
+      { _tag: 'Scrolled', progress: 1500 / 1400, top: 1400 },
+    ])
+  })
+
   it('is not the reader when the content got shorter under it', () => {
     size.client = 600
     size.scroll = 2000
@@ -212,6 +227,61 @@ describe('the first word of a search in a chapter', () => {
       ),
     ).not.toBeNull()
     expect(firstMatchOf(container, ['missing'])).toBeUndefined()
+    act(() => root.unmount())
+  })
+})
+
+describe('a jump to a place of the contents', () => {
+  it('leaves room for the bars of a phone above it', () => {
+    // jsdom has no `CSS.escape`
+    vi.stubGlobal('CSS', { escape: (text: string) => text })
+    const jumps: number[] = []
+    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(
+      (top: number) => {
+        jumps.push(top)
+      },
+    )
+    const html = '<p>Before.</p><h2 id="mid">The middle</h2>'
+    const target: Target = { _tag: 'Fragment', id: 'mid' }
+    shown(html, target)
+    // jsdom inherits no custom property: a rule sets it on the area itself
+    const rule = document.createElement('style')
+    rule.textContent = 'div { --bars-height: 96px; }'
+    document.head.append(rule)
+    shown(html, target)
+    rule.remove()
+    // jsdom lays out nothing: the place is at the top of the area
+    expect(jumps).toEqual([0, -96])
+  })
+})
+
+describe('a tap on a chapter', () => {
+  const tapped = (sent: Msg[]) =>
+    sent.filter((msg) => msg._tag === 'Bars' && msg.msg._tag === 'Show').length
+
+  it('on its text shows the bars, and on a link or a button follows it alone', () => {
+    const { sent, container, root } = shown(
+      '<p id="text">Some text, <a href="c2.xhtml">a link</a>.</p>',
+    )
+    act(() => container.querySelector('p')?.click())
+    expect(tapped(sent)).toBe(1)
+    act(() => container.querySelector('a')?.click())
+    expect(tapped(sent)).toBe(1)
+    expect(sent.some((msg) => msg._tag === 'GoTo')).toBe(true)
+    // Previous, under the chapter
+    act(() =>
+      container
+        .querySelector('nav button')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true })),
+    )
+    expect(tapped(sent)).toBe(1)
+    // A word selected, by a long press, is not a tap
+    const selection = vi
+      .spyOn(window, 'getSelection')
+      .mockReturnValue({ isCollapsed: false } as Selection)
+    act(() => container.querySelector('p')?.click())
+    expect(tapped(sent)).toBe(1)
+    selection.mockRestore()
     act(() => root.unmount())
   })
 })
