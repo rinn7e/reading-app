@@ -8,6 +8,7 @@ import {
   type StoredData,
   currentVersion,
 } from 'reader-ui/storage/schema'
+import { readingFontByName } from 'reader-ui/storage/steps'
 
 // The app data format of the ebook reader: one number for everything it
 // keeps in localStorage (the layout, the reading settings, the theme, the
@@ -21,6 +22,7 @@ import {
 export const STORAGE_PREFIX = 'ebook-reader:'
 
 const LIBRARY_KEY = `${STORAGE_PREFIX}library:v1`
+const READING_KEY = `${STORAGE_PREFIX}reading:v1`
 
 // Format 2: each book keeps the chapters read and the ones it counts. No
 // chapter starts read: the place reached says where the reader stopped,
@@ -92,6 +94,9 @@ export const MIGRATION_STEPS: MigrationStep[] = [
   // Format 4: the profile of the reader (`profile:v1`), made at random on
   // the first start of this format; what was kept before is unchanged
   { to: 4, migrate: (stored) => stored },
+  // Format 5: the fonts of the reader by name, the serif of before being
+  // Iowan (`readingFontByName`)
+  { to: 5, migrate: readingFontByName(READING_KEY) },
 ]
 
 export const EBOOK_SCHEMA: Schema = {

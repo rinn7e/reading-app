@@ -2,19 +2,25 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 import {
   DEFAULT_READING,
   FONT_SIZE,
   LINE_HEIGHT,
+  READING_FONTS,
+  READING_FONT_NAME,
   type Reading,
   type ReadingMsg,
   canGrow,
   canShrink,
   decodeReading,
+  readingFontClass,
+  readingFontFamily,
   readingUpdate,
 } from '../src/reading/reading'
+import { readingFontByName } from '../src/storage/steps'
 import { memoryStore } from '../src/store'
 
 const step = (model: Reading, msg: ReadingMsg) =>
@@ -50,10 +56,10 @@ describe('the settings of the reader', () => {
       step(DEFAULT_READING, { _tag: 'SetWidth', width: 'wide' }),
       {
         _tag: 'SetFont',
-        font: 'serif',
+        font: 'palatino',
       },
     )
-    expect(chosen).toMatchObject({ width: 'wide', font: 'serif' })
+    expect(chosen).toMatchObject({ width: 'wide', font: 'palatino' })
     expect(step(chosen, { _tag: 'Reset' })).toEqual(DEFAULT_READING)
   })
 
@@ -92,7 +98,7 @@ describe('the settings of the reader', () => {
       fontSize: 20,
       lineHeight: 2,
       width: 'narrow',
-      font: 'serif',
+      font: 'iowan',
     }
     // Settings kept before the sentence guide and the position get them on
     // and in the middle
@@ -112,10 +118,50 @@ describe('the settings of the reader', () => {
     expect(decodeReading(null)).toEqual(DEFAULT_READING)
     // A new reader gets flowing text, in a serif
     expect(DEFAULT_READING.sentenceLines).toBe(false)
-    expect(DEFAULT_READING.font).toBe('serif')
+    expect(DEFAULT_READING.font).toBe('iowan')
+    // The serif of before (app data format 4) is Iowan, the rest kept
+    expect(
+      decodeReading(JSON.stringify({ ...kept, font: 'serif' })),
+    ).toMatchObject({ font: 'iowan', fontSize: 20, width: 'narrow' })
     // A value out of its limits is brought back into them
     expect(
       decodeReading(JSON.stringify({ ...kept, fontSize: 90 })).fontSize,
     ).toBe(FONT_SIZE.max)
+  })
+})
+
+describe('the fonts of the reader', () => {
+  it('are offered by name, each with a class and a family of its own', () => {
+    expect(
+      READING_FONTS.map((font) => [font, READING_FONT_NAME[font]]),
+    ).toEqual([
+      ['sans', 'San Francisco'],
+      ['iowan', 'Iowan'],
+      ['palatino', 'Palatino'],
+    ])
+    expect(readingFontClass('palatino')).toBe('reading-palatino')
+    expect(readingFontFamily('iowan')).toBe('var(--reading-font-iowan)')
+  })
+
+  it('each have their rule and family in the shared CSS', () => {
+    // The tests run in the folder of the package
+    const css = readFileSync('src/reader.css', 'utf8')
+    for (const font of READING_FONTS) {
+      expect(css).toContain(`.${readingFontClass(font)} .article-content`)
+      expect(css).toContain(`--reading-font-${font}:`)
+    }
+  })
+
+  it('read the serif of before as Iowan in the step of an app', () => {
+    const key = 'app:reading:v1'
+    const migrate = readingFontByName(key)
+    expect(
+      migrate({ [key]: { fontSize: 18, font: 'serif' }, other: 1 }),
+    ).toEqual({ [key]: { fontSize: 18, font: 'iowan' }, other: 1 })
+    // The sans, nothing kept, or settings it cannot read stay as they are
+    const sans = { [key]: { font: 'sans' } }
+    expect(migrate(sans)).toBe(sans)
+    expect(migrate({})).toEqual({})
+    expect(migrate({ [key]: 'serif' })).toEqual({ [key]: 'serif' })
   })
 })

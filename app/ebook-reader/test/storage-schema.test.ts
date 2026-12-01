@@ -25,6 +25,7 @@ import {
 import format1 from './fixture/storage-format-1.json'
 import format2 from './fixture/storage-format-2.json'
 import format3 from './fixture/storage-format-3.json'
+import format4 from './fixture/storage-format-4.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -46,6 +47,7 @@ const storageWith = (entries: Record<string, string> = {}) => {
 }
 
 const LIBRARY_KEY = 'ebook-reader:library:v1'
+const READING_KEY = 'ebook-reader:reading:v1'
 
 describe('the steps of the stored format', () => {
   it('go up one by one to the current version', () => {
@@ -106,9 +108,14 @@ describe('the stored data of format 1', () => {
       from: 1,
       to: CURRENT_SCHEMA_VERSION,
     })
-    // Formats 2 and 3 changed the library only, format 4 nothing kept
+    // Formats 2 and 3 changed the library only, format 4 nothing kept,
+    // format 5 the font of the reader
     for (const [key, value] of Object.entries(stored)) {
-      if (key !== schemaKey(EBOOK_SCHEMA) && key !== LIBRARY_KEY) {
+      if (
+        key !== schemaKey(EBOOK_SCHEMA) &&
+        key !== LIBRARY_KEY &&
+        key !== READING_KEY
+      ) {
         expect(storage.getItem(key)).toBe(value)
       }
     }
@@ -122,7 +129,7 @@ describe('the stored data of format 1', () => {
     ).toEqual(['books', 'content', 'toc'])
     expect(
       decodeReading(storage.getItem('ebook-reader:reading:v1')),
-    ).toMatchObject({ font: 'serif', fontSize: 18 })
+    ).toMatchObject({ font: 'iowan', fontSize: 18 })
   })
 
   it('keeps every book with its place, no chapter read, and no count yet', () => {
@@ -166,10 +173,24 @@ describe('the stored data of format 2', () => {
       to: CURRENT_SCHEMA_VERSION,
     })
     for (const [key, value] of Object.entries(stored)) {
-      if (key !== schemaKey(EBOOK_SCHEMA) && key !== LIBRARY_KEY) {
+      if (
+        key !== schemaKey(EBOOK_SCHEMA) &&
+        key !== LIBRARY_KEY &&
+        key !== READING_KEY
+      ) {
         expect(storage.getItem(key)).toBe(value)
       }
     }
+    // The serif kept then is Iowan, the rest of the settings as they were
+    expect(decodeReading(storage.getItem(READING_KEY))).toEqual({
+      fontSize: 18,
+      lineHeight: 1.7,
+      width: 'medium',
+      font: 'iowan',
+      sentenceLines: false,
+      position: 0.5,
+      focusPosition: 0.5,
+    })
     expect(decodeLibrary(storage.getItem(LIBRARY_KEY))).toEqual([
       {
         id: '3f2a9c1d0b7e4a65f0e1d2c3b4a59687',
@@ -208,11 +229,21 @@ describe('the stored data of format 3', () => {
       from: 3,
       to: CURRENT_SCHEMA_VERSION,
     })
+    // Format 5 changed the font of the reader only
     for (const [key, value] of Object.entries(stored)) {
-      if (key !== schemaKey(EBOOK_SCHEMA)) {
+      if (key !== schemaKey(EBOOK_SCHEMA) && key !== READING_KEY) {
         expect(storage.getItem(key)).toBe(value)
       }
     }
+    expect(decodeReading(storage.getItem(READING_KEY))).toEqual({
+      fontSize: 18,
+      lineHeight: 1.7,
+      width: 'medium',
+      font: 'iowan',
+      sentenceLines: false,
+      position: 0.5,
+      focusPosition: 0.5,
+    })
     expect(storage.getItem(PROFILE_KEY)).toBeNull()
     // Sync stays on with its key
     expect(decodeSync(storage.getItem('ebook-reader:sync:v1'))).toMatchObject({
@@ -231,5 +262,41 @@ describe('the stored data of format 3', () => {
     expect(decodeProfile(storage.getItem(PROFILE_KEY))).toEqual(made)
     // The next start reads the same one
     expect(loadProfile(env)).toEqual(made)
+  })
+})
+
+// What a release of format 4 stored, before the fonts were named: the
+// serif chosen then is Iowan, and nothing else changes
+describe('the stored data of format 4', () => {
+  const stored = format4 as Record<string, string>
+
+  it('keeps the serif chosen as Iowan, nothing else changed', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage, EBOOK_SCHEMA)).toEqual({
+      _tag: 'Migrated',
+      from: 4,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    expect(decodeReading(storage.getItem(READING_KEY))).toEqual({
+      fontSize: 16,
+      lineHeight: 1.7,
+      width: 'narrow',
+      font: 'iowan',
+      sentenceLines: false,
+      position: 0.5,
+      focusPosition: 0.5,
+    })
+    // Written renamed by the step of format 5, not only read as Iowan
+    expect(JSON.parse(storage.getItem(READING_KEY) ?? '{}')).toMatchObject({
+      font: 'iowan',
+    })
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== schemaKey(EBOOK_SCHEMA) && key !== READING_KEY) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+    expect(decodeLibrary(storage.getItem(LIBRARY_KEY))).toMatchObject([
+      { id: 'sample', read: [2], position: { chapter: 2 } },
+    ])
   })
 })

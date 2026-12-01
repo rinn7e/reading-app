@@ -12,7 +12,7 @@ The reader keeps everything on the device, so a change to the shape of what it s
 
 So there are two numbers, both shown in the About section of the Profile tab as `f<number>`:
 
-- The app data format (`CURRENT_SCHEMA_VERSION`, now `f4`): everything kept in the browser of each device, localStorage and IndexedDB together, since both follow the same rules (migrated on boot, old tabs asked to reload).
+- The app data format (`CURRENT_SCHEMA_VERSION`, now `f5`): everything kept in the browser of each device, localStorage and IndexedDB together, since both follow the same rules (migrated on boot, old tabs asked to reload).
 - The Worker data format (`SNAPSHOT_VERSION`, now `f3`): the snapshot the Worker keeps for a sync key, shared by all its devices. A device never stores it: it downloads it, merges it into its own data and uploads the result. It stays apart so a change of the local data alone never makes older devices stop syncing.
 
 The `:v1` of the localStorage keys is part of the name only: their format is the app data format.
@@ -69,6 +69,7 @@ Devices on different releases share the snapshot the Worker keeps, so it carries
 | 2               | v0.1.0           | The database joins the app data format, which takes its version, 2; nothing changes in localStorage or in the database.                                                                                                              |
 | 3               | v0.1.0 and later | The text size of the reader in pixels (`16`), not a multiple of its 16 pixel base (`1`).                                                                                                                                             |
 | 4               | v0.1.0 and later | The folders of feeds: the stores `folders` and `folderRemovals` (its `upgrade` block); nothing changes in localStorage. The folders closed in the Feeds panel are a new key, `rss-reader:folders:v1`, read as all open when missing. |
+| 5               | v0.1.0 and later | The fonts of the reader by name (`sans`, `iowan`, `palatino`): the serif kept before (`font` `serif` in `rss-reader:reading:v1`) becomes `iowan`, the same face.                                                                     |
 
 ## Rules
 
@@ -76,7 +77,7 @@ Devices on different releases share the snapshot the Worker keeps, so it carries
 2. Each step goes from version N to N+1 and runs in order, so data that missed several releases goes through every step. The localStorage steps run in memory and the result is written once, so a failed migration writes nothing.
 3. No backup is kept in storage: a successful migration means the data is converted, and a failed one changes nothing and offers the old settings as a download. The feeds themselves can be exported as OPML at any time.
 4. Data of a newer version than the code knows is never written: the boot screen asks to reload, the saves throw, and the sync refuses the box. Releases that change a format are not rolled back.
-5. Each change of the localStorage format adds a real copy of what the release before stored to `test/fixture/`, made with that release itself (set some settings, then copy the `rss-reader:` keys of localStorage), never written by hand. Keep the copies of older releases and their tests: they check that data that missed several releases still goes through every step. The folder is excluded from Prettier, so the files stay exactly as the reader wrote them. The sync keys in `storage-format-1.json` and `storage-format-3.json` were made on a dev server (its sync store in memory) and sync nothing.
+5. Each change of the localStorage format adds a real copy of what the release before stored to `test/fixture/`, made with that release itself (set some settings, then copy the `rss-reader:` keys of localStorage), never written by hand. Keep the copies of older releases and their tests: they check that data that missed several releases still goes through every step. The folder is excluded from Prettier, so the files stay exactly as the reader wrote them. The sync keys in `storage-format-1.json`, `storage-format-3.json` and `storage-format-4.json` were made on a dev server (its sync store in memory) and sync nothing.
 
 ## Manual Check for a Migration
 

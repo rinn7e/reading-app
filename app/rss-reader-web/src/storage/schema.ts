@@ -10,6 +10,7 @@ import {
   type StorageLike,
   type StoredData,
 } from 'reader-ui/storage/schema'
+import { readingFontByName } from 'reader-ui/storage/steps'
 import { type Store } from 'reader-ui/store'
 
 // The app data format of the RSS reader: one number for everything it keeps
@@ -67,6 +68,9 @@ export const MIGRATION_STEPS: MigrationStep[] = [
   // Format 4: the folders of feeds, in two new stores of the database (its
   // `upgrade` block); localStorage is unchanged
   { to: 4, migrate: (stored) => stored },
+  // Format 5: the fonts of the reader by name, the serif of before being
+  // Iowan (`readingFontByName`)
+  { to: 5, migrate: readingFontByName(READING_KEY) },
 ]
 
 const schemaOf = (steps: MigrationStep[]): Schema => ({

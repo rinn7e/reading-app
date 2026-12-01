@@ -284,12 +284,12 @@ describe('the Eq of the props of each memoized view', () => {
     })
     checkPropsEq<TocPanelProps>(
       TocPanelPropsEq,
-      { handle, contents, fontSize: 16, serif: false, touch: false, dispatch },
+      { handle, contents, fontSize: 16, font: 'iowan', touch: false, dispatch },
       {
         handle: otherHandles,
         contents: [null, { ...contents, canMarkRead: false }],
         fontSize: [18],
-        serif: [true],
+        font: ['sans', 'palatino'],
         touch: [true],
       },
     )

@@ -26,6 +26,7 @@ import { decodeSync } from '../src/sync/sync'
 import format1 from './fixture/storage-format-1.json'
 import format2 from './fixture/storage-format-2.json'
 import format3 from './fixture/storage-format-3.json'
+import format4 from './fixture/storage-format-4.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -207,7 +208,7 @@ describe('the stored data of format 1', () => {
       to: CURRENT_SCHEMA_VERSION,
     })
     // Format 2 changed the database only, format 3 the text size of the
-    // reader: every other value is as it was
+    // reader, format 5 its font: every other value is as it was
     for (const [key, value] of Object.entries(stored)) {
       if (key !== SCHEMA_KEY && key !== 'rss-reader:reading:v1') {
         expect(storage.getItem(key)).toBe(value)
@@ -223,7 +224,7 @@ describe('the stored data of format 1', () => {
     ).toBe(true)
     expect(
       decodeReading(storage.getItem('rss-reader:reading:v1')),
-    ).toMatchObject({ font: 'serif', width: 'wide', fontSize: 16 })
+    ).toMatchObject({ font: 'iowan', width: 'wide', fontSize: 16 })
     expect(decodeProfile(storage.getItem('rss-reader:profile:v1'))).toEqual({
       name: 'Tidy Finch',
       seed: 1394592504,
@@ -247,7 +248,7 @@ describe('the stored data of format 2', () => {
     // 1.125 of the base of 16 pixels
     expect(
       decodeReading(storage.getItem('rss-reader:reading:v1')),
-    ).toMatchObject({ fontSize: 18, font: 'serif', width: 'wide' })
+    ).toMatchObject({ fontSize: 18, font: 'iowan', width: 'wide' })
     for (const [key, value] of Object.entries(stored)) {
       if (key !== SCHEMA_KEY && key !== 'rss-reader:reading:v1') {
         expect(storage.getItem(key)).toBe(value)
@@ -278,19 +279,68 @@ describe('the stored data of format 3', () => {
       from: 3,
       to: CURRENT_SCHEMA_VERSION,
     })
-    // Format 4 changed the database only (the stores of the folders)
+    // Format 4 changed the database only (the stores of the folders),
+    // format 5 the font of the reader
     for (const [key, value] of Object.entries(stored)) {
-      if (key !== SCHEMA_KEY) {
+      if (key !== SCHEMA_KEY && key !== 'rss-reader:reading:v1') {
         expect(storage.getItem(key)).toBe(value)
       }
     }
     expect(
       decodeReading(storage.getItem('rss-reader:reading:v1')),
-    ).toMatchObject({ fontSize: 17, font: 'serif', sentenceLines: true })
+    ).toMatchObject({ fontSize: 17, font: 'iowan', sentenceLines: true })
     expect(decodeTheme(storage.getItem('rss-reader:theme:v1'))).toMatchObject({
       theme: 'cream',
       scheme: 'dark',
     })
     expect(decodeSync(storage.getItem('rss-reader:sync:v1'))._tag).toBe('KeyOn')
+  })
+})
+
+// What a release of format 4 stored, before the fonts were named: the
+// serif chosen then is Iowan, and nothing else changes
+describe('the stored data of format 4', () => {
+  const stored = format4 as Record<string, string>
+
+  it('keeps the serif chosen as Iowan, nothing else changed', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage)).toEqual({
+      _tag: 'Migrated',
+      from: 4,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    expect(decodeReading(storage.getItem('rss-reader:reading:v1'))).toEqual({
+      fontSize: 16,
+      lineHeight: 1.7,
+      width: 'wide',
+      font: 'iowan',
+      sentenceLines: false,
+      position: 0.5,
+      focusPosition: 0.5,
+    })
+    // Written renamed by the step of format 5, not only read as Iowan
+    expect(
+      JSON.parse(storage.getItem('rss-reader:reading:v1') ?? '{}'),
+    ).toMatchObject({
+      font: 'iowan',
+    })
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== SCHEMA_KEY && key !== 'rss-reader:reading:v1') {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+  })
+
+  it('leaves the sans as it is', () => {
+    const reading =
+      '{"fontSize":16,"lineHeight":1.7,"width":"medium","font":"sans"}'
+    const storage = storageWith({
+      [SCHEMA_KEY]: '4',
+      'rss-reader:reading:v1': reading,
+    })
+    expect(prepareStorage(storage)._tag).toBe('Migrated')
+    expect(decodeReading(storage.getItem('rss-reader:reading:v1')).font).toBe(
+      'sans',
+    )
   })
 })
