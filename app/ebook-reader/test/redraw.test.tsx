@@ -103,6 +103,7 @@ const LIBRARY: LibraryState = {
     id,
     fileName: `${id}.epub`,
     folder: '/Books',
+    subfolder: '',
     modifiedAt: 0,
     source: 'local' as const,
     cached: true,

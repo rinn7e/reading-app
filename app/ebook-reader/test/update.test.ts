@@ -38,6 +38,7 @@ const state = (ids: string[]): LibraryState => ({
     id,
     fileName: `${id}.epub`,
     folder: id.startsWith('drive:') ? '' : '/Users/me/Books',
+    subfolder: '',
     modifiedAt: 0,
     source: id.startsWith('drive:') ? ('drive' as const) : ('local' as const),
     cached: true,
@@ -77,6 +78,17 @@ describe('the library', () => {
     expect(stale.library).toBeNull()
     const fresh = step(asked, { _tag: 'Scanned', state: state(['a']), seq: 2 })
     expect(fresh.library?.files.map((file) => file.id)).toEqual(['a'])
+  })
+
+  it('closes a group of the Books panel by its chevron, and opens it again', () => {
+    const closed = step(modelWith(), {
+      _tag: 'ToggleGroup',
+      id: '/Users/me/Books',
+    })
+    expect(closed.closedGroups).toEqual(['/Users/me/Books'])
+    expect(
+      step(closed, { _tag: 'ToggleGroup', id: '/Users/me/Books' }).closedGroups,
+    ).toEqual([])
   })
 
   it('reads each book found once for its title', () => {

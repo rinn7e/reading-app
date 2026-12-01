@@ -114,6 +114,7 @@ describe('books dropped on the window', () => {
         id: name,
         fileName: name,
         folder: '/b',
+        subfolder: '',
         modifiedAt: 0,
         source: 'local' as const,
         cached: true,

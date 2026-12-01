@@ -54,6 +54,7 @@ import {
   imageUrls,
   openEpub,
 } from './epub/epub'
+import { loadClosedGroups, saveClosedGroups, toggledGroups } from './group'
 import {
   type Book,
   type Position,
@@ -129,6 +130,7 @@ export const modelWith = (
   profile,
   library: null,
   books,
+  closedGroups: [],
   unreadable: {},
   opening: { _tag: 'None' },
   dialog: null,
@@ -151,12 +153,15 @@ export const modelWith = (
 export const init = (): [Model, Cmd<Msg>] => {
   const drive = loadDrive(STORE)
   const [model, cmd] = toLibrary(
-    modelWith(
-      loadLibrary(STORE),
-      initSync(SYNC_ENV),
-      drive,
-      loadProfile(PROFILE_ENV),
-    ),
+    {
+      ...modelWith(
+        loadLibrary(STORE),
+        initSync(SYNC_ENV),
+        drive,
+        loadProfile(PROFILE_ENV),
+      ),
+      closedGroups: loadClosedGroups(STORE),
+    },
     // The app reaches Drive with the token of this device
     () => withDrive(drive.token),
   )
@@ -207,6 +212,12 @@ const saveDriveCmd = (drive: DriveConnection): Cmd<Msg> =>
   Task.attempt(
     Task.fromLambda(() => saveDrive(STORE, drive)),
     doneOrFailed('Could not keep the connection of Google Drive'),
+  )
+
+const saveClosedGroupsCmd = (closed: string[]): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromLambda(() => saveClosedGroups(STORE, closed)),
+    doneOrFailed('Could not keep the groups closed'),
   )
 
 const saveLibraryCmd = (books: Book[]): Cmd<Msg> =>
@@ -553,6 +564,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return toLibrary(model, () => window.books.removeFolder(msg.folder))
     case 'SetAddTo':
       return toLibrary(model, () => window.books.setAddTo(msg.folder))
+    case 'ToggleGroup': {
+      const closedGroups = toggledGroups(model.closedGroups, msg.id)
+      return [{ ...model, closedGroups }, saveClosedGroupsCmd(closedGroups)]
+    }
     case 'Rescan':
       return toLibrary(model, () => window.books.library())
     case 'Scanned':

@@ -12,10 +12,11 @@ import {
 // The app data format of the ebook reader: one number for everything it
 // keeps in localStorage (the layout, the reading settings, the theme, the
 // library and the place reached in each book, the sync key, the connection
-// of Google Drive and the profile), as `ebook-reader:<key>`. The
-// runner is shared (`reader-ui/storage/schema`); this module holds the
-// steps of the ebook reader. The files of the books are kept by the main
-// process, apart from it. See `doc/storage-migration.md` of the RSS reader
+// of Google Drive, the profile and the groups of the Books panel closed),
+// as `ebook-reader:<key>`. The runner is shared
+// (`reader-ui/storage/schema`); this module holds the steps of the ebook
+// reader. The files of the books are kept by the main process, apart from
+// it. See `doc/storage-migration.md` of the RSS reader
 
 export const STORAGE_PREFIX = 'ebook-reader:'
 
