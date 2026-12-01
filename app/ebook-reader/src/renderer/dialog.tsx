@@ -308,18 +308,34 @@ const localLibraryView = ({
 }
 
 // The library of a phone: the Documents folder of the app, which the Files
-// app shows, in place of the library folders
-const phoneLibraryView = (folders: FolderRow[]) =>
+// app shows, in place of the library folders. While Google Drive takes
+// books, it is one of the two places new books go to
+const phoneLibraryView = ({
+  dispatch,
+  folders,
+  cloud,
+}: Send & { folders: FolderRow[]; cloud: boolean }) =>
   settingsSectionView({
     title: PHONE_FOLDER,
     children: (
-      <p className='text-theme-text-muted text-xs'>
-        The EPUB files of the R7E Ebook Reader folder of the Files app, under{' '}
-        {PHONE_FOLDER} (
-        {booksText(folders.reduce((sum, row) => sum + row.count, 0))}). Add
-        books with the + of the Books panel, which copies the books you pick, or
-        put them in that folder from the Files app.
-      </p>
+      <>
+        <p className='text-theme-text-muted text-xs'>
+          The EPUB files of the R7E Ebook Reader folder of the Files app, under{' '}
+          {PHONE_FOLDER} (
+          {booksText(folders.reduce((sum, row) => sum + row.count, 0))}). Add
+          books with the + of the Books panel, which copies the books you pick,
+          or put them in that folder from the Files app.
+        </p>
+        {cloud &&
+          folders.map(({ folder, addTo }) => (
+            <div key={folder} className='flex items-center gap-2'>
+              <span className='flex-1 text-sm'>Files app, {PHONE_FOLDER}</span>
+              {newBooksView(addTo, () =>
+                dispatch({ _tag: 'SetAddTo', folder }),
+              )}
+            </div>
+          ))}
+      </>
     ),
   })
 
@@ -392,8 +408,9 @@ const cloudLibraryView = ({
           </button>
         )}
         <p className='text-theme-text-muted text-xs'>
-          Connect and disconnect Google Drive in the Profile tab, next to your
-          sync key, which carries it to your other devices.
+          {ON_PHONE
+            ? 'Google Drive comes with your sync key, from a computer, where you connect it and import books from your Drive. Disconnect it in the Profile tab.'
+            : 'Connect and disconnect Google Drive in the Profile tab, next to your sync key, which carries it to your other devices.'}
         </p>
       </div>
     ),
@@ -409,7 +426,7 @@ const libraryTabView = ({
   return (
     <div className='divide-theme-line flex flex-col divide-y'>
       {ON_PHONE
-        ? phoneLibraryView(shown.folders)
+        ? phoneLibraryView({ dispatch, folders: shown.folders, cloud })
         : localLibraryView({ dispatch, folders: shown.folders })}
       {cloud && cloudLibraryView({ dispatch, drive: shown.drive })}
     </div>
@@ -426,12 +443,7 @@ const driveView = ({
 }: Send & { drive: DriveShown }) => (
   <div className={CARD}>
     {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
-    {ON_PHONE ? (
-      <p className='text-theme-text-muted text-xs'>
-        Google Drive is not available on the iPhone yet: connect it on a
-        computer. Your books stay in the Files app here.
-      </p>
-    ) : status !== null && !status.available ? (
+    {status !== null && !status.available ? (
       <p className='text-theme-text-muted text-xs'>
         Google Drive is not set up in this build of the app (it has no Google
         client to connect with).
@@ -449,12 +461,20 @@ const driveView = ({
           {count === 1 ? '1 book' : `${count} books`}),{' '}
           {addTo
             ? 'and books you add are uploaded there.'
-            : 'and books you add go to the library folder chosen for them in the Library tab.'}{' '}
+            : ON_PHONE
+              ? `and books you add go to the Files app, under ${PHONE_FOLDER} (chosen in the Library tab).`
+              : 'and books you add go to the library folder chosen for them in the Library tab.'}{' '}
           Books imported from elsewhere in your Drive stay where they are.{' '}
           {keyOn
             ? 'Every device of your sync key reads them, with no Google sign in of its own.'
             : 'Turn on sync to read them on your other devices, with no Google sign in of their own.'}
         </p>
+        {ON_PHONE && (
+          <p className='text-theme-text-muted text-xs'>
+            To connect another Google Drive or import books from elsewhere in
+            your Drive, use a computer of your sync key.
+          </p>
+        )}
         {status?.error != null && (
           <p className='text-theme-danger text-xs'>{status.error}</p>
         )}
@@ -481,6 +501,13 @@ const driveView = ({
           </button>
         </div>
       </>
+    ) : ON_PHONE ? (
+      <p className='text-theme-text-muted text-xs'>
+        Keep your books in a folder of your own Google Drive, read on every
+        device of your sync key: connect Google Drive in the app on a computer,
+        then join its sync key here (Sync, above). This iPhone then lists and
+        reads the books of your Drive, with no Google sign in of its own.
+      </p>
     ) : (
       <>
         <p className='text-theme-text-muted text-xs'>
@@ -646,7 +673,7 @@ const moveToDriveDialogView = ({
   const close = () => dispatch({ _tag: 'CloseDialog' })
   return dialogView({
     title: 'Move this book to Google Drive?',
-    description: `${title ?? 'This book'} is uploaded to the R7E Ebook Reader folder of your Google Drive, where every device of your sync key reads it, with the place you reached and the chapters you read. Its file here then goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
+    description: `${title ?? 'This book'} is uploaded to the R7E Ebook Reader folder of your Google Drive, where every device of your sync key reads it, with the place you reached and the chapters you read. ${ON_PHONE ? 'Its file on this iPhone is then deleted, as the book stays in your Drive.' : `Its file here then goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`}`,
     onClose: close,
     actions: (
       <>

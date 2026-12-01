@@ -60,8 +60,9 @@ export const TITLE_BAR: TitleBar | undefined = IN_MAC_WINDOW
   : undefined
 
 // The iPhone app: its library is the Documents folder of the app, which the
-// Files app shows, with no library folders, no Trash and, for now, no
-// Google Drive (`documents` of `App` in `src-tauri/src/lib.rs`)
+// Files app shows, with no library folders and no Trash, and Google Drive
+// only through the connection the sync key brings, with no Connect or
+// Import (`documents` of `App` in `src-tauri/src/lib.rs`)
 export const ON_PHONE =
   '__TAURI_INTERNALS__' in window &&
   /\b(iPhone|iPod)\b/.test(navigator.userAgent)
