@@ -215,7 +215,7 @@ const ReaderPanelView = ({
       shown.download === null ? (
         emptyView('Opening the book…')
       ) : (
-        downloadView({ ...shown.download, compact: false, dispatch })
+        downloadView({ ...shown.download, dispatch })
       )
     ) : shown._tag === 'None' ? (
       emptyView('Choose a book to read it here.')

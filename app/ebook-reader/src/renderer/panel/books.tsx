@@ -15,6 +15,7 @@ import {
   IconPlus,
   IconRefresh,
   IconTrash,
+  IconX,
 } from '@tabler/icons-react'
 import clsx from 'clsx'
 import * as A from 'fp-ts/Array'
@@ -31,7 +32,14 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { actionsButtonView, openActionsMsg } from '../actions'
 import { ON_PHONE, PHONE_FOLDER } from '../app'
-import { type Download, DownloadEq, downloadView } from '../download'
+import {
+  type Download,
+  DownloadEq,
+  megabytes,
+  progressBarView,
+  progressShare,
+  progressText,
+} from '../download'
 import { driveTakesBooks } from '../drive'
 import {
   type BookGroup,
@@ -42,6 +50,8 @@ import {
 import { unreadCount } from '../library'
 import { useLongPress } from '../long-press'
 import {
+  BOOK_ROW_DETAIL,
+  BOOK_ROW_TITLE,
   ICON_BUTTON,
   PANEL_HEADER,
   SIDE_ROW,
@@ -66,12 +76,36 @@ export const BookReadEq: EqClass.Eq<BookRead> = EqClass.struct<BookRead>({
   unread: N.Eq,
 })
 
+// Where a book is kept: in a library folder, always on this device, or in
+// Google Drive, downloaded here or not, with its size from the listing of
+// Drive when Drive told it
+export type BookPlace =
+  { _tag: 'Local' } | { _tag: 'Drive'; cached: boolean; size: number | null }
+
+export const BookPlaceEq: EqClass.Eq<BookPlace> = EqClass.fromEquals((x, y) => {
+  switch (x._tag) {
+    case 'Local':
+      return y._tag === 'Local'
+    case 'Drive':
+      return (
+        y._tag === 'Drive' &&
+        x.cached === y.cached &&
+        NullableEq(N.Eq).equals(x.size, y.size)
+      )
+  }
+})
+
+// Whether a book can be read here with no download: a book of a library
+// folder, or a book of Drive once downloaded
+const isOnDevice = (place: BookPlace): boolean =>
+  place._tag === 'Local' || place.cached
+
 // A book of the library: what was read from it, or its file name while it
 // is read, or why it cannot be (a book bought in Apple Books)
 export interface BookRow {
   id: string
   fileName: string
-  inDrive: boolean
+  place: BookPlace
   read: BookRead | null
   error: string | null
   // The book open
@@ -85,7 +119,7 @@ export interface BookRow {
 export const BookRowEq: EqClass.Eq<BookRow> = EqClass.struct<BookRow>({
   id: S.Eq,
   fileName: S.Eq,
-  inDrive: B.Eq,
+  place: BookPlaceEq,
   read: NullableEq(BookReadEq),
   error: NullableEq(S.Eq),
   current: B.Eq,
@@ -108,15 +142,51 @@ export const BookRowPropsEq: EqClass.Eq<BookRowProps> =
     dispatch: EqAlways,
   })
 
-const BookRowView = ({
-  row: { id, fileName, inDrive, read, error, current, movable, download },
-  touch,
-  dispatch,
-}: BookRowProps) => {
+// The second line of a book row, always there so every row has one height:
+// why it cannot be opened, how its download goes, that a book of Drive is
+// not downloaded here and its size, its author, or that it is not known
+export type BookDetail =
+  | { _tag: 'Unreadable' }
+  | { _tag: 'Downloading'; received: number; total: number | null }
+  | { _tag: 'Failed'; error: string }
+  | { _tag: 'NotDownloaded'; size: number | null }
+  | { _tag: 'Author'; author: string | null }
+
+export const bookDetailOf = (row: BookRow): BookDetail =>
+  row.error !== null
+    ? { _tag: 'Unreadable' }
+    : row.download !== null
+      ? row.download
+      : row.place._tag === 'Drive' && !row.place.cached
+        ? { _tag: 'NotDownloaded', size: row.place.size }
+        : { _tag: 'Author', author: row.read?.author ?? null }
+
+export const bookDetailText = (detail: BookDetail): string => {
+  switch (detail._tag) {
+    case 'Unreadable':
+      return 'Cannot be opened (locked to Apple Books?)'
+    case 'Downloading':
+      return progressText(detail.received, detail.total)
+    case 'Failed':
+      return detail.error
+    case 'NotDownloaded':
+      return detail.size === null
+        ? 'Not downloaded'
+        : `Not downloaded, ${megabytes(detail.size)} MB`
+    case 'Author':
+      return detail.author ?? 'Unknown author'
+  }
+}
+
+const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
+  const { id, fileName, place, read, error, current, movable, download } = row
+  const inDrive = place._tag === 'Drive'
+  const cached = isOnDevice(place)
   // A book of Drive not read here yet is downloaded when opened
   const readable = error === null && (read !== null || inDrive)
   const name = read?.title ?? fileName
   const title = read?.title ?? fileName.replace(/\.epub$/i, '')
+  const detail = bookDetailOf(row)
   const openActions = () =>
     dispatch(openActionsMsg({ _tag: 'Book', id, title, inDrive, movable }))
   // On the row, as the button of a book that cannot be read is disabled
@@ -125,42 +195,83 @@ const BookRowView = ({
     <li {...longPress} className={clsx('group relative', touch && TOUCH_ROW)}>
       <button
         type='button'
+        data-book={id}
         aria-current={current ? 'page' : undefined}
         disabled={!readable}
-        title={error ?? undefined}
+        // The whole second line while a download shows, which a narrow
+        // panel cuts
+        title={
+          error ??
+          (download !== null
+            ? bookDetailText(detail)
+            : cached
+              ? undefined
+              : 'Opening the book downloads it from Google Drive')
+        }
         onClick={() => dispatch({ _tag: 'OpenBook', id })}
         className={clsx(
           SIDE_ROW,
           // The count of the chapters not read at the right edge, lined up
           // down the panel; the buttons of the row cover it on hover
           'items-start',
-          // Room for the actions button of a device with no hover
-          touch && 'pr-10',
+          // Room for the actions button of a device with no hover, and for
+          // the Cancel or Retry of a download
+          download === null ? touch && 'pr-10' : touch ? 'pr-20' : 'pr-11',
           'disabled:cursor-default disabled:opacity-60',
+          // A book not on this device stands back from the ones that are
+          !cached && 'text-theme-text-muted',
           current && 'bg-theme-hover font-medium',
         )}
       >
         <IconBook size='0.875rem' className='mt-0.5 shrink-0' />
         <span className='flex min-w-0 flex-1 flex-col'>
-          <span className='truncate'>{title}</span>
-          <span className='text-theme-text-muted truncate text-xs font-normal'>
-            {error !== null
-              ? 'Cannot be opened (locked to Apple Books?)'
-              : (read?.author ?? '')}
+          <span className={BOOK_ROW_TITLE}>{title}</span>
+          <span
+            className={clsx(
+              BOOK_ROW_DETAIL,
+              detail._tag === 'Failed'
+                ? 'text-theme-danger'
+                : 'text-theme-text-muted',
+            )}
+          >
+            {detail._tag === 'NotDownloaded' && (
+              <IconCloudDownload
+                size='0.75rem'
+                aria-hidden
+                className='shrink-0'
+              />
+            )}
+            <span className='truncate'>{bookDetailText(detail)}</span>
           </span>
         </span>
-        {/* The chapters not read yet, as the unread count of a feed */}
-        {read !== null && unreadCountView(read.unread)}
+        {/* The chapters not read yet, as the unread count of a feed; none
+            for a book not downloaded, which has not been counted here */}
+        {read !== null && cached && unreadCountView(read.unread)}
       </button>
+      {/* A failure is told at once, outside the button, whose children are
+          not read as roles; the progress, which changes about a hundred
+          times, is read from the bar when asked */}
+      {detail._tag === 'Failed' && (
+        <span role='alert' className='sr-only'>
+          {detail.error}
+        </span>
+      )}
+      {detail._tag === 'Downloading' &&
+        progressBarView({
+          label: `Download of ${title}`,
+          share: progressShare(detail.received, detail.total),
+          className:
+            'pointer-events-none absolute right-2 bottom-0.5 left-8 h-0.5',
+        })}
       {download !== null &&
-        downloadView({ id, title, download, compact: true, dispatch })}
+        downloadActionView({ id, title, download, touch, dispatch })}
       {touch &&
         actionsButtonView({
           title,
           onClick: openActions,
           className: 'absolute top-1 right-1 p-1.5',
         })}
-      {!touch && movable && (
+      {!touch && movable && download === null && (
         <button
           type='button'
           aria-label={`Move ${name} to Google Drive`}
@@ -179,7 +290,7 @@ const BookRowView = ({
           <IconCloudUpload size='0.875rem' />
         </button>
       )}
-      {!touch && (
+      {!touch && download === null && (
         <button
           type='button'
           aria-label={`Remove ${name}`}
@@ -200,6 +311,47 @@ const BookRowView = ({
         </button>
       )}
     </li>
+  )
+}
+
+// Cancel while a book downloads, Retry once its download failed: at the
+// right edge of its row, left of the actions button of a device with no
+// hover, in place of the buttons a hover shows
+const downloadActionView = ({
+  id,
+  title,
+  download,
+  touch,
+  dispatch,
+}: {
+  id: string
+  title: string
+  download: Download
+  touch: boolean
+  dispatch: Dispatcher<Msg>
+}) => {
+  const cancel = download._tag === 'Downloading'
+  return (
+    <button
+      type='button'
+      aria-label={
+        cancel
+          ? `Cancel the download of ${title}`
+          : `Retry the download of ${title}`
+      }
+      title={cancel ? 'Cancel the download' : 'Try the download again'}
+      onClick={() =>
+        dispatch({ _tag: cancel ? 'CancelDownload' : 'RetryDownload', id })
+      }
+      className={clsx(
+        ICON_BUTTON,
+        // At the height of the actions button of a device with no hover
+        'text-theme-text-muted absolute top-1',
+        touch ? 'right-10' : 'right-1',
+      )}
+    >
+      {cancel ? <IconX size='0.875rem' /> : <IconRefresh size='0.875rem' />}
+    </button>
   )
 }
 
@@ -438,7 +590,9 @@ const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
     const row: BookRow = {
       id: file.id,
       fileName: file.fileName,
-      inDrive,
+      place: inDrive
+        ? { _tag: 'Drive', cached: file.cached, size: file.size }
+        : { _tag: 'Local' },
       read:
         book === null
           ? null
