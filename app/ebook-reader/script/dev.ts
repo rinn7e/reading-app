@@ -4,6 +4,8 @@
  */
 import { spawnSync } from 'node:child_process'
 
+import { runIos } from './ios-tools.ts'
+
 // `tauri dev` on the port of `EBOOK_READER_PORT` (5311 by default), for a
 // checkout whose usual port is taken (another worktree): Vite reads the same
 // variable (`vite.config.ts`), and the window is told where to load from.
@@ -15,11 +17,17 @@ const config = JSON.stringify({
   build: { devUrl: `http://localhost:${port}` },
 })
 const [first, ...rest] = process.argv.slice(2)
-const command = first === 'ios' ? ['ios', 'dev'] : ['dev']
-const args = first === 'ios' ? rest : process.argv.slice(2)
-const result = spawnSync('tauri', [...command, '--config', config, ...args], {
-  stdio: 'inherit',
-})
+if (first === 'ios') {
+  // Checks the tools first and puts the Xcode project back after
+  runIos(['ios', 'dev', '--config', config, ...rest])
+}
+const result = spawnSync(
+  'tauri',
+  ['dev', '--config', config, ...process.argv.slice(2)],
+  {
+    stdio: 'inherit',
+  },
+)
 if (result.error !== undefined) {
   console.error(result.error.message)
 }

@@ -80,11 +80,17 @@ EBOOK_READER_DATA_DIR=/tmp/ebook-try pnpm dev
 
 ### iPhone
 
-The iPhone app is the iOS target of Tauri 2, built from the same code: the Rust side leaves out what a phone does not have (the Trash, the macOS title bar, the Reload menu, the folder dialogs, Google Drive) with `cfg(mobile)` and `cfg(desktop)`, and its library is the Documents folder of the app (`documents` of `App` in `src-tauri/src/lib.rs`), where a book is named by its path inside Documents (`phone_id_of`), since iOS moves the folder of an app when it is updated. You need Xcode (with an iOS Simulator runtime, Xcode, Settings, Components) and the iOS targets of Rust:
+The iPhone app is the iOS target of Tauri 2, built from the same code: the Rust side leaves out what a phone does not have (the Trash, the macOS title bar, the Reload menu, the folder dialogs, Google Drive) with `cfg(mobile)` and `cfg(desktop)`, and its library is the Documents folder of the app (`documents` of `App` in `src-tauri/src/lib.rs`), where a book is named by its path inside Documents (`phone_id_of`), since iOS moves the folder of an app when it is updated. You need Xcode (with an iOS Simulator runtime, Xcode, Settings, Components), the iOS targets of Rust and its `llvm-tools` component:
 
 ```bash
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 ```
+
+```bash
+rustup component add llvm-tools
+```
+
+Xcode 27 builds the Swift part of Tauri with its entry points (`register_plugin`, `run_plugin_command`, ...) hidden, and a build for an iPhone then fails to link ("Undefined symbols for architecture arm64"); the `swift-rs` crate makes them visible again with the `llvm-objcopy` of `llvm-tools`, so `ios:dev` and `ios:build` stop first when it is missing (`script/ios-tools.ts`).
 
 Run it on the Simulator (any name of `xcrun simctl list devices available`, by its name, not its id, which makes Tauri open Xcode instead; with none, Tauri asks):
 
@@ -119,7 +125,7 @@ The app id, `technology.rinn7e.ebook-reader`, belongs to the team that registere
 APPLE_DEVELOPMENT_TEAM=<team id> pnpm --filter ebook-reader run ios:build --config '{"identifier":"<your reverse domain>.ebook-reader"}'
 ```
 
-Tauri writes that id into the Xcode project for the build, so put the project back afterwards (`git checkout -- app/ebook-reader/src-tauri/gen/apple`) and never commit it. After any build for an iPhone, check `git status`: the team must never be committed (the repository is public), and CI fails when `DEVELOPMENT_TEAM` shows up in `project.pbxproj`.
+Tauri writes the team and the app id into the Xcode project on every iOS run, and `ios:build` and `ios:dev` put the project back when they end (`runIos` in `script/ios-tools.ts`), even when stopped with Control C, a closed terminal or a kill; they refuse to start while the project has changes of its own, and name the `git checkout` that puts back the team a run cut shorter still (a crash of the computer) left in it. CI also fails when `DEVELOPMENT_TEAM` shows up in `project.pbxproj`, as the repository is public.
 
 The build talks to the deployed Worker for sync, as the desktop app does. To try a change on the iPhone with hot reload instead, run `ios:dev` with the team and the name of the iPhone; the iPhone then loads the page from this Mac over the network (Tauri gives Vite the address of the Mac, `TAURI_DEV_HOST`), so both must be on one network, and the app works only while the command runs:
 

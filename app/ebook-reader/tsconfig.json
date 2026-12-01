@@ -1,7 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client"],
+    // The scripts run straight in Node, which needs the extension of a
+    // script they import (`script/dev.ts`)
+    "allowImportingTsExtensions": true
   },
   "include": [
     "src/**/*",
