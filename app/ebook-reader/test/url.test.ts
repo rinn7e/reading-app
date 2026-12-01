@@ -66,9 +66,9 @@ describe('the URL of a place', () => {
             id: 'a',
             at: { chapter: 2, target: { _tag: 'Fragment', id: 'n' } },
           },
-          page: 'reading',
+          page: 'reader',
         },
-        '?book=a&chapter=2&view=reading#n',
+        '?book=a&chapter=2&view=reader#n',
       ],
       [{ book: { id: 'a', at: null }, page: 'reader' }, '?book=a&view=reader'],
     ]

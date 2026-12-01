@@ -192,7 +192,8 @@ export const subscriptions = (model: Model): Sub<Msg> =>
         )
       : Sub.none(),
     // A press in the drawer of the actions of a row is not outside them.
-    // A floating panel shown as a page of a phone has no outside
+    // A floating panel shown as a page or a sheet of a phone has no outside
+    // here (a sheet closes from its own overlay, a tap above it)
     (openFloatingOf(model.layout).some(
       (panel) => floatingSurfaceOf(model.layout, panel) === 'InPlace',
     ) ||

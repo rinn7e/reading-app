@@ -28,6 +28,9 @@ export const LAYOUT: LayoutConfig<Panel> = {
   // On a phone each page slides in over the one before, and a swipe from
   // its left edge goes back
   phonePage: 'SidePage',
+  // The reading settings, a sheet over the chapter, which shows each
+  // change as it is made
+  phoneFloating: 'BottomSheet',
 }
 
 // The settings of the shared components, kept as `ebook-reader:<key>`

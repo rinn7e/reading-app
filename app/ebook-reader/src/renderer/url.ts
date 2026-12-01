@@ -3,12 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import * as t from 'io-ts'
-import {
-  isFloatingOpen,
-  phoneDepthOf,
-  phonePanelOf,
-  screenOf,
-} from 'reader-ui/layout/layout'
+import { phoneDepthOf, phonePanelOf, screenOf } from 'reader-ui/layout/layout'
 import { queryWords } from 'reader-ui/search/match'
 
 import { LAYOUT } from './app'
@@ -35,10 +30,12 @@ import { type Model, type Msg, type Place, type Target, openIdOf } from './type'
 //   reached in the reader as it is.
 
 // The page a phone shows over the library: the table of contents of the
-// book, the reader, or the reading settings over the reader
-export type PhonePage = 'contents' | 'reader' | 'reading'
+// book, or the reader. The reading settings are a sheet over the reader,
+// not a page, so they have no entry of their own (`&view=reading` of an
+// earlier release reads as none, which shows the reader)
+export type PhonePage = 'contents' | 'reader'
 
-const PHONE_PAGES: readonly PhonePage[] = ['contents', 'reader', 'reading']
+const PHONE_PAGES: readonly PhonePage[] = ['contents', 'reader']
 
 export interface AppUrl {
   // The book and the place in it; no place for where it was left
@@ -60,9 +57,6 @@ const savedPlace = (model: Model, id: string): Place => {
 const phonePageOf = (model: Model): PhonePage | 'library' | null => {
   if (!screenOf(model.layout).phone) {
     return null
-  }
-  if (isFloatingOpen(model.layout, 'reading')) {
-    return 'reading'
   }
   switch (phonePanelOf(model.layout, LAYOUT)) {
     case 'books':
@@ -88,7 +82,6 @@ export const appUrlOf = (model: Model): AppUrl => {
       return { book: id === null ? null : { id, at: null }, page }
     }
     case 'reader':
-    case 'reading':
     case null:
       return placeOf(model, page)
   }
@@ -256,12 +249,12 @@ export const urlWriteOf = (
     return null
   }
   // On a phone the history holds a page per entry: a page opened over
-  // another pushes one, a page closed (back, a swipe, Escape on the reading
-  // settings) goes back to the entry before when that entry holds the page
-  // under it, and a move inside a page (a link, the next chapter) corrects
-  // its entry. When the entry before holds another place (written on a
-  // desktop, by an earlier load of the window, which this one does not
-  // know, or none at all), the page under is pushed, as any move is
+  // another pushes one, a page closed (back, a swipe) goes back to the
+  // entry before when that entry holds the page under it, and a move inside
+  // a page (a link, the next chapter) corrects its entry. When the entry
+  // before holds another place (written on a desktop, by an earlier load of
+  // the window, which this one does not know, or none at all), the page
+  // under is pushed, as any move is
   if (screenOf(before.layout).phone && screenOf(after.layout).phone) {
     const from = phoneDepthOf(before.layout)
     const to = phoneDepthOf(after.layout)
