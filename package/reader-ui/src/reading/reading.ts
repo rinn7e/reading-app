@@ -26,11 +26,14 @@ export type ReadingWidth = t.TypeOf<typeof ReadingWidthCodec>
 
 // The fonts of the text, each one the systems already have, so nothing is
 // downloaded: the system sans (San Francisco on Apple devices), Iowan Old
-// Style, a light serif, and Palatino, a serif with stronger strokes
+// Style, a light serif, Palatino, a serif with stronger strokes, and New
+// York, the system serif of Apple devices (`ui-serif`), which has every
+// weight
 export const ReadingFontCodec = t.union([
   t.literal('sans'),
   t.literal('iowan'),
   t.literal('palatino'),
+  t.literal('newyork'),
 ])
 export type ReadingFont = t.TypeOf<typeof ReadingFontCodec>
 
@@ -44,11 +47,23 @@ export const READING_FONT_NAME: Record<ReadingFont, string> = {
   sans: 'San Francisco',
   iowan: 'Iowan',
   palatino: 'Palatino',
+  newyork: 'New York',
 }
 
 // The class that sets the font on the text of the reader (`.reading-<font>`
 // of `reader.css`), and its family, to draw a sample in it (its button)
 export const readingFontClass = (font: ReadingFont): string => `reading-${font}`
+
+// The classes of the text of the reader: its font, and its weight when bold
+// text is on (`.reading-bold` of `reader.css`: Medium for the fonts that
+// have it, San Francisco and New York, Bold for Iowan and Palatino, which
+// have nothing between Regular and Bold)
+export const readingTextClass = (
+  reading: Pick<Reading, 'font' | 'boldText'>,
+): string =>
+  reading.boldText
+    ? `${readingFontClass(reading.font)} reading-bold`
+    : readingFontClass(reading.font)
 export const readingFontFamily = (font: ReadingFont): string =>
   `var(--reading-font-${font})`
 
@@ -72,6 +87,7 @@ const ReadingCodec = t.intersection([
   ReadingFieldsCodec,
   t.partial({
     sentenceLines: t.boolean,
+    boldText: t.boolean,
     position: t.number,
     focusPosition: t.number,
   }),
@@ -79,6 +95,8 @@ const ReadingCodec = t.intersection([
 export type Reading = Omit<t.TypeOf<typeof ReadingFieldsCodec>, 'font'> & {
   font: ReadingFont
   sentenceLines: boolean
+  // A heavier weight of the text, as the Bold Text of Apple Books
+  boldText: boolean
   // Where the column sits in the reader, from its left edge (0) through the
   // middle (0.5) to its right edge (1), for a screen that is not straight
   // ahead of the reader
@@ -93,6 +111,7 @@ export const ReadingEq: EqClass.Eq<Reading> = EqClass.struct<Reading>({
   width: S.Eq,
   font: S.Eq,
   sentenceLines: B.Eq,
+  boldText: B.Eq,
   position: N.Eq,
   focusPosition: N.Eq,
 })
@@ -105,6 +124,7 @@ export const DEFAULT_READING: Reading = {
   font: 'iowan',
   // Flowing text for a new reader; one sentence per line is a choice
   sentenceLines: false,
+  boldText: false,
   position: 0.5,
   focusPosition: 0.5,
 }
@@ -144,6 +164,7 @@ export const decodeReading = (raw: string | null): Reading => {
           font: decoded.right.font === 'serif' ? 'iowan' : decoded.right.font,
           // Kept before the choice existed: on, as they had it then
           sentenceLines: decoded.right.sentenceLines ?? true,
+          boldText: decoded.right.boldText ?? false,
           position: decoded.right.position ?? DEFAULT_READING.position,
           focusPosition:
             decoded.right.focusPosition ?? DEFAULT_READING.focusPosition,
@@ -180,6 +201,7 @@ export type ReadingMsg =
   | { _tag: 'SetWidth'; width: ReadingWidth }
   | { _tag: 'SetFont'; font: ReadingFont }
   | { _tag: 'SetSentenceLines'; on: boolean }
+  | { _tag: 'SetBoldText'; on: boolean }
   // The position of normal mode, or of focus mode
   | { _tag: 'SetPosition'; position: number; focus: boolean }
   | { _tag: 'Reset' }
@@ -222,6 +244,8 @@ export const readingUpdate = (
       return changed({ ...model, font: msg.font })
     case 'SetSentenceLines':
       return changed({ ...model, sentenceLines: msg.on })
+    case 'SetBoldText':
+      return changed({ ...model, boldText: msg.on })
     case 'SetPosition':
       return changed(
         msg.focus

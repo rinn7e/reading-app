@@ -198,6 +198,7 @@ describe('the stored data of format 2', () => {
       sentenceLines: false,
       position: 0.5,
       focusPosition: 0.5,
+      boldText: false,
     })
     expect(decodeLibrary(storage.getItem(LIBRARY_KEY))).toEqual([
       {
@@ -250,6 +251,7 @@ describe('the stored data of format 3', () => {
       sentenceLines: false,
       position: 0.5,
       focusPosition: 0.5,
+      boldText: false,
     })
     expect(storage.getItem(PROFILE_KEY)).toBeNull()
     // Sync stays on with its key
@@ -288,6 +290,7 @@ describe('the stored data of format 4', () => {
       sentenceLines: false,
       position: 0.5,
       focusPosition: 0.5,
+      boldText: false,
     })
     // Written renamed by the step of format 5, not only read as Iowan
     expect(JSON.parse(storage.getItem(READING_KEY) ?? '{}')).toMatchObject({

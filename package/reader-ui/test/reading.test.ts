@@ -18,6 +18,7 @@ import {
   decodeReading,
   readingFontClass,
   readingFontFamily,
+  readingTextClass,
   readingUpdate,
 } from '../src/reading/reading'
 import { readingFontByName } from '../src/storage/steps'
@@ -63,6 +64,13 @@ describe('the settings of the reader', () => {
     expect(step(chosen, { _tag: 'Reset' })).toEqual(DEFAULT_READING)
   })
 
+  it('turn bold text on and off, off for a new reader', () => {
+    expect(DEFAULT_READING.boldText).toBe(false)
+    const bold = step(DEFAULT_READING, { _tag: 'SetBoldText', on: true })
+    expect(bold.boldText).toBe(true)
+    expect(step(bold, { _tag: 'SetBoldText', on: false }).boldText).toBe(false)
+  })
+
   it('move the column between the edges, in the middle by default', () => {
     expect(DEFAULT_READING.position).toBe(0.5)
     const left = step(DEFAULT_READING, {
@@ -105,9 +113,13 @@ describe('the settings of the reader', () => {
     expect(decodeReading(JSON.stringify(kept))).toEqual({
       ...kept,
       sentenceLines: true,
+      boldText: false,
       position: 0.5,
       focusPosition: 0.5,
     })
+    expect(
+      decodeReading(JSON.stringify({ ...kept, boldText: true })).boldText,
+    ).toBe(true)
     expect(
       decodeReading(JSON.stringify({ ...kept, sentenceLines: false }))
         .sentenceLines,
@@ -138,8 +150,16 @@ describe('the fonts of the reader', () => {
       ['sans', 'San Francisco'],
       ['iowan', 'Iowan'],
       ['palatino', 'Palatino'],
+      ['newyork', 'New York'],
     ])
     expect(readingFontClass('palatino')).toBe('reading-palatino')
+    // Bold text adds its class to the font of the text
+    expect(readingTextClass({ font: 'newyork', boldText: true })).toBe(
+      'reading-newyork reading-bold',
+    )
+    expect(readingTextClass({ font: 'iowan', boldText: false })).toBe(
+      'reading-iowan',
+    )
     expect(readingFontFamily('iowan')).toBe('var(--reading-font-iowan)')
   })
 
@@ -149,6 +169,8 @@ describe('the fonts of the reader', () => {
     for (const font of READING_FONTS) {
       expect(css).toContain(`.${readingFontClass(font)} .article-content`)
       expect(css).toContain(`--reading-font-${font}:`)
+      // Bold text has a weight for every font
+      expect(css).toContain(`.reading-bold.${readingFontClass(font)}`)
     }
   })
 

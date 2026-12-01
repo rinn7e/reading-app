@@ -21,7 +21,7 @@ import {
   READING_WIDTH,
   type Reading,
   ReadingEq,
-  readingFontClass,
+  readingTextClass,
 } from 'reader-ui/reading/reading'
 import { firstMatchOf } from 'reader-ui/search/match'
 import { ReadingSettingsMemo } from 'reader-ui/settings/view'
@@ -94,7 +94,7 @@ const articleView = ({
   return (
     <div ref={area} className={clsx('min-h-0 flex-1', SCROLLBAR)}>
       <article
-        className={clsx('px-6 py-8', readingFontClass(reading.font))}
+        className={clsx('px-6 py-8', readingTextClass(reading))}
         style={{
           '--reading-size': `${reading.fontSize}px`,
           '--reading-leading': reading.lineHeight,

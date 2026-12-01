@@ -53,6 +53,7 @@ describe('the Font row of the reading settings', () => {
       ['San Francisco', 'var(--reading-font-sans)', 'false'],
       ['Iowan', 'var(--reading-font-iowan)', 'true'],
       ['Palatino', 'var(--reading-font-palatino)', 'false'],
+      ['New York', 'var(--reading-font-newyork)', 'false'],
     ])
     act(() => buttons[2]?.click())
     expect(sent).toEqual([{ _tag: 'SetFont', font: 'palatino' }])

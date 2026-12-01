@@ -155,7 +155,8 @@ button:disabled {
 
 /* The fonts of the settings of the reader (`READING_FONTS`), only fonts the
    systems already have: the system sans (San Francisco on Apple devices),
-   Iowan Old Style, and Palatino (Palatino Linotype on Windows) */
+   Iowan Old Style, Palatino (Palatino Linotype on Windows), and the system
+   serif (New York on Apple devices, `ui-serif`) */
 :root {
   --reading-font-sans:
     system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
@@ -166,6 +167,8 @@ button:disabled {
   --reading-font-palatino:
     Palatino, 'Palatino Linotype', 'Book Antiqua', 'URW Palladio L', Georgia,
     serif;
+  --reading-font-newyork:
+    ui-serif, 'New York', Georgia, 'Times New Roman', serif;
 }
 
 /* The font chosen, on the article and its title, and on what an app sets in
@@ -189,6 +192,26 @@ button:disabled {
 .reading-palatino.reading-font,
 .reading-palatino .reading-font {
   font-family: var(--reading-font-palatino);
+}
+
+.reading-newyork .article-content,
+.reading-newyork .reading-title,
+.reading-newyork.reading-font,
+.reading-newyork .reading-font {
+  font-family: var(--reading-font-newyork);
+}
+
+/* Bold text (`boldText`): Medium for the fonts that have every weight, Bold
+   for Iowan and Palatino, which have nothing between Regular and Bold (a
+   weight between would draw Regular). Bold and headings stay bolder. */
+.reading-bold.reading-sans .article-content,
+.reading-bold.reading-newyork .article-content {
+  font-weight: 500;
+}
+
+.reading-bold.reading-iowan .article-content,
+.reading-bold.reading-palatino .article-content {
+  font-weight: 700;
 }
 
 /* A gap between blocks that follow each other, also inside the wrappers a

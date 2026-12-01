@@ -66,6 +66,7 @@ export const SettingNameCodec = t.keyof({
   'reading.width': null,
   'reading.font': null,
   'reading.sentenceLines': null,
+  'reading.boldText': null,
   'reading.position': null,
   'reading.focusPosition': null,
 })
@@ -123,6 +124,7 @@ const SETTINGS: Record<SettingName, Setting<unknown>> = {
     'sentenceLines',
     t.boolean,
   ),
+  'reading.boldText': readingSetting('Bold text', 'boldText', t.boolean),
   'reading.position': readingSetting('Position', 'position', t.number),
   'reading.focusPosition': readingSetting(
     'Position (focus)',

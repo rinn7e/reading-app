@@ -318,6 +318,7 @@ describe('the stored data of format 4', () => {
       sentenceLines: false,
       position: 0.5,
       focusPosition: 0.5,
+      boldText: false,
     })
     // Written renamed by the step of format 5, not only read as Iowan
     expect(

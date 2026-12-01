@@ -298,6 +298,16 @@ export const readingView = ({
         onChoose: (value) =>
           send({ _tag: 'SetSentenceLines', on: value === 'lines' }),
       })}
+      {choiceView<'regular' | 'bold'>({
+        label: 'Text weight',
+        options: [
+          { value: 'regular', label: 'Regular' },
+          { value: 'bold', label: 'Bold' },
+        ],
+        value: reading.boldText ? 'bold' : 'regular',
+        onChoose: (value) =>
+          send({ _tag: 'SetBoldText', on: value === 'bold' }),
+      })}
       <button
         type='button'
         onClick={() => send({ _tag: 'Reset' })}
