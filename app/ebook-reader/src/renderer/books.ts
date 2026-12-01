@@ -61,6 +61,7 @@ export const books: BooksApi = {
   driveEmail: (token) => invoke<string | null>('drive_email', { token }),
   disconnectDrive: (token) => library('drive_disconnect', { token }),
   moveToDrive: (id) => invoke<MovedToDrive>('move_to_drive', { id }),
+  resetDevice: () => invoke<undefined>('reset_device'),
   // Only web links, which the window hands to the browser
   // (`on_new_window` in `src-tauri/src/lib.rs`): the window must not open
   // files or other schemes

@@ -1481,6 +1481,14 @@ struct State {
     error: Option<String>,
 }
 
+/// A file or folder deleted, or not there to delete
+pub fn unless_missing(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
 fn is_past(time: SystemTime) -> bool {
     SystemTime::now() >= time
 }
@@ -2051,6 +2059,41 @@ impl DriveStore {
             }
             imported
         })
+    }
+
+    /// Forgets Drive on this device, for Log out and Delete account: the
+    /// token in use (never revoked, so the other devices of the key keep
+    /// it), the list of the books and their copies, whatever token was in
+    /// use. A list or download still running belongs to the token before
+    /// (`generation`), so it keeps nothing. In two steps, so the app can
+    /// do what may fail first (`App::reset_device`): `forget_files` fails
+    /// when a file cannot be deleted and keeps the connection and the list
+    /// (a copy deleted already is downloaded again when its book opens);
+    /// `forget_connection` cannot fail
+    pub fn forget_files(&self) -> io::Result<()> {
+        // Under the state lock, where a copy is moved into place (`keep`)
+        let _state = self.state.lock().unwrap();
+        unless_missing(fs::remove_dir_all(self.cache()))?;
+        unless_missing(fs::remove_file(self.listing_path()))
+    }
+
+    pub fn forget_connection(&self) {
+        let mut state = self.state.lock().unwrap();
+        *state = State {
+            generation: state.generation + 1,
+            ..State::default()
+        };
+        // A copy or list kept since `forget_files`: the token is gone now
+        let _ = fs::remove_dir_all(self.cache());
+        let _ = fs::remove_file(self.listing_path());
+    }
+
+    /// Both steps of forgetting Drive on this device, as the tests take them
+    #[cfg(test)]
+    pub fn forget_here(&self) -> io::Result<()> {
+        self.forget_files()?;
+        self.forget_connection();
+        Ok(())
     }
 
     /// Disconnects Drive: the token is revoked at Google, so no device can
@@ -2817,6 +2860,73 @@ mod tests {
         assert!(!store.is_cached(&file.id));
         assert!(!dir.path().join("drive.json").exists());
         assert!(store.files(Duration::ZERO).is_empty());
+    }
+
+    #[test]
+    fn forgetting_this_device_keeps_the_token_working_for_the_others() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = store(&dir, &drive);
+        store.use_token(Some("r".into()));
+        let file = store.upload("A.epub", b"a").unwrap();
+        store.files(Duration::ZERO);
+        assert!(store.is_cached(&file.id));
+        store.forget_here().unwrap();
+        // Nothing of Drive stays here, and Google still knows the token
+        assert!(!store.status().connected);
+        assert!(!store.is_cached(&file.id));
+        assert!(!dir.path().join("drive.json").exists());
+        assert!(!dir.path().join("drive").exists());
+        assert!(store.files(Duration::ZERO).is_empty());
+        assert_eq!(drive.0.lock().unwrap().refresh_tokens, vec!["r"]);
+        // Another device of the key goes on with it, the file still in Drive
+        let other_dir = TempDir::new().unwrap();
+        let other = self::store(&other_dir, &drive);
+        other.use_token(Some("r".into()));
+        assert_eq!(other.files(Duration::ZERO).len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn forgetting_this_device_says_when_a_copy_cannot_be_deleted() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = store(&dir, &drive);
+        store.use_token(Some("r".into()));
+        let file = store.upload("A.epub", b"a").unwrap();
+        let cache = dir.path().join("drive");
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o500)).unwrap();
+        let result = store.forget_here();
+        fs::set_permissions(&cache, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(result.is_err());
+        assert!(store.cache_path(&file.id).exists());
+        // Drive is still used here, as the window still keeps its token
+        assert!(store.status().connected);
+        assert!(store.has(&file.id));
+        // Nothing left to delete is no failure
+        store.forget_here().unwrap();
+        store.forget_here().unwrap();
+    }
+
+    #[test]
+    fn forgetting_this_device_drops_the_books_of_a_run_with_no_token() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let file = {
+            let store = store(&dir, &drive);
+            store.use_token(Some("r".into()));
+            let file = store.upload("A.epub", b"a").unwrap();
+            store.files(Duration::ZERO);
+            file
+        };
+        // A new run that was given no token (sync off) still has them
+        let store = store(&dir, &drive);
+        assert!(dir.path().join("drive.json").exists());
+        assert!(store.cache_path(&file.id).exists());
+        store.forget_here().unwrap();
+        assert!(!dir.path().join("drive.json").exists());
+        assert!(!store.cache_path(&file.id).exists());
     }
 
     #[test]
