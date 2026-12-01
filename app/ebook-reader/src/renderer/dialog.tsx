@@ -1,0 +1,545 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
+import {
+  IconBrandApple,
+  IconBrandGoogleDrive,
+  IconCloudUpload,
+  IconFolderPlus,
+  IconTrash,
+  IconX,
+} from '@tabler/icons-react'
+import clsx from 'clsx'
+import * as A from 'fp-ts/Array'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as N from 'fp-ts/number'
+import * as S from 'fp-ts/string'
+import { memo } from 'react'
+import { dialogView } from 'reader-ui/layout/view'
+import { type ProfileModel, ProfileModelEq } from 'reader-ui/profile/profile'
+import { ProfileContentMemo } from 'reader-ui/profile/view'
+import { type WorkerVersion, WorkerVersionEq } from 'reader-ui/settings/version'
+import {
+  ThemeSettingsMemo,
+  aboutView,
+  settingsDialogShellView,
+  settingsSectionView,
+  systemIsDark,
+} from 'reader-ui/settings/view'
+import { type SyncModel, SyncModelEq } from 'reader-ui/sync/sync'
+import { CARD, SOLID, cardTitleView, syncKeyView } from 'reader-ui/sync/view'
+import { type ThemeModel, ThemeModelEq } from 'reader-ui/theme/theme'
+import { type Dispatcher } from 'tea-cup-fp'
+
+import { type DriveStatus, DriveStatusEq } from '../shared/api'
+import { APP_NAME } from './app'
+import { CURRENT_SCHEMA_VERSION } from './storage/schema'
+import { BUTTON, ICON_BUTTON } from './style'
+import { SNAPSHOT_VERSION } from './sync/snapshot'
+import { SYNC_TEXTS } from './sync/sync'
+import { type Model, type Msg, type SettingsTab } from './type'
+import { APP_COMMIT, APP_VERSION, BUILD_DATE } from './version'
+
+// The dialog open over the window, as a memo component: typing in it
+// redraws it alone, and a scroll of the reader leaves it alone
+
+// The folder of Apple Books: a book removed there leaves Apple Books too
+const inAppleBooks = (folder: string) =>
+  folder.includes('iCloud~com~apple~iBooks') ||
+  folder.includes('com.apple.BKAgentService')
+
+// A folder for people: the home folder as `~`
+const folderText = (folder: string) => folder.replace(/^\/Users\/[^/]+/, '~')
+
+// A library folder, as the Library tab shows it
+export interface FolderRow {
+  folder: string
+  // The books found in it
+  count: number
+  // New books go to it
+  addTo: boolean
+}
+
+export const FolderRowEq: EqClass.Eq<FolderRow> = EqClass.struct<FolderRow>({
+  folder: S.Eq,
+  count: N.Eq,
+  addTo: B.Eq,
+})
+
+// Google Drive, as its card shows it
+export interface DriveShown {
+  // None before the library is first looked at
+  status: DriveStatus | null
+  connected: boolean
+  // The books in Drive
+  count: number
+  // The sync key is on, so the other devices read them too
+  keyOn: boolean
+  // Being connected in the browser, or a book moved to it
+  busy: boolean
+}
+
+export const DriveShownEq: EqClass.Eq<DriveShown> = EqClass.struct<DriveShown>({
+  status: NullableEq(DriveStatusEq),
+  connected: B.Eq,
+  count: N.Eq,
+  keyOn: B.Eq,
+  busy: B.Eq,
+})
+
+// What the open dialog shows: its case of `Dialog`, with what it reads of
+// the rest of the model (the name of the book it asks about, the models of
+// the settings)
+export type DialogShown =
+  | {
+      _tag: 'Settings'
+      tab: SettingsTab
+      profile: ProfileModel
+      sync: SyncModel
+      theme: ThemeModel
+      workerVersion: WorkerVersion
+      // For the tiles of the Customize tab (`systemIsDark`)
+      systemDark: boolean
+      folders: FolderRow[]
+      drive: DriveShown
+    }
+  | {
+      _tag: 'RemoveBook'
+      id: string
+      // Its title, or its file name before it is read
+      title: string | null
+      inAppleBooks: boolean
+      inDrive: boolean
+    }
+  | {
+      _tag: 'MoveToDrive'
+      id: string
+      title: string | null
+      inAppleBooks: boolean
+    }
+
+type SettingsShown = Extract<DialogShown, { _tag: 'Settings' }>
+type RemoveBookShown = Extract<DialogShown, { _tag: 'RemoveBook' }>
+type MoveToDriveShown = Extract<DialogShown, { _tag: 'MoveToDrive' }>
+
+const SettingsShownEq: EqClass.Eq<SettingsShown> =
+  EqClass.struct<SettingsShown>({
+    _tag: S.Eq,
+    tab: S.Eq,
+    profile: ProfileModelEq,
+    sync: SyncModelEq,
+    theme: ThemeModelEq,
+    workerVersion: WorkerVersionEq,
+    systemDark: B.Eq,
+    folders: A.getEq(FolderRowEq),
+    drive: DriveShownEq,
+  })
+
+const RemoveBookShownEq: EqClass.Eq<RemoveBookShown> =
+  EqClass.struct<RemoveBookShown>({
+    _tag: S.Eq,
+    id: S.Eq,
+    title: NullableEq(S.Eq),
+    inAppleBooks: B.Eq,
+    inDrive: B.Eq,
+  })
+
+const MoveToDriveShownEq: EqClass.Eq<MoveToDriveShown> =
+  EqClass.struct<MoveToDriveShown>({
+    _tag: S.Eq,
+    id: S.Eq,
+    title: NullableEq(S.Eq),
+    inAppleBooks: B.Eq,
+  })
+
+export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
+  (x, y) => {
+    switch (x._tag) {
+      case 'Settings':
+        return y._tag === 'Settings' && SettingsShownEq.equals(x, y)
+      case 'RemoveBook':
+        return y._tag === 'RemoveBook' && RemoveBookShownEq.equals(x, y)
+      case 'MoveToDrive':
+        return y._tag === 'MoveToDrive' && MoveToDriveShownEq.equals(x, y)
+    }
+  },
+)
+
+export interface DialogProps {
+  dialog: DialogShown
+  dispatch: Dispatcher<Msg>
+}
+
+export const DialogPropsEq: EqClass.Eq<DialogProps> =
+  EqClass.struct<DialogProps>({
+    dialog: DialogShownEq,
+    dispatch: EqAlways,
+  })
+
+// Profile first: who this reader is, sync and Google Drive, and About
+const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
+  { tab: 'profile', label: 'Profile' },
+  { tab: 'library', label: 'Library' },
+  { tab: 'customize', label: 'Customize' },
+]
+
+type Send = { dispatch: Dispatcher<Msg> }
+
+// The library folders, like the library folders of a game store: their
+// books are read where they are, and one of them takes the books added
+const libraryView = ({ dispatch, folders }: Send & { folders: FolderRow[] }) =>
+  settingsSectionView({
+    title: 'Library folders',
+    children: (
+      <>
+        <p className='text-theme-text-muted text-xs'>
+          Your books are the EPUB files in these folders, and in their
+          subfolders, read where they are. Books you add with the + are copied
+          into the one marked for new books.
+        </p>
+        <ul className='border-theme-line divide-theme-line flex flex-col divide-y rounded-lg border'>
+          {folders.map(({ folder, count, addTo }) => (
+            <li key={folder} className='flex items-center gap-2 px-3 py-2'>
+              <span className='flex min-w-0 flex-1 flex-col'>
+                <span className='truncate text-sm' title={folder}>
+                  {folderText(folder)}
+                </span>
+                <span className='text-theme-text-muted text-xs'>
+                  {count === 1 ? '1 book' : `${count} books`}
+                  {inAppleBooks(folder) && ' · Apple Books'}
+                </span>
+              </span>
+              {addTo ? (
+                <span className='bg-theme-panel text-theme-text-muted rounded-full px-2.5 py-0.5 text-xs font-medium'>
+                  New books go here
+                </span>
+              ) : (
+                <button
+                  type='button'
+                  onClick={() => dispatch({ _tag: 'SetAddTo', folder })}
+                  className={BUTTON}
+                >
+                  Put new books here
+                </button>
+              )}
+              <button
+                type='button'
+                aria-label={`Remove ${folderText(folder)} from the library`}
+                title='Remove from the library (its files stay where they are)'
+                onClick={() => dispatch({ _tag: 'RemoveFolder', folder })}
+                className={ICON_BUTTON}
+              >
+                <IconX size='0.875rem' />
+              </button>
+            </li>
+          ))}
+          {folders.length === 0 && (
+            <li className='text-theme-text-muted px-3 py-2 text-xs'>
+              No library folder: add one to see your books.
+            </li>
+          )}
+        </ul>
+        <div className='flex flex-wrap gap-2'>
+          <button
+            type='button'
+            onClick={() => dispatch({ _tag: 'AddFolder', from: 'folder' })}
+            className={BUTTON}
+          >
+            <IconFolderPlus size='0.875rem' />
+            Add a folder
+          </button>
+          <button
+            type='button'
+            onClick={() => dispatch({ _tag: 'AddFolder', from: 'apple-books' })}
+            className={BUTTON}
+          >
+            <IconBrandApple size='0.875rem' />
+            Add the Apple Books folder
+          </button>
+        </div>
+        <p className='text-theme-text-muted text-xs'>
+          Removing a folder from the library leaves its files where they are.
+          Books bought in the Apple Books store are locked to it, and cannot be
+          opened here.
+        </p>
+      </>
+    ),
+  })
+
+// Google Drive, storage for the books and never an account: connected once,
+// its token kept in the box of the sync key, so the other devices of the
+// key use it with no Google step
+const driveView = ({
+  dispatch,
+  drive: { status, connected, count, keyOn, busy },
+}: Send & { drive: DriveShown }) => (
+  <div className={CARD}>
+    {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
+    {status !== null && !status.available ? (
+      <p className='text-theme-text-muted text-xs'>
+        Google Drive is not set up in this build of the app (it has no Google
+        client to connect with).
+      </p>
+    ) : connected ? (
+      <>
+        <p className='text-theme-text-muted text-xs'>
+          Connected: your books are in the Ebook Reader folder of your Google
+          Drive ({count === 1 ? '1 book' : `${count} books`}), and books you add
+          are uploaded there.{' '}
+          {keyOn
+            ? 'Every device of your sync key reads them, with no Google sign in of its own.'
+            : 'Turn on sync to read them on your other devices, with no Google sign in of their own.'}
+        </p>
+        {status?.error != null && (
+          <p className='text-theme-danger text-xs'>{status.error}</p>
+        )}
+        <button
+          type='button'
+          onClick={() => dispatch({ _tag: 'DisconnectDrive' })}
+          title='Every device of your sync key stops using Google Drive; the books stay in your Drive'
+          className={clsx(BUTTON, 'self-center')}
+        >
+          Disconnect on every device
+        </button>
+      </>
+    ) : (
+      <>
+        <p className='text-theme-text-muted text-xs'>
+          Keep your books in a folder of your own Google Drive, read on every
+          device of your sync key. Google Drive is only storage, not an account:
+          the app asks for the files it makes and nothing else (not your name or
+          email), and the access goes into your sync key, encrypted.
+        </p>
+        <button
+          type='button'
+          onClick={() => dispatch({ _tag: 'ConnectDrive' })}
+          disabled={busy}
+          className={clsx(SOLID, 'self-center disabled:opacity-50')}
+        >
+          {busy
+            ? 'Waiting for Google in your browser…'
+            : 'Connect Google Drive'}
+        </button>
+      </>
+    )}
+  </div>
+)
+
+// What is yours and goes with you: who this reader is, then sync (the sync
+// key, which is the account: no login, everything it carries encrypted on
+// this device, `doc/account-model.md`) and Google Drive, then About, as in
+// the Profile tab of the RSS reader
+const profileTabView = ({
+  dispatch,
+  shown,
+}: Send & { shown: SettingsShown }) => (
+  <div className='divide-theme-line flex flex-col divide-y'>
+    {settingsSectionView({
+      title: 'Profile',
+      children: (
+        <ProfileContentMemo
+          profile={shown.profile}
+          appName={APP_NAME}
+          hint='Names the window (in the Window menu on a Mac), to tell your readers apart (one for work, one for personal).'
+          dispatch={(msg) => dispatch({ _tag: 'Profile', msg })}
+        />
+      ),
+    })}
+    {settingsSectionView({
+      title: 'Sync',
+      children: (
+        <>
+          <p className='text-theme-text-muted text-xs'>
+            Your profile, and where you are in your books of Google Drive, on
+            all your devices.
+          </p>
+          <div className='flex flex-col gap-3'>
+            {syncKeyView({
+              model: shown.sync,
+              dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
+              onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
+              texts: SYNC_TEXTS,
+            })}
+            {driveView({ dispatch, drive: shown.drive })}
+          </div>
+        </>
+      ),
+    })}
+    {settingsSectionView({
+      title: 'About',
+      children: aboutView({
+        app: { version: APP_VERSION, commit: APP_COMMIT, builtAt: BUILD_DATE },
+        appFormat: CURRENT_SCHEMA_VERSION,
+        worker: shown.workerVersion,
+        workerFormat: SNAPSHOT_VERSION,
+      }),
+    })}
+  </div>
+)
+
+const settingsTabView = ({
+  dispatch,
+  shown,
+}: Send & { shown: SettingsShown }) => {
+  switch (shown.tab) {
+    case 'profile':
+      return profileTabView({ dispatch, shown })
+    case 'library':
+      return libraryView({ dispatch, folders: shown.folders })
+    case 'customize':
+      return (
+        <ThemeSettingsMemo
+          theme={shown.theme}
+          readerHint='The reader and the table of contents have their own, the text size in the Aa of the header of the reader.'
+          systemDark={shown.systemDark}
+          dispatch={(msg) => dispatch({ _tag: 'Theme', msg })}
+        />
+      )
+  }
+}
+
+// The settings of the app: the profile, the library folders and the look,
+// a tab each
+const settingsDialogView = ({
+  dispatch,
+  shown,
+}: Send & { shown: SettingsShown }) =>
+  settingsDialogShellView({
+    tabs: SETTINGS_TABS,
+    current: shown.tab,
+    onTab: (tab) => dispatch({ _tag: 'ShowSettingsTab', tab }),
+    onClose: () => dispatch({ _tag: 'CloseDialog' }),
+    content: settingsTabView({ dispatch, shown }),
+  })
+
+const removeBookDialogView = ({
+  dispatch,
+  shown: { id, title, inAppleBooks: apple, inDrive },
+}: Send & { shown: RemoveBookShown }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogView({
+    title: inDrive
+      ? 'Move this book to the trash of Google Drive?'
+      : 'Move this book to the Trash?',
+    description: inDrive
+      ? `${title ?? 'This book'} goes to the trash of your Google Drive, where you can take it back from, and leaves every device of your sync key.`
+      : `${title ?? 'This book'} goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
+    onClose: close,
+    actions: (
+      <>
+        <button type='button' onClick={close} className={BUTTON}>
+          Keep it
+        </button>
+        <button
+          type='button'
+          // The answer that changes something waits for a choice
+          autoFocus
+          onClick={() => dispatch({ _tag: 'RemoveBook', id })}
+          className={clsx(BUTTON, 'text-theme-danger')}
+        >
+          <IconTrash size='0.875rem' />
+          Move to the Trash
+        </button>
+      </>
+    ),
+  })
+}
+
+// A book of a library folder moved to Google Drive, with its place and the
+// chapters read
+const moveToDriveDialogView = ({
+  dispatch,
+  shown: { id, title, inAppleBooks: apple },
+}: Send & { shown: MoveToDriveShown }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogView({
+    title: 'Move this book to Google Drive?',
+    description: `${title ?? 'This book'} is uploaded to the Ebook Reader folder of your Google Drive, where every device of your sync key reads it, with the place you reached and the chapters you read. Its file here then goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
+    onClose: close,
+    actions: (
+      <>
+        <button type='button' onClick={close} className={BUTTON}>
+          Keep it here
+        </button>
+        <button
+          type='button'
+          autoFocus
+          onClick={() => dispatch({ _tag: 'MoveToDrive', id })}
+          className={BUTTON}
+        >
+          <IconCloudUpload size='0.875rem' />
+          Move to Google Drive
+        </button>
+      </>
+    ),
+  })
+}
+
+const DialogView = ({ dialog, dispatch }: DialogProps) => {
+  switch (dialog._tag) {
+    case 'Settings':
+      return settingsDialogView({ dispatch, shown: dialog })
+    case 'RemoveBook':
+      return removeBookDialogView({ dispatch, shown: dialog })
+    case 'MoveToDrive':
+      return moveToDriveDialogView({ dispatch, shown: dialog })
+  }
+}
+
+export const DialogMemo = memo(DialogView, DialogPropsEq.equals)
+
+// The book a dialog asks about: its title, or its file name before it is
+// read, and whether it is in the folder of Apple Books
+const bookAskedOf = (model: Model, id: string) => {
+  const file = model.library?.files.find((each) => each.id === id)
+  return {
+    title:
+      model.books.find((book) => book.id === id)?.title ??
+      file?.fileName ??
+      null,
+    inAppleBooks: file !== undefined && inAppleBooks(file.folder),
+    inDrive: file?.source === 'drive',
+  }
+}
+
+// What the open dialog shows of the model, none when no dialog is open
+export const dialogShown = (model: Model): DialogShown | null => {
+  const dialog = model.dialog
+  switch (dialog?._tag) {
+    case undefined:
+      return null
+    case 'Settings': {
+      const settings = model.library?.settings
+      const files = model.library?.files ?? []
+      return {
+        ...dialog,
+        profile: model.profile,
+        sync: model.sync,
+        theme: model.theme,
+        workerVersion: model.workerVersion,
+        systemDark: systemIsDark(),
+        folders: (settings?.folders ?? []).map((folder) => ({
+          folder,
+          count: files.filter((file) => file.folder === folder).length,
+          addTo: settings?.addTo === folder,
+        })),
+        drive: {
+          status: model.library?.drive ?? null,
+          connected: model.drive.token !== null,
+          count: files.filter((file) => file.source === 'drive').length,
+          keyOn: model.sync._tag === 'KeyOn',
+          busy: model.driveBusy,
+        },
+      }
+    }
+    case 'RemoveBook':
+      return { ...dialog, ...bookAskedOf(model, dialog.id) }
+    case 'MoveToDrive': {
+      const { title, inAppleBooks: apple } = bookAskedOf(model, dialog.id)
+      return { ...dialog, title, inAppleBooks: apple }
+    }
+  }
+}

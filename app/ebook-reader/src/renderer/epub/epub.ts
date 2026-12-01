@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 import { unzipSync } from 'fflate'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as S from 'fp-ts/string'
 
 // An EPUB book, read in the page: a zip whose `META-INF/container.xml`
 // names its package file (the OPF: title, author, the files and the order
@@ -21,6 +24,12 @@ export interface LabelRun {
   bold: boolean
   italic: boolean
 }
+
+export const LabelRunEq: EqClass.Eq<LabelRun> = EqClass.struct<LabelRun>({
+  text: S.Eq,
+  bold: B.Eq,
+  italic: B.Eq,
+})
 
 export interface TocEntry {
   label: string

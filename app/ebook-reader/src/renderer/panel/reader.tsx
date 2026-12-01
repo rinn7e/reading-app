@@ -1,0 +1,247 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
+import { IconCheck, IconLink, IconTypography } from '@tabler/icons-react'
+import clsx from 'clsx'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as N from 'fp-ts/number'
+import * as S from 'fp-ts/string'
+import { memo } from 'react'
+import { isFocused } from 'reader-ui/layout/layout'
+import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
+import { type Reading, ReadingEq } from 'reader-ui/reading/reading'
+import { ReadingSettingsMemo } from 'reader-ui/settings/view'
+import { type Dispatcher } from 'tea-cup-fp'
+
+import { ChapterMemo } from '../chapter'
+import { referenceKey } from '../reference'
+import { PANEL_HEADER, emptyView } from '../style'
+import {
+  type ChapterContent,
+  ChapterContentEq,
+  type Model,
+  type Msg,
+  type Target,
+  TargetEq,
+} from '../type'
+
+// The Reader panel: the chapter of the book open, with Copy reference and
+// the reading settings in its header
+
+// The book open, as the reader shows it
+export interface ReaderBook {
+  title: string
+  author: string | null
+  // Copy reference was used for the chapter on screen
+  copied: boolean
+}
+
+export const ReaderBookEq: EqClass.Eq<ReaderBook> = EqClass.struct<ReaderBook>({
+  title: S.Eq,
+  author: NullableEq(S.Eq),
+  copied: B.Eq,
+})
+
+// The chapter on screen, once read: what `ChapterMemo` shows of it
+export interface ReaderChapter {
+  content: ChapterContent
+  moveTarget: Target
+  moveSeq: number
+  chapter: number
+  chapters: number
+}
+
+export const ReaderChapterEq: EqClass.Eq<ReaderChapter> =
+  EqClass.struct<ReaderChapter>({
+    content: ChapterContentEq,
+    moveTarget: TargetEq,
+    moveSeq: N.Eq,
+    chapter: N.Eq,
+    chapters: N.Eq,
+  })
+
+// What the reader shows: no book, a book being opened, or the book open
+// with its chapter, none while the chapter is being read
+export type ReaderShown =
+  | { _tag: 'None' }
+  | { _tag: 'Opening' }
+  | { _tag: 'Book'; book: ReaderBook; chapter: ReaderChapter | null }
+
+type BookShown = Extract<ReaderShown, { _tag: 'Book' }>
+
+const BookShownEq: EqClass.Eq<BookShown> = EqClass.struct<BookShown>({
+  _tag: S.Eq,
+  book: ReaderBookEq,
+  chapter: NullableEq(ReaderChapterEq),
+})
+
+export const ReaderShownEq: EqClass.Eq<ReaderShown> = EqClass.fromEquals(
+  (x, y) => {
+    switch (x._tag) {
+      case 'None':
+      case 'Opening':
+        return y._tag === x._tag
+      case 'Book':
+        return y._tag === 'Book' && BookShownEq.equals(x, y)
+    }
+  },
+)
+
+export interface ReaderPanelProps {
+  handle: DragHandle
+  shown: ReaderShown
+  reading: Reading
+  readingOpen: boolean
+  focused: boolean
+  dispatch: Dispatcher<Msg>
+}
+
+export const ReaderPanelPropsEq: EqClass.Eq<ReaderPanelProps> =
+  EqClass.struct<ReaderPanelProps>({
+    handle: DragHandleEq,
+    shown: ReaderShownEq,
+    reading: ReadingEq,
+    readingOpen: B.Eq,
+    focused: B.Eq,
+    dispatch: EqAlways,
+  })
+
+const ReaderPanelView = ({
+  handle,
+  shown,
+  reading,
+  readingOpen,
+  focused,
+  dispatch,
+}: ReaderPanelProps) => (
+  <>
+    <header {...handle} className={PANEL_HEADER}>
+      <h2 className='min-w-0 flex-1 truncate text-sm font-semibold'>
+        {shown._tag === 'Book' ? shown.book.title : 'Reader'}
+      </h2>
+      {shown._tag === 'Book' && (
+        // Copy reference: the book file and the chapter in it, to paste to
+        // an AI agent that reads the files of this computer; done (a check)
+        // while the reader stays on the chapter it was copied for
+        <button
+          type='button'
+          aria-label='Copy a reference to this chapter'
+          title='Copy a reference to this chapter for an AI agent: the book file, and the chapter inside it'
+          onClick={() => dispatch({ _tag: 'CopyReference' })}
+          className='hover:bg-theme-hover rounded-md p-1.5'
+        >
+          {shown.book.copied ? (
+            <IconCheck size='0.875rem' aria-label='Copied' />
+          ) : (
+            <IconLink size='0.875rem' />
+          )}
+        </button>
+      )}
+      {/* The settings of the reader belong to it: a floating panel it
+          opens itself, closed like the others */}
+      <button
+        type='button'
+        aria-label='Reading settings'
+        title='Reading settings'
+        aria-pressed={readingOpen}
+        data-floating=''
+        onClick={() =>
+          dispatch({
+            _tag: 'Layout',
+            msg: { _tag: 'ToggleFloating', panel: 'reading' },
+          })
+        }
+        className={clsx(
+          'rounded-md p-1.5',
+          readingOpen
+            ? 'bg-theme-accent text-theme-bg'
+            : 'hover:bg-theme-hover',
+        )}
+      >
+        <IconTypography size='0.875rem' />
+      </button>
+    </header>
+    {readingOpen && (
+      <section
+        aria-label='Reading settings'
+        data-floating=''
+        className='bg-theme-bg border-theme-line absolute top-14 right-3 z-20 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-xl border p-4 shadow-sm'
+      >
+        <h2 className='text-sm font-semibold'>Reading</h2>
+        <ReadingSettingsMemo
+          reading={reading}
+          focused={focused}
+          dispatch={(msg) => dispatch({ _tag: 'Reading', msg })}
+        />
+      </section>
+    )}
+    {shown._tag === 'Opening' ? (
+      emptyView('Opening the book…')
+    ) : shown._tag === 'None' ? (
+      emptyView('Choose a book to read it here.')
+    ) : shown.chapter === null ? (
+      emptyView('Reading the chapter…')
+    ) : (
+      <ChapterMemo
+        {...shown.chapter}
+        title={shown.book.title}
+        author={shown.book.author}
+        reading={reading}
+        focused={focused}
+        dispatch={dispatch}
+      />
+    )}
+  </>
+)
+
+export const ReaderPanelMemo = memo(ReaderPanelView, ReaderPanelPropsEq.equals)
+
+const readerShownOf = (model: Model): ReaderShown => {
+  switch (model.opening._tag) {
+    case 'None':
+      return { _tag: 'None' }
+    case 'Wanted':
+    case 'Opening':
+      return { _tag: 'Opening' }
+    case 'Open': {
+      const book = model.opening.book
+      return {
+        _tag: 'Book',
+        book: {
+          title: book.epub.title,
+          author: book.epub.author,
+          copied: model.copiedReference === referenceKey(book),
+        },
+        chapter:
+          book.content === null
+            ? null
+            : {
+                content: book.content,
+                moveTarget: book.moveTarget,
+                moveSeq: book.moveSeq,
+                chapter: book.chapter,
+                chapters: book.epub.chapters.length,
+              },
+      }
+    }
+  }
+}
+
+// What the Reader panel shows of the model
+export const readerPanelProps = (
+  model: Model,
+  handle: DragHandle,
+  dispatch: Dispatcher<Msg>,
+): ReaderPanelProps => {
+  return {
+    handle,
+    shown: readerShownOf(model),
+    reading: model.reading,
+    readingOpen: model.layout.floating.includes('reading'),
+    focused: isFocused(model.layout),
+    dispatch,
+  }
+}

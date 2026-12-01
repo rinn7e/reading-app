@@ -82,6 +82,7 @@ import {
   type OpenBook,
   type Place,
   type Target,
+  openBookOf,
 } from './type'
 import {
   type AppUrl,
@@ -314,9 +315,6 @@ const copyReferenceCmd = (book: OpenBook): Cmd<Msg> =>
         failed('Could not copy the reference'),
       ),
   )
-
-const openBookOf = (model: Model): OpenBook | null =>
-  model.opening._tag === 'Open' ? model.opening.book : null
 
 // A move to another chapter, or to another place: the chapter is read
 // again only when it changes

@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@rinn7e/tea-cup-prelude": "1.0.4",
     "@tabler/icons-react": "^3.35.0",
     "@tauri-apps/api": "~2.12.5",
     "clsx": "^2.1.1",
