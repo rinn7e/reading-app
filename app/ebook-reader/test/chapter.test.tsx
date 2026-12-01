@@ -5,6 +5,7 @@
 import { act } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
 import { DEFAULT_READING } from 'reader-ui/reading/reading'
+import { firstMatchOf } from 'reader-ui/search/match'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ChapterMemo } from '../src/renderer/chapter'
@@ -190,5 +191,27 @@ describe('a scroll of the chapter', () => {
     scrolledTo(container, 700)
     expect(onScrolled.mock.calls).toEqual([[0.5]])
     expect(onPlaced.mock.calls).toEqual([[1]])
+  })
+})
+
+describe('the first word of a search in a chapter', () => {
+  it('is in its text, not in the line of the book above it nor the way on under it', () => {
+    // The book is "A book": the word is in its title, then in the text
+    const { container, root } = shown(
+      '<p>Nothing here.</p><p>The book of the year, and the next one.</p>',
+    )
+    const first = firstMatchOf(container, ['book'])
+    expect(
+      first?.startContainer.parentElement?.closest('.article-content'),
+    ).not.toBeNull()
+    expect(first?.toString()).toBe('book')
+    // "next" is in the way on (Next) too
+    expect(
+      firstMatchOf(container, ['next'])?.startContainer.parentElement?.closest(
+        '.article-content',
+      ),
+    ).not.toBeNull()
+    expect(firstMatchOf(container, ['missing'])).toBeUndefined()
+    act(() => root.unmount())
   })
 })

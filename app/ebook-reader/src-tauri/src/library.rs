@@ -307,22 +307,49 @@ pub fn book_entries(path: &Path) -> io::Result<Vec<String>> {
 /// images when it shows them, never the whole book. A folder book answers
 /// only the files found under it, so a name cannot reach out of it
 pub fn book_entry(path: &Path, name: &str) -> io::Result<Vec<u8>> {
-    if fs::metadata(path)?.is_dir() {
-        let mut files = Vec::new();
-        files_under(path, path, &mut files)?;
-        let (_, file) = files
-            .into_iter()
-            .find(|(inside, _)| inside == name)
-            .ok_or_else(|| no_entry(name))?;
-        return read_capped(File::open(file)?, MAX_ENTRY, name);
+    BookFiles::open(path)?.read(name)
+}
+
+/// A book, file or folder, opened once to read several of its files by
+/// name, as `book_entry` reads one (the search reads its chapters one after
+/// the other): the directory of its zip, or the files found under its
+/// folder, are read once
+pub enum BookFiles {
+    Zip(ZipArchive<File>),
+    Folder(Vec<(String, PathBuf)>),
+}
+
+impl BookFiles {
+    pub fn open(path: &Path) -> io::Result<BookFiles> {
+        if fs::metadata(path)?.is_dir() {
+            let mut files = Vec::new();
+            files_under(path, path, &mut files)?;
+            return Ok(BookFiles::Folder(files));
+        }
+        Ok(BookFiles::Zip(open_zip(path)?))
     }
-    let mut zip = open_zip(path)?;
-    let entry = match zip.by_name(name) {
-        Ok(entry) => entry,
-        Err(zip::result::ZipError::FileNotFound) => return Err(no_entry(name)),
-        Err(error) => return Err(io::Error::other(error)),
-    };
-    read_capped(entry, MAX_ENTRY, name)
+
+    /// One file by its name from the root of the book; a folder book
+    /// answers only the files found under it
+    pub fn read(&mut self, name: &str) -> io::Result<Vec<u8>> {
+        match self {
+            BookFiles::Folder(files) => {
+                let (_, file) = files
+                    .iter()
+                    .find(|(inside, _)| inside == name)
+                    .ok_or_else(|| no_entry(name))?;
+                read_capped(File::open(file)?, MAX_ENTRY, name)
+            }
+            BookFiles::Zip(zip) => {
+                let entry = match zip.by_name(name) {
+                    Ok(entry) => entry,
+                    Err(zip::result::ZipError::FileNotFound) => return Err(no_entry(name)),
+                    Err(error) => return Err(io::Error::other(error)),
+                };
+                read_capped(entry, MAX_ENTRY, name)
+            }
+        }
+    }
 }
 
 /// The bytes of one file of a book, refused past `cap`

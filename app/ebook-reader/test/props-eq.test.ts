@@ -66,6 +66,7 @@ import {
   type TocRowProps,
   TocRowPropsEq,
 } from '../src/renderer/panel/toc'
+import { type Found, type FoundAt, FoundAtEq } from '../src/renderer/search'
 import {
   type ChapterContent,
   ChapterContentEq,
@@ -387,6 +388,8 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'Progress', progress: 0.6 },
       { _tag: 'Fragment', id: 'a' },
       { _tag: 'Fragment', id: 'b' },
+      { _tag: 'Match', words: ['a'] },
+      { _tag: 'Match', words: ['a', 'b'] },
     ])
     checkPropsEq(ReaderBookEq, book, {
       title: ['B'],
@@ -566,11 +569,83 @@ describe('the Eq of the props of each memoized view', () => {
       title: [null, 'B'],
       size: [null, 1],
     })
+    const REQUEST = { words: ['perfect'], scope: null, field: 'both' as const }
+    const searchModel: Extract<Dialog, { _tag: 'Search' }>['search'] = {
+      query: 'perfect',
+      scope: null,
+      field: 'both',
+      seq: 1,
+      run: {
+        _tag: 'Done',
+        request: REQUEST,
+        hits: [
+          {
+            key: 'a#1',
+            title: [{ text: 'One', marked: false }],
+            where: 'A',
+            excerpt: [{ text: 'perfect', marked: true }],
+            target: { id: 'a', at: { _tag: 'Text', chapter: 1 } },
+          },
+        ],
+        total: 1,
+        skipped: 0,
+      },
+    }
+    const search: Shown<'Search'> = {
+      _tag: 'Search',
+      search: searchModel,
+      sources: [{ id: 'a', name: 'A' }],
+    }
+    const hit = (target: Found) => ({
+      ...searchModel,
+      run: {
+        _tag: 'Done' as const,
+        request: REQUEST,
+        hits: [{ key: 'a#1', title: [], where: 'A', excerpt: null, target }],
+        total: 1,
+        skipped: 0,
+      },
+    })
+    checkPropsEq<Shown<'Search'>>(DialogShownEq, search, {
+      _tag: [],
+      search: [
+        { ...searchModel, query: 'other' },
+        { ...searchModel, scope: 'a' },
+        { ...searchModel, field: 'content' },
+        { ...searchModel, seq: 2 },
+        { ...searchModel, run: { _tag: 'Idle' } },
+        {
+          ...searchModel,
+          run: { _tag: 'Waiting', request: REQUEST, hits: [] },
+        },
+        hit({ id: 'b', at: { _tag: 'Text', chapter: 1 } }),
+        hit({ id: 'a', at: { _tag: 'Entry', chapter: 1, fragment: 'x' } }),
+        hit({ id: 'a', at: { _tag: 'Left' } }),
+      ],
+      sources: [[], [{ id: 'a', name: 'B' }]],
+    })
+    // Where a result opens, each field of each kind
+    checkVariantsDiffer<FoundAt>(FoundAtEq, [
+      { _tag: 'Left' },
+      { _tag: 'Entry', chapter: 1, fragment: null },
+      { _tag: 'Text', chapter: 1 },
+    ])
+    checkPropsEq<Extract<FoundAt, { _tag: 'Entry' }>>(
+      FoundAtEq,
+      { _tag: 'Entry', chapter: 1, fragment: null },
+      { _tag: [], chapter: [2], fragment: ['x'] },
+    )
+    checkPropsEq<Extract<FoundAt, { _tag: 'Text' }>>(
+      FoundAtEq,
+      { _tag: 'Text', chapter: 1 },
+      { _tag: [], chapter: [2] },
+    )
     checkVariantsDiffer<DialogShown>(DialogShownEq, [
       settings,
       remove,
       move,
       big,
+      search,
     ])
     // The dialog asked for, the payload of its overlay
     checkVariantsDiffer<Dialog>(DialogEq, [
@@ -578,7 +653,13 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'RemoveBook', id: 'a' },
       { _tag: 'MoveToDrive', id: 'a' },
       { _tag: 'BigDownload', id: 'a', at: null },
+      { _tag: 'Search', search: searchModel },
     ])
+    checkPropsEq<Extract<Dialog, { _tag: 'Search' }>>(
+      DialogEq,
+      { _tag: 'Search', search: searchModel },
+      { _tag: [], search: [{ ...searchModel, query: 'other' }] },
+    )
     checkPropsEq<Extract<Dialog, { _tag: 'Settings' }>>(
       DialogEq,
       { _tag: 'Settings', tab: 'profile' },

@@ -8,6 +8,7 @@
 
 mod drive;
 mod library;
+mod search;
 
 use std::collections::HashMap;
 use std::fs;
@@ -497,6 +498,30 @@ async fn book_entry(handle: AppHandle, id: String, name: String) -> Answer<Respo
     .await?
 }
 
+/// Searches the text of a book, chapter by chapter (`search::search_chapters`):
+/// the chapters found, each with a piece of its text around the first word
+/// found. The book is opened once and each chapter read, searched and
+/// dropped, so the window never holds the book, nor the app more than one
+/// chapter of it
+#[tauri::command]
+async fn search_book(
+    handle: AppHandle,
+    id: String,
+    chapters: Vec<String>,
+    words: Vec<String>,
+) -> Answer<Vec<search::ChapterFound>> {
+    blocking(move || {
+        let path = app_of(&handle).readable_path(&id)?;
+        let mut book = library::BookFiles::open(&path).map_err(failed)?;
+        Ok(search::search_chapters(
+            |name| book.read(name),
+            &chapters,
+            &words,
+        ))
+    })
+    .await?
+}
+
 /// The full path of a book, file or folder, for a reference to it that an
 /// agent with the files of this computer can follow (Copy reference). The
 /// window asks it only when the reader copies one; the window never names a
@@ -959,6 +984,7 @@ pub fn run() {
             cancel_download,
             book_entries,
             book_entry,
+            search_book,
             book_path,
             trash_book,
             drive_use,

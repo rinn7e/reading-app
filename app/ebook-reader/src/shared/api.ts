@@ -93,6 +93,13 @@ export interface LibraryState {
   drive: DriveStatus
 }
 
+// A chapter found by a search: its index in the chapters asked, and a piece
+// of its text around the first word found
+export interface ChapterFound {
+  chapter: number
+  excerpt: string
+}
+
 // Where a book is, file or folder (as Apple Books keeps the books added
 // to it)
 export interface BookPath {
@@ -139,6 +146,14 @@ export interface BooksApi {
   // reads a book a file at a time, never whole
   entries: (id: string) => Promise<string[]>
   entry: (id: string, name: string) => Promise<Uint8Array>
+  // Searches the text of a book, read in the app a chapter at a time: of
+  // the chapters asked (their files, in reading order), the ones with every
+  // word (folded, `queryWords`) in their text
+  search: (
+    id: string,
+    chapters: string[],
+    words: string[],
+  ) => Promise<ChapterFound[]>
   // Where a book is on this computer, for a reference an agent can follow
   // (Copy reference); the only time the window learns a path
   path: (id: string) => Promise<BookPath>

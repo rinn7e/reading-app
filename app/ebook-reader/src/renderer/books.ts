@@ -7,6 +7,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import {
   type BookPath,
   type BooksApi,
+  type ChapterFound,
   type DownloadProgress,
   type DriveConnected,
   type ImportedFromDrive,
@@ -61,6 +62,8 @@ export const books: BooksApi = {
   entries: (id) => invoke<string[]>('book_entries', { id }),
   entry: async (id, name) =>
     new Uint8Array(await invoke<ArrayBuffer>('book_entry', { id, name })),
+  search: (id, chapters, words) =>
+    invoke<ChapterFound[]>('search_book', { id, chapters, words }),
   path: (id) => invoke<BookPath>('book_path', { id }),
   trash: (id) => library('trash_book', { id }),
   useDrive: (token) => invoke<undefined>('drive_use', { token }),

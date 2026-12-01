@@ -125,6 +125,8 @@ const phonePagesView = (
     switch (msg._tag) {
       case 'Back':
         return dispatch({ _tag: 'Layout', msg: { _tag: 'PhoneBack' } })
+      case 'OpenSearch':
+        return dispatch({ _tag: 'OpenSearch' })
       case 'OpenSettings':
         return dispatch({
           _tag: 'OpenDialog',
@@ -135,6 +137,7 @@ const phonePagesView = (
   const barOf = (page: Panel | FloatingPanel, title: string) => ({
     page,
     title,
+    searchOpen: dialogOf(model)?._tag === 'Search',
     settings,
     dispatch: barDispatch,
   })
@@ -230,6 +233,8 @@ export const appView = ({ model, dispatch }: Props) => {
       case 'Layout':
       case 'MoveInHistory':
         return dispatch(msg)
+      case 'OpenSearch':
+        return dispatch({ _tag: 'OpenSearch' })
       case 'OpenSettings':
         return dispatch({
           _tag: 'OpenDialog',
@@ -250,6 +255,7 @@ export const appView = ({ model, dispatch }: Props) => {
         config={LAYOUT}
         labels={PANEL_LABELS}
         logo={LOGO}
+        searchOpen={dialogOf(model)?._tag === 'Search'}
         settings={settings}
         // Back and forward through the history of the window, as Command [
         // and ] and the side buttons of a mouse do, each disabled with no

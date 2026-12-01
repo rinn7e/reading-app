@@ -18,6 +18,7 @@ import {
   ReadingEq,
   readingFontClass,
 } from 'reader-ui/reading/reading'
+import { firstMatchOf } from 'reader-ui/search/match'
 import { SCROLLBAR } from 'reader-ui/style'
 import { type Dispatcher } from 'tea-cup-fp'
 
@@ -164,6 +165,19 @@ const ChapterView = ({
                 element.getBoundingClientRect().top +
                 element.scrollTop,
         )
+        return
+      }
+      case 'Match': {
+        // The first word found, a third of the way down
+        const first = firstMatchOf(element, target.words)
+        jumpTo(
+          first === undefined
+            ? 0
+            : first.getBoundingClientRect().top -
+                element.getBoundingClientRect().top +
+                element.scrollTop -
+                element.clientHeight / 3,
+        )
       }
     }
     // Once per move: a scroll changes the target nothing
@@ -268,6 +282,7 @@ const ChapterView = ({
             base={content.base}
             sentenceLines={reading.sentenceLines}
             options={{ book: true }}
+            marks={target._tag === 'Match' ? target.words : undefined}
           />
           {chapterNavView({ chapter, chapters, dispatch })}
         </div>

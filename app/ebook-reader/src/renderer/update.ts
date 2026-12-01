@@ -34,6 +34,12 @@ import {
   readingUpdate,
 } from 'reader-ui/reading/reading'
 import {
+  type SearchMsg,
+  foundWordsOf,
+  initSearch,
+  searchUpdate,
+} from 'reader-ui/search/search'
+import {
   isWorkerVersionDue,
   workerVersionCmd,
   workerVersionOf,
@@ -123,6 +129,7 @@ import {
   withPlace,
 } from './library'
 import { referenceKey, referenceText } from './reference'
+import { type Found, type FoundAt, searchEnvOf } from './search'
 import { EBOOK_SCHEMA } from './storage/schema'
 import {
   EMPTY_SNAPSHOT,
@@ -599,6 +606,85 @@ const startOpening = (
   ]
 }
 
+// A book picked in the library, opened where it was left. On a phone it
+// shows its table of contents first, as a feed picked shows its articles;
+// picking an entry then reads it
+const openBook = (model: Model, id: string): [Model, Cmd<Msg>] =>
+  openBookOf(model)?.id === id
+    ? showOnPhone(model, 'toc')
+    : andThen(startOpening(model, id, null), (opening) =>
+        // A large book of Drive that asks first slides nothing in before
+        // the answer
+        openIdOf(opening) === id
+          ? showOnPhone(opening, 'toc')
+          : [opening, Cmd.none()],
+      )
+
+// --- The search (`reader-ui/search`, `src/search.ts`), in its dialog
+
+const searchStep = (model: Model, msg: SearchMsg<Found>): [Model, Cmd<Msg>] => {
+  const dialog = dialogOf(model)
+  if (dialog?._tag !== 'Search') {
+    return [model, Cmd.none()]
+  }
+  if (msg._tag === 'Pick') {
+    // Marked with the words its results were found with
+    return openFound(model, msg.hit.target, foundWordsOf(dialog.search.run))
+  }
+  const [search, cmd] = searchUpdate(
+    msg,
+    dialog.search,
+    searchEnvOf(model, window.books),
+  )
+  return andThen(openDialog(model, { _tag: 'Search', search }), (shown) => [
+    shown,
+    cmd.map((searchMsg): Msg => ({ _tag: 'Search', msg: searchMsg })),
+  ])
+}
+
+// A result picked: the dialog closes on its book, opened where it was left
+// (as picked in the library, its contents first on a phone), or on its
+// chapter, at the place of the entry of its contents found, or at the
+// first word found in its text, marked; the reader shows it, on a phone too
+const openFound = (
+  model: Model,
+  found: Found,
+  words: string[],
+): [Model, Cmd<Msg>] => {
+  const closing = closeDialog(model)
+  const at = placeFound(found.at, words)
+  return at === null
+    ? andThen(closing, (closed) => openBook(closed, found.id))
+    : andThen(closing, (closed) => {
+        const book = openBookOf(closed)
+        return book?.id === found.id
+          ? readOnPhone(moveTo(closed, book, at.chapter, at.target))
+          : andThen(startOpening(closed, found.id, at), (opening) =>
+              openIdOf(opening) === found.id
+                ? showOnPhone(opening, 'content')
+                : [opening, Cmd.none()],
+            )
+      })
+}
+
+// The place a result opens, none for where its book was left
+const placeFound = (at: FoundAt, words: string[]): Place | null => {
+  switch (at._tag) {
+    case 'Left':
+      return null
+    case 'Entry':
+      return {
+        chapter: at.chapter,
+        target:
+          at.fragment === null
+            ? { _tag: 'Top' }
+            : { _tag: 'Fragment', id: at.fragment },
+      }
+    case 'Text':
+      return { chapter: at.chapter, target: { _tag: 'Match', words } }
+  }
+}
+
 // The book open after a move to Drive whose chapter is to be read again
 // from its copy of Drive, which holds the same files: one being read from
 // the file gone now, or that could not be read
@@ -1056,20 +1142,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         showOnPhone(opening, at === null ? 'toc' : 'content'),
       )
     }
-    case 'OpenBook': {
-      const open = openBookOf(model)
-      // On a phone a book picked shows its table of contents first, as a
-      // feed picked shows its articles; picking an entry then reads it
-      return open?.id === msg.id
-        ? showOnPhone(model, 'toc')
-        : andThen(startOpening(model, msg.id, null), (opening) =>
-            // A large book of Drive that asks first slides nothing in
-            // before the answer
-            openIdOf(opening) === msg.id
-              ? showOnPhone(opening, 'toc')
-              : [opening, Cmd.none()],
-          )
-    }
+    case 'OpenBook':
+      return openBook(model, msg.id)
     case 'BookOpened': {
       // Another book was picked meanwhile
       if (model.opening._tag !== 'Opening' || model.opening.id !== msg.id) {
@@ -1293,6 +1367,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     case 'CloseDialog':
       return closeDialog(model)
+    case 'OpenSearch':
+      return openDialog(model, {
+        _tag: 'Search',
+        search: initSearch(openIdOf(model)),
+      })
+    case 'Search':
+      return searchStep(model, msg.msg)
     case 'DialogOverlay':
       return dialogStep(model, msg.msg)
     case 'ShowSettingsTab':
