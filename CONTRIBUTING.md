@@ -19,7 +19,7 @@ Code follows [`doc/code-convention.md`](doc/code-convention.md). [`AGENTS.md`](A
 
 ## Installing
 
-The `@rinn7e/*` packages (`@rinn7e/tea-cup-prelude`) come from GitHub Packages, not npm: the `.npmrc` at the root points the `@rinn7e` scope there. Its npm registry asks for a login even for a public package, so create a GitHub personal access token (classic) with the `read:packages` scope, export it as `INSTALL_GITHUB_PACKAGE_TOKEN` in your shell, and give it to npm in your own `~/.npmrc` (never in the repository):
+The `@rinn7e/*` packages (`@rinn7e/tea-cup-prelude`, and `@rinn7e/tea-cup-drawer` of the ebook reader) come from GitHub Packages, not npm: the `.npmrc` at the root points the `@rinn7e` scope there. Its npm registry asks for a login even for a public package, so create a GitHub personal access token (classic) with the `read:packages` scope, export it as `INSTALL_GITHUB_PACKAGE_TOKEN` in your shell, and give it to npm in your own `~/.npmrc` (never in the repository):
 
 ```
 //npm.pkg.github.com/:_authToken=${INSTALL_GITHUB_PACKAGE_TOKEN}
