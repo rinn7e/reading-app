@@ -16,11 +16,9 @@ Touch and layout:
 - Every control has a tappable area of at least 44 x 44 pt, even when its visible shape is smaller.
 - A row of a list is at least 44 pt tall.
 - Content keeps the standard margins of the system from the edges of the screen (16 pt on a phone, 20 pt on a larger one) and stays inside the safe area, clear of the notch, the Dynamic Island and the home indicator.
-- The navigation bar at the top is 44 pt tall, with the back button on its left and the title in its middle; a screen at the top of a stack may show a large title (34 pt) below it.
+- The navigation bar at the top is 44 pt tall, with the back button on its left and the title in its middle.
 - A secondary task opens as a sheet from the bottom, and a page pushed in a stack slides in from the right and goes back with a swipe from the left edge (done in #51).
 - Actions that a desktop shows on hover are reached by a visible button or a long press (done in #45).
-- Lists use the inset grouped style of the system (as the Settings app): each group of rows is a card with rounded corners (about 10 pt), on a background a step apart from the page, inset by the margins, with a header in small capitals above it; rows of about 44 to 52 pt, a separator between rows that starts where the text starts (after the icon), and on the right of a row its value, a chevron for a row that opens a page, or a switch.
-- The first page of a stack shows a large title (34 pt bold, on the left, under the navigation bar) that shrinks into the navigation bar as the page scrolls; pushed pages show their title in the navigation bar.
 
 ## How the apps apply it
 
@@ -31,9 +29,8 @@ A phone is told apart as the layout already does it (`phoneView`, one panel at a
 3. Every button, chevron and control has a tappable area of at least 44 x 44 pt (padding or a larger box around a smaller icon), and every row of a list (a book, a feed, an article, an entry of the table of contents, a group) is at least 44 pt tall.
 4. The margins of the panels on a phone are 16 pt, and the content stays inside the safe area (`env(safe-area-inset-*)`), down to the bottom edge with no empty strip.
 5. The top bar is 44 pt tall, with Back on its left and the title centred, as the navigation bar of iOS.
-6. The lists of reading (the books and their groups, the feeds and their folders, the articles, the entries of the table of contents) follow the lists of the Slack app for iPhone, which show the same kind of content (collapsible sections of channels, unread in bold): flat rows of about 50 pt with the text at about 19 pt (Body or larger) and an icon on the left, no cards and no separators; a section header in bold with a chevron that folds it, its count or its action on the right; what is not read yet in bold, as today. The header of a panel that repeats the title of the page (the panel header "Books" under the bar "Books") is dropped on a phone, its buttons moving into the navigation bar, and the main action of a page (add a book, add a feed) may be a floating round button at the bottom right. The settings, a list of choices rather than of reading, use the inset grouped style of the Settings app of iOS (cards with rounded corners, separators inset after the icon, a chevron on a row that opens a page, a switch for a choice).
-7. The first page (the library, the feeds) shows a large title that shrinks into the navigation bar on scroll.
-8. The text of a book or an article keeps its own size, set in the reading settings, so a phone changes only the interface around it.
+6. Sizes and spacing only, not the look: the lists keep their layout, icons, groups and buttons, and take the sizes of the lists of the system and of the Slack app for iPhone, the reference for how large a comfortable list of reading is on a phone: text at about 17 to 19 pt, rows of about 44 to 50 pt, and room between a row and the next. The structure of the panels (the top bar, the panel headers, the groups, the rows and their buttons) stays as on the desktop.
+7. The text of a book or an article keeps its own size, set in the reading settings, so a phone changes only the interface around it.
 
 The desktop, the RSS reader in a desktop browser and the ebook reader on a Mac keep the sizes they have today.
 
