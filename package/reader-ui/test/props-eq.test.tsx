@@ -350,6 +350,7 @@ describe('the unions the views read tell every variant and field apart', () => {
       copied: false,
       status: { _tag: 'Idle' },
       replacing: false,
+      joining: false,
       leaving: { _tag: 'None' },
     }
     checkVariantsDiffer(SyncModelEq, [off, on])
@@ -367,6 +368,7 @@ describe('the unions the views read tell every variant and field apart', () => {
       copied: [true],
       status: [{ _tag: 'Syncing', again: false }],
       replacing: [true],
+      joining: [true],
       leaving: [{ _tag: 'Deleting' }],
     })
   })

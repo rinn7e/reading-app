@@ -29,10 +29,14 @@ export const SYNC_SERVER: SyncServer<Snapshot> = {
 // its list and copies of books, and `library.json` back to its default),
 // then every `ebook-reader:` key, then the window starts again as new
 // (`restart`, for the tests)
-export const clearThisDevice = (restart?: () => void): Promise<void> =>
+export const clearThisDevice = (
+  notice: string | null,
+  restart?: () => void,
+): Promise<void> =>
   clearDevice({
     schema: EBOOK_SCHEMA,
     clearOthers: () => window.books.resetDevice(),
+    notice,
     restart,
   })
 
@@ -40,7 +44,7 @@ export const clearThisDevice = (restart?: () => void): Promise<void> =>
 export const SYNC_ENV: SyncEnv = {
   store: STORE,
   deleteBox: (key) => deleteSnapshot(SYNC_SERVER, key),
-  clearDevice: () => clearThisDevice(),
+  clearDevice: (notice) => clearThisDevice(notice),
 }
 
 export const SYNC_TEXTS: SyncTexts = {

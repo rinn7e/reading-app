@@ -58,6 +58,7 @@ const SYNC_ON: SyncModel = {
   copied: false,
   status: { _tag: 'Idle' },
   replacing: false,
+  joining: false,
   leaving: { _tag: 'None' },
 }
 

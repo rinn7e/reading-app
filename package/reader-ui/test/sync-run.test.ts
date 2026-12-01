@@ -41,6 +41,7 @@ const on = (
   copied: false,
   status,
   replacing: false,
+  joining: false,
   leaving: { _tag: 'None' },
 })
 

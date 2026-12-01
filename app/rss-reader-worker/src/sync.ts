@@ -6,11 +6,14 @@
 // The sync server: it keeps one sealed box per sync key, which it cannot
 // open (the reader encrypts it with the key first, `src/sync/crypto.ts`).
 // `/sync/<id>`:
-// - GET: the box and its version, or 404 when there is none yet;
+// - GET: the box and its version, 404 when there is none yet, or 410 when
+//   its account was deleted;
 // - PUT `{ data, version }`: stores a new box, if `version` is still the
 //   version stored (none for the first box), else 409 with the version
-//   stored, so the reader merges with it and tries again;
-// - DELETE: forgets the box.
+//   stored, so the reader merges with it and tries again; 410 when the
+//   account was deleted;
+// - DELETE: deletes the account: the box goes, and the address is kept as
+//   deleted (no data), so no device of the key makes a box there again.
 // Writing needs the token of the key in `X-Sync-Token`: the id is the
 // SHA-256 of the token, so the server checks it with nothing to keep.
 // Shared by the Worker (stored in D1, `d1Store`) and the dev server (stored
@@ -31,8 +34,16 @@ export interface SyncStore {
     expected: number | null,
     now: number,
   ) => Promise<number | null>
-  remove: (id: string) => Promise<void>
+  // Deletes the box and keeps the address as deleted, in that order of
+  // effect: a first box written meanwhile is refused (`put`)
+  remove: (id: string, now: number) => Promise<void>
+  // Whether the account of the address was deleted
+  isDeleted: (id: string) => Promise<boolean>
 }
+
+// The answer for an address whose account was deleted, which a device
+// tells apart from no box yet: it is logged out and cleared
+const GONE = { error: 'The account of this sync key was deleted' }
 
 // A box past this is refused: a few thousand feeds and marks, compressed,
 // stay far below it
@@ -87,6 +98,11 @@ export const handleSync = async (
     return json(404, { error: 'No such sync box' })
   }
   if (request.method === 'GET') {
+    // The mark first: a delete that marked the address but failed to drop
+    // the box still answers that the account is gone
+    if (await store.isDeleted(id)) {
+      return json(410, GONE)
+    }
     const box = await store.get(id)
     return box === null
       ? json(404, { error: 'No sync box yet' })
@@ -99,8 +115,11 @@ export const handleSync = async (
     return json(403, { error: 'This key cannot write here' })
   }
   if (request.method === 'DELETE') {
-    await store.remove(id)
+    await store.remove(id, now)
     return json(200, {})
+  }
+  if (await store.isDeleted(id)) {
+    return json(410, GONE)
   }
   const body = await readBody(request)
   if (body === null) {
@@ -111,6 +130,10 @@ export const handleSync = async (
   }
   const version = await store.put(id, body.data, body.version, now)
   if (version === null) {
+    // The account may have been deleted since the check above
+    if (await store.isDeleted(id)) {
+      return json(410, GONE)
+    }
     const stored = await store.get(id)
     return json(409, { version: stored?.version ?? null })
   }
@@ -120,9 +143,13 @@ export const handleSync = async (
 // Kept in memory, for the dev server and the tests
 export const memoryStore = (): SyncStore => {
   const boxes = new Map<string, StoredBox>()
+  const deleted = new Set<string>()
   return {
     get: async (id) => boxes.get(id) ?? null,
     put: async (id, data, expected) => {
+      if (deleted.has(id)) {
+        return null
+      }
       const current = boxes.get(id)?.version ?? null
       if (current !== expected) {
         return null
@@ -132,8 +159,10 @@ export const memoryStore = (): SyncStore => {
       return version
     },
     remove: async (id) => {
+      deleted.add(id)
       boxes.delete(id)
     },
+    isDeleted: async (id) => deleted.has(id),
   }
 }
 
@@ -148,7 +177,9 @@ export interface D1Like {
 }
 
 // Kept in D1, the SQL database of Cloudflare: its writes are seen at once
-// everywhere, so the check of the version holds (the table: `schema.sql`)
+// everywhere, so the check of the version holds (the tables: `schema.sql`;
+// a deleted account is a row of `deleted_boxes`, which a first box never
+// passes, as its insert checks it in the same statement)
 export const d1Store = (db: D1Like): SyncStore => ({
   get: (id) =>
     db
@@ -160,9 +191,9 @@ export const d1Store = (db: D1Like): SyncStore => ({
       expected === null
         ? await db
             .prepare(
-              'INSERT INTO boxes (id, version, data, updated_at) VALUES (?, 1, ?, ?) ON CONFLICT (id) DO NOTHING',
+              'INSERT INTO boxes (id, version, data, updated_at) SELECT ?, 1, ?, ? WHERE NOT EXISTS (SELECT 1 FROM deleted_boxes WHERE id = ?) ON CONFLICT (id) DO NOTHING',
             )
-            .bind(id, data, now)
+            .bind(id, data, now, id)
             .run()
         : await db
             .prepare(
@@ -172,7 +203,19 @@ export const d1Store = (db: D1Like): SyncStore => ({
             .run()
     return result.meta.changes === 1 ? (expected ?? 0) + 1 : null
   },
-  remove: async (id) => {
+  remove: async (id, now) => {
+    // The mark first, so a first box written between the two is refused
+    await db
+      .prepare(
+        'INSERT INTO deleted_boxes (id, deleted_at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING',
+      )
+      .bind(id, now)
+      .run()
     await db.prepare('DELETE FROM boxes WHERE id = ?').bind(id).run()
   },
+  isDeleted: async (id) =>
+    (await db
+      .prepare('SELECT 1 AS deleted FROM deleted_boxes WHERE id = ?')
+      .bind(id)
+      .first<{ deleted: number }>()) !== null,
 })

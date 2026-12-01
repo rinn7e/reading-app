@@ -17,7 +17,12 @@ import {
   workerVersionCmd,
   workerVersionOf,
 } from 'reader-ui/settings/version'
-import { pullSnapshot, pushSnapshot } from 'reader-ui/sync/remote'
+import { takeStartNotice } from 'reader-ui/storage/clear'
+import {
+  AccountDeletedError,
+  pullSnapshot,
+  pushSnapshot,
+} from 'reader-ui/sync/remote'
 import {
   type RunStep,
   SYNC_DELAY_MS,
@@ -77,6 +82,7 @@ import {
   withPlace,
 } from './library'
 import { referenceKey, referenceText } from './reference'
+import { EBOOK_SCHEMA } from './storage/schema'
 import {
   EMPTY_SNAPSHOT,
   type Snapshot,
@@ -179,6 +185,9 @@ export const init = (): [Model, Cmd<Msg>] => {
         loadProfile(PROFILE_ENV),
       ),
       closedGroups: loadClosedGroups(STORE),
+      // What the clearing of this device left to say (the account of its
+      // sync key deleted on another device)
+      notice: takeStartNotice(EBOOK_SCHEMA),
     },
     // The app reaches Drive with the token of this device
     () => withDrive(drive.token),
@@ -498,7 +507,19 @@ const scanned = (
   return [placed, Cmd.batch([readCmd, placeCmd])]
 }
 
+// The answer of a sync that a page out of date started before: dropped, as
+// another tab may have cleared this device meanwhile, and its account is
+// not this page's to write or clear any more
+const isStaleSyncAnswer = (msg: Msg, model: Model): boolean =>
+  model.outdated &&
+  (msg._tag === 'SyncPulled' ||
+    msg._tag === 'SyncPushed' ||
+    (msg._tag === 'Sync' && msg.msg._tag === 'AccountDeleted'))
+
 export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
+  if (isStaleSyncAnswer(msg, model)) {
+    return [model, Cmd.none()]
+  }
   switch (msg._tag) {
     case 'NoOp':
       return [model, Cmd.none()]
@@ -1380,16 +1401,21 @@ const followOpenBook = (before: Model, model: Model): [Model, Cmd<Msg>] => {
   })
 }
 
+// A pull or push that failed: the account of the key deleted logs this
+// device out and clears it (or refuses a key just joined), anything else
+// is said in the sync key card
+export const runFailed = (error: unknown): Msg =>
+  error instanceof AccountDeletedError
+    ? { _tag: 'Sync', msg: { _tag: 'AccountDeleted' } }
+    : { _tag: 'SyncRunFailed', error: runErrorText(error) }
+
 const pullCmd = (key: string): Cmd<Msg> =>
   Task.attempt(
     Task.fromPromise(() => pullSnapshot(SYNC_SERVER, key)),
     (result) =>
       result.match<Msg>(
         (pulled) => ({ _tag: 'SyncPulled', pulled, at: Date.now() }),
-        (error: unknown) => ({
-          _tag: 'SyncRunFailed',
-          error: runErrorText(error),
-        }),
+        runFailed,
       ),
   )
 
@@ -1403,10 +1429,7 @@ const pushCmd = (
     (result) =>
       result.match<Msg>(
         (pushed) => ({ _tag: 'SyncPushed', pushed, at: Date.now() }),
-        (error: unknown) => ({
-          _tag: 'SyncRunFailed',
-          error: runErrorText(error),
-        }),
+        runFailed,
       ),
   )
 

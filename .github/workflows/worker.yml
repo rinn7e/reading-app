@@ -56,6 +56,7 @@ jobs:
             echo "::error::Set the secret RSS_READER_WORKER_DEPLOY_TOKEN and the variable CLOUDFLARE_ACCOUNT_ID of the repository"
             exit 1
           fi
-      # The table of the sync boxes, created only when it is missing
+      # The tables of the sync boxes and of the deleted accounts, created only
+      # when they are missing (`schema.sql`)
       - run: pnpm exec wrangler d1 execute rss-reader-sync --remote --file schema.sql
       - run: pnpm run deploy

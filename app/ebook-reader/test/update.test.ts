@@ -4,6 +4,7 @@
  */
 import { type ProfileModel } from 'reader-ui/profile/profile'
 import { profileEntryOf } from 'reader-ui/profile/sync'
+import { AccountDeletedError } from 'reader-ui/sync/remote'
 import { type SyncModel, readKey } from 'reader-ui/sync/sync'
 import { Cmd } from 'tea-cup-fp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +16,7 @@ import { type Snapshot, snapshotOf } from '../src/renderer/sync/snapshot'
 import { type Model, type Msg } from '../src/renderer/type'
 import {
   modelWith,
+  runFailed,
   showPlace,
   update,
   updateWrapper,
@@ -883,6 +885,7 @@ describe('sync', () => {
     copied: false,
     status: { _tag: 'Syncing', again: false },
     replacing,
+    joining: false,
     leaving: { _tag: 'None' },
   })
   const drive = (change: Partial<Book> = {}): Book => ({
@@ -1094,6 +1097,26 @@ describe('sync', () => {
     ).toBe(off.syncSeq)
   })
 
+  it('logs out when the account was deleted on another device', () => {
+    const model = modelWith([drive()], keyOn())
+    const msg = runFailed(new AccountDeletedError())
+    expect(msg).toEqual({ _tag: 'Sync', msg: { _tag: 'AccountDeleted' } })
+    const gone = step(model, msg)
+    // Logged out: this device is being cleared, and the key stays until
+    // the clearing removes it
+    expect(gone.sync).toEqual({
+      _tag: 'Off',
+      joinKey: '',
+      joinError: null,
+      confirmReplace: false,
+      leaving: { _tag: 'Clearing', leave: 'AccountGone' },
+    })
+    expect(runFailed(new Error('down'))).toEqual({
+      _tag: 'SyncRunFailed',
+      error: 'down',
+    })
+  })
+
   describe('Log out', () => {
     const idle = (): Model =>
       modelWith([], {
@@ -1135,6 +1158,25 @@ describe('sync', () => {
         key: KEY,
         leaving: { _tag: 'LastSyncFailed', error: 'offline' },
       })
+    })
+
+    it('drops the answers of a sync a window out of date started before', () => {
+      const outdated: Model = { ...modelWith([], keyOn()), outdated: true }
+      for (const msg of [
+        {
+          _tag: 'SyncPulled',
+          pulled: { snapshot: null, version: null },
+          at: 5,
+        },
+        {
+          _tag: 'SyncPushed',
+          pushed: { _tag: 'Stored', version: 4 },
+          at: 5,
+        },
+        { _tag: 'Sync', msg: { _tag: 'AccountDeleted' } },
+      ] satisfies Msg[]) {
+        expect(step(outdated, msg)).toEqual(outdated)
+      }
     })
 
     it('clears with no sync in a window that is out of date', () => {
@@ -1218,6 +1260,7 @@ describe('Google Drive', () => {
       copied: false,
       status: { _tag: 'Idle' },
       replacing: false,
+      joining: false,
       leaving: { _tag: 'None' },
     })
     const busy = step(model, { _tag: 'ConnectDrive' })

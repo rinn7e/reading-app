@@ -95,6 +95,7 @@ const start: Model = {
     copied: false,
     status: { _tag: 'Idle' },
     replacing: false,
+    joining: false,
     leaving: { _tag: 'None' },
   },
 }
