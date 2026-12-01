@@ -108,7 +108,7 @@ impl App {
     /// Whether books added go to Google Drive rather than the folder new
     /// books go to
     fn adds_to_drive(&self) -> bool {
-        self.drive.status().connected
+        self.drive.takes_books()
     }
 
     fn change_settings(

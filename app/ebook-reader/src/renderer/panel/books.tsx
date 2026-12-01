@@ -26,6 +26,7 @@ import { SCROLLBAR } from 'reader-ui/style'
 import { unreadCountView } from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import { driveTakesBooks } from '../drive'
 import { unreadCount } from '../library'
 import { ICON_BUTTON, PANEL_HEADER, SIDE_ROW, emptyView } from '../style'
 import { type Model, type Msg, openIdOf } from '../type'
@@ -174,7 +175,8 @@ export interface BooksPanelProps {
   rows: BookRow[] | null
   // Books found are being read for their title
   adding: boolean
-  driveConnected: boolean
+  // Google Drive takes the books added (`driveTakesBooks`)
+  driveTakesBooks: boolean
   // Books can be imported from Google Drive: connected, in a build with the
   // Picker; offered, and disabled while something waits on Drive
   canImport: boolean
@@ -187,7 +189,7 @@ export const BooksPanelPropsEq: EqClass.Eq<BooksPanelProps> =
     handle: DragHandleEq,
     rows: NullableEq(A.getEq(BookRowEq)),
     adding: B.Eq,
-    driveConnected: B.Eq,
+    driveTakesBooks: B.Eq,
     canImport: B.Eq,
     driveBusy: B.Eq,
     dispatch: EqAlways,
@@ -197,7 +199,7 @@ const BooksPanelView = ({
   handle,
   rows,
   adding,
-  driveConnected,
+  driveTakesBooks: takesBooks,
   canImport,
   driveBusy,
   dispatch,
@@ -216,7 +218,7 @@ const BooksPanelView = ({
         type='button'
         aria-label='Add books'
         title={
-          driveConnected
+          takesBooks
             ? 'Add EPUB books: uploaded to Google Drive'
             : 'Add EPUB books: copied into the folder new books go to'
         }
@@ -295,7 +297,7 @@ const BooksPanelView = ({
 export const BooksPanelMemo = memo(BooksPanelView, BooksPanelPropsEq.equals)
 
 // The books of the library by title, as the Books panel shows them
-const bookRowsOf = (model: Model): BookRow[] => {
+const bookRowsOf = (model: Model, takesBooks: boolean): BookRow[] => {
   const open = openIdOf(model)
   return (model.library?.files ?? [])
     .map((file): BookRow => {
@@ -316,11 +318,7 @@ const bookRowsOf = (model: Model): BookRow[] => {
               },
         error,
         current: open === file.id,
-        movable:
-          !inDrive &&
-          model.drive.token !== null &&
-          error === null &&
-          !model.driveBusy,
+        movable: !inDrive && takesBooks && error === null && !model.driveBusy,
       }
     })
     .sort((a, b) =>
@@ -333,13 +331,19 @@ export const booksPanelProps = (
   model: Model,
   handle: DragHandle,
   dispatch: Dispatcher<Msg>,
-): BooksPanelProps => ({
-  handle,
-  rows: model.library === null ? null : bookRowsOf(model),
-  adding: model.readingTitles > 0,
-  driveConnected: model.drive.token !== null,
-  canImport:
-    model.drive.token !== null && model.library?.drive.canImport === true,
-  driveBusy: model.driveBusy,
-  dispatch,
-})
+): BooksPanelProps => {
+  const takesBooks = driveTakesBooks(
+    model.drive.token !== null,
+    model.library?.drive ?? null,
+  )
+  return {
+    handle,
+    rows: model.library === null ? null : bookRowsOf(model, takesBooks),
+    adding: model.readingTitles > 0,
+    driveTakesBooks: takesBooks,
+    canImport:
+      model.drive.token !== null && model.library?.drive.canImport === true,
+    driveBusy: model.driveBusy,
+    dispatch,
+  }
+}
