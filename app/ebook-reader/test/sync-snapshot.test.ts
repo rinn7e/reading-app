@@ -2,6 +2,12 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import {
+  DEFAULT_SETTINGS,
+  EMPTY_SETTINGS_BOX,
+  EMPTY_SETTINGS_SYNC,
+  settingsBoxOf,
+} from 'reader-ui/sync/settings'
 import { readSnapshotOf } from 'reader-ui/sync/snapshot'
 import { describe, expect, it } from 'vitest'
 
@@ -16,6 +22,7 @@ import {
   sameSnapshot,
   snapshotOf,
 } from '../src/renderer/sync/snapshot'
+import format2 from './fixture/sync-snapshot-format-2.json'
 
 const DRIVE = 'drive:1AbC-dEf_2'
 
@@ -59,9 +66,9 @@ describe('the snapshot of the ebook reader', () => {
       _tag: 'Read',
       snapshot,
     })
-    expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":3,"books":{}}')).toEqual({
+    expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":4,"books":{}}')).toEqual({
       _tag: 'Newer',
-      version: 3,
+      version: 4,
     })
     expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":1}')._tag).toBe('Broken')
   })
@@ -270,5 +277,51 @@ describe('the profile in the box', () => {
       _tag: 'Read',
       snapshot: { ...EMPTY_SNAPSHOT },
     })
+  })
+})
+
+describe('the settings in the snapshot of the ebook reader', () => {
+  const mac = { id: 'mac-id', name: 'Mac' }
+
+  it('come as none from a box of format 2, as a real release wrote it', () => {
+    const read = readSnapshotOf(SNAPSHOT_FORMAT, JSON.stringify(format2))
+    expect(read._tag).toBe('Read')
+    const snapshot = read._tag === 'Read' ? read.snapshot : EMPTY_SNAPSHOT
+    expect(snapshot).toEqual({
+      ...format2,
+      v: 3,
+      settings: EMPTY_SETTINGS_BOX,
+    })
+  })
+
+  it('take the later change of each setting, and keep each device', () => {
+    const here = snapshotOf(
+      [],
+      undefined,
+      null,
+      settingsBoxOf(
+        { ...EMPTY_SETTINGS_SYNC, device: mac, at: 5 },
+        {
+          ...DEFAULT_SETTINGS,
+          reading: { ...DEFAULT_SETTINGS.reading, font: 'palatino' },
+        },
+        { order: ['books', 'content', 'toc'], hidden: ['toc'] },
+      ),
+    )
+    const there = snapshotOf([], undefined, null, {
+      account: { 'reading.font': ['sans', 9], scheme: ['dark', 3] },
+      devices: {},
+    })
+    const merged = mergeSnapshots(here, there)
+    // The font chosen on the Mac before settings synced loses to a change
+    expect(merged.settings.account).toEqual({
+      'reading.font': ['sans', 9],
+      scheme: ['dark', 3],
+    })
+    expect(merged.settings.devices[mac.id]?.layout).toEqual({
+      order: ['books', 'content', 'toc'],
+      hidden: ['toc'],
+    })
+    expect(sameSnapshot(merged, mergeSnapshots(there, here))).toBe(true)
   })
 })
