@@ -231,6 +231,9 @@ export interface Model {
   outdated: boolean
   // The release of the Worker, asked when the settings open
   workerVersion: WorkerVersion
+  // The favicons of sites that did not load in this page, never kept: the
+  // articles of their feeds show the first letter of the feed instead
+  failedIcons: string[]
 }
 
 export type Msg =
@@ -256,6 +259,8 @@ export type Msg =
   // The whole article to the clipboard
   | { _tag: 'CopyArticle'; id: string }
   | { _tag: 'ArticleCopied'; id: string }
+  // The favicon of a site did not load (`iconOf`)
+  | { _tag: 'IconFailed'; icon: string }
   | { _tag: 'OpenDialog'; dialog: DialogRequest }
   | { _tag: 'CloseDialog' }
   // Another tab of the settings dialog
