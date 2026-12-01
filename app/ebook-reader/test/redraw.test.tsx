@@ -253,7 +253,7 @@ describe('a message redraws only the views whose props it changes', () => {
     expect(open.redrawn).toEqual({ ActionsDrawerView: 1, DrawerComponent: 1 })
     // A scroll behind it leaves it alone
     expect(
-      run(open.model, [{ _tag: 'Scrolled', progress: 0.5 }]).redrawn,
+      run(open.model, [{ _tag: 'Scrolled', progress: 0.5, top: 0 }]).redrawn,
     ).toEqual({})
   })
 
@@ -265,15 +265,100 @@ describe('a message redraws only the views whose props it changes', () => {
     act(() => {
       area?.dispatchEvent(new Event('scroll'))
     })
-    // At the top, where the chapter jumped to when it opened
-    expect(sent).toEqual([{ _tag: 'Placed', progress: 0 }])
+    // At the top, where the chapter jumped to when it opened, which it told
+    // the bars of a phone as it jumped
+    expect(sent).toEqual([
+      { _tag: 'Bars', msg: { _tag: 'Placed', top: 0 } },
+      { _tag: 'Placed', progress: 0, top: 0 },
+    ])
     expect(
       run(model, [
-        { _tag: 'Scrolled', progress: 0.3 },
-        { _tag: 'Scrolled', progress: 0.5 },
-        { _tag: 'Placed', progress: 0.5 },
+        { _tag: 'Scrolled', progress: 0.3, top: 0 },
+        { _tag: 'Scrolled', progress: 0.5, top: 0 },
+        { _tag: 'Placed', progress: 0.5, top: 0 },
       ]).redrawn,
     ).toEqual({})
+  })
+
+  it('on a phone, the bars of the reader redraw it only as they hide or show, never the chapter', () => {
+    const phone = run(reading(), [
+      {
+        _tag: 'Layout',
+        msg: {
+          _tag: 'ScreenChanged',
+          screen: { phone: true, reducedMotion: false },
+        },
+      },
+    ]).model
+    // A scroll that neither hides nor shows them
+    expect(
+      run(phone, [{ _tag: 'Scrolled', progress: 0.01, top: 10 }]).redrawn,
+    ).toEqual({})
+    const hiding = run(phone, [{ _tag: 'Scrolled', progress: 0.5, top: 500 }])
+    // The page drawer the reader is on, and the reader
+    expect(hiding.redrawn).toEqual({ DrawerComponent: 1, ReaderPanelView: 1 })
+    const bars = document.querySelector('[inert]')
+    expect(bars).not.toBeNull()
+    // The bar of the reader page has the color of the page and no line,
+    // under the header, whose line parts them from the text; the bar of
+    // the contents keeps the color of the panels and its line
+    const barOfPage = (title: string) =>
+      Array.from(document.querySelectorAll('header')).find(
+        (header) => header.querySelector(`[id$="${title}"]`) !== null,
+      )?.className
+    expect(barOfPage('content')).toContain('bg-theme-bg')
+    expect(barOfPage('content')).not.toContain('border-b')
+    expect(barOfPage('toc')).toContain(
+      'bg-theme-panel border-theme-line border-b',
+    )
+    // Their height is set around them, for the room above the chapter
+    expect(
+      (bars?.parentElement as HTMLElement | null)?.style.getPropertyValue(
+        '--bars-height',
+      ),
+    ).toBe('0px')
+    // A desktop draws its header as it was, whatever the bars
+    expect(
+      run(reading(), [{ _tag: 'Scrolled', progress: 0.5, top: 500 }]).redrawn,
+    ).toEqual({})
+  })
+
+  it('on a phone, a chapter shown at its top shows the bars, with no scroll to tell', () => {
+    const phone = run(reading(), [
+      {
+        _tag: 'Layout',
+        msg: {
+          _tag: 'ScreenChanged',
+          screen: { phone: true, reducedMotion: true },
+        },
+      },
+      { _tag: 'Scrolled', progress: 0.5, top: 500 },
+    ]).model
+    expect(phone.bars.phase).toBe('Hidden')
+    sent = []
+    // Next, under the chapter: the next one mounts at its top, where its
+    // area already is, so no scroll event comes
+    // While it is read, a tap on its view shows them
+    const loading = run(phone, [{ _tag: 'NextChapter' }]).model
+    expect(document.body.textContent).toContain('Reading the chapter')
+    const view = Array.from(document.querySelectorAll('p')).find((each) =>
+      each.textContent?.startsWith('Reading the chapter'),
+    )
+    act(() => view?.click())
+    expect(sent).toContainEqual({ _tag: 'Bars', msg: { _tag: 'Show' } })
+    sent = []
+    const next = run(loading, [
+      {
+        _tag: 'ChapterLoaded',
+        id: 'a',
+        chapter: 1,
+        content: { html: '<p>Two.</p>', base: 'https://book.invalid/c1.xhtml' },
+        images: [],
+      },
+    ]).model
+    // What the chapter told the page, as tea-cup would deliver it
+    const told = sent.reduce(step, next)
+    expect(told.bars.phase).toBe('Shown')
   })
 
   it('a step of a download redraws its row and the Reader', () => {
@@ -314,7 +399,9 @@ describe('a message redraws only the views whose props it changes', () => {
   })
 
   it('a saved position redraws nothing', () => {
-    const scrolled = run(reading(), [{ _tag: 'Scrolled', progress: 0.4 }])
+    const scrolled = run(reading(), [
+      { _tag: 'Scrolled', progress: 0.4, top: 0 },
+    ])
     expect(
       run(scrolled.model, [
         { _tag: 'PositionDue', seq: scrolled.model.positionSeq },
@@ -323,7 +410,9 @@ describe('a message redraws only the views whose props it changes', () => {
   })
 
   it('scrolling to the end of a chapter redraws its count and its entry', () => {
-    const { redrawn } = run(reading(), [{ _tag: 'Scrolled', progress: 1 }])
+    const { redrawn } = run(reading(), [
+      { _tag: 'Scrolled', progress: 1, top: 0 },
+    ])
     expect(redrawn).toEqual({
       // The count of A
       BooksPanelView: 1,
@@ -378,7 +467,8 @@ describe('a message redraws only the views whose props it changes', () => {
       ThemeSettingsView: 1,
     })
     expect(
-      run(settings.model, [{ _tag: 'Scrolled', progress: 0.5 }]).redrawn,
+      run(settings.model, [{ _tag: 'Scrolled', progress: 0.5, top: 0 }])
+        .redrawn,
     ).toEqual({})
   })
 
@@ -389,7 +479,7 @@ describe('a message redraws only the views whose props it changes', () => {
     expect(open.redrawn).toEqual({ ReaderPanelView: 1, ReadingSettingsView: 1 })
     // A scroll leaves them alone
     expect(
-      run(open.model, [{ _tag: 'Scrolled', progress: 0.5 }]).redrawn,
+      run(open.model, [{ _tag: 'Scrolled', progress: 0.5, top: 0 }]).redrawn,
     ).toEqual({})
     // A bigger text: the column of the chapter, and the contents sized
     // from it; the text itself is the same

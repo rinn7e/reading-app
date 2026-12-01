@@ -58,7 +58,6 @@ import { logoView } from './logo'
 import { BooksPanelMemo, booksPanelProps } from './panel/books'
 import {
   ReaderPanelMemo,
-  type ReaderPanelProps,
   ReaderPanelPropsEq,
   readerPanelProps,
 } from './panel/reader'
@@ -111,7 +110,6 @@ const pageShownEq = <Props,>(
   EqClass.struct<PageShown<Props>>({ bar: PhoneBarPropsEq, panel: panelEq })
 
 const TocPageEq = pageShownEq<TocPanelProps>(TocPanelPropsEq)
-const ReaderPageEq = pageShownEq<ReaderPanelProps>(ReaderPanelPropsEq)
 
 // The pages that slide in on a phone over the library, each with a bar
 // that goes back and names it: the table of contents and the reader; and
@@ -135,11 +133,16 @@ const phonePagesView = (
         })
     }
   }
-  const barOf = (page: Panel | FloatingPanel, title: string) => ({
+  const barOf = (
+    page: Panel | FloatingPanel,
+    title: string,
+    onPage: boolean,
+  ): PhoneBarProps => ({
     page,
     title,
     searchOpen: dialogOf(model)?._tag === 'Search',
     settings,
+    onPage,
     dispatch: barDispatch,
   })
   const pageDispatch = (name: Panel) => (msg: OverlayMsg<Panel>) =>
@@ -158,7 +161,7 @@ const phonePagesView = (
                   page,
                   dispatch: pageDispatch(page.name),
                   parent: {
-                    bar: barOf('toc', PANEL_LABELS.toc.label),
+                    bar: barOf('toc', PANEL_LABELS.toc.label, false),
                     panel: tocPanelProps(model, NO_DRAG, dispatch),
                   },
                   parentEq: TocPageEq,
@@ -177,17 +180,16 @@ const phonePagesView = (
                 {pageView({
                   page,
                   dispatch: pageDispatch(page.name),
-                  parent: {
-                    bar: barOf('content', PANEL_LABELS.content.label),
-                    panel: readerPanelProps(model, NO_DRAG, dispatch),
-                  },
-                  parentEq: ReaderPageEq,
-                  render: (shown) => (
-                    <>
-                      <PhoneBarMemo {...shown.bar} />
-                      <ReaderPanelMemo {...shown.panel} />
-                    </>
+                  // The reader draws its bar itself, with its header, as
+                  // bars that hide while reading
+                  parent: readerPanelProps(
+                    model,
+                    NO_DRAG,
+                    dispatch,
+                    barOf('content', PANEL_LABELS.content.label, true),
                   ),
+                  parentEq: ReaderPanelPropsEq,
+                  render: (shown) => <ReaderPanelMemo {...shown} />,
                 })}
               </Fragment>
             )

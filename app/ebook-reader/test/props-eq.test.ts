@@ -53,6 +53,8 @@ import {
   ReaderDownloadEq,
   type ReaderPanelProps,
   ReaderPanelPropsEq,
+  type ReaderPhone,
+  ReaderPhoneEq,
   type ReaderShown,
   ReaderShownEq,
 } from '../src/renderer/panel/reader'
@@ -447,6 +449,26 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'Opening', download: downloading },
       open,
     ])
+    const phone: ReaderPhone = {
+      bar: {
+        page: 'content',
+        title: 'Reader',
+        searchOpen: false,
+        settings: {
+          profile: DEFAULT_PROFILE,
+          appName: 'App',
+          title: 'Settings',
+          open: false,
+        },
+        onPage: true,
+        dispatch,
+      },
+      bars: 'Shown',
+    }
+    checkPropsEq<ReaderPhone>(ReaderPhoneEq, phone, {
+      bar: [{ ...phone.bar, searchOpen: true }],
+      bars: ['Hiding', 'Hidden', 'Showing'],
+    })
     checkPropsEq<ReaderPanelProps>(
       ReaderPanelPropsEq,
       {
@@ -455,6 +477,7 @@ describe('the Eq of the props of each memoized view', () => {
         reading: DEFAULT_READING,
         readingShown: 'closed',
         focused: false,
+        phone: null,
         dispatch,
       },
       {
@@ -463,6 +486,7 @@ describe('the Eq of the props of each memoized view', () => {
         reading: [{ ...DEFAULT_READING, fontSize: 20 }],
         readingShown: ['card', 'page'],
         focused: [true],
+        phone: [phone],
       },
     )
     checkPropsEq<ChapterProps>(

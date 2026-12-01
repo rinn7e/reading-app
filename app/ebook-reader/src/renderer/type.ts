@@ -8,6 +8,7 @@ import * as O from 'fp-ts/Option'
 import * as A from 'fp-ts/ReadonlyArray'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
+import { type BarsModel, type BarsMsg } from 'reader-ui/layout/bars'
 import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
 import {
   type OverlayConfig,
@@ -260,6 +261,9 @@ export interface Model {
   touch: boolean
   // The drawer of the actions of one row (`actions.tsx`), with its phases
   actions: ActionsModel
+  // The bars of the reader on a phone, which hide while reading
+  // (`reader-ui/layout/bars`)
+  bars: BarsModel
 }
 
 export const openBookOf = (model: Model): OpenBook | null =>
@@ -351,12 +355,16 @@ export type Msg =
   // A chapter that could not be read, and the Retry of the Reader
   | { _tag: 'ChapterFailed'; id: string; chapter: number; error: string }
   | { _tag: 'RetryChapter' }
-  // The reader scrolled the chapter, which moves its place in it
-  | { _tag: 'Scrolled'; progress: number }
+  // The reader scrolled the chapter, which moves its place in it; `top` is
+  // how far down it is, in points, for the bars that hide while reading
+  | { _tag: 'Scrolled'; progress: number; top: number }
   // The chapter scrolled to the target of a move by itself: the place
   // reached is kept, the target stays (a place of the contents is still
   // the place of a link until the reader scrolls)
-  | { _tag: 'Placed'; progress: number }
+  | { _tag: 'Placed'; progress: number; top: number }
+  // The bars of the reader on a phone: the chapter tells them where each
+  // move put it, and a tap on its text that is not a link shows them
+  | { _tag: 'Bars'; msg: BarsMsg }
   | { _tag: 'PositionDue'; seq: number }
   // The chapter fits on the screen: shown whole, it counts as read
   | { _tag: 'ShownWhole' }

@@ -311,9 +311,14 @@ describe('the URL', () => {
     const [scrolled, during] = stepUrl(book, {
       _tag: 'Scrolled',
       progress: 0.25,
+      top: 0,
     })
     expect(during).toBeNull()
-    const [later] = stepUrl(scrolled, { _tag: 'Scrolled', progress: 0.5 })
+    const [later] = stepUrl(scrolled, {
+      _tag: 'Scrolled',
+      progress: 0.5,
+      top: 0,
+    })
     // The first scroll of the burst is not the last
     expect(
       stepUrl(later, { _tag: 'PositionDue', seq: scrolled.positionSeq })[1],
@@ -345,7 +350,11 @@ describe('the URL', () => {
       via: 'link',
     })
     // The jump of the move scrolls the chapter itself
-    const [placed, during] = stepUrl(linked, { _tag: 'Placed', progress: 0.4 })
+    const [placed, during] = stepUrl(linked, {
+      _tag: 'Placed',
+      progress: 0.4,
+      top: 0,
+    })
     expect(during).toBeNull()
     expect(placed.books[0]?.position).toMatchObject({
       chapter: 2,
@@ -364,7 +373,7 @@ describe('the URL', () => {
       })[1],
     ).toBeNull()
     // A scroll of the reader leaves it
-    const scrolled = step(placed, { _tag: 'Scrolled', progress: 0.6 })
+    const scrolled = step(placed, { _tag: 'Scrolled', progress: 0.6, top: 0 })
     expect(placeOf(scrolled)).toBe('?book=a&chapter=2&at=0.6')
     // But not the move the chapter went to, so the chapter stays as it is
     const moveOf = (model: Model) =>
@@ -394,7 +403,7 @@ describe('the URL', () => {
     const book = opened(scanned(['a'], ['a']), 'a')
     const read = step(
       step(book, { _tag: 'ShowChapter', chapter: 1, target: { _tag: 'Top' } }),
-      { _tag: 'Scrolled', progress: 0.5 },
+      { _tag: 'Scrolled', progress: 0.5, top: 0 },
     )
     const [linked, push] = stepUrl(read, {
       _tag: 'GoTo',
@@ -704,8 +713,10 @@ describe('the chapters read', () => {
 
   it('marks a chapter read once the reader reaches its end', () => {
     const book = opened()
-    expect(readOf(step(book, { _tag: 'Scrolled', progress: 0.5 }))).toEqual([])
-    const ended = step(book, { _tag: 'Scrolled', progress: 0.99 })
+    expect(
+      readOf(step(book, { _tag: 'Scrolled', progress: 0.5, top: 0 })),
+    ).toEqual([])
+    const ended = step(book, { _tag: 'Scrolled', progress: 0.99, top: 0 })
     expect(readOf(ended)).toEqual([0])
     // Kept with the place once the scrolling stops
     const [, cmd] = update(
@@ -722,7 +733,9 @@ describe('the chapters read', () => {
       fragment: 'last',
       via: 'link',
     })
-    expect(readOf(step(linked, { _tag: 'Placed', progress: 1 }))).toEqual([])
+    expect(
+      readOf(step(linked, { _tag: 'Placed', progress: 1, top: 0 })),
+    ).toEqual([])
   })
 
   it('marks the chapter of an entry picked in the table of contents, as the RSS reader marks an article opened', () => {
@@ -819,7 +832,7 @@ describe('the chapters read', () => {
       at: 0,
     })
     vi.setSystemTime(2000)
-    const scrolled = step(book, { _tag: 'Scrolled', progress: 0.99 })
+    const scrolled = step(book, { _tag: 'Scrolled', progress: 0.99, top: 0 })
     expect(scrolled.books[0]?.position).toEqual({
       chapter: 0,
       progress: 0.99,
@@ -839,7 +852,7 @@ describe('the chapters read', () => {
     })
     // The scroll of the move itself keeps the time of the move
     vi.setSystemTime(4000)
-    const placed = step(moved, { _tag: 'Placed', progress: 0.01 })
+    const placed = step(moved, { _tag: 'Placed', progress: 0.01, top: 0 })
     expect(placed.books[0]?.position).toEqual({
       chapter: 2,
       progress: 0.01,
@@ -1417,7 +1430,7 @@ describe('sync', () => {
       fragment: 'note',
       via: 'link',
     })
-    const placed = step(linked, { _tag: 'Placed', progress: 0.4 })
+    const placed = step(linked, { _tag: 'Placed', progress: 0.4, top: 0 })
     const again = pulled(placed, snapshotOf(placed.books))
     expect(again.opening).toMatchObject({
       _tag: 'Open',
@@ -2379,7 +2392,11 @@ describe('the pages of a phone', () => {
   })
 
   it('keep the place reached on the entry a back leaves, so forward goes there', () => {
-    const scrolled = goTo(reading(), { _tag: 'Scrolled', progress: 0.6 })
+    const scrolled = goTo(reading(), {
+      _tag: 'Scrolled',
+      progress: 0.6,
+      top: 0,
+    })
     const [backed, write] = go(scrolled, {
       _tag: 'Layout',
       msg: { _tag: 'PhoneBack' },
@@ -2551,7 +2568,7 @@ describe('the pages of a phone', () => {
       _tag: 'OpenDialog',
       dialog: { _tag: 'Settings', tab: 'profile' },
     })
-    const scrolled = step(asked, { _tag: 'Scrolled', progress: 0.5 })
+    const scrolled = step(asked, { _tag: 'Scrolled', progress: 0.5, top: 0 })
     const wide = step(scrolled, {
       _tag: 'Layout',
       msg: { _tag: 'ScreenChanged', screen: DESKTOP_SCREEN },
@@ -2748,5 +2765,152 @@ describe('the pages of a phone', () => {
       ),
     ).toBe('Dialog')
     expect(dialogOf(step(asked, { _tag: 'CloseDialog' }))).toBeNull()
+  })
+
+  it('hide the bars of the reader on a scroll down, and show them on a scroll up, a tap, or at the top', () => {
+    const scroll = (model: Model, top: number): Model =>
+      step(model, { _tag: 'Scrolled', progress: top / 1000, top })
+    const settle = (model: Model): Model =>
+      step(model, {
+        _tag: 'Bars',
+        msg: { _tag: 'Settled', seq: model.bars.seq },
+      })
+    const open = reading()
+    expect(open.bars.phase).toBe('Shown')
+    // A small move does not hide them
+    expect(scroll(open, 10).bars.phase).toBe('Shown')
+    const hidden = settle(scroll(scroll(open, 10), 200))
+    expect(hidden.bars.phase).toBe('Hidden')
+    expect(settle(scroll(hidden, 150)).bars.phase).toBe('Shown')
+    expect(
+      settle(step(hidden, { _tag: 'Bars', msg: { _tag: 'Show' } })).bars.phase,
+    ).toBe('Shown')
+    // A move that puts the chapter at its top shows them
+    expect(
+      step(hidden, { _tag: 'Bars', msg: { _tag: 'Placed', top: 0 } }).bars
+        .phase,
+    ).toBe('Showing')
+    // A book opened starts with them shown
+    expect(step(hidden, { _tag: 'OpenBook', id: 'a' }).bars.phase).toBe(
+      'Showing',
+    )
+  })
+
+  it('keep the bars shown while the search, a dialog, the reading settings or the actions of a row are open', () => {
+    const far = (model: Model): Model =>
+      [500, 900, 1300].reduce(
+        (each, top) =>
+          step(each, { _tag: 'Scrolled', progress: top / 2000, top }),
+        model,
+      )
+    const opened: Msg[] = [
+      { _tag: 'OpenSearch' },
+      { _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'profile' } },
+      { _tag: 'Layout', msg: { _tag: 'ToggleFloating', panel: 'reading' } },
+      {
+        _tag: 'Actions',
+        msg: {
+          _tag: 'Open',
+          internal: {
+            _tag: 'Entry',
+            book: 'a',
+            chapter: 0,
+            label: 'One',
+            read: false,
+          },
+        },
+      },
+    ]
+    for (const open of opened) {
+      // A scroll under it neither hides them nor slides them again
+      expect({
+        open: open._tag,
+        phase: far(step(reading(), open)).bars,
+      }).toEqual({ open: open._tag, phase: { ...reading().bars, from: 1300 } })
+    }
+    // With nothing open, the same scroll hides them
+    expect(far(reading()).bars.phase).toBe('Hiding')
+  })
+
+  it('show the bars when the reader page slides in, and keep them out of a desktop', () => {
+    const hidden = step(reading(), {
+      _tag: 'Scrolled',
+      progress: 0.5,
+      top: 500,
+    })
+    expect(hidden.bars.phase).toBe('Hiding')
+    const back = step(hidden, { _tag: 'Layout', msg: { _tag: 'PhoneBack' } })
+    const again = step(atRest(back), {
+      _tag: 'Layout',
+      msg: { _tag: 'ShowOnPhone', panel: 'content' },
+    })
+    expect(again.bars.phase).toBe('Showing')
+    // A desktop: its header stays above the chapter, and a scroll leaves
+    // the bars of a phone alone; a window made narrow starts with them shown
+    const desktop = step(hidden, {
+      _tag: 'Layout',
+      msg: { _tag: 'ScreenChanged', screen: DESKTOP_SCREEN },
+    })
+    expect(desktop.bars.phase).toBe('Shown')
+    const scrolled = step(desktop, {
+      _tag: 'Scrolled',
+      progress: 0.9,
+      top: 900,
+    })
+    expect(scrolled.bars).toBe(desktop.bars)
+  })
+
+  it('show the bars over a reader with no chapter to show: one that failed, or a book being opened', () => {
+    const hidden = step(reading(), {
+      _tag: 'Scrolled',
+      progress: 0.5,
+      top: 500,
+    })
+    expect(hidden.bars.phase).toBe('Hiding')
+    // Next leaves them as they are until the next chapter shows at its top,
+    // which tells them
+    const next = step(hidden, { _tag: 'NextChapter' })
+    expect(next.bars.phase).toBe('Hiding')
+    const failed = step(next, {
+      _tag: 'ChapterFailed',
+      id: 'a',
+      chapter: openBookOf(next)?.chapter ?? -1,
+      error: 'gone',
+    })
+    expect(failed.bars.phase).toBe('Showing')
+    // Another book being opened: picked, or named by the URL (back or
+    // forward, a search result), which goes through no `OpenBook`
+    expect(step(hidden, { _tag: 'OpenBook', id: 'b' }).bars.phase).toBe(
+      'Showing',
+    )
+    const asked = step(hidden, { _tag: 'Rescan' })
+    const two = step(asked, {
+      _tag: 'Scanned',
+      state: state(['a', 'b']),
+      seq: asked.scanSeq,
+    })
+    expect(two.bars.phase).toBe('Hiding')
+    expect(
+      step(two, {
+        _tag: 'UrlChanged',
+        index: null,
+        appUrl: decodeAppUrl('?book=b&chapter=0&view=reader'),
+      }).bars.phase,
+    ).toBe('Showing')
+  })
+
+  it('slide the bars at once when the system asks for less motion', () => {
+    const still = step(reading(), {
+      _tag: 'Layout',
+      msg: {
+        _tag: 'ScreenChanged',
+        screen: { phone: true, reducedMotion: true },
+      },
+    })
+    const hidden = step(still, { _tag: 'Scrolled', progress: 0.5, top: 500 })
+    expect(hidden.bars.phase).toBe('Hidden')
+    expect(
+      step(hidden, { _tag: 'Bars', msg: { _tag: 'Show' } }).bars.phase,
+    ).toBe('Shown')
   })
 })

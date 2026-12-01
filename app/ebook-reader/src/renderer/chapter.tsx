@@ -32,6 +32,13 @@ import {
   TargetEq,
 } from './type'
 
+// The height of the bars that float over the top of the chapter on a phone,
+// a CSS variable the Reader panel sets on an element around it
+export const BARS_HEIGHT = '--bars-height'
+
+const barsHeightOf = (element: Element): number =>
+  parseFloat(getComputedStyle(element).getPropertyValue(BARS_HEIGHT)) || 0
+
 export interface ChapterProps {
   content: ChapterContent
   // The target of the last move and its count: the chapter goes there
@@ -112,7 +119,13 @@ const chapterNavView = ({
 // Its content goes through the sanitizer of the shared reader, in its book
 // mode (images of the book, anchors of the contents). A scroll of the
 // reader sends `Scrolled`, the scroll of the jump to a target `Placed`, and
-// a chapter that fits in the area, so it never scrolls, `ShownWhole`
+// a chapter that fits in the area, so it never scrolls, `ShownWhole`. The
+// bars of a phone are told where each move put the chapter, also when its
+// area was there already and no scroll comes (`Placed` of `Bars`), and a tap
+// on its text that is not a link or a button shows them. On a phone
+// the bars of the reader float over its top, as tall as `--bars-height`
+// (`BARS_HEIGHT`, set by the Reader panel, none on a desktop): the text
+// starts under them, and a place jumped to shows under them
 const ChapterView = ({
   content,
   moveTarget: target,
@@ -145,6 +158,10 @@ const ChapterView = ({
     const jumpTo = (top: number) => {
       element.scrollTop = top
       jumpedTo.current = element.scrollTop
+      dispatch({
+        _tag: 'Bars',
+        msg: { _tag: 'Placed', top: Math.max(element.scrollTop, 0) },
+      })
     }
     switch (target._tag) {
       case 'Top':
@@ -163,7 +180,8 @@ const ChapterView = ({
             ? 0
             : place.getBoundingClientRect().top -
                 element.getBoundingClientRect().top +
-                element.scrollTop,
+                element.scrollTop -
+                barsHeightOf(element),
         )
         return
       }
@@ -227,6 +245,9 @@ const ChapterView = ({
         const element = event.currentTarget
         const room = element.scrollHeight - element.clientHeight
         const progress = room <= 0 ? 0 : element.scrollTop / room
+        // Within the text: the bounce of a touch screen past either end
+        // is no scroll of the reader
+        const top = Math.min(Math.max(element.scrollTop, 0), Math.max(room, 0))
         const jumped = jumpedTo.current === element.scrollTop
         jumpedTo.current = null
         const sized = {
@@ -239,21 +260,27 @@ const ChapterView = ({
             sizedAt.current.area !== sized.area)
         sizedAt.current = sized
         if (jumped || resized) {
-          dispatch({ _tag: 'Placed', progress })
+          dispatch({ _tag: 'Placed', progress, top })
         } else {
-          dispatch({ _tag: 'Scrolled', progress })
+          dispatch({ _tag: 'Scrolled', progress, top })
         }
       }}
       onClick={(event) => {
-        const link =
-          event.target instanceof Element
-            ? event.target.closest('a[href]')
-            : null
+        const pressed = event.target instanceof Element ? event.target : null
+        const link = pressed?.closest('a[href]') ?? null
         const href = link?.getAttribute('href')
         if (href?.startsWith(BOOK_ORIGIN) === true) {
           event.preventDefault()
           const { path, fragment } = resolvePath('', href)
           dispatch({ _tag: 'GoTo', path, fragment, via: 'link' })
+        } else if (
+          pressed !== null &&
+          link === null &&
+          pressed.closest('button') === null &&
+          // A word selected is not a tap
+          (window.getSelection()?.isCollapsed ?? true)
+        ) {
+          dispatch({ _tag: 'Bars', msg: { _tag: 'Show' } })
         }
       }}
       style={{ minHeight: 0, flex: 1 }}
@@ -261,6 +288,7 @@ const ChapterView = ({
       <article
         className={clsx('px-6 py-8', readingFontClass(reading.font))}
         style={{
+          paddingTop: `calc(2rem + var(${BARS_HEIGHT}, 0px))`,
           '--reading-size': `${reading.fontSize}px`,
           '--reading-leading': reading.lineHeight,
         }}

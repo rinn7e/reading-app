@@ -3,12 +3,14 @@
  * SPDX-License-Identifier: MIT
  */
 import * as Drawer from '@rinn7e/tea-cup-drawer'
+import { BARS_SHOWN, type BarsMsg, barsUpdate } from 'reader-ui/layout/bars'
 import {
   type LayoutMsg,
   initLayout,
   isPageShown,
   layoutSaved,
   layoutUpdate,
+  openFloatingOf,
   phonePanelOf,
   screenOf,
   storedLayoutOf,
@@ -17,6 +19,7 @@ import {
   type OverlayMsg,
   ScreenEq,
   initOverlay,
+  isOverlayClosed,
   overlayUpdate,
   readScreen,
 } from 'reader-ui/overlay/overlay'
@@ -217,6 +220,7 @@ export const modelWith = (
   workerVersion: { _tag: 'Unknown' },
   touch: false,
   actions: initActions(),
+  bars: BARS_SHOWN,
 })
 
 // Whether the device has no hover, asked once: a phone or a tablet stays
@@ -557,11 +561,21 @@ const isReadable = (model: Model, id: string): boolean =>
 // Opens a book, at a place or where it was left. A book of Drive not read
 // here is downloaded first, its progress shown on its row and in the
 // Reader; on a phone a large one asks first (`asked` once it did)
+// A book being opened, which the reader shows with its bars, as it has no
+// chapter that could show them again
 const startOpening = (
   model: Model,
   id: string,
   at: Place | null,
   asked = false,
+): [Model, Cmd<Msg>] =>
+  withBars(startOpeningOf(model, id, at, asked), { _tag: 'Show' })
+
+const startOpeningOf = (
+  model: Model,
+  id: string,
+  at: Place | null,
+  asked: boolean,
 ): [Model, Cmd<Msg>] => {
   const file = model.library?.files.find((each) => each.id === id)
   // Another book opened leaves the failures of other downloads behind
@@ -739,16 +753,31 @@ const layoutStepOf = (
   const before = screenOf(model.layout)
   const after = screenOf(layout)
   // The window crossed the breakpoint, or asked for another motion: the
-  // dialog moves with the pages, and the reader, drawn in another place
-  // when the breakpoint was crossed, goes back to the place it had reached
+  // dialog moves with the pages, the reader, drawn in another place when
+  // the breakpoint was crossed, goes back to the place it had reached, and
+  // its bars start shown
   const screened = ScreenEq.equals(before, after)
     ? step
     : andThen(step, (moved) =>
-        dialogStep(before.phone === after.phone ? moved : placedAgain(moved), {
-          _tag: 'ScreenChanged',
-          screen: after,
-        }),
+        dialogStep(
+          before.phone === after.phone
+            ? moved
+            : {
+                ...placedAgain(moved),
+                // On either screen: a desktop takes no message of the bars
+                bars: barsUpdate({ _tag: 'Reset' }, moved.bars, {
+                  reducedMotion: after.reducedMotion,
+                  kept: false,
+                })[0],
+              },
+          { _tag: 'ScreenChanged', screen: after },
+        ),
       )
+  // The reader page slid in on a phone shows its bars, so its Back is there
+  const paged =
+    !isPageShown(model.layout, 'content') && isPageShown(layout, 'content')
+      ? withBars(screened, { _tag: 'Show' })
+      : screened
   // A phone gone back to the library (back, a swipe) leaves the book once
   // its contents have slid away, so they show the book while they slide,
   // also when a window made wide ends the slide at once
@@ -757,8 +786,8 @@ const layoutStepOf = (
     !isPageShown(layout, 'toc') &&
     phonePanelOf(layout, LAYOUT) === 'books' &&
     openIdOf(model) !== null
-    ? andThen(screened, closeBook)
-    : screened
+    ? andThen(paged, closeBook)
+    : paged
 }
 
 // The reader goes again to the place it had reached, once it is drawn
@@ -877,6 +906,82 @@ const isStaleSyncAnswer = (msg: Msg, model: Model): boolean =>
   (msg._tag === 'SyncPulled' ||
     msg._tag === 'SyncPushed' ||
     (msg._tag === 'Sync' && msg.msg._tag === 'AccountDeleted'))
+
+// --- The bars of the reader on a phone (`reader-ui/layout/bars`)
+
+// A message of the bars, taken on a phone only: a desktop keeps its header
+// above the chapter, and a window made narrow starts with them shown
+const withBars = (
+  [model, cmd]: [Model, Cmd<Msg>],
+  msg: BarsMsg,
+): [Model, Cmd<Msg>] => {
+  const screen = screenOf(model.layout)
+  if (!screen.phone) {
+    return [model, cmd]
+  }
+  const [bars, barsCmd] = barsUpdate(msg, model.bars, {
+    reducedMotion: screen.reducedMotion,
+    kept: barsKeptShown(model),
+  })
+  return [
+    { ...model, bars },
+    Cmd.batch([
+      cmd,
+      barsCmd.map((barsMsg): Msg => ({ _tag: 'Bars', msg: barsMsg })),
+    ]),
+  ]
+}
+
+// What the bars lead to, open over the reader: a dialog or a sheet (the
+// search, the settings), the reading settings, or the actions of a row. It
+// opens from the bars shown, and keeps them shown: a scroll under it does
+// not hide them
+const barsKeptShown = (model: Model): boolean =>
+  !isOverlayClosed(model.dialog) ||
+  openFloatingOf(model.layout).length > 0 ||
+  Drawer.isOpen(model.actions.animate)
+
+// A scroll of the chapter: by the reader (`Scrolled`), or of a move landing
+// on its target (`Placed`)
+const scrolledStep = (
+  model: Model,
+  msg: Extract<Msg, { _tag: 'Scrolled' | 'Placed' }>,
+  book: OpenBook,
+): [Model, Cmd<Msg>] => {
+  const seq = model.positionSeq + 1
+  // A scroll of the reader moves the place in the chapter; the scroll
+  // of a move leaves its target
+  const target: Target =
+    msg._tag === 'Scrolled'
+      ? { _tag: 'Progress', progress: msg.progress }
+      : book.target
+  // Read to its end by the reader, not by a jump of the contents to a
+  // place near it; kept with the place once the scrolling stops
+  const at = Date.now()
+  const reached =
+    msg._tag === 'Scrolled' && msg.progress >= READ_AT
+      ? withChapterOnScreenRead(model, book, at)
+      : model
+  const place = { chapter: book.chapter, progress: msg.progress }
+  return [
+    {
+      // The scroll of a move lands near its target by itself: the place
+      // is the one of the move, made when the move was
+      ...(msg._tag === 'Scrolled'
+        ? withPosition(reached, book.id, place, at)
+        : withBook(reached, book.id, (each) => ({
+            ...each,
+            position: { ...each.position, ...place },
+          }))),
+      opening: { _tag: 'Open', book: { ...book, target } },
+      positionSeq: seq,
+    },
+    Task.perform(Time.in(POSITION_DELAY_MS), (): Msg => ({
+      _tag: 'PositionDue',
+      seq,
+    })),
+  ]
+}
 
 export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
   if (isStaleSyncAnswer(msg, model)) {
@@ -1142,7 +1247,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       )
     }
     case 'OpenBook':
-      return openBook(model, msg.id)
+      // A book opened starts with its bars shown
+      return withBars(openBook(model, msg.id), { _tag: 'Show' })
     case 'BookOpened': {
       // Another book was picked meanwhile
       if (model.opening._tag !== 'Opening' || model.opening.id !== msg.id) {
@@ -1263,45 +1369,18 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         freeImagesCmd(book.images),
       ]
     }
+    case 'Bars':
+      return withBars([model, Cmd.none()], msg.msg)
     case 'Scrolled':
     case 'Placed': {
       const book = openBookOf(model)
       if (book === null) {
         return [model, Cmd.none()]
       }
-      const seq = model.positionSeq + 1
-      // A scroll of the reader moves the place in the chapter; the scroll
-      // of a move leaves its target
-      const target: Target =
-        msg._tag === 'Scrolled'
-          ? { _tag: 'Progress', progress: msg.progress }
-          : book.target
-      // Read to its end by the reader, not by a jump of the contents to a
-      // place near it; kept with the place once the scrolling stops
-      const at = Date.now()
-      const reached =
-        msg._tag === 'Scrolled' && msg.progress >= READ_AT
-          ? withChapterOnScreenRead(model, book, at)
-          : model
-      const place = { chapter: book.chapter, progress: msg.progress }
-      return [
-        {
-          // The scroll of a move lands near its target by itself: the place
-          // is the one of the move, made when the move was
-          ...(msg._tag === 'Scrolled'
-            ? withPosition(reached, book.id, place, at)
-            : withBook(reached, book.id, (each) => ({
-                ...each,
-                position: { ...each.position, ...place },
-              }))),
-          opening: { _tag: 'Open', book: { ...book, target } },
-          positionSeq: seq,
-        },
-        Task.perform(Time.in(POSITION_DELAY_MS), (): Msg => ({
-          _tag: 'PositionDue',
-          seq,
-        })),
-      ]
+      return withBars(scrolledStep(model, msg, book), {
+        _tag: msg._tag,
+        top: msg.top,
+      })
     }
     case 'PositionDue': {
       const book = openBookOf(model)
@@ -1422,13 +1501,18 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       if (book === null || book.id !== msg.id || book.chapter !== msg.chapter) {
         return [model, Cmd.none()]
       }
-      return [
-        {
-          ...model,
-          opening: { _tag: 'Open', book: { ...book, failed: msg.error } },
-        },
-        Cmd.none(),
-      ]
+      // Shown with its bars, so its Back is there: the view of the failure
+      // has nothing to scroll that would show them
+      return withBars(
+        [
+          {
+            ...model,
+            opening: { _tag: 'Open', book: { ...book, failed: msg.error } },
+          },
+          Cmd.none(),
+        ],
+        { _tag: 'Show' },
+      )
     }
     case 'RetryChapter': {
       const book = openBookOf(model)

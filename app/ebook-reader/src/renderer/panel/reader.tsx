@@ -10,18 +10,25 @@ import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
+import { type BarsPhase, barsClass, isBarsHidden } from 'reader-ui/layout/bars'
 import {
   floatingSurfaceOf,
   isFloatingOpen,
   isFocused,
 } from 'reader-ui/layout/layout'
-import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
+import {
+  type DragHandle,
+  DragHandleEq,
+  PhoneBarMemo,
+  type PhoneBarProps,
+  PhoneBarPropsEq,
+} from 'reader-ui/layout/view'
 import { type Reading, ReadingEq } from 'reader-ui/reading/reading'
 import { ReadingSettingsMemo } from 'reader-ui/settings/view'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { ON_PHONE } from '../app'
-import { ChapterMemo } from '../chapter'
+import { BARS_HEIGHT, ChapterMemo } from '../chapter'
 import {
   type ShownDownload,
   ShownDownloadEq,
@@ -122,12 +129,29 @@ export const ReaderShownEq: EqClass.Eq<ReaderShown> = EqClass.fromEquals(
 // desktop), or a page of their own over it (a phone)
 export type ReadingShown = 'closed' | 'card' | 'page'
 
+// The reader on a page of a phone: the bar of the page and the phase of
+// the bars
+export interface ReaderPhone {
+  bar: PhoneBarProps
+  bars: BarsPhase
+}
+
+export const ReaderPhoneEq: EqClass.Eq<ReaderPhone> =
+  EqClass.struct<ReaderPhone>({
+    bar: PhoneBarPropsEq,
+    bars: S.Eq,
+  })
+
 export interface ReaderPanelProps {
   handle: DragHandle
   shown: ReaderShown
   reading: Reading
   readingShown: ReadingShown
   focused: boolean
+  // On a page of a phone: its bar, drawn with the header of the reader as
+  // bars that float over the chapter, and their phase, as they hide while
+  // reading; none in the layout, where the header stays above the chapter
+  phone: ReaderPhone | null
   dispatch: Dispatcher<Msg>
 }
 
@@ -138,65 +162,122 @@ export const ReaderPanelPropsEq: EqClass.Eq<ReaderPanelProps> =
     reading: ReadingEq,
     readingShown: S.Eq,
     focused: B.Eq,
+    phone: NullableEq(ReaderPhoneEq),
     dispatch: EqAlways,
   })
 
-const ReaderPanelView = ({
+// Sets the height of the bars on the element around them, for the chapter
+// under them (`BARS_HEIGHT`), and follows it (a larger text of the system).
+// Made once, so the ref is not set again on each render; set before the
+// chapter, drawn after the bars, goes to its place
+const followBarsHeight = (bars: HTMLDivElement | null) => {
+  const around = bars?.parentElement ?? null
+  if (bars === null || around === null) {
+    return
+  }
+  const measure = () =>
+    around.style.setProperty(BARS_HEIGHT, `${bars.offsetHeight}px`)
+  measure()
+  const observer = new ResizeObserver(measure)
+  observer.observe(bars)
+  return () => observer.disconnect()
+}
+
+const ReaderPanelView = (props: ReaderPanelProps) =>
+  props.phone === null ? (
+    <>
+      {headerView(props)}
+      {bodyView(props)}
+    </>
+  ) : (
+    // The bars float over the chapter, which takes the whole page and
+    // starts under them; they slide up out of the page, not over the
+    // safe area above it. Both have the color of the page, as the safe
+    // area has (`onPage` of the bar of the page), so they slide with no
+    // change of color, and the line under the header is all that parts
+    // them from the text
+    <div className='relative flex min-h-0 flex-1 flex-col overflow-hidden'>
+      <div
+        ref={followBarsHeight}
+        inert={isBarsHidden(props.phone.bars)}
+        className={clsx(
+          'bg-theme-bg absolute inset-x-0 top-0 z-10',
+          barsClass(props.phone.bars),
+        )}
+      >
+        <PhoneBarMemo {...props.phone.bar} />
+        {headerView(props)}
+      </div>
+      {bodyView(props)}
+    </div>
+  )
+
+// The title of the book, Copy reference and the reading settings
+const headerView = ({
   handle,
+  shown,
+  readingShown,
+  dispatch,
+}: ReaderPanelProps) => (
+  <header {...handle} className={PANEL_HEADER}>
+    <h2 className='min-w-0 flex-1 truncate text-sm font-semibold'>
+      {shown._tag === 'Book' ? shown.book.title : 'Reader'}
+    </h2>
+    {shown._tag === 'Book' && !ON_PHONE && (
+      // Copy reference: the book file and the chapter in it, to paste to
+      // an AI agent that reads the files of this computer; done (a check)
+      // while the reader stays on the chapter it was copied for. A phone
+      // has no such agent
+      <button
+        type='button'
+        aria-label='Copy a reference to this chapter'
+        title='Copy a reference to this chapter for an AI agent: the book file, and the chapter inside it'
+        onClick={() => dispatch({ _tag: 'CopyReference' })}
+        className='hover:bg-theme-hover rounded-md p-1.5'
+      >
+        {shown.book.copied ? (
+          <IconCheck size='0.875rem' aria-label='Copied' />
+        ) : (
+          <IconLink size='0.875rem' />
+        )}
+      </button>
+    )}
+    {/* The settings of the reader belong to it: a floating panel it
+          opens itself, closed like the others */}
+    <button
+      type='button'
+      aria-label='Reading settings'
+      title='Reading settings'
+      aria-pressed={readingShown !== 'closed'}
+      data-floating=''
+      onClick={() =>
+        dispatch({
+          _tag: 'Layout',
+          msg: { _tag: 'ToggleFloating', panel: 'reading' },
+        })
+      }
+      className={clsx(
+        'rounded-md p-1.5',
+        readingShown !== 'closed'
+          ? 'bg-theme-accent text-theme-bg'
+          : 'hover:bg-theme-hover',
+      )}
+    >
+      <IconTypography size='0.875rem' />
+    </button>
+  </header>
+)
+
+// The reading settings as a card, and the chapter, or what shows instead
+const bodyView = ({
   shown,
   reading,
   readingShown,
   focused,
+  phone,
   dispatch,
 }: ReaderPanelProps) => (
   <>
-    <header {...handle} className={PANEL_HEADER}>
-      <h2 className='min-w-0 flex-1 truncate text-sm font-semibold'>
-        {shown._tag === 'Book' ? shown.book.title : 'Reader'}
-      </h2>
-      {shown._tag === 'Book' && !ON_PHONE && (
-        // Copy reference: the book file and the chapter in it, to paste to
-        // an AI agent that reads the files of this computer; done (a check)
-        // while the reader stays on the chapter it was copied for. A phone
-        // has no such agent
-        <button
-          type='button'
-          aria-label='Copy a reference to this chapter'
-          title='Copy a reference to this chapter for an AI agent: the book file, and the chapter inside it'
-          onClick={() => dispatch({ _tag: 'CopyReference' })}
-          className='hover:bg-theme-hover rounded-md p-1.5'
-        >
-          {shown.book.copied ? (
-            <IconCheck size='0.875rem' aria-label='Copied' />
-          ) : (
-            <IconLink size='0.875rem' />
-          )}
-        </button>
-      )}
-      {/* The settings of the reader belong to it: a floating panel it
-          opens itself, closed like the others */}
-      <button
-        type='button'
-        aria-label='Reading settings'
-        title='Reading settings'
-        aria-pressed={readingShown !== 'closed'}
-        data-floating=''
-        onClick={() =>
-          dispatch({
-            _tag: 'Layout',
-            msg: { _tag: 'ToggleFloating', panel: 'reading' },
-          })
-        }
-        className={clsx(
-          'rounded-md p-1.5',
-          readingShown !== 'closed'
-            ? 'bg-theme-accent text-theme-bg'
-            : 'hover:bg-theme-hover',
-        )}
-      >
-        <IconTypography size='0.875rem' />
-      </button>
-    </header>
     {readingShown === 'card' && (
       <section
         aria-label='Reading settings'
@@ -211,30 +292,7 @@ const ReaderPanelView = ({
         />
       </section>
     )}
-    {shown._tag === 'Opening' ? (
-      shown.download === null ? (
-        emptyView('Opening the book…')
-      ) : (
-        downloadView({ ...shown.download, dispatch })
-      )
-    ) : shown._tag === 'None' ? (
-      emptyView('Choose a book to read it here.')
-    ) : shown.chapter === null && shown.failed !== null ? (
-      <div className='flex flex-col items-center gap-3 px-4 py-6'>
-        <p className='text-theme-danger text-center text-sm' role='alert'>
-          Could not read the chapter: {shown.failed}
-        </p>
-        <button
-          type='button'
-          onClick={() => dispatch({ _tag: 'RetryChapter' })}
-          className={BUTTON}
-        >
-          Retry
-        </button>
-      </div>
-    ) : shown.chapter === null ? (
-      emptyView('Reading the chapter…')
-    ) : (
+    {shown._tag === 'Book' && shown.chapter !== null ? (
       <ChapterMemo
         {...shown.chapter}
         title={shown.book.title}
@@ -243,9 +301,57 @@ const ReaderPanelView = ({
         focused={focused}
         dispatch={dispatch}
       />
+    ) : phone === null ? (
+      notReadView(shown, dispatch)
+    ) : (
+      // Under the bars, which show over a book being opened and a chapter
+      // that failed; while a chapter is read, a tap shows them, as on its
+      // text
+      <div
+        className='flex min-h-0 flex-1 flex-col'
+        style={{ paddingTop: `var(${BARS_HEIGHT}, 0px)` }}
+        onClick={(event) => {
+          if (
+            !(event.target instanceof Element) ||
+            event.target.closest('button') === null
+          ) {
+            dispatch({ _tag: 'Bars', msg: { _tag: 'Show' } })
+          }
+        }}
+      >
+        {notReadView(shown, dispatch)}
+      </div>
     )}
   </>
 )
+
+// What the reader shows with no chapter to show: no book, a book being
+// opened, or why its chapter could not be read
+const notReadView = (shown: ReaderShown, dispatch: Dispatcher<Msg>) =>
+  shown._tag === 'Opening' ? (
+    shown.download === null ? (
+      emptyView('Opening the book…')
+    ) : (
+      downloadView({ ...shown.download, dispatch })
+    )
+  ) : shown._tag === 'None' ? (
+    emptyView('Choose a book to read it here.')
+  ) : shown.failed !== null ? (
+    <div className='flex flex-col items-center gap-3 px-4 py-6'>
+      <p className='text-theme-danger text-center text-sm' role='alert'>
+        Could not read the chapter: {shown.failed}
+      </p>
+      <button
+        type='button'
+        onClick={() => dispatch({ _tag: 'RetryChapter' })}
+        className={BUTTON}
+      >
+        Retry
+      </button>
+    </div>
+  ) : (
+    emptyView('Reading the chapter…')
+  )
 
 export const ReaderPanelMemo = memo(ReaderPanelView, ReaderPanelPropsEq.equals)
 
@@ -282,11 +388,14 @@ const readerShownOf = (model: Model): ReaderShown => {
   }
 }
 
-// What the Reader panel shows of the model
+// What the Reader panel shows of the model: in the layout, or on a page of
+// a phone, under its bar (`phoneBar`), where the bars hide while a chapter
+// is read
 export const readerPanelProps = (
   model: Model,
   handle: DragHandle,
   dispatch: Dispatcher<Msg>,
+  phoneBar: PhoneBarProps | null = null,
 ): ReaderPanelProps => {
   return {
     handle,
@@ -298,6 +407,7 @@ export const readerPanelProps = (
         ? 'card'
         : 'page',
     focused: isFocused(model.layout),
+    phone: phoneBar === null ? null : { bar: phoneBar, bars: model.bars.phase },
     dispatch,
   }
 }
