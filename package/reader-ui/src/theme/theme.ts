@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 import { isRight } from 'fp-ts/Either'
+import * as EqClass from 'fp-ts/Eq'
+import * as N from 'fp-ts/number'
+import * as S from 'fp-ts/string'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
@@ -149,6 +152,12 @@ export interface ThemeModel {
   // reader keeps its own size (`READING_BASE_PX`)
   fontSize: number
 }
+
+export const ThemeModelEq: EqClass.Eq<ThemeModel> = EqClass.struct<ThemeModel>({
+  theme: S.Eq,
+  scheme: S.Eq,
+  fontSize: N.Eq,
+})
 
 export const FONT_SIZE_PX = { min: 12, max: 20, default: 16 }
 

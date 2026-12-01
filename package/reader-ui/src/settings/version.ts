@@ -2,7 +2,10 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { NullableEq } from '@rinn7e/tea-cup-prelude'
 import { isRight } from 'fp-ts/Either'
+import * as EqClass from 'fp-ts/Eq'
+import * as S from 'fp-ts/string'
 import * as t from 'io-ts'
 import { type Cmd, Task } from 'tea-cup-fp'
 
@@ -21,6 +24,27 @@ export type WorkerVersion =
   | { _tag: 'Loading' }
   | { _tag: 'Known'; deployed: DeployedVersion }
   | { _tag: 'Unreachable' }
+
+export const DeployedVersionEq: EqClass.Eq<DeployedVersion> =
+  EqClass.struct<DeployedVersion>({
+    version: NullableEq(S.Eq),
+    commit: NullableEq(S.Eq),
+  })
+
+export const WorkerVersionEq: EqClass.Eq<WorkerVersion> = EqClass.fromEquals(
+  (x, y) => {
+    switch (x._tag) {
+      case 'Unknown':
+      case 'Loading':
+      case 'Unreachable':
+        return y._tag === x._tag
+      case 'Known':
+        return (
+          y._tag === 'Known' && DeployedVersionEq.equals(x.deployed, y.deployed)
+        )
+    }
+  },
+)
 
 const DeployedVersionCodec = t.type({
   version: t.union([t.string, t.null]),

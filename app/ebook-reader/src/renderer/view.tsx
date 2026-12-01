@@ -11,8 +11,6 @@ import {
   IconBrandApple,
   IconBrandGoogleDrive,
   IconCheck,
-  IconChevronLeft,
-  IconChevronRight,
   IconCloudUpload,
   IconFolderPlus,
   IconLink,
@@ -30,6 +28,7 @@ import {
   type DragHandle,
   type PanelLabel,
   dialogView,
+  navigationView,
   panelsView,
   topBarView,
 } from 'reader-ui/layout/view'
@@ -1031,33 +1030,16 @@ const dialogOf = ({ model, dispatch }: Props) => {
 
 // Back and forward through the history of the window, as Command [ and ]
 // and the side buttons of a mouse do, each disabled with no entry that way
-const historyView = ({ model, dispatch }: Props) => (
-  <>
-    <button
-      type='button'
-      aria-label='Back'
-      title={`Back (${HISTORY_KEY} [)`}
-      disabled={!canGoBack(model.history)}
-      onClick={() => dispatch({ _tag: 'MoveInHistory', by: -1 })}
-      className={HISTORY_BUTTON}
-    >
-      <IconChevronLeft size='1rem' />
-    </button>
-    <button
-      type='button'
-      aria-label='Forward'
-      title={`Forward (${HISTORY_KEY} ])`}
-      disabled={!canGoForward(model.history)}
-      onClick={() => dispatch({ _tag: 'MoveInHistory', by: 1 })}
-      className={HISTORY_BUTTON}
-    >
-      <IconChevronRight size='1rem' />
-    </button>
-  </>
-)
-
-const HISTORY_BUTTON =
-  'enabled:hover:bg-theme-hover flex h-8 items-center rounded-md px-1.5 disabled:opacity-40'
+const historyView = ({ model, dispatch }: Props) =>
+  navigationView({
+    navigation: {
+      canBack: canGoBack(model.history),
+      canForward: canGoForward(model.history),
+      backTitle: `Back (${HISTORY_KEY} [)`,
+      forwardTitle: `Forward (${HISTORY_KEY} ])`,
+    },
+    onMove: (by) => dispatch({ _tag: 'MoveInHistory', by }),
+  })
 
 export const appView = ({ model, dispatch }: Props) => {
   const layoutDispatch = (msg: LayoutMsg<Panel>) =>

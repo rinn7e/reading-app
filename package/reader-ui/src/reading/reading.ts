@@ -3,6 +3,10 @@
  * SPDX-License-Identifier: MIT
  */
 import { isRight } from 'fp-ts/Either'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as N from 'fp-ts/number'
+import * as S from 'fp-ts/string'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
@@ -50,6 +54,16 @@ export type Reading = t.TypeOf<typeof ReadingFieldsCodec> & {
   // The same in focus mode, kept apart, so moving one leaves the other
   focusPosition: number
 }
+
+export const ReadingEq: EqClass.Eq<Reading> = EqClass.struct<Reading>({
+  fontSize: N.Eq,
+  lineHeight: N.Eq,
+  width: S.Eq,
+  font: S.Eq,
+  sentenceLines: B.Eq,
+  position: N.Eq,
+  focusPosition: N.Eq,
+})
 
 export const DEFAULT_READING: Reading = {
   fontSize: 16,

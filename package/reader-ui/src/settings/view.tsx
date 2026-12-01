@@ -2,8 +2,13 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { EqAlways } from '@rinn7e/tea-cup-prelude'
 import { IconMinus, IconPlus, IconRestore } from '@tabler/icons-react'
 import clsx from 'clsx'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as S from 'fp-ts/string'
+import { memo } from 'react'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { dialogView } from '../layout/view'
@@ -12,6 +17,7 @@ import {
   LINE_HEIGHT,
   POSITION,
   type Reading,
+  ReadingEq,
   type ReadingFont,
   type ReadingMsg,
   type ReadingWidth,
@@ -26,6 +32,7 @@ import {
   FONT_SIZE_PX,
   THEMES,
   type ThemeModel,
+  ThemeModelEq,
   type ThemeMsg,
   paletteOf,
 } from '../theme/theme'
@@ -245,19 +252,50 @@ export const readingView = ({
   )
 }
 
+// The reading settings, as a memo component: they show in a floating panel
+// over the article, and change only with the settings themselves
+export interface ReadingSettingsProps {
+  reading: Reading
+  focused: boolean
+  dispatch: Dispatcher<ReadingMsg>
+}
+
+export const ReadingSettingsPropsEq: EqClass.Eq<ReadingSettingsProps> =
+  EqClass.struct<ReadingSettingsProps>({
+    reading: ReadingEq,
+    focused: B.Eq,
+    dispatch: EqAlways,
+  })
+
+const ReadingSettingsView = ({
+  reading,
+  focused,
+  dispatch,
+}: ReadingSettingsProps) => readingView({ reading, focused, send: dispatch })
+
+export const ReadingSettingsMemo = memo(
+  ReadingSettingsView,
+  ReadingSettingsPropsEq.equals,
+)
+
+// Whether the system is in dark mode, for the tiles of a theme in auto
+export const systemIsDark = (): boolean =>
+  window.matchMedia('(prefers-color-scheme: dark)').matches
+
 // The color theme of the page: a tile for each theme, in its own colors
 // for the scheme on screen, and the scheme (auto follows the system)
 export const themeView = ({
   theme: current,
   send,
   readerHint = 'The reader has its own, in the Aa of its header.',
+  systemDark = systemIsDark(),
 }: {
   theme: ThemeModel
   send: Dispatcher<ThemeMsg>
   // What keeps its own size apart from the app, told under the font size
   readerHint?: string
+  systemDark?: boolean
 }) => {
-  const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches
   return (
     <div className='flex flex-col gap-3'>
       <div
@@ -336,6 +374,37 @@ export const themeView = ({
     </div>
   )
 }
+
+// The Customize tab, as a memo component
+export interface ThemeSettingsProps {
+  theme: ThemeModel
+  readerHint: string
+  // Read when the props are worked out (`systemIsDark`): no message follows
+  // the system scheme, so the next message of any kind shows a change
+  systemDark: boolean
+  dispatch: Dispatcher<ThemeMsg>
+}
+
+export const ThemeSettingsPropsEq: EqClass.Eq<ThemeSettingsProps> =
+  EqClass.struct<ThemeSettingsProps>({
+    theme: ThemeModelEq,
+    readerHint: S.Eq,
+    systemDark: B.Eq,
+    dispatch: EqAlways,
+  })
+
+const ThemeSettingsView = ({
+  theme,
+  readerHint,
+  systemDark,
+  dispatch,
+}: ThemeSettingsProps) =>
+  themeView({ theme, readerHint, systemDark, send: dispatch })
+
+export const ThemeSettingsMemo = memo(
+  ThemeSettingsView,
+  ThemeSettingsPropsEq.equals,
+)
 
 // A part of a tab of the settings, under its own heading; a line between
 // the parts keeps them from blending together (`divide-y` of the tab)

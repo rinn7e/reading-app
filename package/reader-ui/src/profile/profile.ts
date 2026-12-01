@@ -3,6 +3,10 @@
  * SPDX-License-Identifier: MIT
  */
 import { isRight } from 'fp-ts/Either'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as N from 'fp-ts/number'
+import * as S from 'fp-ts/string'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
@@ -25,6 +29,14 @@ export interface ProfileModel {
   // so a new device never sends its random name over a chosen one
   changedAt: number
 }
+
+export const ProfileModelEq: EqClass.Eq<ProfileModel> =
+  EqClass.struct<ProfileModel>({
+    name: S.Eq,
+    seed: N.Eq,
+    introduced: B.Eq,
+    changedAt: N.Eq,
+  })
 
 export const NAME_MAX_LENGTH = 40
 

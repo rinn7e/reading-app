@@ -1,0 +1,342 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { describe, it } from 'vitest'
+
+import {
+  type ArticleContentProps,
+  ArticleContentPropsEq,
+} from '../src/article-content'
+import { type Focus, FocusEq, type LayoutConfig } from '../src/layout/layout'
+import {
+  type DragHandle,
+  DragHandleEq,
+  type Navigation,
+  NavigationEq,
+  TitleBarEq,
+  type TopBarProps,
+  TopBarPropsEq,
+} from '../src/layout/view'
+import { DEFAULT_PROFILE, type ProfileModel } from '../src/profile/profile'
+import { ProfileContentPropsEq } from '../src/profile/view'
+import { DEFAULT_READING } from '../src/reading/reading'
+import { type WorkerVersion, WorkerVersionEq } from '../src/settings/version'
+import {
+  ReadingSettingsPropsEq,
+  ThemeSettingsPropsEq,
+} from '../src/settings/view'
+import {
+  type Deletion,
+  DeletionEq,
+  type SyncKey,
+  type SyncModel,
+  SyncModelEq,
+  type SyncStatus,
+  SyncStatusEq,
+  readKey,
+} from '../src/sync/sync'
+import { DEFAULT_THEME } from '../src/theme/theme'
+import { checkPropsEq, checkVariantsDiffer } from './check-props-eq'
+
+const dispatch = () => undefined
+
+type Panel = 'feeds' | 'content'
+const CONFIG: LayoutConfig<Panel> = {
+  panels: ['feeds', 'content'],
+  content: 'content',
+  defaultOrder: ['feeds', 'content'],
+  defaultWidths: { feeds: 16, content: 40 },
+  growing: ['content', 'feeds'],
+  storageKey: 'layout:v1',
+}
+// Made once, as an app makes them
+const FEEDS_ICON = <span>F</span>
+const CONTENT_ICON = <span>R</span>
+const LOGO = <span>LOGO</span>
+const NAVIGATION: Navigation = {
+  canBack: true,
+  canForward: false,
+  backTitle: 'Back',
+  forwardTitle: 'Forward',
+}
+
+const profile: ProfileModel = {
+  name: 'Work',
+  seed: 3,
+  introduced: true,
+  changedAt: 5,
+}
+const otherProfiles: ProfileModel[] = [
+  { ...profile, name: 'Home' },
+  { ...profile, seed: 4 },
+  { ...profile, introduced: false },
+  { ...profile, changedAt: 6 },
+]
+
+const keyOf = (typed: string): SyncKey => {
+  const key = readKey(typed)
+  if (typeof key !== 'string') {
+    throw new Error(key.error)
+  }
+  return key
+}
+
+describe('the shared views redraw on every change they show', () => {
+  it('the top bar', () => {
+    // One `Eq` serves every app, whatever its panels
+    const base: TopBarProps<string> = {
+      bar: {
+        order: ['feeds', 'content'],
+        hidden: [],
+        locked: false,
+        focus: { _tag: 'Unfocused' },
+        dragging: null,
+        phoneView: 'feeds',
+      },
+      config: CONFIG,
+      labels: {
+        feeds: { label: 'Feeds', icon: FEEDS_ICON },
+        content: { label: 'Reader', icon: CONTENT_ICON },
+      },
+      logo: LOGO,
+      settings: {
+        profile,
+        appName: 'App',
+        title: 'Settings',
+        open: false,
+      },
+      navigation: null,
+      titleBar: null,
+      dispatch,
+    }
+    checkPropsEq(TopBarPropsEq, base, {
+      bar: [
+        { ...base.bar, order: ['content', 'feeds'] },
+        { ...base.bar, hidden: ['feeds'] },
+        { ...base.bar, locked: true },
+        { ...base.bar, focus: { _tag: 'Focused', floatingSides: [] } },
+        { ...base.bar, dragging: 'feeds' },
+        { ...base.bar, phoneView: 'content' },
+      ],
+      config: [
+        { ...CONFIG, panels: ['content', 'feeds'] },
+        { ...CONFIG, content: 'feeds' },
+        { ...CONFIG, defaultOrder: ['content', 'feeds'] },
+        { ...CONFIG, defaultWidths: { feeds: 20, content: 40 } },
+        { ...CONFIG, growing: ['feeds'] },
+        { ...CONFIG, storageKey: 'layout:v2' },
+      ],
+      labels: [
+        { ...base.labels, feeds: { label: 'Sources', icon: FEEDS_ICON } },
+        { ...base.labels, feeds: { label: 'Feeds', icon: <span>F</span> } },
+      ],
+      logo: [<span key='logo'>LOGO</span>],
+      settings: [
+        ...otherProfiles.map((each) => ({ ...base.settings, profile: each })),
+        { ...base.settings, appName: 'Other' },
+        { ...base.settings, title: 'Other' },
+        { ...base.settings, open: true },
+      ],
+      navigation: [NAVIGATION],
+      titleBar: [{ height: 38, inset: 80 }],
+    })
+  })
+
+  it('the back and forward buttons', () => {
+    checkPropsEq(NavigationEq, NAVIGATION, {
+      canBack: [false],
+      canForward: [true],
+      backTitle: ['Other'],
+      forwardTitle: ['Other'],
+    })
+  })
+
+  it('a title bar', () => {
+    checkPropsEq(
+      TitleBarEq,
+      { height: 38, inset: 80 },
+      { height: [40], inset: [70] },
+    )
+  })
+
+  it('the focus of the layout, each variant', () => {
+    checkVariantsDiffer(FocusEq, [
+      { _tag: 'Unfocused' },
+      { _tag: 'Focused', floatingSides: [] },
+    ])
+    const focused: Extract<Focus<string>, { _tag: 'Focused' }> = {
+      _tag: 'Focused',
+      floatingSides: ['feeds'],
+    }
+    checkPropsEq(FocusEq, focused, { _tag: [], floatingSides: [[], ['toc']] })
+  })
+
+  it('the handle of a panel header', () => {
+    const base: DragHandle = {
+      draggable: true,
+      title: 'Drag to move this panel',
+      onDragStart: () => undefined,
+      onDragEnd: () => undefined,
+    }
+    checkPropsEq(DragHandleEq, base, {
+      draggable: [false],
+      title: [undefined, 'Other'],
+      // They only send the drag messages of the panel (`dragHandleOf`)
+      onDragStart: [],
+      onDragEnd: [],
+    })
+  })
+
+  it('the reading settings', () => {
+    const reading = DEFAULT_READING
+    checkPropsEq(
+      ReadingSettingsPropsEq,
+      { reading, focused: false, dispatch },
+      {
+        reading: [
+          { ...reading, fontSize: 18 },
+          { ...reading, lineHeight: 2 },
+          { ...reading, width: 'wide' },
+          { ...reading, font: 'sans' },
+          { ...reading, sentenceLines: true },
+          { ...reading, position: 0.2 },
+          { ...reading, focusPosition: 0.2 },
+        ],
+        focused: [true],
+      },
+    )
+  })
+
+  it('the Customize tab', () => {
+    const theme = DEFAULT_THEME
+    checkPropsEq(
+      ThemeSettingsPropsEq,
+      { theme, readerHint: 'Hint', systemDark: false, dispatch },
+      {
+        theme: [
+          { ...theme, theme: 'cream' },
+          { ...theme, scheme: 'dark' },
+          { ...theme, fontSize: 18 },
+        ],
+        readerHint: ['Other'],
+        systemDark: [true],
+      },
+    )
+  })
+
+  it('the profile in the settings', () => {
+    checkPropsEq(
+      ProfileContentPropsEq,
+      { profile, appName: 'App', hint: 'Hint', dispatch },
+      {
+        profile: [DEFAULT_PROFILE, ...otherProfiles],
+        appName: ['Other'],
+        hint: ['Other'],
+      },
+    )
+  })
+
+  it('the content of an article', () => {
+    const base: ArticleContentProps = {
+      html: '<p>One</p>',
+      base: 'https://a.example/',
+      sentenceLines: false,
+      options: { book: true, allowLocal: false },
+    }
+    checkPropsEq(ArticleContentPropsEq, base, {
+      html: ['<p>Two</p>'],
+      base: ['https://b.example/'],
+      sentenceLines: [true],
+      options: [
+        undefined,
+        { book: false, allowLocal: false },
+        { book: true },
+        { book: true, allowLocal: true },
+      ],
+    })
+  })
+})
+
+describe('the unions the views read tell every variant and field apart', () => {
+  it('the version of the Worker', () => {
+    const known: WorkerVersion = {
+      _tag: 'Known',
+      deployed: { version: '1.0.0', commit: 'abc' },
+    }
+    checkVariantsDiffer(WorkerVersionEq, [
+      { _tag: 'Unknown' },
+      { _tag: 'Loading' },
+      known,
+      { _tag: 'Unreachable' },
+    ])
+    checkPropsEq(WorkerVersionEq, known, {
+      _tag: [],
+      deployed: [
+        { version: '1.0.1', commit: 'abc' },
+        { version: null, commit: 'abc' },
+        { version: '1.0.0', commit: 'abd' },
+        { version: '1.0.0', commit: null },
+      ],
+    })
+  })
+
+  it('how syncing goes', () => {
+    const syncing: SyncStatus = { _tag: 'Syncing', again: false }
+    const synced: SyncStatus = { _tag: 'Synced', at: 1 }
+    const failed: SyncStatus = { _tag: 'Failed', error: 'down' }
+    checkVariantsDiffer(SyncStatusEq, [
+      { _tag: 'Idle' },
+      syncing,
+      synced,
+      failed,
+    ])
+    checkPropsEq(SyncStatusEq, syncing, { _tag: [], again: [true] })
+    checkPropsEq(SyncStatusEq, synced, { _tag: [], at: [2] })
+    checkPropsEq(SyncStatusEq, failed, { _tag: [], error: ['gone'] })
+  })
+
+  it('a delete from the server', () => {
+    const failed: Deletion = { _tag: 'Failed', error: 'down' }
+    checkVariantsDiffer(DeletionEq, [
+      { _tag: 'None' },
+      { _tag: 'Deleting' },
+      failed,
+    ])
+    checkPropsEq(DeletionEq, failed, { _tag: [], error: ['gone'] })
+  })
+
+  it('the sync key', () => {
+    const off: SyncModel = {
+      _tag: 'Off',
+      joinKey: '',
+      joinError: null,
+      confirmReplace: false,
+    }
+    const on: SyncModel = {
+      _tag: 'KeyOn',
+      key: keyOf('acid-acorn-abacus-agent-alarm-album'),
+      showKey: false,
+      copied: false,
+      status: { _tag: 'Idle' },
+      deletion: { _tag: 'None' },
+      replacing: false,
+    }
+    checkVariantsDiffer(SyncModelEq, [off, on])
+    checkPropsEq(SyncModelEq, off, {
+      _tag: [],
+      joinKey: ['acid'],
+      joinError: ['Not a key'],
+      confirmReplace: [true],
+    })
+    checkPropsEq(SyncModelEq, on, {
+      _tag: [],
+      key: [keyOf('acid-acorn-abacus-agent-alarm-alibi')],
+      showKey: [true],
+      copied: [true],
+      status: [{ _tag: 'Syncing', again: false }],
+      deletion: [{ _tag: 'Deleting' }],
+      replacing: [true],
+    })
+  })
+})
