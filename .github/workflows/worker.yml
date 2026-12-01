@@ -18,6 +18,8 @@ on:
 
 permissions:
   contents: read
+  # To install the @rinn7e packages of GitHub Packages
+  packages: read
 
 # One deploy at a time; a newer push waits for the one running
 concurrency:
@@ -40,7 +42,12 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+          # The @rinn7e packages come from GitHub Packages (`.npmrc`)
+          registry-url: https://npm.pkg.github.com
+          scope: '@rinn7e'
       - run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.INSTALL_GITHUB_PACKAGE_TOKEN || secrets.GITHUB_TOKEN }}
       - run: pnpm run check
       - run: pnpm test
       - name: Check the Cloudflare sign-in is set

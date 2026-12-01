@@ -34,6 +34,8 @@ Each push to `master` that changes this folder deploys the Worker (`.github/work
 
 The workflow hands the token to wrangler as `CLOUDFLARE_API_TOKEN`, the name wrangler reads.
 
+Its `pnpm install` also needs the `@rinn7e` packages of GitHub Packages: it logs in with the secret `INSTALL_GITHUB_PACKAGE_TOKEN` of the repository, or the `GITHUB_TOKEN` of the workflow when the package grants this repository read access ([CONTRIBUTING.md](../../CONTRIBUTING.md#installing)).
+
 #### Set Up the Deploy Token
 
 The token expires after a year (30 Nov 2027 for the current one). When it does, the Worker workflow fails to sign in: make a new one the same way, or use Roll on the token page of Cloudflare and save the new value.

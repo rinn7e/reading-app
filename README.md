@@ -49,6 +49,8 @@ pnpm install
 pnpm dev
 ```
 
+The `@rinn7e/*` packages come from GitHub Packages, which needs a GitHub token with the `read:packages` scope even for a public package: [CONTRIBUTING.md](CONTRIBUTING.md#installing) says how to set it up.
+
 Each app has its own README, [doc/account-model.md](doc/account-model.md) describes the accounts without login and the encrypted sync, and [CONTRIBUTING.md](CONTRIBUTING.md) has the layout of the repository and the checks to run before opening a pull request.
 
 ## AI Declaration
