@@ -1,7 +1,7 @@
-<h1 align="center">Reading App</h1>
+<h1 align="center">R7E Reading App Bundle</h1>
 
 <p align="center">
-  A monorepo of apps for reading: RSS feeds, ebooks and any web page.
+  A monorepo of free apps for reading, made by R7E: R7E RSS Reader for your feeds, R7E Ebook Reader for your EPUB books, and R7E Reading Extension for any web page.
 </p>
 
 <p align="center">
@@ -14,11 +14,11 @@ Every reading app has its own reader, its own settings and its own place where y
 
 ## Apps
 
-| App                                        | What it does                    | State                                    |
-| :----------------------------------------- | :------------------------------ | :--------------------------------------- |
-| [R7E RSS Reader](app/rss-reader-web/)      | Read your feeds in the browser  | [Try it](https://reader.rinn7e.com/rss/) |
-| [R7E Ebook Reader](app/ebook-reader/)      | Read EPUB books on your desktop | In development, run from source          |
-| Reader Mode (`app/reader-mode-extension/`) | Open any web page in the reader | Planned                                  |
+| App                                                  | What it does                    | State                                    |
+| :--------------------------------------------------- | :------------------------------ | :--------------------------------------- |
+| [R7E RSS Reader](app/rss-reader-web/)                | Read your feeds in the browser  | [Try it](https://reader.rinn7e.com/rss/) |
+| [R7E Ebook Reader](app/ebook-reader/)                | Read EPUB books on your desktop | In development, run from source          |
+| R7E Reading Extension (`app/reader-mode-extension/`) | Open any web page in the reader | Planned                                  |
 
 ### Supporting Services
 

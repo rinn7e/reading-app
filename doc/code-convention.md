@@ -1,6 +1,6 @@
-# Reading App Code Convention
+# R7E Reading App Bundle Code Convention
 
-The rules every change to Reading App follows, for humans and agents. Paths are those of the reader, `app/rss-reader-web`, unless they say otherwise. Sections 2 to 5 say how the model is shaped and how the components talk: their point is that a state the app never reaches cannot be written at all.
+The rules every change to R7E Reading App Bundle follows, for humans and agents. Paths are those of the reader, `app/rss-reader-web`, unless they say otherwise. Sections 2 to 5 say how the model is shaped and how the components talk: their point is that a state the app never reaches cannot be written at all.
 
 ## 1. Architecture (Elm Architecture with `react-tea-cup`)
 
