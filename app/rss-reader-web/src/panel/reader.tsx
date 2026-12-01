@@ -12,7 +12,7 @@ import {
 import clsx from 'clsx'
 import * as EqClass from 'fp-ts/Eq'
 import * as B from 'fp-ts/boolean'
-import { memo } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import { ArticleContentMemo } from 'reader-ui/article-content'
 import { isFloatingOpen, isFocused } from 'reader-ui/layout/layout'
 import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
@@ -23,6 +23,7 @@ import {
   ReadingEq,
   readingFontClass,
 } from 'reader-ui/reading/reading'
+import { firstMatchOf } from 'reader-ui/search/match'
 import { ReadingSettingsMemo } from 'reader-ui/settings/view'
 import { SCROLLBAR } from 'reader-ui/style'
 import { type Dispatcher } from 'tea-cup-fp'
@@ -70,19 +71,28 @@ export const ReaderPanelPropsEq: EqClass.Eq<ReaderPanelProps> =
     dispatch: EqAlways,
   })
 
+// Plain text as HTML that shows it as it is
+const escapeText = (text: string): string =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
 // The article chosen, whole when its feed gives its content
 const articleView = ({
   item,
+  marks,
   reading,
   focused,
   dispatch,
+  area,
 }: Pick<ReaderPanelProps, 'reading' | 'focused' | 'dispatch'> & {
   item: ArticleItem
+  // The words of the search it was opened from, marked
+  marks: string[]
+  area: React.RefObject<HTMLDivElement | null>
 }) => {
   const { article } = item
   const content = articleContent(article)
   return (
-    <div className={clsx('min-h-0 flex-1', SCROLLBAR)}>
+    <div ref={area} className={clsx('min-h-0 flex-1', SCROLLBAR)}>
       <article
         className={clsx('px-6 py-8', readingFontClass(reading.font))}
         style={{
@@ -122,9 +132,17 @@ const articleView = ({
               html={content}
               base={article.link ?? article.feedUrl}
               sentenceLines={reading.sentenceLines}
+              marks={marks}
             />
           ) : article.summary !== '' ? (
-            <p className='article-content'>{article.summary}</p>
+            // The summary is plain text: escaped into one paragraph, it
+            // shows as before and takes the marks of a search too
+            <ArticleContentMemo
+              html={`<p>${escapeText(article.summary)}</p>`}
+              base={article.link ?? article.feedUrl}
+              sentenceLines={false}
+              marks={marks}
+            />
           ) : (
             <p className='text-theme-text-muted text-sm'>
               This feed gives no text for its articles: open the original to
@@ -145,72 +163,98 @@ const ReaderPanelView = ({
   readingOpen,
   focused,
   dispatch,
-}: ReaderPanelProps) => (
-  <>
-    <header {...handle} className={PANEL_HEADER}>
-      <h2 className='flex-1 text-sm font-semibold'>Reader</h2>
-      {selected !== null && (
+}: ReaderPanelProps) => {
+  const area = useRef<HTMLDivElement>(null)
+  // An article opened from a search shows the first word found in its
+  // text, a third of the way down, once per article and search
+  const marks = (selected?.marks ?? []).join(' ')
+  useLayoutEffect(() => {
+    const element = area.current
+    const first =
+      element === null || marks === ''
+        ? undefined
+        : firstMatchOf(element, marks.split(' '))
+    if (element !== null && first !== undefined) {
+      element.scrollTop +=
+        first.getBoundingClientRect().top -
+        element.getBoundingClientRect().top -
+        element.clientHeight / 3
+    }
+  }, [selected?.id, marks])
+  return (
+    <>
+      <header {...handle} className={PANEL_HEADER}>
+        <h2 className='flex-1 text-sm font-semibold'>Reader</h2>
+        {selected !== null && (
+          <button
+            type='button'
+            aria-label='Copy the article'
+            title='Copy the whole article'
+            onClick={() => dispatch({ _tag: 'CopyArticle', id: selected.id })}
+            className='hover:bg-theme-hover rounded-md p-1.5'
+          >
+            {selected.copied ? (
+              <IconCheck size='0.875rem' aria-label='Copied' />
+            ) : (
+              <IconCopy size='0.875rem' />
+            )}
+          </button>
+        )}
+        {/* The settings of the reader belong to it: a floating panel it
+          opens itself, closed like the others */}
         <button
           type='button'
-          aria-label='Copy the article'
-          title='Copy the whole article'
-          onClick={() => dispatch({ _tag: 'CopyArticle', id: selected.id })}
-          className='hover:bg-theme-hover rounded-md p-1.5'
-        >
-          {selected.copied ? (
-            <IconCheck size='0.875rem' aria-label='Copied' />
-          ) : (
-            <IconCopy size='0.875rem' />
+          aria-label='Reading settings'
+          title='Reading settings'
+          aria-pressed={readingOpen}
+          data-floating=''
+          onClick={() =>
+            dispatch({
+              _tag: 'Layout',
+              msg: { _tag: 'ToggleFloating', panel: 'reading' },
+            })
+          }
+          className={clsx(
+            'rounded-md p-1.5',
+            readingOpen
+              ? 'bg-theme-accent text-theme-bg'
+              : 'hover:bg-theme-hover',
           )}
+        >
+          <IconTypography size='0.875rem' />
         </button>
+      </header>
+      {readingOpen && (
+        <section
+          aria-label='Reading settings'
+          data-floating=''
+          className='bg-theme-bg border-theme-line absolute top-14 right-3 z-20 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-xl border p-4 shadow-sm'
+        >
+          <h2 className='text-sm font-semibold'>Reading</h2>
+          <ReadingSettingsMemo
+            reading={reading}
+            focused={focused}
+            dispatch={(msg) => dispatch({ _tag: 'Reading', msg })}
+          />
+        </section>
       )}
-      {/* The settings of the reader belong to it: a floating panel it
-          opens itself, closed like the others */}
-      <button
-        type='button'
-        aria-label='Reading settings'
-        title='Reading settings'
-        aria-pressed={readingOpen}
-        data-floating=''
-        onClick={() =>
-          dispatch({
-            _tag: 'Layout',
-            msg: { _tag: 'ToggleFloating', panel: 'reading' },
-          })
-        }
-        className={clsx(
-          'rounded-md p-1.5',
-          readingOpen
-            ? 'bg-theme-accent text-theme-bg'
-            : 'hover:bg-theme-hover',
-        )}
-      >
-        <IconTypography size='0.875rem' />
-      </button>
-    </header>
-    {readingOpen && (
-      <section
-        aria-label='Reading settings'
-        data-floating=''
-        className='bg-theme-bg border-theme-line absolute top-14 right-3 z-20 flex w-80 max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-xl border p-4 shadow-sm'
-      >
-        <h2 className='text-sm font-semibold'>Reading</h2>
-        <ReadingSettingsMemo
-          reading={reading}
-          focused={focused}
-          dispatch={(msg) => dispatch({ _tag: 'Reading', msg })}
-        />
-      </section>
-    )}
-    {item === null ? (
-      <p className='text-theme-text-muted px-6 py-8 text-center text-sm'>
-        Choose an article to read it here.
-      </p>
-    ) : (
-      articleView({ item, reading, focused, dispatch })
-    )}
-  </>
-)
+      {item === null ? (
+        <p className='text-theme-text-muted px-6 py-8 text-center text-sm'>
+          Choose an article to read it here.
+        </p>
+      ) : (
+        articleView({
+          item,
+          marks: selected?.marks ?? [],
+          reading,
+          focused,
+          dispatch,
+          area,
+        })
+      )}
+    </>
+  )
+}
 
 export const ReaderPanelMemo = memo(ReaderPanelView, ReaderPanelPropsEq.equals)
 

@@ -80,6 +80,11 @@ export type UrlWrite =
 // corrects the entry shown
 const MOVES: Msg['_tag'][] = ['Select', 'SelectArticle', 'FeedAdded']
 
+// A result of a search picked is a move too: back returns to where the
+// search was opened
+const isMove = (msg: Msg): boolean =>
+  MOVES.includes(msg._tag) || (msg._tag === 'Search' && msg.msg._tag === 'Pick')
+
 // The write after a step, from the place before and after it. A back or
 // forward of the browser (`UrlChanged`) has its entry already: it is only
 // corrected when the place shown is not the one it landed on (a feed that
@@ -98,7 +103,7 @@ export const urlWriteOf = (
   if (search === encodeAppUrl(appUrlOf(before))) {
     return null
   }
-  return MOVES.includes(msg._tag)
+  return isMove(msg)
     ? { _tag: 'PushUrl', search }
     : { _tag: 'ReplaceUrl', search }
 }

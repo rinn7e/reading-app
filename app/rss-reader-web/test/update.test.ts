@@ -3,6 +3,12 @@
  * SPDX-License-Identifier: MIT
  */
 import { floatingSidesOf, layoutWith } from 'reader-ui/layout/layout'
+import {
+  DESKTOP,
+  initOverlay,
+  overlayUpdate,
+  surfaceOf,
+} from 'reader-ui/overlay/overlay'
 import { ASIDE_KEY } from 'reader-ui/profile/profile'
 import { AccountDeletedError } from 'reader-ui/sync/remote'
 import { EMPTY_SETTINGS_BOX } from 'reader-ui/sync/settings'
@@ -21,7 +27,14 @@ import {
 import { feedsPanelProps } from '../src/panel/feeds'
 import { CURRENT_SCHEMA_VERSION } from '../src/storage/schema'
 import { type SyncStatus, isSyncing } from '../src/sync/sync'
-import { ADD_FEED_DIALOG, type Model, type Msg } from '../src/type'
+import {
+  ADD_FEED_DIALOG,
+  DIALOG_OVERLAY,
+  type Dialog,
+  type Model,
+  type Msg,
+  dialogOf,
+} from '../src/type'
 import {
   MAX_ARTICLES_PER_FEED,
   STALE_MS,
@@ -95,14 +108,23 @@ const ready: Model = {
   },
 }
 
+// A dialog open, as `OpenDialog` shows it on a desktop
+const shownDialog = (dialog: Dialog) =>
+  overlayUpdate<Dialog, never>(
+    { _tag: 'Open', item: dialog, screen: DESKTOP, skipAnimation: true },
+    initOverlay(DIALOG_OVERLAY),
+  )[0]
+
 // The form that adds a feed, open with an address typed
 const typing = (url: string): Model => ({
   ...ready,
-  dialog: { ...ADD_FEED_DIALOG, url },
+  dialog: shownDialog({ ...ADD_FEED_DIALOG, url }),
 })
 
-const addingOf = (model: Model) =>
-  model.dialog?._tag === 'AddFeed' ? model.dialog.adding : null
+const addingOf = (model: Model) => {
+  const dialog = dialogOf(model)
+  return dialog?._tag === 'AddFeed' ? dialog.adding : null
+}
 
 const step = (model: Model, msg: Msg) => update(msg, model)[0]
 
@@ -120,7 +142,7 @@ describe('reading the library kept on this device', () => {
       ...modelWith(layoutWith(null, LAYOUT)),
       // A place of the URL that is not kept here
       selection: { _tag: 'Feed', url: 'https://gone.example/feed' },
-      selectedArticle: { id: 'gone', copied: false },
+      selectedArticle: { id: 'gone', copied: false, marks: [] },
     }
     const mark = { id: articleIdOf(FEED, 'g1'), read: true, at: 5 }
     const loaded = step(loading, {
@@ -211,7 +233,7 @@ describe('reading articles', () => {
   it('marks an opened article read, and toggles it back', () => {
     const id = articleIdOf(FEED, 'g1')
     const opened = step(ready, { _tag: 'SelectArticle', id })
-    expect(opened.selectedArticle).toEqual({ id, copied: false })
+    expect(opened.selectedArticle).toEqual({ id, copied: false, marks: [] })
     expect(unreadOf(opened, FEED)).toBe(0)
     expect(unreadOf(step(opened, { _tag: 'ToggleRead', id }), FEED)).toBe(1)
   })
@@ -237,13 +259,13 @@ describe('reading articles', () => {
     const id = articleIdOf(FEED, 'g1')
     const opened = step(ready, { _tag: 'SelectArticle', id })
     expect(step(opened, { _tag: 'ArticleCopied', id }).selectedArticle).toEqual(
-      { id, copied: true },
+      { id, copied: true, marks: [] },
     )
     // A copy that ends after another article was opened
     expect(
       step(opened, { _tag: 'ArticleCopied', id: articleIdOf(FEED, 'g2') })
         .selectedArticle,
-    ).toEqual({ id, copied: false })
+    ).toEqual({ id, copied: false, marks: [] })
   })
 
   it('keeps the copy of the article shown when the URL lands on it again', () => {
@@ -257,7 +279,7 @@ describe('reading articles', () => {
         _tag: 'UrlChanged',
         appUrl: { selection: { _tag: 'All' }, article: id },
       }).selectedArticle,
-    ).toEqual({ id, copied: true })
+    ).toEqual({ id, copied: true, marks: [] })
   })
 
   it('marks every article on screen read, and only those', () => {
@@ -290,18 +312,24 @@ describe('following feeds', () => {
       step(ready, { _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } }),
       { _tag: 'AddUrlChanged', url: 'c.example' },
     )
-    expect(typed.dialog).toEqual({ ...ADD_FEED_DIALOG, url: 'c.example' })
+    expect(dialogOf(typed)).toEqual({ ...ADD_FEED_DIALOG, url: 'c.example' })
     const closed = step(typed, { _tag: 'CloseDialog' })
     expect(step(closed, { _tag: 'AddUrlChanged', url: 'x' })).toBe(closed)
     expect(
-      step(closed, { _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } }).dialog,
+      dialogOf(
+        step(closed, { _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } }),
+      ),
     ).toEqual(ADD_FEED_DIALOG)
   })
 
   it('tells the form when the address led to a feed followed already', () => {
     const adding: Model = {
       ...ready,
-      dialog: { _tag: 'AddFeed', url: 'a.example', adding: { _tag: 'Adding' } },
+      dialog: shownDialog({
+        _tag: 'AddFeed',
+        url: 'a.example',
+        adding: { _tag: 'Adding' },
+      }),
     }
     const loaded = {
       url: FEED,
@@ -324,7 +352,10 @@ describe('following feeds', () => {
     expect(
       addingOf(
         step(
-          { ...loading, dialog: { ...ADD_FEED_DIALOG, url: 'c.example' } },
+          {
+            ...loading,
+            dialog: shownDialog({ ...ADD_FEED_DIALOG, url: 'c.example' }),
+          },
           { _tag: 'AddSubmitted' },
         ),
       ),
@@ -345,11 +376,11 @@ describe('following feeds', () => {
     const added = step(
       {
         ...ready,
-        dialog: {
+        dialog: shownDialog({
           _tag: 'AddFeed',
           url: 'c.example',
           adding: { _tag: 'Adding' },
-        },
+        }),
       },
       {
         _tag: 'FeedAdded',
@@ -367,7 +398,7 @@ describe('following feeds', () => {
     // In its place by title, not last
     expect(libraryOf(added).feeds.map((f) => f.title)).toEqual(['A', 'Aa', 'B'])
     expect(added.selection).toEqual({ _tag: 'Feed', url })
-    expect(added.dialog).toBeNull()
+    expect(dialogOf(added)).toBeNull()
     expect(unreadOf(added, url)).toBe(1)
   })
 
@@ -402,6 +433,7 @@ describe('following feeds', () => {
     expect(shownOf(articleIdOf(OTHER, 'g3'))).toEqual({
       id: articleIdOf(OTHER, 'g3'),
       copied: false,
+      marks: [],
     })
   })
 
@@ -1022,13 +1054,37 @@ describe('the profile of the sync account', () => {
   })
 })
 
+describe('the dialog on the screen of the window', () => {
+  it('moves to a sheet when the window becomes as narrow as a phone, and back', () => {
+    const open = step(ready, {
+      _tag: 'OpenDialog',
+      dialog: { _tag: 'Settings', tab: 'customize' },
+    })
+    expect(surfaceOf(open.dialog)).toBe('Dialog')
+    const phone = step(open, {
+      _tag: 'Layout',
+      msg: {
+        _tag: 'ScreenChanged',
+        screen: { phone: true, reducedMotion: false },
+      },
+    })
+    expect(surfaceOf(phone.dialog)).toBe('BottomSheet')
+    expect(dialogOf(phone)).toEqual({ _tag: 'Settings', tab: 'customize' })
+    const wide = step(phone, {
+      _tag: 'Layout',
+      msg: { _tag: 'ScreenChanged', screen: DESKTOP },
+    })
+    expect(surfaceOf(wide.dialog)).toBe('Dialog')
+  })
+})
+
 describe('the settings dialog', () => {
   it('opens on a tab, and moves between its tabs', () => {
     const open = step(ready, {
       _tag: 'OpenDialog',
       dialog: { _tag: 'Settings', tab: 'customize' },
     })
-    expect(open.dialog).toEqual({ _tag: 'Settings', tab: 'customize' })
+    expect(dialogOf(open)).toEqual({ _tag: 'Settings', tab: 'customize' })
     // Opening the settings asks the Worker for its release, once it answers
     expect(open.workerVersion).toEqual({ _tag: 'Loading' })
     const known = step(open, {
@@ -1043,7 +1099,7 @@ describe('the settings dialog', () => {
       }).workerVersion,
     ).toBe(known.workerVersion)
     expect(
-      step(open, { _tag: 'ShowSettingsTab', tab: 'profile' }).dialog,
+      dialogOf(step(open, { _tag: 'ShowSettingsTab', tab: 'profile' })),
     ).toEqual({ _tag: 'Settings', tab: 'profile' })
     // With no settings open, a tab opens nothing
     expect(step(ready, { _tag: 'ShowSettingsTab', tab: 'profile' })).toBe(ready)
@@ -1072,10 +1128,12 @@ describe('folders', () => {
   }
   const naming = (model: Model, id: string | null, name: string): Model => ({
     ...model,
-    dialog: { _tag: 'NameFolder', id, name, error: null },
+    dialog: shownDialog({ _tag: 'NameFolder', id, name, error: null }),
   })
-  const errorOf = (model: Model) =>
-    model.dialog?._tag === 'NameFolder' ? model.dialog.error : undefined
+  const errorOf = (model: Model) => {
+    const dialog = dialogOf(model)
+    return dialog?._tag === 'NameFolder' ? dialog.error : undefined
+  }
 
   it('takes a name that is typed and not taken, whatever its case', () => {
     expect(
@@ -1086,17 +1144,24 @@ describe('folders', () => {
     ).toBe('There is a folder of this name already')
     // Its own name, renamed in another case
     expect(
-      step(naming(filed, news.id, 'NEWS'), { _tag: 'FolderSubmitted' }).dialog,
+      dialogOf(
+        step(naming(filed, news.id, 'NEWS'), { _tag: 'FolderSubmitted' }),
+      ),
     ).toBeNull()
     // The name typed clears the error
     const fixed = step(
       {
         ...naming(filed, null, 'news'),
-        dialog: { _tag: 'NameFolder', id: null, name: 'news', error: 'x' },
+        dialog: shownDialog({
+          _tag: 'NameFolder',
+          id: null,
+          name: 'news',
+          error: 'x',
+        }),
       },
       { _tag: 'FolderNameChanged', name: 'Music' },
     )
-    expect(fixed.dialog).toEqual({
+    expect(dialogOf(fixed)).toEqual({
       _tag: 'NameFolder',
       id: null,
       name: 'Music',
@@ -1104,13 +1169,13 @@ describe('folders', () => {
     })
   })
 
-  it('drops the rename of a folder removed meanwhile', () => {
+  it('drops the rename of a folder removed meanwhile', async () => {
     const [closed, cmd] = update(
       { _tag: 'FolderSubmitted' },
       naming(filed, 'gone', 'Back'),
     )
-    expect(closed.dialog).toBeNull()
-    expect(cmd).toEqual(update({ _tag: 'NoOp' }, filed)[1])
+    expect(dialogOf(closed)).toBeNull()
+    expect(await messagesOf(cmd)).toEqual([])
   })
 
   it('makes and renames a folder, kept by name', () => {
@@ -1143,8 +1208,11 @@ describe('folders', () => {
       step(filed, {
         _tag: 'OpenDialog',
         dialog: { _tag: 'RenameFolder', id: news.id },
-      }).dialog,
-    ).toEqual({ _tag: 'NameFolder', id: news.id, name: 'News', error: null })
+      }).dialog.shown,
+    ).toMatchObject({
+      _tag: 'Fixed',
+      item: { _tag: 'NameFolder', id: news.id, name: 'News', error: null },
+    })
   })
 
   it('lists the articles of all the feeds of a folder, with its unread count', () => {
@@ -1282,14 +1350,21 @@ describe('folders', () => {
         },
       },
       selection: { _tag: 'Folder', id: news.id },
-      selectedArticle: { id: articleIdOf(FEED, 'g1'), copied: false },
+      selectedArticle: {
+        id: articleIdOf(FEED, 'g1'),
+        copied: false,
+        marks: [],
+      },
       closedFolders: [news.id],
     }
 
     it('closes the dialog and stamps the time of the removal', async () => {
-      const asked: Model = { ...shown, dialog: { _tag: 'RemoveAllFeeds' } }
+      const asked: Model = {
+        ...shown,
+        dialog: shownDialog({ _tag: 'RemoveAllFeeds' }),
+      }
       const [closed, cmd] = update({ _tag: 'RemoveAllFeeds' }, asked)
-      expect(closed.dialog).toBeNull()
+      expect(dialogOf(closed)).toBeNull()
       // Nothing goes before the time is stamped
       expect(libraryOf(closed)).toEqual(libraryOf(asked))
       const sent = await messagesOf(cmd)

@@ -14,9 +14,16 @@ import {
   layoutSaved,
   layoutUpdate,
   phonePanelOf,
+  screenOf,
   storedLayoutOf,
 } from 'reader-ui/layout/layout'
-import { readScreen } from 'reader-ui/overlay/overlay'
+import {
+  type OverlayMsg,
+  ScreenEq,
+  initOverlay,
+  overlayUpdate,
+  readScreen,
+} from 'reader-ui/overlay/overlay'
 import { accountProfileMsg } from 'reader-ui/profile/account'
 import {
   type ProfileState,
@@ -33,6 +40,12 @@ import {
   initReading,
   readingUpdate,
 } from 'reader-ui/reading/reading'
+import {
+  type SearchMsg,
+  foundWordsOf,
+  initSearch,
+  searchUpdate,
+} from 'reader-ui/search/search'
 import {
   isWorkerVersionDue,
   workerVersionCmd,
@@ -91,6 +104,7 @@ import {
   articleTime,
   folderIdOf,
 } from './common/type/feed'
+import { searchEnvOf } from './search'
 import { loadAll, removeFeed, saveChanges } from './storage/db'
 import { RSS_SCHEMA } from './storage/schema'
 import { pullSnapshot, pushSnapshot } from './sync/remote'
@@ -116,6 +130,7 @@ import {
 import {
   ADD_FEED_DIALOG,
   type AddFeedDialog,
+  DIALOG_OVERLAY,
   type Dialog,
   type DialogRequest,
   FEEDS_PANEL_IDLE,
@@ -127,6 +142,7 @@ import {
   type NameFolderDialog,
   type SelectedArticle,
   type Selection,
+  dialogOf,
 } from './type'
 import {
   type AppUrl,
@@ -168,7 +184,7 @@ export const modelWith = (
   load: { _tag: 'Loading' },
   selection: { _tag: 'All' },
   selectedArticle: null,
-  dialog: null,
+  dialog: initOverlay(DIALOG_OVERLAY),
   feedsPanel: FEEDS_PANEL_IDLE,
   closedFolders: [],
   fetching: [],
@@ -333,7 +349,7 @@ const selected = (model: Model, id: string | null): SelectedArticle | null =>
     ? null
     : model.selectedArticle?.id === id
       ? model.selectedArticle
-      : { id, copied: false }
+      : { id, copied: false, marks: [] }
 
 // The feed of the article shown, if any
 const selectedFeedUrl = (model: Model): string | undefined =>
@@ -462,25 +478,134 @@ const onLibrary = (
 ): [Model, Cmd<Msg>] =>
   model.load._tag === 'Ready' ? step(model.load.library) : notReady()
 
+// --- The article on screen
+
+// An article shown in the content panel: it is read. `marks` are the words
+// of the search it was opened from, marked in it
+const selectArticle = (
+  model: Model,
+  id: string,
+  marks: string[],
+): [Model, Cmd<Msg>] =>
+  onLibrary(model, (library) => {
+    const [next, changed] = withRead(
+      library,
+      (article) => article.id === id,
+      () => true,
+    )
+    const shown = layoutStep(
+      {
+        ...withLibrary(model, next),
+        selectedArticle: { id, copied: false, marks },
+      },
+      { _tag: 'ShowOnPhone', panel: 'content' },
+    )
+    return [
+      // In focus the floating panels give the reader back to the article
+      isFocused(shown.layout)
+        ? layoutStep(shown, { _tag: 'CloseAllFloating' })
+        : shown,
+      saveReadCmd(changed),
+    ]
+  })
+
+// --- The search (`reader-ui/search`, `src/search.ts`), in its dialog
+
+const searchStep = (
+  model: Model,
+  msg: SearchMsg<string>,
+): [Model, Cmd<Msg>] => {
+  const dialog = dialogOf(model)
+  if (dialog?._tag !== 'Search') {
+    return [model, Cmd.none()]
+  }
+  if (msg._tag === 'Pick') {
+    // Marked with the words its results were found with
+    return openFound(model, msg.hit.target, foundWordsOf(dialog.search.run))
+  }
+  const [search, cmd] = searchUpdate(
+    msg,
+    dialog.search,
+    searchEnvOf(libraryOf(model)),
+  )
+  return [
+    withDialogShown(model, { _tag: 'Search', search }),
+    cmd.map((searchMsg): Msg => ({ _tag: 'Search', msg: searchMsg })),
+  ]
+}
+
+// A result picked: the dialog closes on its article, shown with the words
+// found marked, among the articles of its feed when the ones on screen do
+// not hold it
+const openFound = (
+  model: Model,
+  id: string,
+  words: string[],
+): [Model, Cmd<Msg>] => {
+  const article = libraryOf(model).articles.find((each) => each.id === id)
+  if (article === undefined) {
+    return [model, Cmd.none()]
+  }
+  const [closed, closeCmd] = closeDialog(model)
+  const placed: Model = visibleArticles(closed).some((each) => each.id === id)
+    ? closed
+    : { ...closed, selection: { _tag: 'Feed', url: article.feedUrl } }
+  const [shown, cmd] = selectArticle(placed, id, words)
+  return [shown, Cmd.batch([closeCmd, cmd])]
+}
+
+// --- The dialog (`reader-ui/overlay`)
+
+const dialogStep = (
+  model: Model,
+  msg: OverlayMsg<Dialog>,
+): [Model, Cmd<Msg>] => {
+  const [dialog, cmd] = overlayUpdate(msg, model.dialog)
+  return [
+    { ...model, dialog },
+    cmd.map((overlayMsg): Msg => ({ _tag: 'DialogOverlay', msg: overlayMsg })),
+  ]
+}
+
+const openDialog = (model: Model, dialog: Dialog): [Model, Cmd<Msg>] =>
+  dialogStep(model, {
+    _tag: 'Open',
+    item: dialog,
+    screen: screenOf(model.layout),
+    skipAnimation: false,
+  })
+
+const closeDialog = (model: Model): [Model, Cmd<Msg>] =>
+  dialogStep(model, { _tag: 'Close' })
+
+// The dialog open, changed where it is (a form typed in, a search on its
+// way): an overlay open takes its new payload with no command
+const withDialogShown = (model: Model, dialog: Dialog): Model =>
+  openDialog(model, dialog)[0]
+
 // A change of the form that adds a feed, while its dialog is open
 const withAddForm = (
   model: Model,
   change: (form: AddFeedDialog) => AddFeedDialog,
-): Model =>
-  model.dialog?._tag === 'AddFeed'
-    ? { ...model, dialog: change(model.dialog) }
+): Model => {
+  const dialog = dialogOf(model)
+  return dialog?._tag === 'AddFeed'
+    ? withDialogShown(model, change(dialog))
     : model
+}
 
 // A change of the form that names a folder, while its dialog is open
 const withFolderForm = (
   model: Model,
   change: (form: NameFolderDialog) => NameFolderDialog,
-): Model =>
-  model.dialog?._tag === 'NameFolder'
-    ? { ...model, dialog: change(model.dialog) }
+): Model => {
+  const dialog = dialogOf(model)
+  return dialog?._tag === 'NameFolder'
+    ? withDialogShown(model, change(dialog))
     : model
+}
 
-const dialogOf = (model: Model, request: DialogRequest): Dialog => {
+const dialogFor = (model: Model, request: DialogRequest): Dialog => {
   switch (request._tag) {
     case 'AddFeed':
       return ADD_FEED_DIALOG
@@ -498,6 +623,13 @@ const dialogOf = (model: Model, request: DialogRequest): Dialog => {
     case 'RemoveAllFeeds':
     case 'Settings':
       return request
+    case 'Search':
+      return {
+        _tag: 'Search',
+        search: initSearch(
+          model.selection._tag === 'Feed' ? model.selection.url : null,
+        ),
+      }
   }
 }
 
@@ -1203,13 +1335,14 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         Cmd.none(),
       ]
     case 'AddSubmitted': {
-      if (model.dialog?._tag !== 'AddFeed') {
+      const dialog = dialogOf(model)
+      if (dialog?._tag !== 'AddFeed') {
         return [model, Cmd.none()]
       }
       if (model.load._tag !== 'Ready') {
         return [addFailed(model, 'Your feeds are not read yet'), Cmd.none()]
       }
-      const url = normalizeAddress(model.dialog.url)
+      const url = normalizeAddress(dialog.url)
       if (url === null) {
         return [
           addFailed(model, 'Type the address of a feed or a site'),
@@ -1247,17 +1380,14 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           // The new feed takes its place among the others, by title
           (feeds) => [...feeds].sort(byTitle),
         )
+        // The dialog closes on its new feed, and its form with it
+        const [closed, closeCmd] = closeDialog(next)
         return syncSoon([
           layoutStep(
-            {
-              ...next,
-              selection: { _tag: 'Feed', url: feed.url },
-              // The dialog closes on its new feed, and its form with it
-              dialog: null,
-            },
+            { ...closed, selection: { _tag: 'Feed', url: feed.url } },
             { _tag: 'ShowOnPhone', panel: 'articles' },
           ),
-          cmd,
+          Cmd.batch([cmd, closeCmd]),
         ])
       })
     case 'AddFailed':
@@ -1323,33 +1453,20 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     }
     case 'SelectArticle':
-      return onLibrary(model, (library) => {
-        const [next, changed] = withRead(
-          library,
-          (article) => article.id === msg.id,
-          () => true,
-        )
-        const shown = layoutStep(
-          {
-            ...withLibrary(model, next),
-            selectedArticle: { id: msg.id, copied: false },
-          },
-          { _tag: 'ShowOnPhone', panel: 'content' },
-        )
-        return [
-          // In focus the floating panels give the reader back to the article
-          isFocused(shown.layout)
-            ? layoutStep(shown, { _tag: 'CloseAllFloating' })
-            : shown,
-          saveReadCmd(changed),
-        ]
-      })
+      return selectArticle(model, msg.id, [])
     case 'Layout': {
       const [layout, cmd] = layoutUpdate(msg.msg, model.layout, LAYOUT, STORE)
-      const next: [Model, Cmd<Msg>] = [
+      const step: [Model, Cmd<Msg>] = [
         { ...model, layout },
         cmd.map((layoutMsg): Msg => ({ _tag: 'Layout', msg: layoutMsg })),
       ]
+      const after = screenOf(layout)
+      // The window crossed the breakpoint, or asked for another motion:
+      // the dialog moves to the surface of that screen
+      const [moved, moveCmd] = ScreenEq.equals(screenOf(model.layout), after)
+        ? [step[0], Cmd.none<Msg>()]
+        : dialogStep(step[0], { _tag: 'ScreenChanged', screen: after })
+      const next: [Model, Cmd<Msg>] = [moved, Cmd.batch([step[1], moveCmd])]
       // A layout changed here goes in the entry of this device; one taken
       // from another device is stamped by its step
       if (
@@ -1450,33 +1567,42 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     case 'ArticleCopied':
       return [
         model.selectedArticle?.id === msg.id
-          ? { ...model, selectedArticle: { id: msg.id, copied: true } }
+          ? {
+              ...model,
+              selectedArticle: { ...model.selectedArticle, copied: true },
+            }
           : model,
         Cmd.none(),
       ]
     case 'OpenDialog': {
-      const opened = {
-        ...model,
-        dialog: dialogOf(model, msg.dialog),
-        feedsPanel: FEEDS_PANEL_IDLE,
-      }
+      const [opened, openCmd] = openDialog(
+        { ...model, feedsPanel: FEEDS_PANEL_IDLE },
+        dialogFor(model, msg.dialog),
+      )
       // The release of the Worker, asked again until it answers
       return msg.dialog._tag === 'Settings' &&
         isWorkerVersionDue(opened.workerVersion)
         ? [
             { ...opened, workerVersion: { _tag: 'Loading' } },
-            workerVersionCmd(deployedWorkerVersion, (deployed): Msg => ({
-              _tag: 'WorkerVersionLoaded',
-              deployed,
-            })),
+            Cmd.batch([
+              openCmd,
+              workerVersionCmd(deployedWorkerVersion, (deployed): Msg => ({
+                _tag: 'WorkerVersionLoaded',
+                deployed,
+              })),
+            ]),
           ]
-        : [opened, Cmd.none()]
+        : [opened, openCmd]
     }
     case 'CloseDialog':
-      return [{ ...model, dialog: null }, Cmd.none()]
+      return closeDialog(model)
+    case 'DialogOverlay':
+      return dialogStep(model, msg.msg)
+    case 'Search':
+      return searchStep(model, msg.msg)
     case 'ShowSettingsTab':
-      return model.dialog?._tag === 'Settings'
-        ? [{ ...model, dialog: { ...model.dialog, tab: msg.tab } }, Cmd.none()]
+      return dialogOf(model)?._tag === 'Settings'
+        ? openDialog(model, { _tag: 'Settings', tab: msg.tab })
         : [model, Cmd.none()]
     case 'ToggleRead':
       return onLibrary(model, (library) => {
@@ -1498,31 +1624,38 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         return [withLibrary(model, next), saveReadCmd(changed)]
       })
     case 'RemoveFeed':
-      return onLibrary(model, (library) => [
-        {
-          ...withLibrary(model, {
-            ...library,
-            feeds: library.feeds.filter((feed) => feed.url !== msg.url),
-            articles: library.articles.filter(
-              (article) => article.feedUrl !== msg.url,
-            ),
-          }),
-          selection:
-            model.selection._tag === 'Feed' && model.selection.url === msg.url
-              ? { _tag: 'All' }
-              : model.selection,
-          selectedArticle:
-            selectedFeedUrl(model) === msg.url ? null : model.selectedArticle,
-          dialog: null,
-          feedsPanel: FEEDS_PANEL_IDLE,
-        },
-        removeAndStampCmd(msg.url),
-      ])
-    case 'RemoveAllFeeds':
+      return onLibrary(model, (library) => {
+        const [closed, closeCmd] = closeDialog(model)
+        return [
+          {
+            ...withLibrary(closed, {
+              ...library,
+              feeds: library.feeds.filter((feed) => feed.url !== msg.url),
+              articles: library.articles.filter(
+                (article) => article.feedUrl !== msg.url,
+              ),
+            }),
+            selection:
+              model.selection._tag === 'Feed' && model.selection.url === msg.url
+                ? { _tag: 'All' }
+                : model.selection,
+            selectedArticle:
+              selectedFeedUrl(model) === msg.url ? null : model.selectedArticle,
+            feedsPanel: FEEDS_PANEL_IDLE,
+          },
+          Cmd.batch([closeCmd, removeAndStampCmd(msg.url)]),
+        ]
+      })
+    case 'RemoveAllFeeds': {
+      const [closed, closeCmd] = closeDialog(model)
       return [
-        { ...model, dialog: null, feedsPanel: FEEDS_PANEL_IDLE },
-        stampCmd((at): Msg => ({ _tag: 'AllFeedsRemoved', at })),
+        { ...closed, feedsPanel: FEEDS_PANEL_IDLE },
+        Cmd.batch([
+          closeCmd,
+          stampCmd((at): Msg => ({ _tag: 'AllFeedsRemoved', at })),
+        ]),
       ]
+    }
     case 'AllFeedsRemoved':
       return onLibrary(model, (library) => {
         const { removed, feedRemovals, folderRemovals } = withAllFeedsRemoved(
@@ -1660,15 +1793,16 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     case 'FolderSubmitted':
       return onLibrary(model, (library) => {
-        if (model.dialog?._tag !== 'NameFolder') {
+        const dialog = dialogOf(model)
+        if (dialog?._tag !== 'NameFolder') {
           return [model, Cmd.none()]
         }
-        const { id } = model.dialog
+        const { id } = dialog
         // Removed meanwhile (by sync): a rename would bring it back
         if (id !== null && folderOf(model, id) === undefined) {
-          return [{ ...model, dialog: null }, Cmd.none()]
+          return closeDialog(model)
         }
-        const name = model.dialog.name.trim()
+        const name = dialog.name.trim()
         const error = folderNameError(library, id, name)
         if (error !== null) {
           return [
@@ -1677,7 +1811,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           ]
         }
         // The dialog closes on the name, which takes effect once stamped
-        return [{ ...model, dialog: null }, nameFolderCmd(id, name)]
+        const [closed, closeCmd] = closeDialog(model)
+        return [closed, Cmd.batch([closeCmd, nameFolderCmd(id, name)])]
       })
     case 'FolderNamed':
       return onLibrary(model, (library) =>
@@ -1694,14 +1829,19 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           saveCmd({ folders: [msg.folder] }),
         ]),
       )
-    case 'RemoveFolder':
+    case 'RemoveFolder': {
+      const [closed, closeCmd] = closeDialog(model)
       return [
-        { ...model, dialog: null, feedsPanel: FEEDS_PANEL_IDLE },
-        stampCmd((at): Msg => ({
-          _tag: 'FolderRemoved',
-          removal: { id: msg.id, at },
-        })),
+        { ...closed, feedsPanel: FEEDS_PANEL_IDLE },
+        Cmd.batch([
+          closeCmd,
+          stampCmd((at): Msg => ({
+            _tag: 'FolderRemoved',
+            removal: { id: msg.id, at },
+          })),
+        ]),
       ]
+    }
     case 'FolderRemoved':
       return onLibrary(model, (library) => {
         const { id, at } = msg.removal

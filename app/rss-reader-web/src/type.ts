@@ -4,11 +4,24 @@
  */
 import { NullableEq } from '@rinn7e/tea-cup-prelude'
 import * as EqClass from 'fp-ts/Eq'
+import * as O from 'fp-ts/Option'
+import * as A from 'fp-ts/ReadonlyArray'
 import * as B from 'fp-ts/boolean'
 import * as S from 'fp-ts/string'
 import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
+import {
+  type OverlayConfig,
+  type OverlayModel,
+  type OverlayMsg,
+  openItemOf,
+} from 'reader-ui/overlay/overlay'
 import { type ProfileMsg, type ProfileState } from 'reader-ui/profile/profile'
 import { type Reading, type ReadingMsg } from 'reader-ui/reading/reading'
+import {
+  type SearchModel,
+  type SearchMsg,
+  getSearchModelEq,
+} from 'reader-ui/search/search'
 import {
   type DeployedVersion,
   type WorkerVersion,
@@ -112,6 +125,9 @@ export type Dialog =
   // Every feed and folder, asked from the settings
   | { _tag: 'RemoveAllFeeds' }
   | { _tag: 'Settings'; tab: SettingsTab }
+  // The search of the articles kept here: a result opens the article, by
+  // its id
+  | { _tag: 'Search'; search: SearchModel<string> }
 
 // The parts of the settings of the app, one tab each in its dialog
 export type SettingsTab = 'profile' | 'customize'
@@ -144,6 +160,8 @@ export type DialogRequest =
   | { _tag: 'RemoveFolder'; id: string }
   | { _tag: 'RemoveAllFeeds' }
   | { _tag: 'Settings'; tab: SettingsTab }
+  // Opened on the feed on screen, or on every feed
+  | { _tag: 'Search' }
 
 // The menu open in the Feeds panel, of a feed or of a folder. It closes on a
 // choice, a press outside it or Escape
@@ -192,15 +210,79 @@ export const ADD_FEED_DIALOG: AddFeedDialog = {
   adding: { _tag: 'Idle' },
 }
 
-// The article in the content panel, and whether it was just copied: a copy
-// belongs to the article it was made of
+// The article in the content panel, whether it was just copied, and the
+// words of the search it was opened from, marked in it: both belong to the
+// article they were made for
 export interface SelectedArticle {
   id: string
   copied: boolean
+  // Folded (`queryWords`), none for an article not opened from a search
+  marks: string[]
 }
 
 export const SelectedArticleEq: EqClass.Eq<SelectedArticle> =
-  EqClass.struct<SelectedArticle>({ id: S.Eq, copied: B.Eq })
+  EqClass.struct<SelectedArticle>({
+    id: S.Eq,
+    copied: B.Eq,
+    marks: A.getEq(S.Eq),
+  })
+
+export const SearchEq = getSearchModelEq<string>(S.Eq)
+
+export const DialogEq: EqClass.Eq<Dialog> = EqClass.fromEquals((x, y) => {
+  switch (x._tag) {
+    case 'AddFeed':
+      return y._tag === 'AddFeed' && AddFeedDialogEq.equals(x, y)
+    case 'RemoveFeed':
+      return y._tag === 'RemoveFeed' && x.url === y.url
+    case 'NameFolder':
+      return y._tag === 'NameFolder' && NameFolderDialogEq.equals(x, y)
+    case 'RemoveFolder':
+      return y._tag === 'RemoveFolder' && x.id === y.id
+    case 'RemoveAllFeeds':
+      return y._tag === 'RemoveAllFeeds'
+    case 'Settings':
+      return y._tag === 'Settings' && x.tab === y.tab
+    case 'Search':
+      return y._tag === 'Search' && SearchEq.equals(x.search, y.search)
+  }
+})
+
+// Another tab of the settings, a form typed in or a search going on is the
+// same dialog; a dialog about another feed or folder is another one
+const dialogKey = (dialog: Dialog): string => {
+  switch (dialog._tag) {
+    case 'AddFeed':
+    case 'RemoveAllFeeds':
+    case 'Settings':
+    case 'Search':
+      return dialog._tag
+    case 'RemoveFeed':
+      return `RemoveFeed:${dialog.url}`
+    case 'NameFolder':
+      return `NameFolder:${dialog.id ?? ''}`
+    case 'RemoveFolder':
+      return `RemoveFolder:${dialog.id}`
+  }
+}
+
+// A dialog on a desktop, a sheet from the bottom on a phone, named by its
+// title (`dialogView` and `sheetDialogView` of `reader-ui/layout/view`), as
+// in the ebook reader
+export const DIALOG_OVERLAY: OverlayConfig<Dialog> = {
+  id: 'dialog',
+  key: dialogKey,
+  aria: {
+    label: { _tag: 'ElementId', id: 'dialog-title' },
+    describedBy: O.none,
+  },
+  desktop: 'Dialog',
+  phone: 'BottomSheet',
+}
+
+// The dialog open, none while it slides away
+export const dialogOf = (model: Pick<Model, 'dialog'>): Dialog | null =>
+  openItemOf(model.dialog)
 
 export interface Model {
   // The panels of the page
@@ -220,7 +302,8 @@ export interface Model {
   load: Load
   selection: Selection
   selectedArticle: SelectedArticle | null
-  dialog: Dialog | null
+  // The dialog open, or sliding away (`dialogOf`)
+  dialog: OverlayModel<Dialog>
   feedsPanel: FeedsPanel
   // The folders shown closed in the Feeds panel, kept on this device only
   // (`rss-reader:folders:v1`): the others show their feeds
@@ -271,6 +354,10 @@ export type Msg =
   | { _tag: 'IconFailed'; icon: string }
   | { _tag: 'OpenDialog'; dialog: DialogRequest }
   | { _tag: 'CloseDialog' }
+  // Its phases, and a swipe down or a tap above a sheet, which closes it
+  | { _tag: 'DialogOverlay'; msg: OverlayMsg<Dialog> }
+  // The search in its dialog; a result picked opens its article
+  | { _tag: 'Search'; msg: SearchMsg<string> }
   // Another tab of the settings dialog
   | { _tag: 'ShowSettingsTab'; tab: SettingsTab }
   | { _tag: 'ToggleRead'; id: string }

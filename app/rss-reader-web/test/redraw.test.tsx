@@ -163,6 +163,9 @@ describe('a message redraws only the views whose props it changes', () => {
       ArticlesPanelView: 1,
       ArticleRowView: 3,
       ReaderPanelView: 1,
+      // The drawer of the dialog, closed: the view of the package draws
+      // twice as it mounts
+      DrawerComponent: 2,
     })
   })
 
