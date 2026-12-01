@@ -102,6 +102,7 @@ const row: BookRow = {
   current: false,
   movable: true,
   download: null,
+  lastRead: false,
 }
 
 const group: BookGroup<BookRow> = {
@@ -130,6 +131,7 @@ const item: TocItem = {
   chapter: 0,
   current: true,
   unread: false,
+  lastRead: false,
 }
 const node: TocNode = { item, children: [] }
 const contents: TocContents = {
@@ -138,6 +140,7 @@ const contents: TocContents = {
   markable: true,
   canMarkRead: true,
   canMarkUnread: false,
+  scroll: 0,
 }
 
 const content: ChapterContent = {
@@ -212,6 +215,7 @@ describe('the Eq of the props of each memoized view', () => {
         { _tag: 'Downloading', received: 0, total: 10 },
         { _tag: 'Failed', error: 'Lost' },
       ],
+      lastRead: [true],
     })
     const inDrive: BookPlace = { _tag: 'Drive', cached: false, size: 1 }
     checkVariantsDiffer(BookPlaceEq, [{ _tag: 'Local' }, inDrive])
@@ -272,6 +276,7 @@ describe('the Eq of the props of each memoized view', () => {
       chapter: [-1, 1],
       current: [false],
       unread: [true],
+      lastRead: [true],
     })
     checkPropsEq(TocNodeEq, node, {
       item: [{ ...item, unread: true }],
@@ -312,6 +317,7 @@ describe('the Eq of the props of each memoized view', () => {
       markable: [false],
       canMarkRead: [false],
       canMarkUnread: [true],
+      scroll: [0.5],
     })
     checkPropsEq<TocPanelProps>(
       TocPanelPropsEq,

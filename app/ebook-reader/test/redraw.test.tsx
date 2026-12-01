@@ -92,10 +92,12 @@ const book = (id: string, title: string): Book => ({
   title,
   author: null,
   addedAt: 0,
-  position: START,
+  // Read here before, so a scroll moves no Last read mark
+  position: { ...START, at: 1 },
   read: [],
   marks: {},
   chapters: [0, 1, 2],
+  contentsScroll: { progress: 0, at: 0 },
 })
 
 const LIBRARY: LibraryState = {
@@ -470,6 +472,32 @@ describe('a message redraws only the views whose props it changes', () => {
       run(settings.model, [{ _tag: 'Scrolled', progress: 0.5, top: 0 }])
         .redrawn,
     ).toEqual({})
+  })
+
+  it('a scroll that moves the Last read mark redraws the two book rows', () => {
+    const model = reading()
+    // B was read after A: B is marked, until A is read again
+    const later: Model = {
+      ...model,
+      books: model.books.map((each) =>
+        each.id === 'b'
+          ? { ...each, position: { ...each.position, at: 2 } }
+          : each,
+      ),
+    }
+    show(later)
+    expect(
+      run(later, [{ _tag: 'Scrolled', progress: 0.5, top: 100 }]).redrawn,
+    ).toEqual({ BooksPanelView: 1, BookRowView: 2 })
+  })
+
+  it('a scroll of the contents redraws the contents panel alone, and no row', () => {
+    expect(
+      run(reading(), [
+        { _tag: 'ContentsScrolled', id: 'a', progress: 0.3 },
+        { _tag: 'ContentsScrolled', id: 'a', progress: 0.6 },
+      ]).redrawn,
+    ).toEqual({ TocPanelView: 2 })
   })
 
   it('the reading settings redraw the reader and the contents, not the books', () => {

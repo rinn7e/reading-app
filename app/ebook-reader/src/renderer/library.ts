@@ -24,6 +24,18 @@ export const PositionCodec = t.type({
 })
 export type Position = t.TypeOf<typeof PositionCodec>
 
+// How far down its table of contents was scrolled, from 0 at its top to 1
+// at its end, and when (0 for none), so the contents of a book open where
+// they were left, after a restart too. Kept on this device only (since app
+// data format 8)
+export const ContentsScrollCodec = t.type({
+  progress: t.number,
+  at: t.number,
+})
+export type ContentsScroll = t.TypeOf<typeof ContentsScrollCodec>
+
+export const CONTENTS_TOP: ContentsScroll = { progress: 0, at: 0 }
+
 export const BookCodec = t.type({
   id: t.string,
   title: t.string,
@@ -44,6 +56,7 @@ export const BookCodec = t.type({
   // long chapter); none for a book kept before format 2 until it is read
   // again
   chapters: t.union([t.array(t.number), t.null]),
+  contentsScroll: ContentsScrollCodec,
 })
 export type Book = t.TypeOf<typeof BookCodec>
 
@@ -132,6 +145,71 @@ export const withPlace = (
   book.position.progress === place.progress
     ? book
     : { ...book, position: { ...place, at } }
+
+// The contents of the book scrolled at `at`; the same place keeps the time
+// it was reached, so the jump that restores it is no change
+export const withContentsScroll = (
+  book: Book,
+  progress: number,
+  at: number,
+): Book =>
+  book.contentsScroll.progress === progress
+    ? book
+    : { ...book, contentsScroll: { progress, at } }
+
+// --- What was read last
+
+// Whether the reader has moved in the book: a place reached at a known
+// time, or one kept before places had one (format 3) that is not the start
+export const hasPlace = (book: Book): boolean =>
+  book.position.at > 0 ||
+  book.position.chapter > 0 ||
+  book.position.progress > 0
+
+// The book read most recently, among the ones given: the latest place
+// reached (`at` of `position`), here or on another device of the sync key;
+// none before any place was reached at a known time
+export const lastReadOf = (books: Book[]): string | null =>
+  books.reduce<Book | null>(
+    (last, book) =>
+      book.position.at > 0 &&
+      (last === null || book.position.at > last.position.at)
+        ? book
+        : last,
+    null,
+  )?.id ?? null
+
+// The entry of the contents that holds a place: the entries in reading
+// order, the last one whose chapter is not after the chapter of the place
+// (a chapter the contents skip, such as the second file of a long chapter,
+// belongs to the entry before it), and of those in that chapter the
+// deepest, the first of them in reading order. Its path in the tree, by
+// the index of each entry within its level; none when every entry comes
+// after the place or names no chapter
+export const entryOfPlace = (
+  epub: Epub,
+  entries: TocEntry[],
+  chapter: number,
+): number[] | null => {
+  interface Found {
+    path: number[]
+    chapter: number
+  }
+  const walk = (level: TocEntry[], above: number[]): Found[] =>
+    level.flatMap((entry, index) => {
+      const path = [...above, index]
+      const own = entry.path === null ? -1 : chapterOf(epub, entry.path)
+      return [
+        ...(own >= 0 && own <= chapter ? [{ path, chapter: own }] : []),
+        ...walk(entry.children, path),
+      ]
+    })
+  const found = walk(entries, [])
+  const latest = Math.max(-1, ...found.map((each) => each.chapter))
+  const inLatest = found.filter((each) => each.chapter === latest)
+  const deepest = Math.max(0, ...inLatest.map((each) => each.path.length))
+  return inLatest.find((each) => each.path.length === deepest)?.path ?? null
+}
 
 // The chapters the table of contents names, by their index in the spine,
 // in order; every chapter of a book whose contents name none

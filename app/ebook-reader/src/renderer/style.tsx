@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import clsx from 'clsx'
 
 // The classes the views of the ebook reader share, and the text of an
 // empty panel
@@ -49,4 +50,21 @@ export const ICON_BUTTON =
 
 export const emptyView = (text: string) => (
   <p className='text-theme-text-muted px-4 py-6 text-center text-sm'>{text}</p>
+)
+
+// The mark of what was read last: the book read most recently in the
+// Books panel, and the entry of its contents that holds the place reached.
+// A plain outline in the muted text, sized by the row it is in
+export const lastReadBadgeView = (className: string) => (
+  <>
+    {/* A space, so a screen reader says the mark as a word of its own */}{' '}
+    <span
+      className={clsx(
+        'border-theme-line text-theme-text-muted shrink-0 rounded border px-1 leading-normal font-normal whitespace-nowrap',
+        className,
+      )}
+    >
+      Last read
+    </span>
+  </>
 )

@@ -12,9 +12,9 @@ import { profileOfAccount, readingFontByName } from 'reader-ui/storage/steps'
 
 // The app data format of the ebook reader: one number for everything it
 // keeps in localStorage (the layout, the reading settings, the theme, the
-// library and the place reached in each book, the sync key, the connection
-// of Google Drive, the profile and the groups of the Books panel closed),
-// as `ebook-reader:<key>`. The runner is shared
+// library and the place reached in each book, the book and the page left
+// open, the sync key, the connection of Google Drive, the profile and the
+// groups of the Books panel closed), as `ebook-reader:<key>`. The runner is shared
 // (`reader-ui/storage/schema`); this module holds the steps of the ebook
 // reader. The files of the books are kept by the main process, apart from
 // it. See `doc/storage-migration.md` of the RSS reader
@@ -87,6 +87,32 @@ const stampedPlaces = (stored: StoredData): StoredData => {
   }
 }
 
+// Format 8: each book keeps how far down its table of contents was
+// scrolled, at its top for what was kept before. The book and the page left
+// open (`last-open:v1`) read as none when missing
+const contentsScrolls = (stored: StoredData): StoredData => {
+  const library = stored[LIBRARY_KEY]
+  if (
+    typeof library !== 'object' ||
+    library === null ||
+    !('books' in library) ||
+    !Array.isArray(library.books)
+  ) {
+    return stored
+  }
+  return {
+    ...stored,
+    [LIBRARY_KEY]: {
+      ...library,
+      books: library.books.map((book: unknown) =>
+        typeof book === 'object' && book !== null
+          ? { ...book, contentsScroll: { progress: 0, at: 0 } }
+          : book,
+      ),
+    },
+  }
+}
+
 // Every step, in order; the last goes to the current version
 export const MIGRATION_STEPS: MigrationStep[] = [
   { to: 2, migrate: chaptersRead },
@@ -106,6 +132,7 @@ export const MIGRATION_STEPS: MigrationStep[] = [
   // release before is asked to reload, so its settings, which it changes
   // with no stamp, never go back over the ones the sync account knows
   { to: 7, migrate: (stored) => stored },
+  { to: 8, migrate: contentsScrolls },
 ]
 
 export const EBOOK_SCHEMA: Schema = {

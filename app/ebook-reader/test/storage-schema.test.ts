@@ -24,12 +24,14 @@ import {
   EBOOK_SCHEMA,
   MIGRATION_STEPS,
 } from '../src/renderer/storage/schema'
+import { decodeLastOpen } from '../src/renderer/url'
 import format1 from './fixture/storage-format-1.json'
 import format2 from './fixture/storage-format-2.json'
 import format3 from './fixture/storage-format-3.json'
 import format4 from './fixture/storage-format-4.json'
 import format5 from './fixture/storage-format-5.json'
 import format6 from './fixture/storage-format-6.json'
+import format7 from './fixture/storage-format-7.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -68,7 +70,16 @@ describe('the steps of the stored format', () => {
     })
     prepareStorage(storage, EBOOK_SCHEMA)
     expect(JSON.parse(storage.getItem(LIBRARY_KEY) ?? '')).toEqual({
-      books: [42, { id: 'a', read: [], marks: {}, chapters: null }],
+      books: [
+        42,
+        {
+          id: 'a',
+          read: [],
+          marks: {},
+          chapters: null,
+          contentsScroll: { progress: 0, at: 0 },
+        },
+      ],
     })
   })
 
@@ -87,6 +98,7 @@ describe('the steps of the stored format', () => {
           position: { chapter: 1, progress: 0.5, at: 0 },
           read: [0],
           marks: {},
+          contentsScroll: { progress: 0, at: 0 },
         },
       ],
     })
@@ -153,6 +165,7 @@ describe('the stored data of format 1', () => {
         read: [],
         marks: {},
         chapters: null,
+        contentsScroll: { progress: 0, at: 0 },
       },
       {
         id: '9b8c7d6e5f4a3b2c',
@@ -163,6 +176,7 @@ describe('the stored data of format 1', () => {
         read: [],
         marks: {},
         chapters: null,
+        contentsScroll: { progress: 0, at: 0 },
       },
     ])
   })
@@ -209,6 +223,7 @@ describe('the stored data of format 2', () => {
         read: [0, 1, 2],
         marks: {},
         chapters: [0, 1, 2, 3, 4],
+        contentsScroll: { progress: 0, at: 0 },
       },
       {
         id: '9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e',
@@ -219,6 +234,7 @@ describe('the stored data of format 2', () => {
         read: [],
         marks: {},
         chapters: null,
+        contentsScroll: { progress: 0, at: 0 },
       },
     ])
   })
@@ -236,12 +252,26 @@ describe('the stored data of format 3', () => {
       from: 3,
       to: CURRENT_SCHEMA_VERSION,
     })
-    // Format 5 changed the font of the reader only
+    // Format 5 changed the font of the reader only, format 8 the scroll of
+    // the contents of each book
     for (const [key, value] of Object.entries(stored)) {
-      if (key !== schemaKey(EBOOK_SCHEMA) && key !== READING_KEY) {
+      if (
+        key !== schemaKey(EBOOK_SCHEMA) &&
+        key !== READING_KEY &&
+        key !== LIBRARY_KEY
+      ) {
         expect(storage.getItem(key)).toBe(value)
       }
     }
+    expect(decodeLibrary(storage.getItem(LIBRARY_KEY))).toMatchObject([
+      {
+        id: 'drive:1AbC-dEf_2',
+        position: { chapter: 3, progress: 0.42, at: 1764633600000 },
+        read: [0, 1, 2],
+        contentsScroll: { progress: 0, at: 0 },
+      },
+      { id: '9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e' },
+    ])
     expect(decodeReading(storage.getItem(READING_KEY))).toEqual({
       fontSize: 18,
       lineHeight: 1.7,
@@ -299,7 +329,8 @@ describe('the stored data of format 4', () => {
       if (
         key !== schemaKey(EBOOK_SCHEMA) &&
         key !== READING_KEY &&
-        key !== PROFILE_KEY
+        key !== PROFILE_KEY &&
+        key !== LIBRARY_KEY
       ) {
         expect(storage.getItem(key)).toBe(value)
       }
@@ -415,6 +446,69 @@ describe('the stored data of format 6', () => {
     )
     expect(storage.getItem('ebook-reader:theme:v1')).toBe(
       stored['ebook-reader:theme:v1'],
+    )
+  })
+})
+
+// What a release of format 7 stored, before the scroll of the contents and
+// the book left open were kept: each book keeps its place, with its
+// contents at their top, and the window opens on the library
+describe('the stored data of format 7', () => {
+  const stored = format7 as Record<string, string>
+
+  it('keeps every book with its place and its contents at their top', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage, EBOOK_SCHEMA)).toEqual({
+      _tag: 'Migrated',
+      from: 7,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== schemaKey(EBOOK_SCHEMA) && key !== LIBRARY_KEY) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+    expect(decodeLibrary(storage.getItem(LIBRARY_KEY))).toEqual([
+      {
+        id: 'long-book-0000000000000000000000',
+        title: 'The Long River',
+        author: 'Ann Author',
+        addedAt: 1796168158939,
+        position: { chapter: 0, progress: 0.5, at: 1796168160678 },
+        read: [],
+        marks: {},
+        chapters: Array.from({ length: 40 }, (_, index) => index),
+        contentsScroll: { progress: 0, at: 0 },
+      },
+      {
+        id: 'short-book-000000000000000000000',
+        title: 'Short Stories',
+        author: 'Ben Writer',
+        addedAt: 1796168158939,
+        position: { chapter: 0, progress: 0, at: 0 },
+        read: [],
+        marks: {},
+        chapters: [0, 1, 2, 3],
+        contentsScroll: { progress: 0, at: 0 },
+      },
+    ])
+    expect(
+      decodeLastOpen(storage.getItem('ebook-reader:last-open:v1')),
+    ).toBeNull()
+  })
+
+  it('refuses the writes of a window of the release before', () => {
+    const storage = storageWith(stored)
+    prepareStorage(storage, EBOOK_SCHEMA)
+    const before = storeOf(
+      {
+        ...EBOOK_SCHEMA,
+        steps: MIGRATION_STEPS.filter((step) => step.to <= 7),
+      },
+      storage,
+    )
+    expect(() => before.write('library:v1', { books: [] })).toThrow(
+      OutdatedPageError,
     )
   })
 })

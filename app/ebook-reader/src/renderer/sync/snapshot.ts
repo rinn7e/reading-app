@@ -27,7 +27,7 @@ import {
   NO_DRIVE,
   laterDrive,
 } from '../drive'
-import { type Book, type Position, START } from '../library'
+import { type Book, CONTENTS_TOP, type Position, START } from '../library'
 
 // What the devices of a sync key share in the ebook reader: the name and
 // picture of the reader, the connection of Google Drive, its refresh token
@@ -279,6 +279,8 @@ const bookOf = (id: string, entry: BookEntry, kept: Book | undefined): Book => {
     // Counted here from the file itself when it was read here
     chapters: kept?.chapters ?? entry.chapters,
     position: entry.position,
+    // Kept on this device only
+    contentsScroll: kept?.contentsScroll ?? CONTENTS_TOP,
     read: read
       .filter(([, [mark]]) => mark === 1)
       .map(([chapter]) => Number(chapter))

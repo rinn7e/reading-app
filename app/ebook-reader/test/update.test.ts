@@ -23,6 +23,7 @@ import { type Epub } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
 import { booksPanelProps } from '../src/renderer/panel/books'
 import { readerPanelProps } from '../src/renderer/panel/reader'
+import { tocPanelProps } from '../src/renderer/panel/toc'
 import { CURRENT_SCHEMA_VERSION } from '../src/renderer/storage/schema'
 import { type Snapshot, snapshotOf } from '../src/renderer/sync/snapshot'
 import {
@@ -33,6 +34,7 @@ import {
 } from '../src/renderer/type'
 import {
   init,
+  initWrapper,
   modelWith,
   rereadAfterMove,
   runFailed,
@@ -47,6 +49,8 @@ import {
   canGoForward,
   decodeAppUrl,
   encodeAppUrl,
+  loadLastOpen,
+  startUrlOf,
   urlWriteOf,
 } from '../src/renderer/url'
 import {
@@ -99,6 +103,7 @@ const book = (id: string): Book => ({
   read: [],
   marks: {},
   chapters: [0, 1, 2, 3, 4],
+  contentsScroll: { progress: 0, at: 0 },
 })
 
 afterEach(() => {
@@ -2912,5 +2917,278 @@ describe('the pages of a phone', () => {
     expect(
       step(hidden, { _tag: 'Bars', msg: { _tag: 'Show' } }).bars.phase,
     ).toBe('Shown')
+  })
+})
+
+describe('where the reader left off', () => {
+  const handle = { draggable: true, title: 'Drag' }
+  const dispatch = () => undefined
+  // Two parts, each with two chapters, as the contents of a book name them
+  const entry = (label: string, path: string | null, children = []) => ({
+    label,
+    runs: [{ text: label, bold: false, italic: false }],
+    path,
+    fragment: null,
+    children,
+  })
+  const epub: Epub = {
+    title: 'A',
+    author: null,
+    chapters: ['c0.xhtml', 'c1.xhtml', 'c2.xhtml', 'c3.xhtml'],
+    toc: [
+      {
+        ...entry('One', null),
+        children: [entry('1', 'c0.xhtml'), entry('2', 'c1.xhtml')],
+      },
+      {
+        ...entry('Two', null),
+        children: [entry('3', 'c2.xhtml'), entry('4', 'c3.xhtml')],
+      },
+    ],
+    names: [],
+    mediaTypes: {},
+  }
+  const at = (id: string, chapter: number, progress: number, when: number) => ({
+    ...book(id),
+    position: { chapter, progress, at: when },
+  })
+  const phone = (model: Model): Model =>
+    step(model, {
+      _tag: 'Layout',
+      msg: {
+        _tag: 'ScreenChanged',
+        screen: { phone: true, reducedMotion: false },
+      },
+    })
+  const scanned = (model: Model, files: string[]): Model => {
+    const asked = step(model, { _tag: 'Rescan' })
+    return step(asked, {
+      _tag: 'Scanned',
+      state: state(files),
+      seq: asked.scanSeq,
+    })
+  }
+  // The window started with nothing in its URL, on what was left open
+  const started = (model: Model, last: Parameters<typeof startUrlOf>[1]) =>
+    showPlace(model, startUrlOf(decodeAppUrl(''), last), true)[0]
+  const placeOf = (model: Model) => encodeAppUrl(appUrlOf(model))
+
+  it('opens the book left open at its place on start, after the first scan', () => {
+    const start = started(modelWith([at('a', 2, 0.4, 5), book('b')]), {
+      book: 'a',
+      page: null,
+    })
+    expect(start.opening).toEqual({ _tag: 'Wanted', id: 'a', at: null })
+    const opening = scanned(start, ['a', 'b'])
+    const open = step(opening, { _tag: 'BookOpened', id: 'a', epub })
+    expect(openBookOf(open)?.chapter).toBe(2)
+    expect(openBookOf(open)?.target).toEqual({
+      _tag: 'Progress',
+      progress: 0.4,
+    })
+    expect(placeOf(open)).toBe('?book=a&chapter=2&at=0.4')
+    // Opening it there is no move: the place keeps the time it was reached
+    expect(open.books.find((each) => each.id === 'a')?.position.at).toBe(5)
+  })
+
+  it('opens the pages of a phone left open', () => {
+    const library = phone(modelWith([at('a', 1, 0.5, 5)]))
+    const contents = scanned(
+      started(library, { book: 'a', page: 'contents' }),
+      ['a'],
+    )
+    expect(phonePanelOf(contents.layout, LAYOUT)).toBe('toc')
+    const reader = step(
+      scanned(started(library, { book: 'a', page: 'reader' }), ['a']),
+      { _tag: 'BookOpened', id: 'a', epub },
+    )
+    expect(phonePanelOf(reader.layout, LAYOUT)).toBe('content')
+    expect(openPagesOf(reader.layout)).toEqual(['toc', 'content'])
+    expect(openBookOf(reader)?.chapter).toBe(1)
+  })
+
+  it('opens the library when the library was left, the book is gone, or the URL names a place', () => {
+    const model = modelWith([at('a', 1, 0.5, 5)])
+    expect(started(model, null).opening._tag).toBe('None')
+    expect(
+      scanned(started(model, { book: 'a', page: null }), ['b']).opening._tag,
+    ).toBe('None')
+    // A reload keeps the place of its URL
+    expect(
+      startUrlOf(decodeAppUrl('?book=b&chapter=3'), { book: 'a', page: null }),
+    ).toEqual(decodeAppUrl('?book=b&chapter=3'))
+  })
+
+  // The store of the app, in memory
+  const storedIn = (entries: Record<string, string> = {}) => {
+    const kept = new Map(Object.entries(entries))
+    const read = vi
+      .spyOn(STORE, 'read')
+      .mockImplementation((key) => kept.get(key) ?? null)
+    const written = vi
+      .spyOn(STORE, 'write')
+      .mockImplementation((key, value) => {
+        kept.set(key, JSON.stringify(value))
+      })
+    return {
+      kept,
+      written,
+      restore: () => {
+        read.mockRestore()
+        written.mockRestore()
+      },
+    }
+  }
+
+  it('keeps the book and the page of each place written to the URL', async () => {
+    const store = storedIn()
+    try {
+      const library = phone(scanned(modelWith([book('a')]), ['a']))
+      const [picked, cmd] = updateWrapper(
+        { _tag: 'OpenBook', id: 'a' },
+        library,
+      )
+      await messagesOf(cmd)
+      expect(loadLastOpen(STORE)).toEqual({ book: 'a', page: 'contents' })
+      // A place in the same book and page writes nothing more
+      const open = step(picked, { _tag: 'BookOpened', id: 'a', epub })
+      store.written.mockClear()
+      await messagesOf(
+        updateWrapper(
+          { _tag: 'UrlChanged', appUrl: appUrlOf(open), index: 1 },
+          open,
+        )[1],
+      )
+      expect(store.written).not.toHaveBeenCalled()
+      // Back to the library: back writes no place itself, its landing does
+      store.written.mockClear()
+      const [back, backCmd] = updateWrapper(
+        { _tag: 'Layout', msg: { _tag: 'PhoneBack' } },
+        open,
+      )
+      await messagesOf(backCmd)
+      expect(store.written).not.toHaveBeenCalled()
+      await messagesOf(
+        updateWrapper(
+          { _tag: 'UrlChanged', appUrl: decodeAppUrl(''), index: 0 },
+          back,
+        )[1],
+      )
+      expect(loadLastOpen(STORE)).toBeNull()
+    } finally {
+      store.restore()
+    }
+  })
+
+  it('opens the window on the book and the page kept, when its URL names none', () => {
+    const store = storedIn({
+      'last-open:v1': JSON.stringify({ book: 'a', page: null }),
+    })
+    try {
+      window.history.replaceState(null, '', '/')
+      expect(initWrapper()[0].opening).toEqual({
+        _tag: 'Wanted',
+        id: 'a',
+        at: null,
+      })
+      // A reload follows its URL
+      window.history.replaceState(null, '', '/?book=b&chapter=1')
+      expect(initWrapper()[0].opening).toMatchObject({
+        _tag: 'Wanted',
+        id: 'b',
+      })
+    } finally {
+      window.history.replaceState(null, '', '/')
+      store.restore()
+    }
+  })
+
+  it('marks the book read last in the Books panel, the place reached on another device too', () => {
+    const library = scanned(
+      modelWith([at('a', 1, 0.5, 5), at('b', 0, 0.2, 9), book('c')]),
+      ['a', 'b', 'c'],
+    )
+    const marked = (model: Model) =>
+      booksPanelProps(model, handle, dispatch)
+        .groups?.flatMap((group) => group.books)
+        .filter((row) => row.lastRead)
+        .map((row) => row.id)
+    expect(marked(library)).toEqual(['b'])
+    // Read further in a since, here or on another device of the key
+    const synced = {
+      ...library,
+      books: library.books.map((each) =>
+        each.id === 'a'
+          ? { ...each, position: { chapter: 2, progress: 0, at: 12 } }
+          : each,
+      ),
+    }
+    expect(marked(synced)).toEqual(['a'])
+    // None before any place was reached
+    expect(marked(scanned(modelWith([book('c')]), ['c']))).toEqual([])
+    // A book gone from the library marks none of the others
+    expect(marked(scanned(synced, ['b', 'c']))).toEqual(['b'])
+  })
+
+  it('marks the entry that holds the place, and goes on at the place when it is picked', () => {
+    const library = phone(scanned(modelWith([at('a', 2, 0.6, 5)]), ['a']))
+    const open = step(step(library, { _tag: 'OpenBook', id: 'a' }), {
+      _tag: 'BookOpened',
+      id: 'a',
+      epub,
+    })
+    const labels = (model: Model) =>
+      (tocPanelProps(model, handle, dispatch).contents?.nodes ?? []).flatMap(
+        (node) =>
+          node.children
+            .filter((child) => child.item.lastRead)
+            .map((child) => child.item.label),
+      )
+    expect(labels(open)).toEqual(['3'])
+    // The reader page shows the place, and the chapter is not read by it
+    const [going, cmd] = update({ _tag: 'ContinueReading' }, open)
+    expect(phonePanelOf(going.layout, LAYOUT)).toBe('content')
+    expect(openBookOf(going)?.moveTarget).toEqual({
+      _tag: 'Progress',
+      progress: 0.6,
+    })
+    expect(going.books.find((each) => each.id === 'a')?.read).toEqual([])
+    expect(cmd).not.toEqual(Cmd.none())
+    // A move of the user: an entry of the history
+    expect(urlWriteOf({ _tag: 'ContinueReading' }, open, going)?._tag).toBe(
+      'PushUrl',
+    )
+  })
+
+  it('keeps the scroll of the contents of each book once it stops', () => {
+    const open = step(
+      step(scanned(modelWith([book('a')]), ['a']), {
+        _tag: 'OpenBook',
+        id: 'a',
+      }),
+      { _tag: 'BookOpened', id: 'a', epub },
+    )
+    const scrolled = step(
+      step(open, { _tag: 'ContentsScrolled', id: 'a', progress: 0.3 }),
+      { _tag: 'ContentsScrolled', id: 'a', progress: 0.7 },
+    )
+    expect(
+      scrolled.books.find((each) => each.id === 'a')?.contentsScroll.progress,
+    ).toBe(0.7)
+    expect(tocPanelProps(scrolled, handle, dispatch).contents?.scroll).toBe(0.7)
+    // Kept once the last scroll is due, not before
+    expect(update({ _tag: 'ContentsScrollDue', seq: 1 }, scrolled)[1]).toEqual(
+      Cmd.none(),
+    )
+    expect(
+      update(
+        { _tag: 'ContentsScrollDue', seq: scrolled.contentsSeq },
+        scrolled,
+      )[1],
+    ).not.toEqual(Cmd.none())
+    // A book not kept here has nothing to keep
+    expect(
+      step(open, { _tag: 'ContentsScrolled', id: 'gone', progress: 0.5 }),
+    ).toBe(open)
   })
 })

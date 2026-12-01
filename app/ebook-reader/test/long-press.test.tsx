@@ -27,6 +27,7 @@ const ROW: BookRow = {
   current: false,
   movable: true,
   download: null,
+  lastRead: false,
 }
 
 const ITEM: TocItem = {
@@ -37,6 +38,7 @@ const ITEM: TocItem = {
   chapter: 0,
   current: false,
   unread: true,
+  lastRead: false,
 }
 
 let root: Root

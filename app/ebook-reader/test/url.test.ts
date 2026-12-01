@@ -12,12 +12,16 @@ import {
   canGoBack,
   canGoForward,
   decodeAppUrl,
+  decodeLastOpen,
   encodeAppUrl,
   entryWrites,
   historyAfter,
   historyLanded,
   historyOnLoad,
+  keepLastOpen,
+  lastOpenOf,
   readEntryState,
+  startUrlOf,
 } from '../src/renderer/url'
 
 describe('the URL of a place', () => {
@@ -126,6 +130,7 @@ describe('the URL of a place', () => {
           read: [],
           marks: {},
           chapters: [0, 1, 2, 3, 4],
+          contentsScroll: { progress: 0, at: 0 },
         },
       ]),
       opening: { _tag: 'Wanted' as const, id: 'a', at: null },
@@ -295,5 +300,59 @@ describe('the entries written to the history', () => {
     })
     expect(historyOnLoad('?book=a')).toEqual(FIRST_ENTRY)
     expect(historyOnLoad(null)).toEqual(FIRST_ENTRY)
+  })
+})
+
+describe('the book and the page left open', () => {
+  it('reads what was kept, and the library for anything it cannot read', () => {
+    expect(decodeLastOpen('{"book":"a","page":"contents"}')).toEqual({
+      book: 'a',
+      page: 'contents',
+    })
+    expect(decodeLastOpen('{"book":"a","page":null}')).toEqual({
+      book: 'a',
+      page: null,
+    })
+    expect(decodeLastOpen('null')).toBeNull()
+    expect(decodeLastOpen(null)).toBeNull()
+    expect(decodeLastOpen('{"book":')).toBeNull()
+    expect(decodeLastOpen('{"book":"a","page":"x"}')).toBeNull()
+    expect(decodeLastOpen('{"page":"reader"}')).toBeNull()
+    expect(decodeLastOpen('[1]')).toBeNull()
+  })
+
+  it('keeps the book and the page of a place, writing only a change', () => {
+    const kept = new Map<string, string>()
+    const writes: string[] = []
+    const store = {
+      read: (key: string) => kept.get(key) ?? null,
+      write: (key: string, value: unknown) => {
+        writes.push(key)
+        kept.set(key, JSON.stringify(value))
+      },
+      remove: (key: string) => {
+        kept.delete(key)
+      },
+    }
+    keepLastOpen(store, '?book=a&chapter=2&at=0.5&view=reader')
+    expect(decodeLastOpen(kept.get('last-open:v1') ?? null)).toEqual({
+      book: 'a',
+      page: 'reader',
+    })
+    keepLastOpen(store, '?book=a&chapter=3&view=reader')
+    expect(writes).toHaveLength(1)
+    keepLastOpen(store, '')
+    expect(kept.get('last-open:v1')).toBe('null')
+    expect(writes).toHaveLength(2)
+  })
+
+  it('opens a start with no place on what was kept, at the place reached', () => {
+    const none = decodeAppUrl('')
+    expect(startUrlOf(none, { book: 'a', page: 'contents' })).toEqual({
+      book: { id: 'a', at: null },
+      page: 'contents',
+    })
+    expect(startUrlOf(none, null)).toEqual(none)
+    expect(lastOpenOf(none)).toBeNull()
   })
 })

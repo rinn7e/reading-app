@@ -9,7 +9,7 @@ import * as EqClass from 'fp-ts/Eq'
 import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
-import { memo } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import { screenOf } from 'reader-ui/layout/layout'
 import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
 import { type ReadingFont, readingFontClass } from 'reader-ui/reading/reading'
@@ -36,7 +36,7 @@ import {
   type TocEntry,
   chapterOf,
 } from '../epub/epub'
-import { isEntryUnread, unreadCount } from '../library'
+import { entryOfPlace, hasPlace, isEntryUnread, unreadCount } from '../library'
 import { useLongPress } from '../long-press'
 import {
   ICON_BUTTON,
@@ -44,6 +44,7 @@ import {
   TOC_ROW,
   TOUCH_ROW,
   emptyView,
+  lastReadBadgeView,
 } from '../style'
 import { type Model, type Msg, openBookOf } from '../type'
 
@@ -64,6 +65,9 @@ export interface TocItem {
   current: boolean
   // Not read: its chapter, or for a heading, any entry under it
   unread: boolean
+  // Holds the place reached in the book (`entryOfPlace`): marked Last
+  // read, and picked, it goes on at that place
+  lastRead: boolean
 }
 
 export const TocItemEq: EqClass.Eq<TocItem> = EqClass.struct<TocItem>({
@@ -74,6 +78,7 @@ export const TocItemEq: EqClass.Eq<TocItem> = EqClass.struct<TocItem>({
   chapter: N.Eq,
   current: B.Eq,
   unread: B.Eq,
+  lastRead: B.Eq,
 })
 
 // An entry and the entries under it
@@ -147,7 +152,7 @@ const tocDotView = (unread: boolean, size: string) => (
 // of this entry and not of the entries under it
 const TocRowView = ({
   book,
-  item: { label, runs, path, fragment, chapter, current, unread },
+  item: { label, runs, path, fragment, chapter, current, unread, lastRead },
   index,
   depth,
   markable,
@@ -194,7 +199,11 @@ const TocRowView = ({
           type='button'
           aria-current={current ? 'location' : undefined}
           onClick={() =>
-            dispatch({ _tag: 'GoTo', path, fragment, via: 'contents' })
+            dispatch(
+              lastRead
+                ? { _tag: 'ContinueReading' }
+                : { _tag: 'GoTo', path, fragment, via: 'contents' },
+            )
           }
           style={indent}
           // The number on the first line of a long title
@@ -211,6 +220,7 @@ const TocRowView = ({
           {tocDotView(unread, '0.5em')}
           {number}
           {tocLabelView(runs)}
+          {lastRead && lastReadBadgeView('self-center text-[0.75em]')}
         </button>
       )}
       {marks &&
@@ -300,6 +310,9 @@ export interface TocContents {
   // A chapter counted is not read, and one is read
   canMarkRead: boolean
   canMarkUnread: boolean
+  // How far down the contents were scrolled when this book showed them
+  // last, where they open again
+  scroll: number
 }
 
 export const TocContentsEq: EqClass.Eq<TocContents> =
@@ -309,6 +322,7 @@ export const TocContentsEq: EqClass.Eq<TocContents> =
     markable: B.Eq,
     canMarkRead: B.Eq,
     canMarkUnread: B.Eq,
+    scroll: N.Eq,
   })
 
 export interface TocPanelProps {
@@ -346,61 +360,137 @@ const TocPanelView = ({
   font,
   touch,
   dispatch,
-}: TocPanelProps) => (
-  <>
-    <header {...handle} className={PANEL_HEADER}>
-      <h2 className='flex-1 text-sm font-semibold'>Table of contents</h2>
-      {contents !== null && (
-        <>
-          <button
-            type='button'
-            aria-label='Mark the book read'
-            title='Mark every chapter of the book read'
-            disabled={!contents.canMarkRead}
-            onClick={() => dispatch({ _tag: 'MarkBook', read: true })}
-            className={ICON_BUTTON}
-          >
-            {markIconView(false)}
-          </button>
-          <button
-            type='button'
-            aria-label='Mark the book unread'
-            title='Mark every chapter of the book not read'
-            disabled={!contents.canMarkUnread}
-            onClick={() => dispatch({ _tag: 'MarkBook', read: false })}
-            className={ICON_BUTTON}
-          >
-            {markIconView(true)}
-          </button>
-        </>
-      )}
-    </header>
-    <nav
-      aria-label='Table of contents'
-      style={{ fontSize: `${fontSize}px` }}
-      className={clsx(
-        'reading-font flex min-h-0 flex-1 flex-col p-2',
-        readingFontClass(font),
-        SCROLLBAR,
-      )}
-    >
-      {contents === null && download !== null
-        ? downloadView({ ...download, dispatch })
-        : contents === null
-          ? emptyView('The table of contents of the book open shows here.')
-          : contents.nodes.length === 0
-            ? emptyView('This book has no table of contents.')
-            : tocListView({
-                book: contents.book,
-                nodes: contents.nodes,
-                depth: 0,
-                markable: contents.markable,
-                touch,
-                dispatch,
-              })}
-    </nav>
-  </>
-)
+}: TocPanelProps) => {
+  const area = useRef<HTMLElement>(null)
+  // Where the restore left the area, so its own scroll is not kept as a
+  // scroll of the reader
+  const restoredTo = useRef<number | null>(null)
+  const book = contents?.book ?? null
+  const drawn = (contents?.nodes.length ?? 0) > 0
+  // The scroll kept, as the last render had it, for a restore that waits
+  // for the area to have room
+  const kept = useRef(0)
+  // A restore is due: a book shown, or the area shown again
+  const due = useRef(false)
+  useLayoutEffect(() => {
+    kept.current = contents?.scroll ?? 0
+  })
+  // The contents go where they were left, once the area has room: a panel
+  // hidden on a desktop (from the top bar, or floating in focus) stays drawn
+  // with none, and its scroll is lost while it is hidden
+  const restore = () => {
+    const element = area.current
+    if (
+      element === null ||
+      !due.current ||
+      book === null ||
+      !drawn ||
+      element.clientHeight === 0
+    ) {
+      return
+    }
+    due.current = false
+    element.scrollTop =
+      kept.current * (element.scrollHeight - element.clientHeight)
+    restoredTo.current = element.scrollTop
+  }
+  // Once per book shown: a scroll of the reader moves the scroll kept and
+  // changes nothing here
+  useLayoutEffect(() => {
+    due.current = true
+    restore()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book, drawn])
+  useLayoutEffect(() => {
+    const element = area.current
+    if (element === null) {
+      return
+    }
+    const observer = new ResizeObserver(() => {
+      if (element.clientHeight === 0) {
+        due.current = true
+      } else {
+        restore()
+      }
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book, drawn])
+  const onScroll = () => {
+    const element = area.current
+    if (element === null || book === null) {
+      return
+    }
+    const room = element.scrollHeight - element.clientHeight
+    if (room <= 0 || restoredTo.current === element.scrollTop) {
+      return
+    }
+    restoredTo.current = null
+    dispatch({
+      _tag: 'ContentsScrolled',
+      id: book,
+      progress: element.scrollTop / room,
+    })
+  }
+  return (
+    <>
+      <header {...handle} className={PANEL_HEADER}>
+        <h2 className='flex-1 text-sm font-semibold'>Table of contents</h2>
+        {contents !== null && (
+          <>
+            <button
+              type='button'
+              aria-label='Mark the book read'
+              title='Mark every chapter of the book read'
+              disabled={!contents.canMarkRead}
+              onClick={() => dispatch({ _tag: 'MarkBook', read: true })}
+              className={ICON_BUTTON}
+            >
+              {markIconView(false)}
+            </button>
+            <button
+              type='button'
+              aria-label='Mark the book unread'
+              title='Mark every chapter of the book not read'
+              disabled={!contents.canMarkUnread}
+              onClick={() => dispatch({ _tag: 'MarkBook', read: false })}
+              className={ICON_BUTTON}
+            >
+              {markIconView(true)}
+            </button>
+          </>
+        )}
+      </header>
+      <nav
+        ref={area}
+        onScroll={onScroll}
+        aria-label='Table of contents'
+        style={{ fontSize: `${fontSize}px` }}
+        className={clsx(
+          'reading-font flex min-h-0 flex-1 flex-col p-2',
+          readingFontClass(font),
+          SCROLLBAR,
+        )}
+      >
+        {contents === null && download !== null
+          ? downloadView({ ...download, dispatch })
+          : contents === null
+            ? emptyView('The table of contents of the book open shows here.')
+            : contents.nodes.length === 0
+              ? emptyView('This book has no table of contents.')
+              : tocListView({
+                  book: contents.book,
+                  nodes: contents.nodes,
+                  depth: 0,
+                  markable: contents.markable,
+                  touch,
+                  dispatch,
+                })}
+      </nav>
+    </>
+  )
+}
 
 export const TocPanelMemo = memo(TocPanelView, TocPanelPropsEq.equals)
 
@@ -409,9 +499,12 @@ const tocNodesOf = (
   entries: TocEntry[],
   chapterOnScreen: number,
   read: number[],
+  // The path of the entry that holds the place reached, under this level
+  lastRead: number[] | null,
 ): TocNode[] =>
-  entries.map((entry) => {
+  entries.map((entry, index) => {
     const chapter = entry.path === null ? -1 : chapterOf(epub, entry.path)
+    const here = lastRead !== null && lastRead[0] === index
     return {
       item: {
         label: entry.label,
@@ -422,8 +515,15 @@ const tocNodesOf = (
         // An entry is current when it is in the chapter on screen
         current: chapter >= 0 && chapter === chapterOnScreen,
         unread: isEntryUnread(epub, read, entry),
+        lastRead: here && lastRead.length === 1,
       },
-      children: tocNodesOf(epub, entry.children, chapterOnScreen, read),
+      children: tocNodesOf(
+        epub,
+        entry.children,
+        chapterOnScreen,
+        read,
+        here ? lastRead.slice(1) : null,
+      ),
     }
   })
 
@@ -449,10 +549,15 @@ export const tocPanelProps = (
               book.epub.toc,
               book.chapter,
               kept?.read ?? [],
+              // A book the reader has not moved in has no place to mark
+              kept === undefined || !hasPlace(kept)
+                ? null
+                : entryOfPlace(book.epub, book.epub.toc, kept.position.chapter),
             ),
             markable: kept !== undefined,
             canMarkRead: kept !== undefined && unreadCount(kept) !== 0,
             canMarkUnread: kept !== undefined && kept.read.length > 0,
+            scroll: kept?.contentsScroll.progress ?? 0,
           },
     download: screenOf(model.layout).phone ? shownDownloadOf(model) : null,
     fontSize: model.reading.fontSize,

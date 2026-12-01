@@ -8,14 +8,19 @@ import { describe, expect, it } from 'vitest'
 import { type Epub, type TocEntry } from '../src/renderer/epub/epub'
 import {
   type Book,
+  CONTENTS_TOP,
   START,
   countedChapters,
+  entryOfPlace,
+  hasPlace,
   isEntryUnread,
+  lastReadOf,
   loadLibrary,
   saveLibrary,
   unreadCount,
   withBookRead,
   withChapterRead,
+  withContentsScroll,
   withPlace,
 } from '../src/renderer/library'
 
@@ -31,6 +36,7 @@ const bookWith = (
   read,
   marks: {},
   chapters,
+  contentsScroll: CONTENTS_TOP,
 })
 
 const epub: Epub = {
@@ -166,5 +172,55 @@ describe('the library kept', () => {
     const books = [bookWith([0, 2], [0, 1, 2]), { ...bookWith([]), id: 'b' }]
     saveLibrary(store, books)
     expect(loadLibrary(store)).toEqual(books)
+  })
+})
+
+describe('what was read last', () => {
+  const placed = (id: string, chapter: number, at: number): Book => ({
+    ...bookWith([]),
+    id,
+    position: { chapter, progress: 0.5, at },
+  })
+
+  it('is the book of the latest place reached', () => {
+    expect(lastReadOf([placed('a', 1, 5), placed('b', 0, 9)])).toBe('b')
+    expect(lastReadOf([placed('a', 1, 5), placed('b', 0, 0)])).toBe('a')
+    // No place reached at a known time: none
+    expect(lastReadOf([placed('a', 1, 0), bookWith([])])).toBeNull()
+    expect(lastReadOf([])).toBeNull()
+  })
+
+  it('is a place for a book the reader moved in, also before places had a time', () => {
+    expect(hasPlace(bookWith([]))).toBe(false)
+    expect(hasPlace(placed('a', 0, 5))).toBe(true)
+    expect(hasPlace(placed('a', 2, 0))).toBe(true)
+  })
+
+  it('is the deepest entry of the chapter of the place, or the entry before a chapter the contents skip', () => {
+    const toc = [
+      entry('one.xhtml'),
+      entry(null, [
+        entry('two.xhtml', [
+          entry('two.xhtml', [], 'a'),
+          entry('two.xhtml', [], 'b'),
+        ]),
+      ]),
+      entry('four.xhtml'),
+    ]
+    expect(entryOfPlace(epub, toc, 0)).toEqual([0])
+    // The first of the deepest entries of the chapter
+    expect(entryOfPlace(epub, toc, 1)).toEqual([1, 0, 0])
+    // The third file is not named: it belongs to the entries of the second
+    expect(entryOfPlace(epub, toc, 2)).toEqual([1, 0, 0])
+    expect(entryOfPlace(epub, toc, 3)).toEqual([2])
+    // Before every entry, or contents that name no chapter: none
+    expect(entryOfPlace(epub, [entry('three.xhtml')], 0)).toBeNull()
+    expect(entryOfPlace(epub, [entry(null), entry('gone.xhtml')], 1)).toBeNull()
+  })
+
+  it('keeps the scroll of the contents with when it was made, the same scroll as it was', () => {
+    const scrolled = withContentsScroll(bookWith([]), 0.4, 10)
+    expect(scrolled.contentsScroll).toEqual({ progress: 0.4, at: 10 })
+    expect(withContentsScroll(scrolled, 0.4, 20)).toBe(scrolled)
   })
 })

@@ -97,6 +97,7 @@ const reading = (id: string): Model => {
     read: [],
     marks: {},
     chapters: [0, 1, 2],
+    contentsScroll: { progress: 0, at: 0 },
   })
   const files: LibraryState['files'] = ['a', 'b'].map((each) => ({
     id: each,
