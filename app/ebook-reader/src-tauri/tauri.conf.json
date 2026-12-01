@@ -33,6 +33,9 @@
     ],
     "macOS": {
       "minimumSystemVersion": "13.0"
+    },
+    "iOS": {
+      "minimumSystemVersion": "15.0"
     }
   }
 }

@@ -2,7 +2,7 @@
   "name": "ebook-reader",
   "private": true,
   "version": "0.1.0",
-  "description": "The ebook reader: a desktop app that reads your EPUB books in the shared reader.",
+  "description": "The ebook reader: a desktop and iPhone app that reads your EPUB books in the shared reader.",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -10,6 +10,8 @@
     "vite": "vite",
     "build": "pnpm run check && vite build",
     "package": "tauri build",
+    "ios:dev": "node script/dev.ts ios",
+    "ios:build": "tauri ios build --export-method debugging",
     "check": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run"

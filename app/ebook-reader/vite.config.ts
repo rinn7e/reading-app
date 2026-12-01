@@ -104,6 +104,10 @@ const syncUrlChecked = (command: 'build' | 'serve'): string => {
   return url
 }
 
+// The address of this computer an iPhone reaches the dev server at, set by
+// `tauri ios dev`
+const TAURI_DEV_HOST = process.env['TAURI_DEV_HOST'] || undefined
+
 // The window of the app (`src/renderer/`), which Tauri loads from the dev
 // server while developing (`devUrl` of `src-tauri/tauri.conf.json`, the same
 // port, or `EBOOK_READER_PORT` as `script/dev.ts` passes it) and from `out/`
@@ -122,6 +126,22 @@ export default defineConfig(({ command }) => ({
   server: {
     port: Number(process.env['EBOOK_READER_PORT'] ?? 5311),
     strictPort: true,
+    // An iPhone loads the page from this computer over the network: `tauri
+    // ios dev` names the address to listen on (`TAURI_DEV_HOST`), and the
+    // reloads of Vite go through it too. The Simulator reaches it on the
+    // IPv4 loopback (`localhost` alone may listen on IPv6 only), elsewhere
+    // localhost only
+    host:
+      TAURI_DEV_HOST ??
+      (process.env['TAURI_ENV_PLATFORM'] === 'ios' ? '127.0.0.1' : false),
+    hmr:
+      TAURI_DEV_HOST === undefined
+        ? undefined
+        : {
+            protocol: 'ws',
+            host: TAURI_DEV_HOST,
+            port: Number(process.env['EBOOK_READER_PORT'] ?? 5311) + 1,
+          },
     // The Rust side rebuilds by itself
     watch: { ignored: ['**/src-tauri/**'] },
   },
