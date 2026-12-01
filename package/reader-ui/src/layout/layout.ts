@@ -36,7 +36,8 @@ import { type Store } from '../store'
 // panels:
 // - Normal panels fill the page side by side (feeds, articles, content).
 //   On a desktop the user shows, hides and reorders them from the top bar,
-//   and the layout is kept on this device.
+//   and the layout is kept on this device, and in the box of the sync key
+//   in the entry of this device (`reader-ui/sync/settings`).
 // - Floating panels float over the page, anchored left, in the middle or
 //   right, shown and hidden from the top bar (the theme, import and
 //   export), or from
@@ -286,6 +287,10 @@ export type LayoutMsg<P extends string> =
   // The window crossed the breakpoint, or asked for less motion: what is
   // shown moves to the surface of that screen at once
   | { _tag: 'ScreenChanged'; screen: Screen }
+  // The layout of another device of the sync key, as it keeps it
+  // (`StoredLayout`), taken by "Set up like" (`reader-ui/sync/settings`);
+  // one this release cannot read leaves the layout as it is
+  | { _tag: 'Restore'; layout: unknown }
 
 // A kept layout, if it names every panel once: one from an older build
 // falls back to the default
@@ -689,6 +694,28 @@ export const movedTo = <P extends string>(
   return [...rest.slice(0, to), panel, ...rest.slice(to)]
 }
 
+// What the device keeps of a layout, also what the box of the sync key
+// carries for this device
+export const storedLayoutOf = <P extends string>(
+  model: LayoutModel<P>,
+): StoredLayout<P> => ({
+  order: model.order,
+  hidden: model.hidden,
+  widths: model.widths,
+  locked: model.locked,
+})
+
+// Whether a step changed the layout this device keeps: not while a panel
+// is being resized, only once it is let go
+export const layoutSaved = <P extends string>(
+  before: LayoutModel<P>,
+  after: LayoutModel<P>,
+): boolean =>
+  after.resizing === null &&
+  (before.resizing !== null ||
+    JSON.stringify(storedLayoutOf(before)) !==
+      JSON.stringify(storedLayoutOf(after)))
+
 const saveCmd = <P extends string>(
   model: LayoutModel<P>,
   config: LayoutConfig<P>,
@@ -696,12 +723,7 @@ const saveCmd = <P extends string>(
 ): Cmd<LayoutMsg<P>> =>
   Task.attempt(
     Task.fromLambda(() =>
-      store.write(config.storageKey, {
-        order: model.order,
-        hidden: model.hidden,
-        widths: model.widths,
-        locked: model.locked,
-      }),
+      store.write(config.storageKey, storedLayoutOf(model)),
     ),
     // A layout that cannot be kept is only lost on the next visit
     (): LayoutMsg<P> => ({ _tag: 'DragEnd' }),
@@ -913,5 +935,25 @@ export const layoutUpdate = <P extends string>(
       return withFloating([model, Cmd.none()], config, msg.name, msg.msg)
     case 'ScreenChanged':
       return screenChanged(model, config, msg.screen)
+    case 'Restore': {
+      const stored = decodeLayout(JSON.stringify(msg.layout), config)
+      if (stored === null) {
+        return [model, Cmd.none()]
+      }
+      const next = {
+        ...model,
+        order: stored.order,
+        hidden: stored.hidden,
+        widths: stored.widths ?? model.widths,
+        locked: stored.locked ?? false,
+        // A panel floats from its side in the order before: none floats
+        focus: isFocused(model)
+          ? { _tag: 'Focused' as const, floatingSides: [] }
+          : model.focus,
+        dragging: null,
+        resizing: null,
+      }
+      return [next, save(next)]
+    }
   }
 }

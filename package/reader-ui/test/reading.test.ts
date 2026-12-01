@@ -165,3 +165,17 @@ describe('the fonts of the reader', () => {
     expect(migrate({ [key]: 'serif' })).toEqual({ [key]: 'serif' })
   })
 })
+
+describe('the reading settings of the sync account', () => {
+  it('are taken whole, within their limits', () => {
+    const synced = step(DEFAULT_READING, {
+      _tag: 'Synced',
+      reading: { ...DEFAULT_READING, font: 'palatino', fontSize: 99 },
+    })
+    expect(synced).toEqual({
+      ...DEFAULT_READING,
+      font: 'palatino',
+      fontSize: 28,
+    })
+  })
+})

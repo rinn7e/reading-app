@@ -251,3 +251,18 @@ describe('the darker text', () => {
     ).toBe(true)
   })
 })
+
+describe('the theme of the sync account', () => {
+  it('is taken whole, its font size within the limits', () => {
+    const synced = step(DEFAULT_THEME, {
+      _tag: 'Synced',
+      theme: { theme: 'gray', scheme: 'dark', fontSize: 40, darkerText: true },
+    })
+    expect(synced).toEqual({
+      theme: 'gray',
+      scheme: 'dark',
+      fontSize: 20,
+      darkerText: true,
+    })
+  })
+})
