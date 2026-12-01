@@ -6,7 +6,6 @@ import * as Drawer from '@rinn7e/tea-cup-drawer'
 import {
   type LayoutMsg,
   initLayout,
-  isFloatingOpen,
   isPageShown,
   layoutSaved,
   layoutUpdate,
@@ -2152,9 +2151,9 @@ export const showPlace = (
     : closeBook(model)
 }
 
-// The pages of a phone the URL names over the book: its contents, the
-// reader, or the reading settings over it. A URL with no page, from a
-// desktop, shows the reader, as a move there does
+// The pages of a phone the URL names over the book: its contents or the
+// reader. A URL with no page, from a desktop, shows the reader, as a move
+// there does
 const showPage = (
   model: Model,
   page: PhonePage | null,
@@ -2163,17 +2162,6 @@ const showPage = (
   switch (page) {
     case 'contents':
       return showOnPhone(model, 'toc', instant)
-    case 'reading':
-      return andThen(showOnPhone(model, 'content', instant), (shown) =>
-        isFloatingOpen(shown.layout, 'reading')
-          ? [shown, Cmd.none()]
-          : layoutStep(
-              shown,
-              instant
-                ? { _tag: 'ToggleFloating', panel: 'reading', instant: true }
-                : { _tag: 'ToggleFloating', panel: 'reading' },
-            ),
-      )
     case 'reader':
     case null:
       return showOnPhone(model, 'content', instant)

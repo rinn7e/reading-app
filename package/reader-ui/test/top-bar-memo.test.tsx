@@ -27,6 +27,7 @@ const CONFIG: LayoutConfig<Panel> = {
   growing: ['content', 'feeds'],
   storageKey: 'layout:v1',
   phonePage: 'InPlace',
+  phoneFloating: 'InPlace',
 }
 const LABELS = {
   feeds: { label: 'Feeds', icon: 'F' },

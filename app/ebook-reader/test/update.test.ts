@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import {
+  floatingSurfaceOf,
   openFloatingOf,
   openPagesOf,
   phonePanelOf,
@@ -2590,20 +2591,14 @@ describe('the pages of a phone', () => {
     ).toBe('None')
   })
 
-  it('show the reading settings of a URL over the reader, at once on start', () => {
+  it('show the reader for a URL of the reading settings of an earlier release', () => {
     const [shown] = showPlace(
       library(),
       decodeAppUrl('?book=a&chapter=1&view=reading'),
       true,
     )
-    expect(openFloatingOf(shown.layout)).toEqual(['reading'])
-    expect(
-      shown.layout.floating.map((page) =>
-        page.overlay.shown._tag === 'Drawer'
-          ? page.overlay.shown.drawer.animate._tag
-          : null,
-      ),
-    ).toEqual(['Visible'])
+    expect(openPagesOf(shown.layout)).toEqual(['toc', 'content'])
+    expect(openFloatingOf(shown.layout)).toEqual([])
   })
 
   it('bring the reader back on forward', () => {
@@ -2624,25 +2619,32 @@ describe('the pages of a phone', () => {
     })
   })
 
-  it('slide the reading settings in over the reader as a page of their own', () => {
+  it('open the reading settings as a sheet over the reader, with no entry of the history', () => {
     const [settings, write] = go(reading(), {
       _tag: 'Layout',
       msg: { _tag: 'ToggleFloating', panel: 'reading' },
     })
-    expect(write).toEqual({
-      _tag: 'PushUrl',
-      left: '?book=a&chapter=2&view=reader',
-      place: '?book=a&chapter=2&view=reading',
-    })
+    expect(write).toBeNull()
+    expect(floatingSurfaceOf(settings.layout, 'reading')).toBe('BottomSheet')
     expect(slidingFloatingOf(settings.layout).length).toBe(1)
-    // Back on its entry shows the reader alone again
-    const back = step(settings, {
-      _tag: 'UrlChanged',
-      index: 2,
-      appUrl: decodeAppUrl('?book=a&chapter=2&view=reader'),
+    // The reader stays the page on top, under the sheet
+    expect(openPagesOf(settings.layout)).toEqual(['toc', 'content'])
+    // Closed, it leaves the history as it was
+    const [closed, closeWrite] = go(settings, {
+      _tag: 'Layout',
+      msg: { _tag: 'CloseTopFloating' },
     })
-    expect(openFloatingOf(back.layout)).toEqual([])
-    expect(openPagesOf(back.layout)).toEqual(['toc', 'content'])
+    expect(closeWrite).toBeNull()
+    expect(openFloatingOf(closed.layout)).toEqual([])
+    // So back from the reader goes to the contents
+    const [, backWrite] = go(closed, {
+      _tag: 'Layout',
+      msg: { _tag: 'PhoneBack' },
+    })
+    expect(backWrite).toEqual({
+      _tag: 'BackUrl',
+      left: '?book=a&chapter=2&view=reader',
+    })
   })
 
   it('show the pages of a URL on start at once', () => {

@@ -42,6 +42,7 @@ const CONFIG: LayoutConfig<Panel> = {
   growing: ['content', 'articles', 'feeds'],
   storageKey: 'layout:v1',
   phonePage: 'InPlace',
+  phoneFloating: 'InPlace',
 }
 const DEFAULT_WIDTHS = CONFIG.defaultWidths
 
@@ -287,7 +288,11 @@ describe('the pages of a phone in place', () => {
 })
 
 describe('the pages of a phone that slide in', () => {
-  const SLIDING: LayoutConfig<Panel> = { ...CONFIG, phonePage: 'SidePage' }
+  const SLIDING: LayoutConfig<Panel> = {
+    ...CONFIG,
+    phonePage: 'SidePage',
+    phoneFloating: 'SidePage',
+  }
   const phone = layoutWith(null, SLIDING, {
     phone: true,
     reducedMotion: false,
@@ -367,6 +372,42 @@ describe('the pages of a phone that slide in', () => {
     ])
     expect(
       openFloatingOf(go(reading, { _tag: 'ShowOnPhone', panel: 'articles' })),
+    ).toEqual([])
+  })
+
+  it('show the reading settings as a sheet over the reader, which is not a page', () => {
+    const sheets: LayoutConfig<Panel> = {
+      ...SLIDING,
+      phoneFloating: 'BottomSheet',
+    }
+    const next = (model: LayoutModel<Panel>, msg: LayoutMsg<Panel>) =>
+      layoutUpdate(msg, model, sheets, memoryStore())[0]
+    const content = next(phone, { _tag: 'ShowOnPhone', panel: 'content' })
+    const reading = next(content, { _tag: 'ToggleFloating', panel: 'reading' })
+    expect(floatingSurfaceOf(reading, 'reading')).toBe('BottomSheet')
+    expect(openFloatingOf(reading)).toEqual(['reading'])
+    // Not a page of the phone: the depth is the one of the reader
+    expect(phoneDepthOf(reading)).toBe(phoneDepthOf(content))
+    // Back and a move of the panels still close it first
+    expect(openFloatingOf(next(reading, { _tag: 'PhoneBack' }))).toEqual([])
+    expect(openPagesOf(next(reading, { _tag: 'PhoneBack' }))).toEqual([
+      'articles',
+      'content',
+    ])
+    expect(
+      openFloatingOf(next(reading, { _tag: 'ShowOnPhone', panel: 'articles' })),
+    ).toEqual([])
+    // Also where the pages take the place of the one before
+    const inPlace: LayoutConfig<Panel> = { ...sheets, phonePage: 'InPlace' }
+    const there = (model: LayoutModel<Panel>, msg: LayoutMsg<Panel>) =>
+      layoutUpdate(msg, model, inPlace, memoryStore())[0]
+    const sheet = there(
+      there(phone, { _tag: 'ShowOnPhone', panel: 'content' }),
+      { _tag: 'ToggleFloating', panel: 'reading' },
+    )
+    expect(floatingSurfaceOf(sheet, 'reading')).toBe('BottomSheet')
+    expect(
+      openFloatingOf(there(sheet, { _tag: 'ShowOnPhone', panel: 'articles' })),
     ).toEqual([])
   })
 

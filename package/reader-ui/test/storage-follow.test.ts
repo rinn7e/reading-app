@@ -23,6 +23,7 @@ const LAYOUT = {
   growing: ['b', 'a'] as const,
   storageKey: 'layout:v1',
   phonePage: 'InPlace' as const,
+  phoneFloating: 'InPlace' as const,
 }
 
 const follow = (key: string | null, value: string | null) =>

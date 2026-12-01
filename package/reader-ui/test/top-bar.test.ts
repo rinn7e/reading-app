@@ -17,6 +17,7 @@ const CONFIG: LayoutConfig<Panel> = {
   growing: ['content', 'feeds'],
   storageKey: 'layout:v1',
   phonePage: 'InPlace',
+  phoneFloating: 'InPlace',
 }
 
 const topBar = (titleBar?: TitleBar, navigation?: string) => {

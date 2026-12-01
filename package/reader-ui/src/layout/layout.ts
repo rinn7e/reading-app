@@ -79,6 +79,10 @@ export interface LayoutConfig<P extends string> {
   // How a page of a phone shows: sliding in over the one before
   // (`SidePage`), or in its place (`InPlace`)
   phonePage: Surface
+  // How a floating panel shows on a phone: a page as `phonePage` says, or
+  // a sheet from the bottom over the page (`BottomSheet`), which is not a
+  // page of the phone, so it adds none to its depth (`phoneDepthOf`)
+  phoneFloating: Surface
 }
 
 // The floating panels: the settings of the reader, which the reader opens
@@ -237,6 +241,7 @@ export const LayoutConfigEq: EqClass.Eq<LayoutConfig<string>> = EqClass.struct<
   growing: RA.getEq(S.Eq),
   storageKey: S.Eq,
   phonePage: S.Eq,
+  phoneFloating: S.Eq,
 })
 
 // A resize under way: the panel, its width and the pointer when it started,
@@ -437,9 +442,12 @@ export const isPageShown = <P extends string>(
   )
 
 // How many pages a phone shows over the first panel, the floating ones
-// too: back goes down one
+// shown as pages too, not as a sheet: back goes down one
 export const phoneDepthOf = <P extends string>(model: LayoutModel<P>): number =>
-  openPagesOf(model).length + openFloatingOf(model).length
+  openPagesOf(model).length +
+  openFloatingOf(model).filter(
+    (panel) => floatingSurfaceOf(model, panel) !== 'BottomSheet',
+  ).length
 
 export const screenOf = <P extends string>(model: LayoutModel<P>): Screen =>
   model.screen
@@ -509,7 +517,7 @@ const withFloating = <P extends string>(
     model.floating,
     name,
     msg,
-    config.phonePage,
+    config.phoneFloating,
     floatingRank(model, msg._tag === 'Open' ? name : null),
   )
   return [
@@ -574,7 +582,10 @@ const showOnPhone = <P extends string>(
     },
     [model, Cmd.none()],
   )
-  return model.screen.phone && config.phonePage === 'SidePage'
+  // Pages that slide close the floating panels over them, and so does any
+  // move under a sheet, which belongs to the page it was opened on
+  return model.screen.phone &&
+    (config.phonePage === 'SidePage' || config.phoneFloating === 'BottomSheet')
     ? closeFloating(moved, config, openFloatingOf(model))
     : moved
 }

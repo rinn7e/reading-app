@@ -18,6 +18,7 @@ import {
   type FloatingPanel,
   type LayoutMsg,
   isFocused,
+  pageTitleId,
   slidingFloatingOf,
   slidingPagesOf,
   topBarStateOf,
@@ -40,9 +41,9 @@ import { overlayView } from 'reader-ui/overlay/view'
 import { type SettingsButton } from 'reader-ui/profile/view'
 import {
   ReadingSettingsMemo,
-  type ReadingSettingsProps,
   ReadingSettingsPropsEq,
 } from 'reader-ui/settings/view'
+import { SCROLLBAR_SMALL } from 'reader-ui/style'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { ActionsDrawerMemo } from './actions'
@@ -111,11 +112,11 @@ const pageShownEq = <Props,>(
 
 const TocPageEq = pageShownEq<TocPanelProps>(TocPanelPropsEq)
 const ReaderPageEq = pageShownEq<ReaderPanelProps>(ReaderPanelPropsEq)
-const ReadingPageEq = pageShownEq<ReadingSettingsProps>(ReadingSettingsPropsEq)
 
 // The pages that slide in on a phone over the library, each with a bar
-// that goes back and names it: the table of contents, the reader, and the
-// reading settings over the reader
+// that goes back and names it: the table of contents and the reader; and
+// the reading settings, a sheet from the bottom over the reader, as tall
+// as its controls, so the chapter shows each change as it is made
 const phonePagesView = (
   model: Model,
   dispatch: Dispatcher<Msg>,
@@ -202,22 +203,32 @@ const phonePagesView = (
                 msg: { _tag: 'FloatingMsg', name: page.name, msg },
               }),
             parent: {
-              bar: barOf(page.name, READING_TITLE),
-              panel: {
-                reading: model.reading,
-                focused: isFocused(model.layout),
-                dispatch: (msg) => dispatch({ _tag: 'Reading', msg }),
-              },
+              reading: model.reading,
+              focused: isFocused(model.layout),
+              dispatch: (msg) => dispatch({ _tag: 'Reading', msg }),
             },
-            parentEq: ReadingPageEq,
+            parentEq: ReadingSettingsPropsEq,
             render: (shown) => (
-              <>
-                <PhoneBarMemo {...shown.bar} />
-                {/* Scrolls to the bottom edge, as the panels do */}
-                <div className='phone-bottom flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4'>
-                  <ReadingSettingsMemo {...shown.panel} />
+              <div className='flex min-h-0 flex-col gap-4 px-5 pb-2'>
+                {/* Names the sheet (`aria-labelledby` of its overlay), as
+                    tall as a button there, as the title of a sheet is */}
+                <h2
+                  id={pageTitleId(page.name)}
+                  className='text-center font-semibold max-md:leading-[44px]'
+                >
+                  {READING_TITLE}
+                </h2>
+                {/* Past about half the screen it scrolls inside itself,
+                    so the chapter stays in sight above it */}
+                <div
+                  className={clsx(
+                    'flex max-h-[50dvh] min-h-0 flex-col gap-3 overflow-y-auto',
+                    SCROLLBAR_SMALL,
+                  )}
+                >
+                  <ReadingSettingsMemo {...shown} />
                 </div>
-              </>
+              </div>
             ),
           })}
         </Fragment>
