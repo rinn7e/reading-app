@@ -4,10 +4,11 @@
  */
 import { act } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
+import { DEFAULT_READING } from 'reader-ui/reading/reading'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ChapterMemo } from '../src/renderer/chapter'
-import { type Target } from '../src/renderer/type'
+import { type Msg, type Target } from '../src/renderer/type'
 
 // jsdom lays nothing out: the sizes of the area, whether its images are
 // loaded, and the observer of its size are set by each test
@@ -63,6 +64,17 @@ const shown = (html: string) => {
   const onShownWhole = vi.fn()
   const onScrolled = vi.fn()
   const onPlaced = vi.fn()
+  // What the chapter sends, by its kind
+  const dispatch = (msg: Msg) => {
+    switch (msg._tag) {
+      case 'ShownWhole':
+        return onShownWhole()
+      case 'Scrolled':
+        return onScrolled(msg.progress)
+      case 'Placed':
+        return onPlaced(msg.progress)
+    }
+  }
   const container = document.createElement('div')
   document.body.append(container)
   const root: Root = createRoot(container)
@@ -70,14 +82,15 @@ const shown = (html: string) => {
     root.render(
       <ChapterMemo
         content={{ html, base: 'https://book.invalid/c1.xhtml' }}
-        target={TOP}
+        moveTarget={TOP}
         moveSeq={1}
-        sentenceLines={false}
-        frame={(text) => text}
-        onScrolled={onScrolled}
-        onPlaced={onPlaced}
-        onShownWhole={onShownWhole}
-        onGoTo={() => undefined}
+        reading={DEFAULT_READING}
+        focused={false}
+        title='A book'
+        author={null}
+        chapter={0}
+        chapters={1}
+        dispatch={dispatch}
       />,
     ),
   )

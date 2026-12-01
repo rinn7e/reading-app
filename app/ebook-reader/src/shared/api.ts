@@ -2,6 +2,10 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { NullableEq } from '@rinn7e/tea-cup-prelude'
+import * as EqClass from 'fp-ts/Eq'
+import * as B from 'fp-ts/boolean'
+import * as S from 'fp-ts/string'
 
 // What the window asks of the app (`src-tauri/`): the app keeps the
 // library folders and reads the books in them; the window keeps what it read
@@ -35,6 +39,13 @@ export interface DriveStatus {
   connected: boolean
   error: string | null
 }
+
+export const DriveStatusEq: EqClass.Eq<DriveStatus> =
+  EqClass.struct<DriveStatus>({
+    available: B.Eq,
+    connected: B.Eq,
+    error: NullableEq(S.Eq),
+  })
 
 export interface LibraryState {
   settings: LibrarySettings

@@ -1,0 +1,384 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { DEFAULT_PROFILE } from 'reader-ui/profile/profile'
+import { DEFAULT_READING } from 'reader-ui/reading/reading'
+import {
+  checkPropsEq,
+  checkVariantsDiffer,
+} from 'reader-ui/test/check-props-eq'
+import { DEFAULT_THEME } from 'reader-ui/theme/theme'
+import { describe, it } from 'vitest'
+
+import { type ChapterProps, ChapterPropsEq } from '../src/renderer/chapter'
+import {
+  type DialogProps,
+  DialogPropsEq,
+  type DialogShown,
+  DialogShownEq,
+  type DriveShown,
+  DriveShownEq,
+  type FolderRow,
+  FolderRowEq,
+} from '../src/renderer/dialog'
+import { type LabelRun, LabelRunEq } from '../src/renderer/epub/epub'
+import {
+  type BookRead,
+  BookReadEq,
+  type BookRow,
+  BookRowEq,
+  type BookRowProps,
+  BookRowPropsEq,
+  type BooksPanelProps,
+  BooksPanelPropsEq,
+} from '../src/renderer/panel/books'
+import {
+  type ReaderBook,
+  ReaderBookEq,
+  type ReaderChapter,
+  ReaderChapterEq,
+  type ReaderPanelProps,
+  ReaderPanelPropsEq,
+  type ReaderShown,
+  ReaderShownEq,
+} from '../src/renderer/panel/reader'
+import {
+  type TocContents,
+  TocContentsEq,
+  type TocItem,
+  TocItemEq,
+  type TocNode,
+  TocNodeEq,
+  type TocPanelProps,
+  TocPanelPropsEq,
+  type TocRowProps,
+  TocRowPropsEq,
+} from '../src/renderer/panel/toc'
+import {
+  type ChapterContent,
+  ChapterContentEq,
+  type Target,
+  TargetEq,
+} from '../src/renderer/type'
+import { type DriveStatus, DriveStatusEq } from '../src/shared/api'
+
+// Each table names a change for every field of the props of a memoized
+// view (`checkPropsEq`), and of what they hold: a field its `Eq` leaves out
+// fails here
+
+type Shown<T extends DialogShown['_tag']> = Extract<DialogShown, { _tag: T }>
+
+const dispatch = () => undefined
+const handle = { draggable: true, title: 'Drag to move this panel' }
+const otherHandles = [{ draggable: false }]
+
+const read: BookRead = { title: 'A', author: 'Someone', unread: 3 }
+const row: BookRow = {
+  id: 'a',
+  fileName: 'a.epub',
+  inDrive: false,
+  read,
+  error: null,
+  current: false,
+  movable: true,
+}
+
+const run: LabelRun = { text: 'One', bold: false, italic: false }
+const item: TocItem = {
+  label: 'One',
+  runs: [run],
+  path: 'c1.xhtml',
+  fragment: null,
+  chapter: 0,
+  current: true,
+  unread: false,
+}
+const node: TocNode = { item, children: [] }
+const contents: TocContents = {
+  nodes: [node],
+  markable: true,
+  canMarkRead: true,
+  canMarkUnread: false,
+}
+
+const content: ChapterContent = {
+  html: '<p>One.</p>',
+  base: 'https://book.invalid/c1.xhtml',
+}
+const TOP: Target = { _tag: 'Top' }
+const chapter: ReaderChapter = {
+  content,
+  moveTarget: TOP,
+  moveSeq: 1,
+  chapter: 0,
+  chapters: 3,
+}
+const book: ReaderBook = { title: 'A', author: null, copied: false }
+
+const status: DriveStatus = { available: true, connected: true, error: null }
+const drive: DriveShown = {
+  status,
+  connected: true,
+  count: 1,
+  keyOn: false,
+  busy: false,
+}
+const folder: FolderRow = { folder: '/Books', count: 2, addTo: true }
+const settings: Shown<'Settings'> = {
+  _tag: 'Settings',
+  tab: 'profile',
+  profile: DEFAULT_PROFILE,
+  sync: { _tag: 'Off', joinKey: '', joinError: null, confirmReplace: false },
+  theme: DEFAULT_THEME,
+  workerVersion: { _tag: 'Loading' },
+  systemDark: false,
+  folders: [folder],
+  drive,
+}
+
+describe('the Eq of the props of each memoized view', () => {
+  it('the Books panel and its rows', () => {
+    checkPropsEq(BookReadEq, read, {
+      title: ['B'],
+      author: [null, 'Another'],
+      unread: [0],
+    })
+    checkPropsEq(BookRowEq, row, {
+      id: ['b'],
+      fileName: ['b.epub'],
+      inDrive: [true],
+      read: [null, { ...read, unread: 2 }],
+      error: ['Locked'],
+      current: [true],
+      movable: [false],
+    })
+    checkPropsEq<BookRowProps>(
+      BookRowPropsEq,
+      { row, dispatch },
+      { row: [{ ...row, current: true }] },
+    )
+    checkPropsEq<BooksPanelProps>(
+      BooksPanelPropsEq,
+      {
+        handle,
+        rows: [row],
+        adding: false,
+        driveConnected: false,
+        dispatch,
+      },
+      {
+        handle: otherHandles,
+        rows: [null, [], [row, { ...row, id: 'b' }], [{ ...row, read: null }]],
+        adding: [true],
+        driveConnected: [true],
+      },
+    )
+  })
+
+  it('the Table of contents panel and its rows', () => {
+    checkPropsEq(LabelRunEq, run, {
+      text: ['Two'],
+      bold: [true],
+      italic: [true],
+    })
+    checkPropsEq(TocItemEq, item, {
+      label: ['Two'],
+      runs: [[], [run, run], [{ ...run, italic: true }]],
+      path: [null, 'c2.xhtml'],
+      fragment: ['part'],
+      chapter: [-1, 1],
+      current: [false],
+      unread: [true],
+    })
+    checkPropsEq(TocNodeEq, node, {
+      item: [{ ...item, unread: true }],
+      children: [[node], [{ item, children: [node] }]],
+    })
+    checkPropsEq<TocRowProps>(
+      TocRowPropsEq,
+      { item, index: 0, depth: 0, markable: true, dispatch },
+      {
+        item: [{ ...item, current: false }],
+        index: [1],
+        depth: [1],
+        markable: [false],
+      },
+    )
+    checkPropsEq(TocContentsEq, contents, {
+      nodes: [
+        [],
+        [node, node],
+        [
+          {
+            item,
+            children: [{ item: { ...item, unread: true }, children: [] }],
+          },
+        ],
+      ],
+      markable: [false],
+      canMarkRead: [false],
+      canMarkUnread: [true],
+    })
+    checkPropsEq<TocPanelProps>(
+      TocPanelPropsEq,
+      { handle, contents, fontSize: 16, serif: false, dispatch },
+      {
+        handle: otherHandles,
+        contents: [null, { ...contents, canMarkRead: false }],
+        fontSize: [18],
+        serif: [true],
+      },
+    )
+  })
+
+  it('the Reader panel and its chapter', () => {
+    checkPropsEq(ChapterContentEq, content, {
+      html: ['<p>Two.</p>'],
+      base: ['https://book.invalid/c2.xhtml'],
+    })
+    checkVariantsDiffer(TargetEq, [
+      { _tag: 'Top' },
+      { _tag: 'Progress', progress: 0.5 },
+      { _tag: 'Progress', progress: 0.6 },
+      { _tag: 'Fragment', id: 'a' },
+      { _tag: 'Fragment', id: 'b' },
+    ])
+    checkPropsEq(ReaderBookEq, book, {
+      title: ['B'],
+      author: ['Someone'],
+      copied: [true],
+    })
+    checkPropsEq(ReaderChapterEq, chapter, {
+      content: [{ ...content, html: '<p>Two.</p>' }],
+      moveTarget: [{ _tag: 'Fragment', id: 'note' }],
+      moveSeq: [2],
+      chapter: [1],
+      chapters: [4],
+    })
+    const open: ReaderShown = { _tag: 'Book', book, chapter }
+    checkPropsEq<Extract<ReaderShown, { _tag: 'Book' }>>(ReaderShownEq, open, {
+      _tag: [],
+      book: [{ ...book, copied: true }],
+      chapter: [null, { ...chapter, moveSeq: 2 }],
+    })
+    checkVariantsDiffer(ReaderShownEq, [
+      { _tag: 'None' },
+      { _tag: 'Opening' },
+      open,
+    ])
+    checkPropsEq<ReaderPanelProps>(
+      ReaderPanelPropsEq,
+      {
+        handle,
+        shown: open,
+        reading: DEFAULT_READING,
+        readingOpen: false,
+        focused: false,
+        dispatch,
+      },
+      {
+        handle: otherHandles,
+        shown: [{ _tag: 'None' }, { ...open, chapter: null }],
+        reading: [{ ...DEFAULT_READING, fontSize: 20 }],
+        readingOpen: [true],
+        focused: [true],
+      },
+    )
+    checkPropsEq<ChapterProps>(
+      ChapterPropsEq,
+      {
+        ...chapter,
+        reading: DEFAULT_READING,
+        focused: false,
+        title: 'A',
+        author: null,
+        dispatch,
+      },
+      {
+        content: [{ ...content, base: 'https://book.invalid/c2.xhtml' }],
+        moveTarget: [{ _tag: 'Progress', progress: 0.5 }],
+        moveSeq: [2],
+        reading: [{ ...DEFAULT_READING, sentenceLines: true }],
+        focused: [true],
+        title: ['B'],
+        author: ['Someone'],
+        chapter: [2],
+        chapters: [1],
+      },
+    )
+  })
+
+  it('the open dialog', () => {
+    checkPropsEq(DriveStatusEq, status, {
+      available: [false],
+      connected: [false],
+      error: ['Offline'],
+    })
+    checkPropsEq(DriveShownEq, drive, {
+      status: [null, { ...status, error: 'Offline' }],
+      connected: [false],
+      count: [2],
+      keyOn: [true],
+      busy: [true],
+    })
+    checkPropsEq(FolderRowEq, folder, {
+      folder: ['/Other'],
+      count: [3],
+      addTo: [false],
+    })
+    checkPropsEq<Shown<'Settings'>>(DialogShownEq, settings, {
+      _tag: [],
+      tab: ['library', 'customize'],
+      profile: [{ ...DEFAULT_PROFILE, name: 'Work' }],
+      sync: [
+        {
+          _tag: 'Off',
+          joinKey: 'acid',
+          joinError: null,
+          confirmReplace: false,
+        },
+      ],
+      theme: [{ ...DEFAULT_THEME, fontSize: 18 }],
+      workerVersion: [{ _tag: 'Unknown' }],
+      systemDark: [true],
+      folders: [[], [{ ...folder, count: 1 }]],
+      drive: [{ ...drive, busy: true }],
+    })
+    const remove: Shown<'RemoveBook'> = {
+      _tag: 'RemoveBook',
+      id: 'a',
+      title: 'A',
+      inAppleBooks: false,
+      inDrive: false,
+    }
+    checkPropsEq<Shown<'RemoveBook'>>(DialogShownEq, remove, {
+      _tag: [],
+      id: ['b'],
+      title: [null, 'B'],
+      inAppleBooks: [true],
+      inDrive: [true],
+    })
+    const move: Shown<'MoveToDrive'> = {
+      _tag: 'MoveToDrive',
+      id: 'a',
+      title: 'A',
+      inAppleBooks: false,
+    }
+    checkPropsEq<Shown<'MoveToDrive'>>(DialogShownEq, move, {
+      _tag: [],
+      id: ['b'],
+      title: [null],
+      inAppleBooks: [true],
+    })
+    // The same book in another dialog is another dialog
+    checkVariantsDiffer<DialogShown>(DialogShownEq, [settings, remove, move])
+    checkPropsEq<DialogProps>(
+      DialogPropsEq,
+      { dialog: settings, dispatch },
+      {
+        dialog: [remove, { ...settings, tab: 'customize' }],
+      },
+    )
+  })
+})

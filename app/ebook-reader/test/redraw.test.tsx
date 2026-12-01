@@ -1,0 +1,332 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import type * as React from 'react'
+import { act } from 'react'
+import { type Root, createRoot } from 'react-dom/client'
+import { type SyncModel, readKey } from 'reader-ui/sync/sync'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { type Epub, type TocEntry } from '../src/renderer/epub/epub'
+import { type Book, START } from '../src/renderer/library'
+import { type Model, type Msg } from '../src/renderer/type'
+import { modelWith, update } from '../src/renderer/update'
+import { appView } from '../src/renderer/view'
+import { type LibraryState } from '../src/shared/api'
+
+// Which memo components a message redraws: every `memo` of the window
+// counts the renders of its view, by the name of the view (`BookRowView`),
+// and a message redraws the window as tea-cup does, with the model `update`
+// gives and a new `dispatch`
+
+const { renders } = vi.hoisted(() => ({ renders: new Map<string, number>() }))
+
+vi.mock('react', async (importOriginal) => {
+  const react = await importOriginal<typeof React>()
+  return {
+    ...react,
+    memo: <P extends object>(
+      view: (props: P) => React.ReactNode,
+      equals: (a: P, b: P) => boolean,
+    ) => {
+      const counted = (props: P) => {
+        renders.set(view.name, (renders.get(view.name) ?? 0) + 1)
+        return view(props)
+      }
+      return react.memo(counted, equals)
+    },
+  }
+})
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean
+}
+
+const KEY = (() => {
+  const key = readKey('acid acorn abacus agent alarm album')
+  if (typeof key !== 'string') {
+    throw new Error('not a key')
+  }
+  return key
+})()
+
+const SYNC_ON: SyncModel = {
+  _tag: 'KeyOn',
+  key: KEY,
+  showKey: false,
+  copied: false,
+  status: { _tag: 'Idle' },
+  deletion: { _tag: 'None' },
+  replacing: false,
+}
+
+const entry = (
+  label: string,
+  path: string | null,
+  children: TocEntry[] = [],
+): TocEntry => ({
+  label,
+  runs: [{ text: label, bold: false, italic: false }],
+  path,
+  fragment: null,
+  children,
+})
+
+// Three chapters, and their contents: a heading over the last two
+const EPUB: Epub = {
+  title: 'A',
+  author: 'Someone',
+  chapters: ['c0.xhtml', 'c1.xhtml', 'c2.xhtml'],
+  toc: [
+    entry('One', 'c0.xhtml'),
+    entry('Part', null, [entry('Two', 'c1.xhtml'), entry('Three', 'c2.xhtml')]),
+  ],
+  files: {},
+  mediaTypes: {},
+}
+
+const book = (id: string, title: string): Book => ({
+  id,
+  title,
+  author: null,
+  addedAt: 0,
+  position: START,
+  read: [],
+  marks: {},
+  chapters: [0, 1, 2],
+})
+
+const LIBRARY: LibraryState = {
+  settings: { folders: ['/Books'], addTo: '/Books' },
+  files: ['a', 'b'].map((id) => ({
+    id,
+    fileName: `${id}.epub`,
+    folder: '/Books',
+    modifiedAt: 0,
+    source: 'local' as const,
+    cached: true,
+  })),
+  drive: { available: false, connected: false, error: null },
+}
+
+let root: Root
+let container: HTMLElement
+let sent: Msg[]
+
+const show = (model: Model) =>
+  act(() =>
+    root.render(
+      appView({
+        model,
+        // A new one on each render, as tea-cup makes
+        dispatch: (msg) => {
+          sent.push(msg)
+        },
+      }),
+    ),
+  )
+
+const step = (model: Model, msg: Msg): Model => update(msg, model)[0]
+
+// The model after these messages, each one shown in turn, and the memo
+// components they redrew, all of them together
+const run = (model: Model, msgs: Msg[]) => {
+  renders.clear()
+  const after = msgs.reduce((before, msg) => {
+    const next = step(before, msg)
+    show(next)
+    return next
+  }, model)
+  return { model: after, redrawn: Object.fromEntries(renders) }
+}
+
+// The library with the book A open on its first chapter, shown
+const reading = (): Model => {
+  const asked = step(modelWith([book('a', 'A'), book('b', 'B')], SYNC_ON), {
+    _tag: 'Rescan',
+  })
+  const scanned = step(asked, {
+    _tag: 'Scanned',
+    state: LIBRARY,
+    seq: asked.scanSeq,
+  })
+  const open = [
+    { _tag: 'OpenBook', id: 'a' },
+    { _tag: 'BookOpened', id: 'a', epub: EPUB },
+    {
+      _tag: 'ChapterLoaded',
+      id: 'a',
+      chapter: 0,
+      content: { html: '<p>One.</p>', base: 'https://book.invalid/c0.xhtml' },
+    },
+  ] satisfies Msg[]
+  const model = open.reduce(step, scanned)
+  show(model)
+  return model
+}
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  // jsdom has none: the settings read whether the system is dark, and the
+  // chapter watches its size
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  )
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+  sent = []
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  act(() => root.unmount())
+  container.remove()
+})
+
+describe('a message redraws only the views whose props it changes', () => {
+  it('the first render draws every view on screen once', () => {
+    renders.clear()
+    reading()
+    expect(Object.fromEntries(renders)).toEqual({
+      TopBarView: 1,
+      BooksPanelView: 1,
+      BookRowView: 2,
+      TocPanelView: 1,
+      // One, Part, Two and Three
+      TocRowView: 4,
+      ReaderPanelView: 1,
+      ChapterView: 1,
+      ArticleContentView: 1,
+    })
+  })
+
+  it('scrolling the reader sends its place and redraws nothing', () => {
+    const model = reading()
+    renders.clear()
+    const area = container.querySelector('article')?.parentElement
+    expect(area).toBeInstanceOf(HTMLElement)
+    act(() => {
+      area?.dispatchEvent(new Event('scroll'))
+    })
+    // At the top, where the chapter jumped to when it opened
+    expect(sent).toEqual([{ _tag: 'Placed', progress: 0 }])
+    expect(
+      run(model, [
+        { _tag: 'Scrolled', progress: 0.3 },
+        { _tag: 'Scrolled', progress: 0.5 },
+        { _tag: 'Placed', progress: 0.5 },
+      ]).redrawn,
+    ).toEqual({})
+  })
+
+  it('a saved position redraws nothing', () => {
+    const scrolled = run(reading(), [{ _tag: 'Scrolled', progress: 0.4 }])
+    expect(
+      run(scrolled.model, [
+        { _tag: 'PositionDue', seq: scrolled.model.positionSeq },
+      ]).redrawn,
+    ).toEqual({})
+  })
+
+  it('scrolling to the end of a chapter redraws its count and its entry', () => {
+    const { redrawn } = run(reading(), [{ _tag: 'Scrolled', progress: 1 }])
+    expect(redrawn).toEqual({
+      // The count of A
+      BooksPanelView: 1,
+      BookRowView: 1,
+      // One, now read
+      TocPanelView: 1,
+      TocRowView: 1,
+    })
+  })
+
+  it('a sync tick redraws nothing, and only the dialog while the settings show it', () => {
+    const at = Date.now()
+    expect(run(reading(), [{ _tag: 'SyncTick', at }]).redrawn).toEqual({})
+    const settings = run(reading(), [
+      { _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'profile' } },
+    ])
+    expect(run(settings.model, [{ _tag: 'SyncTick', at }]).redrawn).toEqual({
+      DialogView: 1,
+    })
+  })
+
+  it('typing the name of the profile redraws the profile and the top bar', () => {
+    const settings = run(reading(), [
+      { _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'profile' } },
+    ])
+    expect(settings.redrawn).toEqual({
+      // Its settings button shows the settings open
+      TopBarView: 1,
+      DialogView: 1,
+      ProfileContentView: 1,
+    })
+    const { redrawn } = run(settings.model, [
+      { _tag: 'Profile', msg: { _tag: 'SetName', name: 'Work' } },
+    ])
+    expect(redrawn).toEqual({
+      // The name shows on the settings button
+      TopBarView: 1,
+      DialogView: 1,
+      ProfileContentView: 1,
+    })
+  })
+
+  it('a scroll leaves the open settings alone', () => {
+    const settings = run(reading(), [
+      { _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'customize' } },
+    ])
+    expect(settings.redrawn).toEqual({
+      TopBarView: 1,
+      DialogView: 1,
+      ThemeSettingsView: 1,
+    })
+    expect(
+      run(settings.model, [{ _tag: 'Scrolled', progress: 0.5 }]).redrawn,
+    ).toEqual({})
+  })
+
+  it('the reading settings redraw the reader and the contents, not the books', () => {
+    const open = run(reading(), [
+      { _tag: 'Layout', msg: { _tag: 'ToggleFloating', panel: 'reading' } },
+    ])
+    expect(open.redrawn).toEqual({ ReaderPanelView: 1, ReadingSettingsView: 1 })
+    // A scroll leaves them alone
+    expect(
+      run(open.model, [{ _tag: 'Scrolled', progress: 0.5 }]).redrawn,
+    ).toEqual({})
+    // A bigger text: the column of the chapter, and the contents sized
+    // from it; the text itself is the same
+    expect(
+      run(open.model, [
+        { _tag: 'Reading', msg: { _tag: 'FontSizeBy', step: 1 } },
+      ]).redrawn,
+    ).toEqual({
+      ReaderPanelView: 1,
+      ReadingSettingsView: 1,
+      ChapterView: 1,
+      TocPanelView: 1,
+    })
+  })
+
+  it('the next chapter redraws the reader, the entries it moves between and the count', () => {
+    const { redrawn } = run(reading(), [{ _tag: 'NextChapter' }])
+    expect(redrawn).toEqual({
+      // One is read once left with Next
+      BooksPanelView: 1,
+      BookRowView: 1,
+      TocPanelView: 1,
+      // One is read and no longer current, Two is current
+      TocRowView: 2,
+      // The chapter is read again first
+      ReaderPanelView: 1,
+    })
+  })
+})

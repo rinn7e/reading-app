@@ -2,6 +2,8 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import * as EqClass from 'fp-ts/Eq'
+import * as S from 'fp-ts/string'
 import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
 import { type ProfileModel, type ProfileMsg } from 'reader-ui/profile/profile'
 import { type Reading, type ReadingMsg } from 'reader-ui/reading/reading'
@@ -28,6 +30,17 @@ export type Target =
   | { _tag: 'Fragment'; id: string }
   | { _tag: 'Top' }
 
+export const TargetEq: EqClass.Eq<Target> = EqClass.fromEquals((x, y) => {
+  switch (x._tag) {
+    case 'Progress':
+      return y._tag === 'Progress' && x.progress === y.progress
+    case 'Fragment':
+      return y._tag === 'Fragment' && x.id === y.id
+    case 'Top':
+      return y._tag === 'Top'
+  }
+})
+
 // A chapter of a book and the place to go to in it
 export interface Place {
   chapter: number
@@ -39,6 +52,9 @@ export interface ChapterContent {
   html: string
   base: string
 }
+
+export const ChapterContentEq: EqClass.Eq<ChapterContent> =
+  EqClass.struct<ChapterContent>({ html: S.Eq, base: S.Eq })
 
 // The book open: read from its file once, then one chapter at a time
 export interface OpenBook {
@@ -127,6 +143,22 @@ export interface Model {
   // The release of the Worker, the sync server, asked when the settings
   // open, for the About section
   workerVersion: WorkerVersion
+}
+
+export const openBookOf = (model: Model): OpenBook | null =>
+  model.opening._tag === 'Open' ? model.opening.book : null
+
+// The book open or being opened
+export const openIdOf = (model: Model): string | null => {
+  switch (model.opening._tag) {
+    case 'None':
+      return null
+    case 'Wanted':
+    case 'Opening':
+      return model.opening.id
+    case 'Open':
+      return model.opening.book.id
+  }
 }
 
 export type Msg =
