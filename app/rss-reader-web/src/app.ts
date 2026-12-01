@@ -10,7 +10,7 @@ import { rssStore } from './storage/schema'
 // What makes the shared reader (`reader-ui`) the RSS reader: its name, its
 // panels, and where it keeps its settings
 
-export const APP_NAME = 'RSS Reader'
+export const APP_NAME = 'R7E RSS Reader'
 
 // The normal panels of the page: the feeds, the articles and the reader
 export type NormalPanel = 'feeds' | 'articles' | 'content'

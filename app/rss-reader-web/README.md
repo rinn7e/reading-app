@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="public/logo/variant-2.svg" alt="RSS Reader logo" width="128" height="128">
+  <img src="public/logo/variant-2.svg" alt="R7E RSS Reader logo" width="128" height="128">
 </p>
 
-<h1 align="center">RSS Reader</h1>
+<h1 align="center">R7E RSS Reader</h1>
 
 <p align="center">
   A free RSS reader that runs in your browser, with your feeds kept on your device.
@@ -21,7 +21,7 @@ Open [reader.rinn7e.com/rss](https://reader.rinn7e.com/rss/) in your browser: th
 
 ## Screenshot
 
-![RSS Reader screenshot](doc/images/readme-screenshot.png)
+![R7E RSS Reader screenshot](doc/images/readme-screenshot.png)
 
 ## Features
 

@@ -16,27 +16,27 @@ Every reading app has its own reader, its own settings and its own place where y
 
 | App                                        | What it does                    | State                                    |
 | :----------------------------------------- | :------------------------------ | :--------------------------------------- |
-| [RSS Reader](app/rss-reader-web/)          | Read your feeds in the browser  | [Try it](https://reader.rinn7e.com/rss/) |
-| [Ebook Reader](app/ebook-reader/)          | Read EPUB books on your desktop | In development, run from source          |
+| [R7E RSS Reader](app/rss-reader-web/)      | Read your feeds in the browser  | [Try it](https://reader.rinn7e.com/rss/) |
+| [R7E Ebook Reader](app/ebook-reader/)      | Read EPUB books on your desktop | In development, run from source          |
 | Reader Mode (`app/reader-mode-extension/`) | Open any web page in the reader | Planned                                  |
 
 ### Supporting Services
 
 Services that run behind an app, which you never open yourself.
 
-| Service                                     | Supports                 | What it does                                                                      | State                           |
-| :------------------------------------------ | :----------------------- | :-------------------------------------------------------------------------------- | :------------------------------ |
-| [RSS Reader Worker](app/rss-reader-worker/) | RSS Reader, Ebook Reader | Reads the feeds that block other sites, and keeps the encrypted sync of both apps | Live at `reader-api.rinn7e.com` |
+| Service                                         | Supports                         | What it does                                                                      | State                           |
+| :---------------------------------------------- | :------------------------------- | :-------------------------------------------------------------------------------- | :------------------------------ |
+| [R7E RSS Reader Worker](app/rss-reader-worker/) | R7E RSS Reader, R7E Ebook Reader | Reads the feeds that block other sites, and keeps the encrypted sync of both apps | Live at `reader-api.rinn7e.com` |
 
 ## Screenshots
 
-The RSS Reader, with its feeds, articles and reader side by side. [Try it in your browser](https://reader.rinn7e.com/rss/), or see all the apps at [reader.rinn7e.com](https://reader.rinn7e.com/).
+The R7E RSS Reader, with its feeds, articles and reader side by side. [Try it in your browser](https://reader.rinn7e.com/rss/), or see all the apps at [reader.rinn7e.com](https://reader.rinn7e.com/).
 
-![RSS Reader screenshot](app/rss-reader-web/doc/images/readme-screenshot.png)
+![R7E RSS Reader screenshot](app/rss-reader-web/doc/images/readme-screenshot.png)
 
-The Ebook Reader, with the books of a library folder, the reader and the table of contents (public domain books from [Standard Ebooks](https://standardebooks.org/)).
+The R7E Ebook Reader, with the books of a library folder, the reader and the table of contents (public domain books from [Standard Ebooks](https://standardebooks.org/)).
 
-![Ebook Reader screenshot](app/ebook-reader/doc/images/readme-screenshot.png)
+![R7E Ebook Reader screenshot](app/ebook-reader/doc/images/readme-screenshot.png)
 
 ---
 

@@ -1,7 +1,7 @@
-<h1 align="center">RSS Reader Worker</h1>
+<h1 align="center">R7E RSS Reader Worker</h1>
 
 <p align="center">
-  The feed proxy of the <a href="../rss-reader-web/">RSS Reader</a> and the sync server of the RSS Reader and the <a href="../ebook-reader/">Ebook Reader</a>, a Cloudflare Worker.
+  The feed proxy of the <a href="../rss-reader-web/">R7E RSS Reader</a> and the sync server of the R7E RSS Reader and the <a href="../ebook-reader/">R7E Ebook Reader</a>, a Cloudflare Worker.
 </p>
 
 A web page may read a feed of another site only when that site allows it (CORS), and most feeds do not. So the reader fetches each feed directly first, and through this small proxy when the browser blocks it. The same Worker is the sync server, which keeps one sealed box per sync key and app that it cannot open. It runs on the free plan of Cloudflare, enough for a small community.
@@ -16,7 +16,7 @@ A web page may read a feed of another site only when that site allows it (CORS),
 
 ## Development
 
-While developing, the dev servers of the RSS Reader and the Ebook Reader run the same sync handler (`src/sync.ts`) with its boxes in memory, and the one of the RSS Reader plays the proxy too, so there is nothing to deploy to try it.
+While developing, the dev servers of the R7E RSS Reader and the R7E Ebook Reader run the same sync handler (`src/sync.ts`) with its boxes in memory, and the one of the R7E RSS Reader plays the proxy too, so there is nothing to deploy to try it.
 
 | Command           | Output                                            |
 | :---------------- | :------------------------------------------------ |

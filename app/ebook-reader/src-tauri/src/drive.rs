@@ -268,7 +268,7 @@ fn page(text: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;");
     format!(
-        "<!doctype html><meta charset=utf-8><title>Ebook Reader</title>\
+        "<!doctype html><meta charset=utf-8><title>R7E Ebook Reader</title>\
 <body style=\"font-family:system-ui;text-align:center;padding-top:20vh\"><p>{text}</p>"
     )
 }
@@ -369,7 +369,7 @@ fn answer_redirect(
     let (status, body) = match &answer {
         Some(Ok(_)) => (
             "200 OK",
-            page("Google Drive is connected. You can close this tab and go back to Ebook Reader."),
+            page("Google Drive is connected. You can close this tab and go back to R7E Ebook Reader."),
         ),
         Some(Err(error)) => ("200 OK", page(&format!("{error}. You can close this tab."))),
         None => ("404 Not Found", String::new()),
@@ -431,8 +431,8 @@ const send = (ids) => {{
           : count === 1 ? '1 book joined your library.'
           : count + ' books joined your library.')
         + (failed.length === 0 ? '' : ' Not imported: ' + failed.join('; ') + '.')
-        + ' You can close this tab and go back to Ebook Reader.'),
-      () => say('Ebook Reader did not answer. You can close this tab.'),
+        + ' You can close this tab and go back to R7E Ebook Reader.'),
+      () => say('R7E Ebook Reader did not answer. You can close this tab.'),
     );
 }};
 // A tab closed with nothing picked ends the wait of the app
@@ -450,7 +450,7 @@ const open = () => gapi.load('picker', () => {{
     .setOAuthToken(config.token)
     .setDeveloperKey(config.apiKey)
     .setAppId(config.appId)
-    .setTitle('Import books into Ebook Reader')
+    .setTitle('Import books into R7E Ebook Reader')
     .setCallback((data) => {{
       if (data.action === google.picker.Action.PICKED) {{
         send(data.docs.map((doc) => doc.id));
