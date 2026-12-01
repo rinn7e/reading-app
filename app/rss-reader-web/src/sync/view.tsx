@@ -17,7 +17,7 @@ import { type SyncModel, type SyncMsg } from './sync'
 // (`reader-ui/sync/view`) in the words of this app, and Google Drive
 
 const TEXTS: SyncTexts = {
-  carried: 'your feeds and what you have read',
+  carried: 'your name and picture, your feeds and what you have read',
   joinHelp:
     'Merge combines the feeds of this device with the synced ones, on all your devices. Replace drops the ones of this device and takes only the synced ones.',
   replaceQuestion:

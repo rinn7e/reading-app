@@ -353,7 +353,8 @@ describe('the open dialog redraws on every change it shows', () => {
     checkPropsEq(DialogShownEq, settings, {
       _tag: [],
       tab: ['customize'],
-      profile: [{ ...DEFAULT_PROFILE, name: 'Work' }],
+      // None without a sync account
+      profile: [{ ...DEFAULT_PROFILE, name: 'Work' }, null],
       sync: [
         {
           _tag: 'KeyOn',

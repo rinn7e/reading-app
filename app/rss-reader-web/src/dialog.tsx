@@ -17,7 +17,7 @@ import * as B from 'fp-ts/boolean'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
 import { dialogView } from 'reader-ui/layout/view'
-import { type ProfileModel, ProfileModelEq } from 'reader-ui/profile/profile'
+import { type ProfileState, ProfileStateEq } from 'reader-ui/profile/profile'
 import { ProfileContentMemo } from 'reader-ui/profile/view'
 import { type WorkerVersion, WorkerVersionEq } from 'reader-ui/settings/version'
 import {
@@ -62,7 +62,8 @@ export type DialogShown =
   | {
       _tag: 'Settings'
       tab: SettingsTab
-      profile: ProfileModel
+      // None without a sync account
+      profile: ProfileState
       sync: SyncModel
       theme: ThemeModel
       workerVersion: WorkerVersion
@@ -94,7 +95,7 @@ const SettingsShownEq: EqClass.Eq<SettingsShown> =
   EqClass.struct<SettingsShown>({
     _tag: S.Eq,
     tab: S.Eq,
-    profile: ProfileModelEq,
+    profile: ProfileStateEq,
     sync: SyncModelEq,
     theme: ThemeModelEq,
     workerVersion: WorkerVersionEq,
@@ -345,53 +346,71 @@ const transferView = ({ dispatch, hasFeeds }: Send & { hasFeeds: boolean }) => (
 )
 
 // What is yours and goes with you: who this reader is, your feeds as a
-// file, and sync
+// file, and sync. With no sync account there is no profile: sync comes
+// first, to create one or join one
 const profileTabView = ({
   dispatch,
   shown,
-}: Send & { shown: SettingsShown }) => (
-  <div className='divide-theme-line flex flex-col divide-y'>
-    {settingsSectionView({
-      title: 'Profile',
-      children: (
-        <ProfileContentMemo
-          profile={shown.profile}
-          appName={APP_NAME}
-          hint='Shown in the title of the page and in the name of an exported file, to tell your readers apart (one for work, one for personal).'
-          dispatch={(msg) => dispatch({ _tag: 'Profile', msg })}
-        />
-      ),
-    })}
-    {settingsSectionView({
-      title: 'Import and export',
-      children: transferView({ dispatch, hasFeeds: shown.hasFeeds }),
-    })}
-    {settingsSectionView({
-      title: 'Sync',
-      children: (
+}: Send & { shown: SettingsShown }) => {
+  const transfer = settingsSectionView({
+    title: 'Import and export',
+    children: transferView({ dispatch, hasFeeds: shown.hasFeeds }),
+  })
+  const sync = settingsSectionView({
+    title: 'Sync',
+    children: (
+      <>
+        <p className='text-theme-text-muted text-xs'>
+          Your feeds and what you have read, on all your devices.
+        </p>
+        {syncDialogContentView({
+          model: shown.sync,
+          dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
+          onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
+        })}
+      </>
+    ),
+  })
+  return (
+    <div className='divide-theme-line flex flex-col divide-y'>
+      {shown.profile === null ? (
         <>
-          <p className='text-theme-text-muted text-xs'>
-            Your feeds and what you have read, on all your devices.
-          </p>
-          {syncDialogContentView({
-            model: shown.sync,
-            dispatch: (msg) => dispatch({ _tag: 'Sync', msg }),
-            onSyncNow: () => dispatch({ _tag: 'SyncNow' }),
-          })}
+          {sync}
+          {transfer}
         </>
-      ),
-    })}
-    {settingsSectionView({
-      title: 'About',
-      children: aboutView({
-        app: { version: APP_VERSION, commit: APP_COMMIT, builtAt: BUILD_DATE },
-        appFormat: CURRENT_SCHEMA_VERSION,
-        worker: shown.workerVersion,
-        workerFormat: SNAPSHOT_VERSION,
-      }),
-    })}
-  </div>
-)
+      ) : (
+        <>
+          {settingsSectionView({
+            title: 'Profile',
+            children: (
+              <ProfileContentMemo
+                profile={shown.profile}
+                appName={APP_NAME}
+                hint='Shown in the title of the page and in the name of an exported file, to tell your readers apart (one for work, one for personal).'
+                dispatch={(msg) => dispatch({ _tag: 'Profile', msg })}
+              />
+            ),
+          })}
+          {transfer}
+          {sync}
+        </>
+      )}
+      {settingsSectionView({
+        title: 'About',
+        children: aboutView({
+          app: {
+            version: APP_VERSION,
+            commit: APP_COMMIT,
+            builtAt: BUILD_DATE,
+          },
+          appFormat: CURRENT_SCHEMA_VERSION,
+          worker: shown.workerVersion,
+          workerFormat: SNAPSHOT_VERSION,
+        }),
+      })}
+    </div>
+  )
+}
 
 // The settings of the app: the profile (who this reader is, import and
 // export, and sync) and the customizing of its look, a tab each

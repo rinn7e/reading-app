@@ -15,6 +15,7 @@ import { APP_NAME, PROFILE_ENV, STORE } from './app'
 import './asset/index.css'
 import { AppProgram } from './program'
 import { prepareStorage, storedAsJson } from './storage/schema'
+import { initSync } from './sync/sync'
 
 // The stored data first: brought to the format of this build, before
 // anything reads it (`doc/storage-migration.md`)
@@ -37,8 +38,11 @@ if (container) {
       }),
     )
   } else {
-    // The name of this reader in the title of the page
-    document.title = pageTitle(loadProfile(PROFILE_ENV), APP_NAME)
+    // The name of this reader in the title of the page, with an account
+    document.title = pageTitle(
+      loadProfile(PROFILE_ENV, initSync()._tag === 'KeyOn'),
+      APP_NAME,
+    )
     root.render(<AppProgram />)
   }
 }

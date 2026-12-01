@@ -7,7 +7,7 @@ import * as EqClass from 'fp-ts/Eq'
 import * as B from 'fp-ts/boolean'
 import * as S from 'fp-ts/string'
 import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
-import { type ProfileModel, type ProfileMsg } from 'reader-ui/profile/profile'
+import { type ProfileMsg, type ProfileState } from 'reader-ui/profile/profile'
 import { type Reading, type ReadingMsg } from 'reader-ui/reading/reading'
 import {
   type DeployedVersion,
@@ -204,8 +204,9 @@ export interface Model {
   sync: SyncModel
   // The colors of the page
   theme: ThemeModel
-  // The name and picture of this reader
-  profile: ProfileModel
+  // The name and picture of this reader, which belong to the sync account:
+  // none without one
+  profile: ProfileState
   load: Load
   selection: Selection
   selectedArticle: SelectedArticle | null
