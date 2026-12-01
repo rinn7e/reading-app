@@ -16,6 +16,7 @@ import { type SyncModel, type SyncMsg } from 'reader-ui/sync/sync'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
 
 import { type ImportedFromDrive, type LibraryState } from '../shared/api'
+import { type ActionsModel, type ActionsMsg } from './actions'
 import { type Panel } from './app'
 import { type DriveConnection } from './drive'
 import { type Epub } from './epub/epub'
@@ -147,6 +148,12 @@ export interface Model {
   // The release of the Worker, the sync server, asked when the settings
   // open, for the About section
   workerVersion: WorkerVersion
+  // The device has no hover (a phone, a tablet): its rows open their
+  // actions from a drawer, by their `...` button or a long press, instead
+  // of showing buttons on hover. Asked once on start (`TouchChecked`)
+  touch: boolean
+  // The drawer of the actions of one row (`actions.tsx`), with its phases
+  actions: ActionsModel
 }
 
 export const openBookOf = (model: Model): OpenBook | null =>
@@ -167,6 +174,13 @@ export const openIdOf = (model: Model): string | null => {
 
 export type Msg =
   | { _tag: 'NoOp' }
+  // Whether the device has no hover, asked once on start
+  | { _tag: 'TouchChecked'; touch: boolean }
+  // The drawer of the actions of a row: opened by the `...` button of the
+  // row or a long press on it, and an
+  // action picked in it (`ContentMsg`), which closes it and sends its own
+  // message
+  | { _tag: 'Actions'; msg: ActionsMsg }
   // A group of the Books panel opened or closed by its chevron
   | { _tag: 'ToggleGroup'; id: string }
   | { _tag: 'Layout'; msg: LayoutMsg<Panel> }

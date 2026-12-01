@@ -20,6 +20,7 @@ import {
 } from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import { actionsButtonView, openActionsMsg } from '../actions'
 import {
   type Epub,
   type LabelRun,
@@ -28,7 +29,14 @@ import {
   chapterOf,
 } from '../epub/epub'
 import { isEntryUnread, unreadCount } from '../library'
-import { ICON_BUTTON, PANEL_HEADER, TOC_ROW, emptyView } from '../style'
+import { useLongPress } from '../long-press'
+import {
+  ICON_BUTTON,
+  PANEL_HEADER,
+  TOC_ROW,
+  TOUCH_ROW,
+  emptyView,
+} from '../style'
 import { type Model, type Msg, openBookOf } from '../type'
 
 // The Table of contents panel: the entries of the book open, each row a
@@ -74,21 +82,29 @@ export const TocNodeEq: EqClass.Eq<TocNode> = EqClass.struct<TocNode>({
 })
 
 export interface TocRowProps {
+  // The book open, whose contents these are
+  book: string
   item: TocItem
   // Its place within its level, as the contents page of a book numbers it
   index: number
   depth: number
   // What was read from the book is kept, so its chapters can be marked
   markable: boolean
+  // The device has no hover: its `...` button or a long press opens the
+  // actions of the entry in a drawer, and its control on hover is not
+  // drawn
+  touch: boolean
   dispatch: Dispatcher<Msg>
 }
 
 export const TocRowPropsEq: EqClass.Eq<TocRowProps> =
   EqClass.struct<TocRowProps>({
+    book: S.Eq,
     item: TocItemEq,
     index: N.Eq,
     depth: N.Eq,
     markable: B.Eq,
+    touch: B.Eq,
     dispatch: EqAlways,
   })
 
@@ -121,20 +137,39 @@ const tocDotView = (unread: boolean, size: string) => (
 // The row of an entry and its control only, so a hover shows the control
 // of this entry and not of the entries under it
 const TocRowView = ({
+  book,
   item: { label, runs, path, fragment, chapter, current, unread },
   index,
   depth,
   markable,
+  touch,
   dispatch,
 }: TocRowProps) => {
   const indent = { paddingLeft: `${0.5 + depth * 1.25}rem` }
+  // The entries of a chapter can be marked; a heading that only groups the
+  // entries under it has nothing to offer
+  const marks = chapter >= 0 && markable
+  const openActions = () =>
+    dispatch(
+      openActionsMsg({
+        _tag: 'Entry',
+        book,
+        chapter,
+        label,
+        read: !unread,
+      }),
+    )
+  const longPress = useLongPress(touch && marks ? openActions : null)
   const number = (
     <span className='text-theme-text-muted min-w-[1.5em] shrink-0 text-right tabular-nums'>
       {index + 1}.
     </span>
   )
   return (
-    <div className='group relative'>
+    <div
+      {...longPress}
+      className={clsx('group relative', touch && marks && TOUCH_ROW)}
+    >
       {path === null ? (
         // A heading that only groups the entries under it
         <span
@@ -156,6 +191,7 @@ const TocRowView = ({
           // The number on the first line of a long title
           className={clsx(
             TOC_ROW,
+            // Room for the mark control, or the actions button on touch
             chapter >= 0 && 'pr-[2.5em]',
             current && 'bg-theme-hover',
             // One weight: not read wins over the chapter on screen
@@ -167,7 +203,15 @@ const TocRowView = ({
           {tocLabelView(runs)}
         </button>
       )}
-      {chapter >= 0 && markable && (
+      {marks &&
+        touch &&
+        actionsButtonView({
+          title: label,
+          onClick: openActions,
+          // Sized from the text of the contents, as the mark control
+          className: 'absolute top-[0.2em] right-1 h-[1.75em] w-[1.75em]',
+        })}
+      {marks && !touch && (
         // As the control of an article of the RSS reader; the entries in
         // one chapter mark it together
         <button
@@ -180,7 +224,7 @@ const TocRowView = ({
             dispatch({ _tag: 'MarkChapter', chapter, read: unread })
           }
           // Sized from the text of the contents, as its rows are
-          className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-[0.2em] right-1 flex h-[1.75em] w-[1.75em] items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100'
+          className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-[0.2em] right-1 flex h-[1.75em] w-[1.75em] items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
         >
           {markIconView(!unread)}
         </button>
@@ -192,31 +236,39 @@ const TocRowView = ({
 export const TocRowMemo = memo(TocRowView, TocRowPropsEq.equals)
 
 const tocListView = ({
+  book,
   nodes,
   depth,
   markable,
+  touch,
   dispatch,
 }: {
+  book: string
   nodes: TocNode[]
   depth: number
   markable: boolean
+  touch: boolean
   dispatch: Dispatcher<Msg>
 }): React.ReactNode => (
   <ul className='flex flex-col gap-0.5'>
     {nodes.map(({ item, children }, index) => (
       <li key={`${item.path ?? 'heading'}#${item.fragment ?? ''}-${index}`}>
         <TocRowMemo
+          book={book}
           item={item}
           index={index}
           depth={depth}
           markable={markable}
+          touch={touch}
           dispatch={dispatch}
         />
         {children.length > 0 &&
           tocListView({
+            book,
             nodes: children,
             depth: depth + 1,
             markable,
+            touch,
             dispatch,
           })}
       </li>
@@ -226,6 +278,8 @@ const tocListView = ({
 
 // The contents of the book open
 export interface TocContents {
+  // The id of the book open
+  book: string
   nodes: TocNode[]
   // What was read from the book is kept: none while its title is still
   // being read (a book the URL opened), and nothing to mark then
@@ -237,6 +291,7 @@ export interface TocContents {
 
 export const TocContentsEq: EqClass.Eq<TocContents> =
   EqClass.struct<TocContents>({
+    book: S.Eq,
     nodes: A.getEq(TocNodeEq),
     markable: B.Eq,
     canMarkRead: B.Eq,
@@ -251,6 +306,8 @@ export interface TocPanelProps {
   // settings say
   fontSize: number
   serif: boolean
+  // The device has no hover (`TocRowProps`)
+  touch: boolean
   dispatch: Dispatcher<Msg>
 }
 
@@ -260,6 +317,7 @@ export const TocPanelPropsEq: EqClass.Eq<TocPanelProps> =
     contents: NullableEq(TocContentsEq),
     fontSize: N.Eq,
     serif: B.Eq,
+    touch: B.Eq,
     dispatch: EqAlways,
   })
 
@@ -268,6 +326,7 @@ const TocPanelView = ({
   contents,
   fontSize,
   serif,
+  touch,
   dispatch,
 }: TocPanelProps) => (
   <>
@@ -312,9 +371,11 @@ const TocPanelView = ({
         : contents.nodes.length === 0
           ? emptyView('This book has no table of contents.')
           : tocListView({
+              book: contents.book,
               nodes: contents.nodes,
               depth: 0,
               markable: contents.markable,
+              touch,
               dispatch,
             })}
     </nav>
@@ -362,6 +423,7 @@ export const tocPanelProps = (
       book === null
         ? null
         : {
+            book: book.id,
             nodes: tocNodesOf(
               book.epub,
               book.epub.toc,
@@ -374,6 +436,7 @@ export const tocPanelProps = (
           },
     fontSize: model.reading.fontSize,
     serif: model.reading.font === 'serif',
+    touch: model.touch,
     dispatch,
   }
 }

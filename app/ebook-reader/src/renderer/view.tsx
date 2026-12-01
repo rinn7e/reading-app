@@ -19,6 +19,7 @@ import {
 } from 'reader-ui/layout/view'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import { ActionsDrawerMemo } from './actions'
 import { APP_NAME, HISTORY_KEY, LAYOUT, type Panel, TITLE_BAR } from './app'
 import { DialogMemo, dialogShown } from './dialog'
 import { logoView } from './logo'
@@ -153,6 +154,11 @@ export const appView = ({ model, dispatch }: Props) => {
         })}
       </div>
       {dialog !== null && <DialogMemo dialog={dialog} dispatch={dispatch} />}
+      {/* The actions of a row on a device with no hover, from a long press */}
+      <ActionsDrawerMemo
+        model={model.actions}
+        dispatch={(msg) => dispatch({ _tag: 'Actions', msg })}
+      />
     </div>
   )
 }

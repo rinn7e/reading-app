@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import '@rinn7e/tea-cup-drawer/drawer.css'
 import { createRoot } from 'react-dom/client'
 import { loadProfile, pageTitle } from 'reader-ui/profile/profile'
 import { bootScreenView } from 'reader-ui/storage/boot-screen'

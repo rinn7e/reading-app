@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import * as Drawer from '@rinn7e/tea-cup-drawer'
 import { DEFAULT_PROFILE } from 'reader-ui/profile/profile'
 import { DEFAULT_READING } from 'reader-ui/reading/reading'
 import {
@@ -11,6 +12,13 @@ import {
 import { DEFAULT_THEME } from 'reader-ui/theme/theme'
 import { describe, it } from 'vitest'
 
+import {
+  type ActionsDrawerProps,
+  ActionsDrawerPropsEq,
+  type RowActions,
+  RowActionsEq,
+  initActions,
+} from '../src/renderer/actions'
 import { type ChapterProps, ChapterPropsEq } from '../src/renderer/chapter'
 import {
   type DialogProps,
@@ -59,6 +67,7 @@ import {
 import {
   type ChapterContent,
   ChapterContentEq,
+  type Msg,
   type Target,
   TargetEq,
 } from '../src/renderer/type'
@@ -114,6 +123,7 @@ const item: TocItem = {
 }
 const node: TocNode = { item, children: [] }
 const contents: TocContents = {
+  book: 'a',
   nodes: [node],
   markable: true,
   canMarkRead: true,
@@ -181,8 +191,8 @@ describe('the Eq of the props of each memoized view', () => {
     })
     checkPropsEq<BookRowProps>(
       BookRowPropsEq,
-      { row, dispatch },
-      { row: [{ ...row, current: true }] },
+      { row, touch: false, dispatch },
+      { row: [{ ...row, current: true }], touch: [true] },
     )
     checkPropsEq(BookGroupEq, group, {
       id: ['/More'],
@@ -201,6 +211,7 @@ describe('the Eq of the props of each memoized view', () => {
         driveTakesBooks: false,
         canImport: false,
         driveBusy: false,
+        touch: false,
         dispatch,
       },
       {
@@ -211,6 +222,7 @@ describe('the Eq of the props of each memoized view', () => {
         driveTakesBooks: [true],
         canImport: [true],
         driveBusy: [true],
+        touch: [true],
       },
     )
   })
@@ -236,15 +248,26 @@ describe('the Eq of the props of each memoized view', () => {
     })
     checkPropsEq<TocRowProps>(
       TocRowPropsEq,
-      { item, index: 0, depth: 0, markable: true, dispatch },
       {
+        book: 'a',
+        item,
+        index: 0,
+        depth: 0,
+        markable: true,
+        touch: false,
+        dispatch,
+      },
+      {
+        book: ['b'],
         item: [{ ...item, current: false }],
         index: [1],
         depth: [1],
         markable: [false],
+        touch: [true],
       },
     )
     checkPropsEq(TocContentsEq, contents, {
+      book: ['b'],
       nodes: [
         [],
         [node, node],
@@ -261,12 +284,63 @@ describe('the Eq of the props of each memoized view', () => {
     })
     checkPropsEq<TocPanelProps>(
       TocPanelPropsEq,
-      { handle, contents, fontSize: 16, serif: false, dispatch },
+      { handle, contents, fontSize: 16, serif: false, touch: false, dispatch },
       {
         handle: otherHandles,
         contents: [null, { ...contents, canMarkRead: false }],
         fontSize: [18],
         serif: [true],
+        touch: [true],
+      },
+    )
+  })
+
+  it('the drawer of the actions of a row', () => {
+    const bookActions: Extract<RowActions, { _tag: 'Book' }> = {
+      _tag: 'Book',
+      id: 'a',
+      title: 'A',
+      inDrive: false,
+      movable: true,
+    }
+    const entryActions: Extract<RowActions, { _tag: 'Entry' }> = {
+      _tag: 'Entry',
+      book: 'a',
+      chapter: 0,
+      label: 'One',
+      read: false,
+    }
+    checkVariantsDiffer(RowActionsEq, [bookActions, entryActions])
+    checkPropsEq(RowActionsEq, bookActions, {
+      _tag: [],
+      id: ['b'],
+      title: ['B'],
+      inDrive: [true],
+      movable: [false],
+    })
+    checkPropsEq(RowActionsEq, entryActions, {
+      _tag: [],
+      book: ['b'],
+      chapter: [1],
+      label: ['Two'],
+      read: [true],
+    })
+    const closed = initActions()
+    const [open] = Drawer.update<RowActions, Msg>(
+      { _tag: 'Open', internal: bookActions },
+      closed,
+    )
+    checkPropsEq<ActionsDrawerProps>(
+      ActionsDrawerPropsEq,
+      { model: open, dispatch },
+      {
+        model: [
+          closed,
+          Drawer.update<RowActions, Msg>(
+            { _tag: 'Open', internal: entryActions },
+            closed,
+          )[0],
+        ],
       },
     )
   })

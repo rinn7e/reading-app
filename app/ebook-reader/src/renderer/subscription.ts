@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import * as Drawer from '@rinn7e/tea-cup-drawer'
 import { DocumentEvents, WindowEvents } from 'react-tea-cup'
 import { floatingSidesOf } from 'reader-ui/layout/layout'
 import { Sub, Time } from 'tea-cup-fp'
@@ -50,8 +51,18 @@ export const urlChanged = (state: unknown): Msg => {
   }
 }
 
-// Escape closes the dialog, else the floating panel on top, and a press
-// outside the floating panels closes them; while a divider is dragged, the
+// What Escape closes: the layer on top, the dialog, else the drawer of the
+// actions of a row, else the floating panel on top
+export const escapeMsg = (model: Model): Msg =>
+  model.dialog !== null
+    ? { _tag: 'CloseDialog' }
+    : Drawer.isOpen(model.actions.animate)
+      ? { _tag: 'Actions', msg: { _tag: 'Dismiss' } }
+      : { _tag: 'Layout', msg: { _tag: 'CloseTopFloating' } }
+
+// Escape closes the dialog, else the drawer of the actions of a row, else
+// the floating panel on top, and a press outside the floating panels (and
+// the drawer) closes them; while a divider is dragged, the
 // pointer resizes its panel. Books dropped on the window are added, and
 // the library is looked at again when the window comes back
 export const subscriptions = (model: Model): Sub<Msg> =>
@@ -109,23 +120,28 @@ export const subscriptions = (model: Model): Sub<Msg> =>
         ? { _tag: 'NoOp' }
         : { _tag: 'EntriesDropped', entries }
     }),
+    // The drawer of the actions of a row follows a drag of its own
+    Drawer.subscriptions(model.actions).map((msg): Msg => ({
+      _tag: 'Actions',
+      msg,
+    })),
     model.dialog !== null ||
+    Drawer.isOpen(model.actions.animate) ||
     model.layout.floating.length > 0 ||
     floatingSidesOf(model.layout).length > 0
       ? documentEvents.on('keydown', (event): Msg =>
-          event.key !== 'Escape'
-            ? { _tag: 'NoOp' }
-            : model.dialog !== null
-              ? { _tag: 'CloseDialog' }
-              : { _tag: 'Layout', msg: { _tag: 'CloseTopFloating' } },
+          event.key !== 'Escape' ? { _tag: 'NoOp' } : escapeMsg(model),
         )
       : Sub.none(),
+    // A press in the drawer of the actions of a row is not outside them
     (model.layout.floating.length > 0 ||
       floatingSidesOf(model.layout).length > 0) &&
     model.dialog === null
       ? documentEvents.on('pointerdown', (event): Msg =>
           event.target instanceof Element &&
-          event.target.closest('[data-floating]') !== null
+          event.target.closest(
+            '[data-floating], [data-drawer], [data-drawer-overlay]',
+          ) !== null
             ? { _tag: 'NoOp' }
             : { _tag: 'Layout', msg: { _tag: 'CloseAllFloating' } },
         )

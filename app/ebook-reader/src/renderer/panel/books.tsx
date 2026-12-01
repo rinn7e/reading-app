@@ -29,6 +29,7 @@ import { SCROLLBAR } from 'reader-ui/style'
 import { unreadCountView } from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import { actionsButtonView, openActionsMsg } from '../actions'
 import { ON_PHONE, PHONE_FOLDER } from '../app'
 import { driveTakesBooks } from '../drive'
 import {
@@ -38,7 +39,14 @@ import {
   getBookGroupsEq,
 } from '../group'
 import { unreadCount } from '../library'
-import { ICON_BUTTON, PANEL_HEADER, SIDE_ROW, emptyView } from '../style'
+import { useLongPress } from '../long-press'
+import {
+  ICON_BUTTON,
+  PANEL_HEADER,
+  SIDE_ROW,
+  TOUCH_ROW,
+  emptyView,
+} from '../style'
 import { type Model, type Msg, openIdOf } from '../type'
 
 // The Books panel: the books of the library, each a row of its own
@@ -83,21 +91,34 @@ export const BookRowEq: EqClass.Eq<BookRow> = EqClass.struct<BookRow>({
 
 export interface BookRowProps {
   row: BookRow
+  // The device has no hover: its `...` button or a long press opens the
+  // actions of the row in a drawer, and its hover buttons are not drawn
+  touch: boolean
   dispatch: Dispatcher<Msg>
 }
 
 export const BookRowPropsEq: EqClass.Eq<BookRowProps> =
-  EqClass.struct<BookRowProps>({ row: BookRowEq, dispatch: EqAlways })
+  EqClass.struct<BookRowProps>({
+    row: BookRowEq,
+    touch: B.Eq,
+    dispatch: EqAlways,
+  })
 
 const BookRowView = ({
   row: { id, fileName, inDrive, read, error, current, movable },
+  touch,
   dispatch,
 }: BookRowProps) => {
   // A book of Drive not read here yet is downloaded when opened
   const readable = error === null && (read !== null || inDrive)
   const name = read?.title ?? fileName
+  const title = read?.title ?? fileName.replace(/\.epub$/i, '')
+  const openActions = () =>
+    dispatch(openActionsMsg({ _tag: 'Book', id, title, inDrive, movable }))
+  // On the row, as the button of a book that cannot be read is disabled
+  const longPress = useLongPress(touch ? openActions : null)
   return (
-    <li className='group relative'>
+    <li {...longPress} className={clsx('group relative', touch && TOUCH_ROW)}>
       <button
         type='button'
         aria-current={current ? 'page' : undefined}
@@ -107,19 +128,17 @@ const BookRowView = ({
         className={clsx(
           SIDE_ROW,
           // The count of the chapters not read at the right edge, lined up
-          // down the panel; the buttons of the row cover it on hover. A
-          // touch screen, with no hover, shows the button to remove the
-          // book always, and leaves it room
-          'items-start pointer-coarse:pr-8',
+          // down the panel; the buttons of the row cover it on hover
+          'items-start',
+          // Room for the actions button of a device with no hover
+          touch && 'pr-10',
           'disabled:cursor-default disabled:opacity-60',
           current && 'bg-theme-hover font-medium',
         )}
       >
         <IconBook size='0.875rem' className='mt-0.5 shrink-0' />
         <span className='flex min-w-0 flex-1 flex-col'>
-          <span className='truncate'>
-            {read?.title ?? fileName.replace(/\.epub$/i, '')}
-          </span>
+          <span className='truncate'>{title}</span>
           <span className='text-theme-text-muted truncate text-xs font-normal'>
             {error !== null
               ? 'Cannot be opened (locked to Apple Books?)'
@@ -129,7 +148,13 @@ const BookRowView = ({
         {/* The chapters not read yet, as the unread count of a feed */}
         {read !== null && unreadCountView(read.unread)}
       </button>
-      {movable && (
+      {touch &&
+        actionsButtonView({
+          title,
+          onClick: openActions,
+          className: 'absolute top-1 right-1 p-1.5',
+        })}
+      {!touch && movable && (
         <button
           type='button'
           aria-label={`Move ${name} to Google Drive`}
@@ -148,26 +173,26 @@ const BookRowView = ({
           <IconCloudUpload size='0.875rem' />
         </button>
       )}
-      <button
-        type='button'
-        aria-label={`Remove ${name}`}
-        title={
-          inDrive
-            ? 'Move the book to the trash of Google Drive'
-            : ON_PHONE
-              ? 'Delete the book'
+      {!touch && (
+        <button
+          type='button'
+          aria-label={`Remove ${name}`}
+          title={
+            inDrive
+              ? 'Move the book to the trash of Google Drive'
               : 'Move the book to the Trash'
-        }
-        onClick={() =>
-          dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id } })
-        }
-        className={clsx(
-          ICON_BUTTON,
-          'text-theme-text-muted bg-theme-hover absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100',
-        )}
-      >
-        <IconTrash size='0.875rem' />
-      </button>
+          }
+          onClick={() =>
+            dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id } })
+          }
+          className={clsx(
+            ICON_BUTTON,
+            'text-theme-text-muted bg-theme-hover absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus:opacity-100',
+          )}
+        >
+          <IconTrash size='0.875rem' />
+        </button>
+      )}
     </li>
   )
 }
@@ -191,6 +216,8 @@ export interface BooksPanelProps {
   // Picker; offered, and disabled while something waits on Drive
   canImport: boolean
   driveBusy: boolean
+  // The device has no hover (`BookRowProps`)
+  touch: boolean
   dispatch: Dispatcher<Msg>
 }
 
@@ -203,6 +230,7 @@ export const BooksPanelPropsEq: EqClass.Eq<BooksPanelProps> =
     driveTakesBooks: B.Eq,
     canImport: B.Eq,
     driveBusy: B.Eq,
+    touch: B.Eq,
     dispatch: EqAlways,
   })
 
@@ -212,6 +240,7 @@ export const BooksPanelPropsEq: EqClass.Eq<BooksPanelProps> =
 const groupView = (
   group: BookGroup<BookRow>,
   closedGroups: string[],
+  touch: boolean,
   dispatch: Dispatcher<Msg>,
   top = false,
 ): React.ReactNode => {
@@ -258,9 +287,16 @@ const groupView = (
       {open && (
         <ul aria-label={group.name} className='flex flex-col gap-0.5 pl-4'>
           {group.books.map((row) => (
-            <BookRowMemo key={row.id} row={row} dispatch={dispatch} />
+            <BookRowMemo
+              key={row.id}
+              row={row}
+              touch={touch}
+              dispatch={dispatch}
+            />
           ))}
-          {group.groups.map((sub) => groupView(sub, closedGroups, dispatch))}
+          {group.groups.map((sub) =>
+            groupView(sub, closedGroups, touch, dispatch),
+          )}
           {empty && (
             <li className='text-theme-text-muted py-1 pl-2 text-xs'>
               No books here yet
@@ -280,6 +316,7 @@ const BooksPanelView = ({
   driveTakesBooks: takesBooks,
   canImport,
   driveBusy,
+  touch,
   dispatch,
 }: BooksPanelProps) => (
   <>
@@ -374,7 +411,7 @@ const BooksPanelView = ({
       ) : (
         <ul aria-label='Books' className='flex flex-col gap-1.5'>
           {groups.map((group) =>
-            groupView(group, closedGroups, dispatch, true),
+            groupView(group, closedGroups, touch, dispatch, true),
           )}
         </ul>
       )}
@@ -444,6 +481,7 @@ export const booksPanelProps = (
     canImport:
       model.drive.token !== null && model.library?.drive.canImport === true,
     driveBusy: model.driveBusy,
+    touch: model.touch,
     dispatch,
   }
 }
