@@ -1,7 +1,7 @@
 [package]
 name = "ebook-reader"
 version = "0.1.0"
-description = "The ebook reader: a desktop app that reads your EPUB books in the shared reader."
+description = "The ebook reader: a desktop and iPhone app that reads your EPUB books in the shared reader."
 authors = ["Moremi Vannak"]
 license = "MIT"
 repository = "https://github.com/rinn7e/reading-app"
@@ -27,8 +27,6 @@ serde_json = "1"
 sha2 = "0.10"
 # A book kept as a folder is zipped into one EPUB
 zip = { version = "2", default-features = false, features = ["deflate"] }
-# Removing a book moves its file to the Trash
-trash = "5"
 # The name of a dropped book comes in a header, percent encoded
 percent-encoding = "2"
 # Google Drive as storage for the books: its requests (rustls), the PKCE
@@ -37,6 +35,11 @@ ureq = "2"
 getrandom = "0.3"
 base64 = "0.22"
 url = "2"
+
+# Removing a book moves its file to the Trash. A phone has no Trash: there
+# the file is deleted (`remove_book` in `src/lib.rs`)
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+trash = "5"
 
 [dev-dependencies]
 tempfile = "3"

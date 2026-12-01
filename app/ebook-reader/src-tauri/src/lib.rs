@@ -17,6 +17,7 @@ use std::sync::Mutex;
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::webview::NewWindowResponse;
 use tauri::{
@@ -41,6 +42,9 @@ struct App {
     /// The data folder of the app, which holds `library.json`
     data: PathBuf,
     home: PathBuf,
+    /// On a phone, the Documents folder of the app (shown in the Files app):
+    /// the only library folder there, which takes the books added
+    documents: Option<PathBuf>,
     /// The path of each book of the last scan, by its id: the only books the
     /// window can read or move to the Trash
     paths: Mutex<HashMap<String, PathBuf>>,
@@ -53,6 +57,9 @@ struct App {
 
 type Answer<T> = Result<T, String>;
 
+/// Why a phone refuses a change of the library folders
+const PHONE_LIBRARY: &str = "On a phone the books are the Documents folder of the app";
+
 fn failed(error: impl ToString) -> String {
     error.to_string()
 }
@@ -63,6 +70,9 @@ impl App {
     }
 
     fn load_settings(&self) -> LibrarySettings {
+        if let Some(documents) = &self.documents {
+            return library::phone_settings(documents);
+        }
         let raw = fs::read_to_string(self.settings_path()).ok();
         library::decode_settings(raw.as_deref(), &self.home)
     }
@@ -78,7 +88,14 @@ impl App {
         // The folder new books go to is made when missing (`~/Books` at
         // first, or for a library kept with no folder)
         let _ = fs::create_dir_all(settings.add_to());
-        let found = library::scan_library(&settings);
+        let mut found = library::scan_library(&settings);
+        // On a phone the id comes from the path inside the Documents folder,
+        // which moves when the app is updated
+        if let Some(documents) = &self.documents {
+            for book in &mut found {
+                book.file.id = library::phone_id_of(documents, &book.path);
+            }
+        }
         *self.paths.lock().unwrap() = found
             .iter()
             .map(|book| (book.file.id.clone(), book.path.clone()))
@@ -169,6 +186,10 @@ impl App {
     /// connecting it chooses it, and the folder for new books takes them
     /// meanwhile. Written only when it changes
     fn drive_gone(&self) -> Answer<()> {
+        // A phone keeps no settings: Drive never takes its books
+        if self.documents.is_some() {
+            return Ok(());
+        }
         let _lock = self.settings_lock.lock().unwrap();
         let settings = self.load_settings();
         let chosen = library::with_add_to_drive(&settings);
@@ -194,6 +215,9 @@ impl App {
         &self,
         change: impl FnOnce(&LibrarySettings) -> LibrarySettings,
     ) -> Answer<LibraryState> {
+        if self.documents.is_some() {
+            return Err(PHONE_LIBRARY.to_owned());
+        }
         {
             // One change at a time, so a disconnect that comes through sync
             // (`drive_gone`) never writes over a choice made at that moment
@@ -253,19 +277,27 @@ async fn add_books(
     let start = apple_books
         .then(|| app_of(&handle).apple_books_folder())
         .flatten();
-    let mut dialog = handle
+    let dialog = handle
         .dialog()
         .file()
-        .set_parent(&window)
         .set_title(if apple_books {
             "Import from Apple Books"
         } else {
             "Add books"
         })
         .add_filter("EPUB books", &["epub"]);
-    if let Some(start) = start {
-        dialog = dialog.set_directory(start);
-    }
+    // On a phone the document picker of the system, which copies the books
+    // picked for the app
+    #[cfg(desktop)]
+    let dialog = {
+        let dialog = dialog.set_parent(&window);
+        match start {
+            Some(start) => dialog.set_directory(start),
+            None => dialog,
+        }
+    };
+    #[cfg(mobile)]
+    let _ = (window, start);
     blocking(move || {
         let picked: Vec<PathBuf> = dialog
             .blocking_pick_files()
@@ -273,7 +305,14 @@ async fn add_books(
             .into_iter()
             .filter_map(|file| file.into_path().ok())
             .collect();
-        app_of(&handle).add_picked(&picked)
+        let state = app_of(&handle).add_picked(&picked);
+        // The document picker of a phone copied the books picked into the
+        // temporary folder of the app, and the library has its own copy now
+        #[cfg(mobile)]
+        for path in picked_copies(&picked, &std::env::temp_dir()) {
+            let _ = delete_book(path);
+        }
+        state
     })
     .await?
 }
@@ -298,6 +337,7 @@ async fn add_book_file(handle: AppHandle, request: Request<'_>) -> Answer<Librar
 
 /// Asks for a folder to add to the library, its books read where they are;
 /// from Apple Books, the dialog opens in its folder
+#[cfg(desktop)]
 #[tauri::command]
 async fn add_folder(
     handle: AppHandle,
@@ -330,6 +370,14 @@ async fn add_folder(
         }
     })
     .await?
+}
+
+/// A phone has no folder dialog: its library is the Documents folder
+#[cfg(mobile)]
+#[tauri::command]
+async fn add_folder(from: Option<String>) -> Answer<LibraryState> {
+    let _ = from;
+    Err(PHONE_LIBRARY.to_owned())
 }
 
 /// Takes a folder out of the library, its files left where they are; the
@@ -413,7 +461,7 @@ async fn trash_book(handle: AppHandle, id: String) -> Answer<LibraryState> {
             return Ok(app.scan());
         }
         let path = app.path_of(&id)?;
-        move_to_trash(&path).map_err(failed)?;
+        remove_book(&path).map_err(failed)?;
         Ok(app.scan())
     })
     .await?
@@ -496,7 +544,7 @@ async fn move_to_drive(handle: AppHandle, id: String) -> Answer<MovedToDrive> {
         );
         let bytes = library::read_book(&path).map_err(failed)?;
         let file = app.drive.upload(&name, &bytes)?;
-        let trash_error = move_to_trash(&path).err().map(failed);
+        let trash_error = remove_book(&path).err().map(failed);
         Ok(MovedToDrive {
             state: app.scan(),
             id: drive::book_id(&file.id),
@@ -506,7 +554,10 @@ async fn move_to_drive(handle: AppHandle, id: String) -> Answer<MovedToDrive> {
     .await?
 }
 
-fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
+/// Moves the file or folder of a book to the Trash; a phone, which has no
+/// Trash, deletes it
+#[cfg(desktop)]
+fn remove_book(path: &Path) -> Result<(), trash::Error> {
     #[allow(unused_mut)]
     let mut trash = trash::TrashContext::default();
     // The way of the file manager of macOS, which asks no permission to
@@ -519,20 +570,52 @@ fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
     trash.delete(path)
 }
 
+#[cfg(mobile)]
+use delete_book as remove_book;
+
+/// The books picked that are copies the document picker of a phone made
+/// in the temporary folder of the app: only those may be deleted after
+/// the add, never a book picked where it is
+#[cfg_attr(desktop, allow(dead_code))]
+fn picked_copies<'a>(picked: &'a [PathBuf], temp: &'a Path) -> impl Iterator<Item = &'a PathBuf> {
+    picked.iter().filter(move |path| path.starts_with(temp))
+}
+
+/// Deletes the file or folder of a book, for good
+#[cfg_attr(desktop, allow(dead_code))]
+fn delete_book(path: &Path) -> std::io::Result<()> {
+    if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
 fn is_web_link(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
 }
 
 /// The page of the app itself: the dev server in `tauri dev`, the bundled
 /// files otherwise, at the origin of the platform (`tauri://localhost` on
-/// macOS and Linux, `http://tauri.localhost` on Windows and Android)
+/// macOS, Linux and iOS, `http://tauri.localhost` on Windows and Android)
 fn is_own_page(url: &Url, dev_url: Option<&Url>) -> bool {
+    is_own_page_of(url, dev_url, cfg!(mobile))
+}
+
+fn is_own_page_of(url: &Url, dev_url: Option<&Url>, phone: bool) -> bool {
     match dev_url {
-        Some(dev) => url.origin() == dev.origin(),
-        None if cfg!(any(windows, target_os = "android")) => {
-            matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost")
-        }
-        None => url.scheme() == "tauri" && url.host_str() == Some("localhost"),
+        // On a phone `tauri dev` serves the dev server at the origin of the
+        // bundled files
+        Some(dev) => url.origin() == dev.origin() || (phone && is_bundled_page(url)),
+        None => is_bundled_page(url),
+    }
+}
+
+fn is_bundled_page(url: &Url) -> bool {
+    if cfg!(any(windows, target_os = "android")) {
+        matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost")
+    } else {
+        url.scheme() == "tauri" && url.host_str() == Some("localhost")
     }
 }
 
@@ -586,7 +669,9 @@ const TRAFFIC_LIGHTS_X: f64 = 14.0;
 #[cfg(target_os = "macos")]
 const TRAFFIC_LIGHTS_Y: f64 = 22.0;
 
-fn create_window(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
+/// The window of the reader, whose links never open inside it: web links
+/// go to the browser, anything else nowhere
+fn guarded_window(handle: &AppHandle) -> WebviewWindowBuilder<'_, tauri::Wry, AppHandle> {
     let dev_url = handle
         .config()
         .build
@@ -595,22 +680,7 @@ fn create_window(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
         .filter(|_| tauri::is_dev());
     let opener = handle.clone();
     let navigator = handle.clone();
-    let builder = WebviewWindowBuilder::new(handle, "main", WebviewUrl::default())
-        .title("R7E Ebook Reader")
-        // The title of the window follows the title of the page, which
-        // names the profile of this reader (`pageTitle`)
-        .on_document_title_changed(|window, title| {
-            let _ = window.set_title(&title);
-        })
-        .inner_size(1440.0, 900.0)
-        .min_inner_size(900.0, 560.0)
-        // Books dropped on the window reach the page as files and folders
-        // (`readDropped`), which sends their bytes, never their paths. The
-        // drop handler of Tauri stays off: it would take every drag over the
-        // window, the drags of the panels of the page too
-        .disable_drag_drop_handler()
-        // Links of a book never open inside the reader: web links go to the
-        // browser, anything else nowhere
+    WebviewWindowBuilder::new(handle, "main", WebviewUrl::default())
         .on_new_window(move |url, _features| {
             if is_web_link(&url) {
                 let _ = opener.opener().open_url(url.as_str(), None::<&str>);
@@ -625,7 +695,28 @@ fn create_window(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
                 let _ = navigator.opener().open_url(url.as_str(), None::<&str>);
             }
             false
-        });
+        })
+}
+
+/// The window on a desktop; a phone takes it as it is, the whole screen
+/// with no title
+fn create_window(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let builder = guarded_window(handle);
+    #[cfg(desktop)]
+    let builder = builder
+        .title("R7E Ebook Reader")
+        // The title of the window follows the title of the page, which
+        // names the profile of this reader (`pageTitle`)
+        .on_document_title_changed(|window, title| {
+            let _ = window.set_title(&title);
+        })
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(900.0, 560.0)
+        // Books dropped on the window reach the page as files and folders
+        // (`readDropped`), which sends their bytes, never their paths. The
+        // drop handler of Tauri stays off: it would take every drag over the
+        // window, the drags of the panels of the page too
+        .disable_drag_drop_handler();
     // A debug build with another data folder keeps its localStorage apart
     // too (macOS 14 and later), so a try with sample books leaves the places
     // of the real library alone
@@ -656,7 +747,9 @@ fn create_window(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
 
 /// The menu of the system, with Reload (Command R) first in its View menu,
 /// as the app had under Electron: the window opens again at the place of its
-/// URL. Where the menu has no View menu (outside macOS), one is added
+/// URL. Where the menu has no View menu (outside macOS), one is added. A
+/// phone has no menu
+#[cfg(desktop)]
 fn menu_with_reload<R: tauri::Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let menu = Menu::default(handle)?;
     let reload = MenuItem::with_id(handle, "reload", "Reload", true, Some("CmdOrCtrl+R"))?;
@@ -704,9 +797,11 @@ fn on_run_event(handle: &AppHandle, event: RunEvent) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(desktop)]
+    let builder = builder
         .menu(menu_with_reload)
         .on_menu_event(|handle, event| {
             if event.id() == "reload" {
@@ -714,20 +809,26 @@ pub fn run() {
                     let _ = window.reload();
                 }
             }
-        })
+        });
+    builder
         .setup(|app| {
             let handle = app.handle();
             let data = data_folder(handle)?;
+            #[cfg(desktop)]
+            let documents = None;
+            #[cfg(mobile)]
+            let documents = Some(handle.path().document_dir()?);
             let state = App {
                 drive: drive_store(data.clone()),
                 data,
                 home: handle.path().home_dir()?,
+                documents,
                 paths: Mutex::new(HashMap::new()),
                 settings_lock: Mutex::new(()),
             };
             // The first run starts with `~/Books`, kept so it shows in the
-            // settings
-            if !state.settings_path().exists() {
+            // settings; a phone keeps no settings
+            if state.documents.is_none() && !state.settings_path().exists() {
                 state.save_settings(&library::default_settings(&state.home))?;
             }
             app.manage(state);
@@ -784,6 +885,55 @@ mod tests {
         assert_eq!(is_own_page(&url("http://tauri.localhost/x"), None), windows);
     }
 
+    #[test]
+    fn on_a_phone_the_dev_page_comes_at_the_bundled_origin() {
+        let url = |s: &str| Url::parse(s).unwrap();
+        let dev = url("http://localhost:5311/");
+        let bundled = if cfg!(any(windows, target_os = "android")) {
+            url("http://tauri.localhost/?book=x")
+        } else {
+            url("tauri://localhost/?book=x")
+        };
+        assert!(is_own_page_of(&bundled, Some(&dev), true));
+        assert!(!is_own_page_of(&bundled, Some(&dev), false));
+        assert!(is_own_page_of(
+            &url("http://localhost:5311/"),
+            Some(&dev),
+            true
+        ));
+        assert!(!is_own_page_of(
+            &url("https://example.com/"),
+            Some(&dev),
+            true
+        ));
+    }
+
+    #[test]
+    fn only_the_copies_of_the_picker_are_deleted_after_an_add() {
+        let temp = Path::new("/var/mobile/Containers/Data/Application/A/tmp");
+        let picked = [
+            temp.join("technology.rinn7e.ebook-reader-Inbox/Book.epub"),
+            PathBuf::from("/var/mobile/Containers/Data/Application/A/Documents/Kept.epub"),
+            PathBuf::from("/var/mobile/Containers/Data/Application/A/tmpfile.epub"),
+        ];
+        let copies: Vec<_> = picked_copies(&picked, temp).collect();
+        assert_eq!(copies, [&picked[0]]);
+    }
+
+    #[test]
+    fn deleting_a_book_takes_a_file_or_a_folder() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("Book.epub");
+        fs::write(&file, b"b").unwrap();
+        let folder = dir.path().join("Folder.epub");
+        fs::create_dir_all(folder.join("OEBPS")).unwrap();
+        fs::write(folder.join("OEBPS/a.xhtml"), b"a").unwrap();
+        delete_book(&file).unwrap();
+        delete_book(&folder).unwrap();
+        assert!(!file.exists());
+        assert!(!folder.exists());
+    }
+
     use drive::fake::FakeDrive;
     use tempfile::TempDir;
 
@@ -802,6 +952,7 @@ mod tests {
             home: dir.path().join("home"),
             paths: Mutex::new(HashMap::new()),
             drive: store,
+            documents: None,
             settings_lock: Mutex::new(()),
         }
     }
@@ -925,6 +1076,53 @@ mod tests {
         app.use_drive(Some("r".into())).unwrap();
         app.add_named("Online.epub", b"n").unwrap();
         assert_eq!(uploaded(&drive), ["Online.epub"]);
+    }
+
+    #[test]
+    fn a_phone_keeps_its_books_in_the_documents_folder() {
+        let dir = TempDir::new().unwrap();
+        let documents = dir.path().join("Documents");
+        let app = App {
+            data: dir.path().join("data"),
+            home: dir.path().join("home"),
+            documents: Some(documents.clone()),
+            paths: Mutex::new(HashMap::new()),
+            drive: DriveStore::new(
+                dir.path().join("data"),
+                Box::new(FakeDrive::with_token("r")),
+                drive::Endpoints::at("http://fake"),
+                None,
+            ),
+            settings_lock: Mutex::new(()),
+        };
+        // A `library.json` left from elsewhere does not count
+        fs::create_dir_all(&app.data).unwrap();
+        fs::write(
+            app.settings_path(),
+            r#"{"folders":["/elsewhere"],"addTo":"/elsewhere"}"#,
+        )
+        .unwrap();
+
+        // The books picked are copied into the Documents folder
+        let picked = dir.path().join("Picked.epub");
+        fs::write(&picked, b"p").unwrap();
+        let state = app.add_picked(&[picked]).unwrap();
+        assert!(documents.join("Picked.epub").is_file());
+        assert_eq!(local(&state), ["Picked.epub"]);
+        assert_eq!(state.settings, library::phone_settings(&documents));
+        assert_eq!(
+            state.files[0].id,
+            library::phone_id_of(&documents, &documents.join("Picked.epub"))
+        );
+
+        // and its library has no other folder to add or choose
+        let more = dir.path().join("More").to_string_lossy().into_owned();
+        assert!(app
+            .change_settings(|settings| library::with_folder(settings, &more))
+            .is_err());
+        assert!(app.choose_folder(&more).is_err());
+        app.use_drive(None).unwrap();
+        assert_eq!(app.load_settings(), library::phone_settings(&documents));
     }
 
     #[test]
