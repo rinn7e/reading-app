@@ -657,9 +657,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     case 'OpenBook': {
       const open = openBookOf(model)
+      // On a phone a book picked shows its table of contents first, as a
+      // feed picked shows its articles; picking an entry then reads it
       if (open?.id === msg.id) {
         return [
-          { ...model, layout: { ...model.layout, phoneView: 'content' } },
+          { ...model, layout: { ...model.layout, phoneView: 'toc' } },
           Cmd.none(),
         ]
       }
@@ -710,7 +712,12 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
               },
             ],
           }
-      return moveTo(counted, book, at.chapter, at.target)
+      const [moved, cmd] = moveTo(counted, book, at.chapter, at.target)
+      // A book picked in the library (no place asked, unlike the URL or a
+      // move of the history) shows its table of contents first on a phone
+      return model.opening.at === null
+        ? [{ ...moved, layout: { ...moved.layout, phoneView: 'toc' } }, cmd]
+        : [moved, cmd]
     }
     case 'ShowChapter': {
       const book = openBookOf(model)

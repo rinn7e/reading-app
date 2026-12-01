@@ -168,7 +168,13 @@ const reading = (): Model => {
       content: { html: '<p>One.</p>', base: 'https://book.invalid/c0.xhtml' },
     },
   ] satisfies Msg[]
-  const model = open.reduce(step, scanned)
+  const picked = open.reduce(step, scanned)
+  // The reader on screen, as once an entry of the contents is picked (a
+  // book picked shows its contents first on a phone)
+  const model: Model = {
+    ...picked,
+    layout: { ...picked.layout, phoneView: 'content' },
+  }
   show(model)
   return model
 }

@@ -471,6 +471,30 @@ describe('the URL', () => {
     expect(back.opening._tag).toBe('None')
   })
 
+  it('shows the table of contents of a book picked on a phone, and the reader of a place asked', () => {
+    const library = scanned(['a'], ['a'])
+    const picked = opened(library, 'a')
+    expect(picked.layout.phoneView).toBe('toc')
+    // Picking it again shows its contents again
+    const reading = step(picked, {
+      _tag: 'ShowChapter',
+      chapter: 1,
+      target: { _tag: 'Top' },
+    })
+    expect(reading.layout.phoneView).toBe('content')
+    expect(step(reading, { _tag: 'OpenBook', id: 'a' }).layout.phoneView).toBe(
+      'toc',
+    )
+    // A place the URL names opens in the reader
+    const [named] = stepUrl(library, {
+      _tag: 'UrlChanged',
+      index: null,
+      appUrl: decodeAppUrl('?book=a&chapter=1'),
+    })
+    const atPlace = step(named, { _tag: 'BookOpened', id: 'a', epub: epub(5) })
+    expect(atPlace.layout.phoneView).toBe('content')
+  })
+
   it('shows the library for a book that is gone, with no error', () => {
     const book = opened(scanned(['a', 'gone'], ['a']), 'a')
     const [shown, write] = stepUrl(book, {
