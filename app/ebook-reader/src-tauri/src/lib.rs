@@ -57,7 +57,8 @@ struct App {
 
 type Answer<T> = Result<T, String>;
 
-/// Why a phone refuses a change of the library folders
+/// Why a phone refuses a change of the library folders: it chooses only
+/// where new books go, its Documents folder or Google Drive
 const PHONE_LIBRARY: &str = "On a phone the books are the Documents folder of the app";
 
 fn failed(error: impl ToString) -> String {
@@ -70,11 +71,11 @@ impl App {
     }
 
     fn load_settings(&self) -> LibrarySettings {
-        if let Some(documents) = &self.documents {
-            return library::phone_settings(documents);
-        }
         let raw = fs::read_to_string(self.settings_path()).ok();
-        library::decode_settings(raw.as_deref(), &self.home)
+        match &self.documents {
+            Some(documents) => library::phone_settings(raw.as_deref(), documents),
+            None => library::decode_settings(raw.as_deref(), &self.home),
+        }
     }
 
     fn save_settings(&self, settings: &LibrarySettings) -> std::io::Result<()> {
@@ -186,10 +187,6 @@ impl App {
     /// connecting it chooses it, and the folder for new books takes them
     /// meanwhile. Written only when it changes
     fn drive_gone(&self) -> Answer<()> {
-        // A phone keeps no settings: Drive never takes its books
-        if self.documents.is_some() {
-            return Ok(());
-        }
         let _lock = self.settings_lock.lock().unwrap();
         let settings = self.load_settings();
         let chosen = library::with_add_to_drive(&settings);
@@ -215,15 +212,18 @@ impl App {
         &self,
         change: impl FnOnce(&LibrarySettings) -> LibrarySettings,
     ) -> Answer<LibraryState> {
-        if self.documents.is_some() {
-            return Err(PHONE_LIBRARY.to_owned());
-        }
         {
             // One change at a time, so a disconnect that comes through sync
             // (`drive_gone`) never writes over a choice made at that moment
             let _lock = self.settings_lock.lock().unwrap();
-            self.save_settings(&change(&self.load_settings()))
-                .map_err(failed)?;
+            let changed = change(&self.load_settings());
+            // A phone chooses only between its Documents folder and Drive
+            if let Some(documents) = &self.documents {
+                if !library::is_phone_library(&changed, documents) {
+                    return Err(PHONE_LIBRARY.to_owned());
+                }
+            }
+            self.save_settings(&changed).map_err(failed)?;
         }
         Ok(self.scan())
     }
@@ -522,9 +522,10 @@ async fn drive_disconnect(handle: AppHandle, token: Option<String>) -> Answer<Li
 }
 
 /// A book of a library folder moved to Google Drive: uploaded, then its file
-/// moved to the Trash, and its new id, which the window moves its place to.
-/// A file that could not go to the Trash stays where it is, said in
-/// `trash_error`: the book is in Drive all the same
+/// moved to the Trash (deleted on a phone, `remove_book`), and its new id,
+/// which the window moves its place to. A file that could not be removed
+/// stays where it is, said in `trash_error`: the book is in Drive all the
+/// same
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MovedToDrive {
@@ -624,13 +625,21 @@ fn is_bundled_page(url: &Url) -> bool {
 /// (`EBOOK_READER_GOOGLE_URL`, `script/fake-google.ts`), to try Drive with
 /// no Google project
 fn drive_store(data: PathBuf) -> DriveStore {
+    let store = reached_drive(data);
+    // A phone takes no answer of Google on a loopback address: it uses the
+    // connection the sync key brings, made on a computer
+    if cfg!(mobile) {
+        store.without_loopback()
+    } else {
+        store
+    }
+}
+
+fn reached_drive(data: PathBuf) -> DriveStore {
     let client = drive::OAuthClient::from_build();
     let picker = drive::PickerKeys::from_build();
     #[cfg(debug_assertions)]
-    if let Some(base) = std::env::var("EBOOK_READER_GOOGLE_URL")
-        .ok()
-        .filter(|base| !base.is_empty())
-    {
+    if let Some(base) = fake_google_url() {
         return DriveStore::new(
             data,
             Box::new(drive::Network::new()),
@@ -646,6 +655,21 @@ fn drive_store(data: PathBuf) -> DriveStore {
         client,
     )
     .with_picker(picker)
+}
+
+/// The fake Google server of a debug build: from the environment of the
+/// app, or on a phone, whose app is started with none, from the one of
+/// the build
+#[cfg(debug_assertions)]
+fn fake_google_url() -> Option<String> {
+    std::env::var("EBOOK_READER_GOOGLE_URL")
+        .ok()
+        .or_else(|| {
+            option_env!("EBOOK_READER_GOOGLE_URL")
+                .filter(|_| cfg!(mobile))
+                .map(str::to_owned)
+        })
+        .filter(|base| !base.is_empty())
 }
 
 /// The data folder of the app; a debug build takes another one from
@@ -827,7 +851,7 @@ pub fn run() {
                 settings_lock: Mutex::new(()),
             };
             // The first run starts with `~/Books`, kept so it shows in the
-            // settings; a phone keeps no settings
+            // settings; a phone needs none, its library being Documents
             if state.documents.is_none() && !state.settings_path().exists() {
                 state.save_settings(&library::default_settings(&state.home))?;
             }
@@ -935,6 +959,7 @@ mod tests {
     }
 
     use drive::fake::FakeDrive;
+    use std::time::Duration;
     use tempfile::TempDir;
 
     /// The app with its data and home in a scratch folder, and Drive
@@ -1078,24 +1103,31 @@ mod tests {
         assert_eq!(uploaded(&drive), ["Online.epub"]);
     }
 
-    #[test]
-    fn a_phone_keeps_its_books_in_the_documents_folder() {
-        let dir = TempDir::new().unwrap();
-        let documents = dir.path().join("Documents");
-        let app = App {
+    /// The app of a phone, its library the Documents folder of a scratch
+    /// folder, and Drive on a fake Drive, with the token of the sync key
+    fn phone_app(dir: &TempDir, drive: &FakeDrive) -> App {
+        App {
             data: dir.path().join("data"),
             home: dir.path().join("home"),
-            documents: Some(documents.clone()),
+            documents: Some(dir.path().join("Documents")),
             paths: Mutex::new(HashMap::new()),
             drive: DriveStore::new(
                 dir.path().join("data"),
-                Box::new(FakeDrive::with_token("r")),
+                Box::new(drive.clone()),
                 drive::Endpoints::at("http://fake"),
-                None,
-            ),
+                drive::OAuthClient::of(Some("client-id"), None),
+            )
+            .without_loopback(),
             settings_lock: Mutex::new(()),
-        };
-        // A `library.json` left from elsewhere does not count
+        }
+    }
+
+    #[test]
+    fn a_phone_keeps_its_books_in_the_documents_folder() {
+        let dir = TempDir::new().unwrap();
+        let app = phone_app(&dir, &FakeDrive::with_token("r"));
+        let documents = dir.path().join("Documents");
+        // The folders of a `library.json` left from elsewhere do not count
         fs::create_dir_all(&app.data).unwrap();
         fs::write(
             app.settings_path(),
@@ -1103,13 +1135,14 @@ mod tests {
         )
         .unwrap();
 
-        // The books picked are copied into the Documents folder
+        // With no Drive, the books picked are copied into the Documents
+        // folder
         let picked = dir.path().join("Picked.epub");
         fs::write(&picked, b"p").unwrap();
         let state = app.add_picked(&[picked]).unwrap();
         assert!(documents.join("Picked.epub").is_file());
         assert_eq!(local(&state), ["Picked.epub"]);
-        assert_eq!(state.settings, library::phone_settings(&documents));
+        assert_eq!(state.settings, library::phone_settings(None, &documents));
         assert_eq!(
             state.files[0].id,
             library::phone_id_of(&documents, &documents.join("Picked.epub"))
@@ -1120,9 +1153,74 @@ mod tests {
         assert!(app
             .change_settings(|settings| library::with_folder(settings, &more))
             .is_err());
-        assert!(app.choose_folder(&more).is_err());
+        app.choose_folder(&more).unwrap();
+        assert_eq!(
+            app.load_settings(),
+            library::phone_settings(None, &documents)
+        );
+    }
+
+    #[test]
+    fn a_phone_reads_and_adds_books_of_the_drive_of_its_sync_key() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let app = phone_app(&dir, &drive);
+        let documents = dir.path().join("Documents");
+
+        // The token of the box lists the books of Drive (the folder made
+        // by the computer), and one reads
+        app.use_drive(Some("r".into())).unwrap();
+        app.drive.files(Duration::ZERO);
+        let folder = drive.0.lock().unwrap().files[0].0.clone();
+        drive.add("Shared.epub", &folder, false, b"shared");
+        app.drive.files(Duration::ZERO);
+        let state = app.scan();
+        assert!(state.drive.available);
+        assert!(state.drive.connected);
+        assert!(!state.drive.can_import);
+        let shared = state
+            .files
+            .iter()
+            .find(|file| file.file_name == "Shared.epub")
+            .unwrap();
+        assert_eq!(shared.source, Source::Drive);
+        let file_id = drive::file_id_of(&shared.id).unwrap().to_owned();
+        assert_eq!(app.drive.read(&file_id).unwrap(), b"shared");
+        assert!(app.drive.is_cached(&file_id));
+
+        // Drive chosen at first takes the books picked
+        let picked = dir.path().join("Picked.epub");
+        fs::write(&picked, b"p").unwrap();
+        app.add_picked(std::slice::from_ref(&picked)).unwrap();
+        assert_eq!(uploaded(&drive), ["Shared.epub", "Picked.epub"]);
+        // The Documents folder chosen takes them instead
+        app.choose_folder(&documents.to_string_lossy()).unwrap();
+        app.add_picked(std::slice::from_ref(&picked)).unwrap();
+        assert!(documents.join("Picked.epub").is_file());
+        assert_eq!(uploaded(&drive), ["Shared.epub", "Picked.epub"]);
+
+        // Connect and Import stay on a computer
+        assert_eq!(
+            app.drive.connect(|_| Ok(())).unwrap_err(),
+            drive::ON_A_COMPUTER
+        );
+        assert_eq!(
+            app.drive.import(|_| Ok(())).unwrap_err(),
+            drive::ON_A_COMPUTER
+        );
+
+        // Disconnected on the computer: the next sync gives no token, the
+        // books of Drive leave the phone and Drive is chosen for the next
+        // connection
         app.use_drive(None).unwrap();
-        assert_eq!(app.load_settings(), library::phone_settings(&documents));
+        let state = app.scan();
+        assert!(!state.drive.connected);
+        assert!(state.files.iter().all(|file| file.source == Source::Local));
+        assert!(!app.drive.is_cached(&file_id));
+        assert_eq!(
+            app.load_settings().new_books(true),
+            library::NewBooks::Drive
+        );
     }
 
     #[test]

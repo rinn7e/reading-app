@@ -106,13 +106,10 @@ fn non_empty(value: Option<&str>) -> Option<String> {
 impl OAuthClient {
     /// The client named at build time (`EBOOK_READER_GOOGLE_CLIENT_ID`, and
     /// `EBOOK_READER_GOOGLE_CLIENT_SECRET` for a desktop client), none in a
-    /// build without one: Drive then says it is not set up. A phone has none
+    /// build without one: Drive then says it is not set up. A phone is built
+    /// with the client of the computer, so it renews the refresh token the
+    /// sync key brings, which belongs to that client
     pub fn from_build() -> Option<OAuthClient> {
-        // Not on a phone yet: the sign in answers on a loopback address,
-        // which a phone cannot take
-        if cfg!(mobile) {
-            return None;
-        }
         Self::of(
             option_env!("EBOOK_READER_GOOGLE_CLIENT_ID"),
             option_env!("EBOOK_READER_GOOGLE_CLIENT_SECRET"),
@@ -142,9 +139,6 @@ impl PickerKeys {
     /// The keys named at build time (`EBOOK_READER_GOOGLE_API_KEY` and
     /// `EBOOK_READER_GOOGLE_APP_ID`)
     pub fn from_build() -> Option<PickerKeys> {
-        if cfg!(mobile) {
-            return None;
-        }
         Self::of(
             option_env!("EBOOK_READER_GOOGLE_API_KEY"),
             option_env!("EBOOK_READER_GOOGLE_APP_ID"),
@@ -1509,6 +1503,10 @@ pub struct DriveStore {
     endpoints: Endpoints,
     client: Option<OAuthClient>,
     picker: Option<PickerKeys>,
+    /// Whether this device takes the answer of Google on a loopback address,
+    /// which Connect and Import need: a computer does, a phone does not, and
+    /// uses the connection the sync key brings
+    loopback: bool,
     state: Mutex<State>,
     /// A lock per book being downloaded, so a second read of it waits for
     /// the first and takes its copy
@@ -1516,6 +1514,10 @@ pub struct DriveStore {
     /// Held while the folder of the books is found or made
     folder_lock: Mutex<()>,
 }
+
+/// Why a phone neither connects Drive nor imports into it
+pub const ON_A_COMPUTER: &str =
+    "Connect Google Drive and import from it on a computer of your sync key";
 
 fn connect_error() -> String {
     "Google Drive is not connected".to_owned()
@@ -1538,6 +1540,7 @@ impl DriveStore {
             endpoints,
             client,
             picker: None,
+            loopback: true,
             state: Mutex::new(State::default()),
             downloads: Mutex::new(HashMap::new()),
             folder_lock: Mutex::new(()),
@@ -1547,6 +1550,14 @@ impl DriveStore {
     /// The keys of the Google Picker, which Import from Google Drive needs
     pub fn with_picker(mut self, picker: Option<PickerKeys>) -> DriveStore {
         self.picker = picker;
+        self
+    }
+
+    /// A device that cannot take the answer of Google on a loopback address
+    /// (a phone): it neither connects nor imports, and reads, lists and adds
+    /// books with the connection of the sync key
+    pub fn without_loopback(mut self) -> DriveStore {
+        self.loopback = false;
         self
     }
 
@@ -1568,7 +1579,7 @@ impl DriveStore {
         DriveStatus {
             available: self.client.is_some(),
             connected: state.refresh.is_some(),
-            can_import: self.client.is_some() && self.picker.is_some(),
+            can_import: self.loopback && self.client.is_some() && self.picker.is_some(),
             error: state.error.clone(),
         }
     }
@@ -1619,6 +1630,14 @@ impl DriveStore {
                 let _ = fs::remove_file(self.listing_path());
                 let _ = fs::remove_dir_all(self.cache());
             }
+        }
+    }
+
+    fn check_loopback(&self) -> Result<(), String> {
+        if self.loopback {
+            Ok(())
+        } else {
+            Err(ON_A_COMPUTER.to_owned())
         }
     }
 
@@ -1930,6 +1949,7 @@ impl DriveStore {
         &self,
         open: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<Connected, String> {
+        self.check_loopback()?;
         let drive = self.drive()?;
         let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -1988,6 +2008,7 @@ impl DriveStore {
         &self,
         open: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<Imported, String> {
+        self.check_loopback()?;
         let keys = self
             .picker
             .clone()
@@ -3449,6 +3470,37 @@ mod tests {
 
     fn with_picker(dir: &TempDir, drive: &FakeDrive) -> DriveStore {
         store(dir, drive).with_picker(PickerKeys::of(Some("the-key"), Some("1234")))
+    }
+
+    #[test]
+    fn a_phone_uses_the_connection_of_the_sync_key_and_never_opens_google() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = with_picker(&dir, &drive).without_loopback();
+        store.use_token(Some("r".into()));
+        let status = store.status();
+        assert!(status.available && status.connected && !status.can_import);
+        assert!(store.takes_books());
+        // It lists, reads offline and uploads as a computer does
+        store.files(Duration::ZERO);
+        let folder = drive.0.lock().unwrap().files[0].0.clone();
+        let id = drive.add("Kept.epub", &folder, false, b"kept");
+        assert_eq!(store.files(Duration::ZERO).len(), 1);
+        assert_eq!(store.read(&id).unwrap(), b"kept");
+        let added = store.upload("Added.epub", b"added").unwrap();
+        assert!(store.has(&added.id));
+        drive.change(&id, |file| file.bytes = b"changed".to_vec());
+        assert_eq!(store.read(&id).unwrap(), b"kept");
+        // Connect and Import need a loopback address: refused before any
+        // browser opens
+        let opened = std::cell::Cell::new(false);
+        let open = |_: &str| {
+            opened.set(true);
+            Ok(())
+        };
+        assert_eq!(store.connect(open).unwrap_err(), ON_A_COMPUTER);
+        assert_eq!(store.import(open).unwrap_err(), ON_A_COMPUTER);
+        assert!(!opened.get());
     }
 
     #[test]

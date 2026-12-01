@@ -351,14 +351,29 @@ pub fn default_settings(home: &Path) -> LibrarySettings {
 }
 
 /// The library of a phone: the Documents folder of the app alone, which
-/// takes the books added (Google Drive is not on a phone yet)
-pub fn phone_settings(documents: &Path) -> LibrarySettings {
+/// takes the books added unless Google Drive is chosen for them and takes
+/// them. Of the settings kept (`library.json`), only the choice of Drive
+/// counts (chosen at first, as on a computer): iOS moves the Documents
+/// folder when the app is updated, so its path is never read back
+pub fn phone_settings(raw: Option<&str>, documents: &Path) -> LibrarySettings {
+    let add_to_drive = raw
+        .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        .and_then(|value| value.get("addToDrive")?.as_bool())
+        .unwrap_or(true);
     let documents = documents.to_string_lossy().into_owned();
     LibrarySettings {
         folders: vec![documents.clone()],
         add_to: documents,
-        add_to_drive: false,
+        add_to_drive,
     }
+}
+
+/// Whether a library is the one of a phone: the Documents folder alone,
+/// which takes the books added. The other changes (a folder added or
+/// removed) are refused there
+pub fn is_phone_library(settings: &LibrarySettings, documents: &Path) -> bool {
+    let documents = documents.to_string_lossy();
+    settings.folders == [documents.as_ref()] && settings.add_to == documents
 }
 
 /// The settings kept, or the defaults; a broken file falls back too, and so
@@ -938,5 +953,30 @@ mod tests {
         // Adding or removing a folder keeps the choice of Drive
         assert!(!with_folder(&folder, "/c").add_to_drive);
         assert!(!without_folder(&folder, "/h/Books").add_to_drive);
+    }
+
+    #[test]
+    fn a_phone_keeps_only_its_choice_of_drive() {
+        let documents = Path::new("/var/mobile/A/Documents");
+        // Drive is chosen at first, as on a computer
+        let first = phone_settings(None, documents);
+        assert!(first.add_to_drive);
+        assert_eq!(first.new_books(true), NewBooks::Drive);
+        assert_eq!(first.new_books(false), NewBooks::Folder(documents));
+        assert!(is_phone_library(&first, documents));
+        // The Documents folder chosen, kept across a restart
+        let local = with_add_to(&first, "/var/mobile/A/Documents", true);
+        let raw = serde_json::to_string(&local).unwrap();
+        assert_eq!(phone_settings(Some(&raw), documents), local);
+        // iOS moved the folder of the app (an update): the choice stays,
+        // the folder is the new one
+        let moved = Path::new("/var/mobile/B/Documents");
+        let after = phone_settings(Some(&raw), moved);
+        assert!(!after.add_to_drive);
+        assert_eq!(after.new_books(true), NewBooks::Folder(moved));
+        // A broken file chooses Drive, and a folder added is not a phone
+        // library
+        assert!(phone_settings(Some("{"), documents).add_to_drive);
+        assert!(!is_phone_library(&with_folder(&first, "/b"), documents));
     }
 }

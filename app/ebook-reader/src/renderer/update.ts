@@ -43,7 +43,7 @@ import {
   hasNoHover,
   initActions,
 } from './actions'
-import { LAYOUT, PROFILE_ENV, STORE } from './app'
+import { LAYOUT, ON_PHONE, PROFILE_ENV, STORE } from './app'
 import {
   type DriveConnection,
   NO_DRIVE,
@@ -1109,7 +1109,9 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         notice:
           msg.trashError === null
             ? model.notice
-            : `The book is in Google Drive, but its file here could not go to the Trash (${msg.trashError})`,
+            : ON_PHONE
+              ? `The book is in Google Drive, but its file on this iPhone could not be deleted (${msg.trashError})`
+              : `The book is in Google Drive, but its file here could not go to the Trash (${msg.trashError})`,
         // A book the new id names already (read for its title from a scan
         // that listed it during the upload) gives way to the moved one
         books: model.books
