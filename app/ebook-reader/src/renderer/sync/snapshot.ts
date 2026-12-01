@@ -9,6 +9,13 @@ import {
   laterProfile,
 } from 'reader-ui/profile/sync'
 import {
+  EMPTY_SETTINGS_BOX,
+  type SettingsBox,
+  SettingsBoxCodec,
+  canonicalSettings,
+  mergeSettingsBox,
+} from 'reader-ui/sync/settings'
+import {
   type SnapshotFormat,
   type SnapshotRead as SnapshotReadOf,
   type SnapshotStep,
@@ -30,7 +37,8 @@ import { type Book, type Position, START } from '../library'
 // Books of a library folder have an id made from their path on this
 // computer, so they stay on it. Two snapshots merge with no conflict to
 // settle: the profile chosen later wins, the later connection, the later
-// place, and for each chapter the later mark
+// place, for each chapter the later mark, and for each setting the later
+// change (`reader-ui/sync/settings`)
 
 // A book named by an id every device shares: its Google Drive file
 export const isSyncedId = (id: string): boolean => id.startsWith('drive:')
@@ -57,32 +65,41 @@ const BookEntryCodec = t.type({
 type BookEntry = t.TypeOf<typeof BookEntryCodec>
 
 export const SnapshotCodec = t.type({
-  v: t.literal(2),
+  v: t.literal(3),
   drive: DriveConnectionCodec,
   books: t.record(t.string, BookEntryCodec),
   // The name and picture of the reader, and when they were chosen
   // (`reader-ui/profile/sync`); none in a box from before format 2, until
   // a device of format 2 syncs
   profile: t.union([ProfileEntryCodec, t.null]),
+  // The settings of the account and of each device; none in a box from
+  // before format 3
+  settings: SettingsBoxCodec,
 })
 export type Snapshot = t.TypeOf<typeof SnapshotCodec>
 
 export const EMPTY_SNAPSHOT: Snapshot = {
-  v: 2,
+  v: 3,
   drive: NO_DRIVE,
   books: {},
   profile: null,
+  settings: EMPTY_SETTINGS_BOX,
 }
 
 // The format of the snapshot, its `v`, apart from the one of the RSS
 // reader: bump it with each step, and `v` of `SnapshotCodec` with it;
 // never edit a step that has shipped
-export const SNAPSHOT_VERSION = 2
+export const SNAPSHOT_VERSION = 3
 
 // Every step, in order; the last goes to `SNAPSHOT_VERSION`
 export const SNAPSHOT_STEPS: SnapshotStep[] = [
   // Format 2: the name and picture of the reader sync too
   { to: 2, migrate: (snapshot) => ({ ...snapshot, profile: null }) },
+  // Format 3: the settings of the account and of each device (none yet)
+  {
+    to: 3,
+    migrate: (snapshot) => ({ ...snapshot, settings: EMPTY_SETTINGS_BOX }),
+  },
 ]
 
 export const SNAPSHOT_FORMAT: SnapshotFormat<Snapshot> = {
@@ -113,9 +130,11 @@ export const snapshotOf = (
   books: Book[],
   drive: DriveConnection = NO_DRIVE,
   profile: ProfileEntry | null = null,
+  settings: SettingsBox = EMPTY_SETTINGS_BOX,
 ): Snapshot => ({
-  v: 2,
+  v: 3,
   profile,
+  settings,
   drive,
   books: Object.fromEntries(
     books
@@ -213,10 +232,11 @@ export const mergeSnapshots = (a: Snapshot, b: Snapshot): Snapshot => {
     }
   }
   return {
-    v: 2,
+    v: 3,
     drive: laterDrive(a.drive, b.drive),
     books,
     profile: laterProfile(a.profile, b.profile),
+    settings: mergeSettingsBox(a.settings, b.settings),
   }
 }
 
@@ -239,6 +259,7 @@ const canonical = (snapshot: Snapshot): string =>
       [entry.position.chapter, entry.position.progress, entry.position.at],
       sortedObject(entry.read),
     ]),
+    canonicalSettings(snapshot.settings),
   ])
 
 // The same snapshot, whatever the order of its keys: whether a merge

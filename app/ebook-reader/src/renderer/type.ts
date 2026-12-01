@@ -21,6 +21,10 @@ import {
   type WorkerVersion,
 } from 'reader-ui/settings/version'
 import { type Pulled, type Pushed } from 'reader-ui/sync/remote'
+import {
+  type SettingsSyncModel,
+  type SettingsSyncMsg,
+} from 'reader-ui/sync/settings'
 import { type SyncModel, type SyncMsg } from 'reader-ui/sync/sync'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
 
@@ -177,6 +181,9 @@ export interface Model {
   // Who this reader is: a name and a picture, which belong to the sync
   // account, none without one (`reader-ui/profile/profile`)
   profile: ProfileState
+  // This device and the settings of the sync account as it knows them:
+  // which it keeps for itself, and the devices of the key
+  settingsSync: SettingsSyncModel
   // The library folders and the books found in them and in Google Drive,
   // none before the first scan
   library: LibraryState | null
@@ -265,6 +272,7 @@ export type Msg =
   | { _tag: 'Reading'; msg: ReadingMsg }
   | { _tag: 'Theme'; msg: ThemeMsg }
   | { _tag: 'Profile'; msg: ProfileMsg }
+  | { _tag: 'SettingsSync'; msg: SettingsSyncMsg }
   // From the dialog of the system, opened in the folder of Apple Books
   // for an import from it
   | { _tag: 'AddBooks'; from: 'file' | 'apple-books' }

@@ -79,6 +79,7 @@ const libraryTab = (
   systemDark: false,
   folders,
   drive,
+  devices: null,
 })
 
 // The settings open on their Library tab

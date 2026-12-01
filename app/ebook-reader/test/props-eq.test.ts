@@ -182,6 +182,7 @@ const settings: Shown<'Settings'> = {
   systemDark: false,
   folders: [folder],
   drive,
+  devices: null,
 }
 
 describe('the Eq of the props of each memoized view', () => {
@@ -517,6 +518,10 @@ describe('the Eq of the props of each memoized view', () => {
       systemDark: [true],
       folders: [[], [{ ...folder, count: 1 }]],
       drive: [{ ...drive, busy: true }],
+      devices: [
+        { devices: [{ id: 'mac', name: 'Mac', here: true }], own: [] },
+        { devices: [], own: ['reading.font'] },
+      ],
     })
     const remove: Shown<'RemoveBook'> = {
       _tag: 'RemoveBook',

@@ -1,0 +1,30 @@
+{
+  "v": 2,
+  "profile": {
+    "name": "Reading Corner",
+    "seed": 4226209797,
+    "at": 1796123217254
+  },
+  "drive": {
+    "token": "a-refresh-token",
+    "email": "reader@example.com",
+    "at": 1796123217252
+  },
+  "books": {
+    "drive:1AbCdEf": {
+      "title": "A Sample Book",
+      "author": "An Author",
+      "addedAt": 1796123217248,
+      "chapters": [0, 1, 2],
+      "position": {
+        "chapter": 1,
+        "progress": 0.25,
+        "at": 1796123217249
+      },
+      "read": {
+        "0": [1, 1796123217250],
+        "2": [0, 1796123217251]
+      }
+    }
+  }
+}

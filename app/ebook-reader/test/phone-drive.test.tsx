@@ -87,6 +87,7 @@ const settings = (
   systemDark: false,
   folders,
   drive,
+  devices: null,
 })
 
 let root: Root

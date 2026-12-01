@@ -31,6 +31,12 @@ import {
   settingsSectionView,
   systemIsDark,
 } from 'reader-ui/settings/view'
+import {
+  type DevicesShown,
+  DevicesShownEq,
+  devicesShownOf,
+  devicesView,
+} from 'reader-ui/sync/devices'
 import { type SyncModel, SyncModelEq } from 'reader-ui/sync/sync'
 import { CARD, SOLID, cardTitleView, syncKeyView } from 'reader-ui/sync/view'
 import { type ThemeModel, ThemeModelEq } from 'reader-ui/theme/theme'
@@ -122,6 +128,9 @@ export type DialogShown =
       systemDark: boolean
       folders: FolderRow[]
       drive: DriveShown
+      // The devices of the sync key and the settings this one keeps for
+      // itself, none while sync is off
+      devices: DevicesShown | null
     }
   | {
       _tag: 'RemoveBook'
@@ -164,6 +173,7 @@ const SettingsShownEq: EqClass.Eq<SettingsShown> =
     systemDark: B.Eq,
     folders: A.getEq(FolderRowEq),
     drive: DriveShownEq,
+    devices: NullableEq(DevicesShownEq),
   })
 
 const RemoveBookShownEq: EqClass.Eq<RemoveBookShown> =
@@ -595,8 +605,9 @@ const profileTabView = ({
       children: (
         <>
           <p className='text-theme-text-muted text-xs'>
-            Your profile, and where you are in your books of Google Drive, on
-            all your devices.
+            The sync key carries your account to all your devices: the profile,
+            Google Drive, where you are in your books of Drive and the chapters
+            read, the settings of the account and the settings of each device.
           </p>
           <div className='flex flex-col gap-3'>
             {syncKeyView({
@@ -606,6 +617,12 @@ const profileTabView = ({
               texts: SYNC_TEXTS,
             })}
             {driveView({ dispatch, drive: shown.drive })}
+            {shown.devices === null
+              ? null
+              : devicesView({
+                  shown: shown.devices,
+                  dispatch: (msg) => dispatch({ _tag: 'SettingsSync', msg }),
+                })}
           </div>
         </>
       ),
@@ -837,6 +854,10 @@ export const dialogShown = (model: Model): DialogShown | null => {
           keyOn: model.sync._tag === 'KeyOn',
           busy: model.driveBusy,
         },
+        devices: devicesShownOf(
+          model.settingsSync,
+          model.sync._tag === 'KeyOn',
+        ),
       }
     }
     case 'RemoveBook':
