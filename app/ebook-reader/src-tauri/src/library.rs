@@ -3,7 +3,8 @@
 
 //! The library: folders the user picks, like the library folders of a game
 //! store, whose EPUB books are read where they are. One of them takes the
-//! books added with the + (`add_to`). The folders are kept in `library.json`
+//! books added with the + (`add_to`), unless Google Drive takes them
+//! (`add_to_drive`). The folders are kept in `library.json`
 //! of the data folder of the app. A book is named by an id made from its
 //! path, and the window only ever names that id: the app keeps the path of
 //! each id from the last scan, so the window cannot read anything else.
@@ -21,20 +22,43 @@ use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-/// The library folders, and the one the books added with the + go to: at
-/// least one folder, and `add_to` one of them. The functions of this module
-/// are the only makers, so no other code builds a library with no folder
+/// The library folders, and where the books added with the + go: at least
+/// one folder, `add_to` one of them, and whether Google Drive takes them
+/// instead while it is connected (`add_to_drive`). The functions of this
+/// module are the only makers, so no other code builds a library with no
+/// folder. Kept on this device only, so each device chooses its own place
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LibrarySettings {
     folders: Vec<String>,
     add_to: String,
+    add_to_drive: bool,
+}
+
+/// Where a book added goes
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewBooks<'a> {
+    /// Uploaded to the folder of the books in Google Drive
+    Drive,
+    /// Copied into a library folder
+    Folder(&'a Path),
 }
 
 impl LibrarySettings {
-    /// The folder the books added go to when Drive is not connected
+    /// The library folder chosen for new books, or the one that takes them
+    /// again once Drive is disconnected
     pub fn add_to(&self) -> &Path {
         Path::new(&self.add_to)
+    }
+
+    /// Where a book added goes: Drive when it is chosen and can take books
+    /// (`takes_books` of `DriveStore`), else the folder for new books
+    pub fn new_books(&self, drive_takes_books: bool) -> NewBooks<'_> {
+        if self.add_to_drive && drive_takes_books {
+            NewBooks::Drive
+        } else {
+            NewBooks::Folder(self.add_to())
+        }
     }
 }
 
@@ -305,12 +329,15 @@ pub fn default_settings(home: &Path) -> LibrarySettings {
     LibrarySettings {
         folders: vec![books.clone()],
         add_to: books,
+        add_to_drive: true,
     }
 }
 
 /// The settings kept, or the defaults; a broken file falls back too, and so
 /// does a library with no folder (one an earlier release left empty), so
-/// there is always a folder for the books added
+/// there is always a folder for the books added. A file of a release before
+/// the choice of Drive keeps Drive chosen, as that release added to Drive
+/// whenever it was connected
 pub fn decode_settings(raw: Option<&str>, home: &Path) -> LibrarySettings {
     let decoded = raw
         .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
@@ -330,7 +357,15 @@ pub fn decode_settings(raw: Option<&str>, home: &Path) -> LibrarySettings {
             } else {
                 folders.first().cloned().unwrap_or_default()
             };
-            Some(LibrarySettings { folders, add_to })
+            let add_to_drive = match value.get("addToDrive") {
+                None => true,
+                Some(flag) => flag.as_bool()?,
+            };
+            Some(LibrarySettings {
+                folders,
+                add_to,
+                add_to_drive,
+            })
         })
         .filter(|settings| !settings.folders.is_empty());
     decoded.unwrap_or_else(|| default_settings(home))
@@ -344,12 +379,13 @@ pub fn with_folder(settings: &LibrarySettings, folder: &str) -> LibrarySettings 
     folders.push(folder.to_owned());
     LibrarySettings {
         folders,
-        add_to: settings.add_to.clone(),
+        ..settings.clone()
     }
 }
 
 /// Takes a folder out of the library, never the last one: the library keeps
-/// at least one folder, the one books added go to when Drive is not connected
+/// at least one folder, the one books added go to when Drive does not take
+/// them
 pub fn without_folder(settings: &LibrarySettings, folder: &str) -> LibrarySettings {
     if settings.folders.iter().all(|f| f == folder) {
         return settings.clone();
@@ -365,18 +401,41 @@ pub fn without_folder(settings: &LibrarySettings, folder: &str) -> LibrarySettin
     } else {
         settings.add_to.clone()
     };
-    LibrarySettings { folders, add_to }
+    LibrarySettings {
+        folders,
+        add_to,
+        add_to_drive: settings.add_to_drive,
+    }
 }
 
-/// The folder new books go to, if it is one of the library folders
-pub fn with_add_to(settings: &LibrarySettings, folder: &str) -> LibrarySettings {
+/// The folder new books go to, if it is one of the library folders. While
+/// Drive takes books, the folder takes them instead; while it does not,
+/// Drive stays chosen, so connecting it chooses it whatever folder was
+/// chosen meanwhile: Drive is chosen whenever it does not take books
+pub fn with_add_to(
+    settings: &LibrarySettings,
+    folder: &str,
+    drive_takes_books: bool,
+) -> LibrarySettings {
     if settings.folders.iter().any(|f| f == folder) {
         LibrarySettings {
             add_to: folder.to_owned(),
+            add_to_drive: settings.add_to_drive && !drive_takes_books,
             ..settings.clone()
         }
     } else {
         settings.clone()
+    }
+}
+
+/// Google Drive chosen for new books, which it takes while it is connected:
+/// chosen by the user, or again once Drive is disconnected, so connecting
+/// it chooses it. The folder for new books stays, for when Drive does not
+/// take them
+pub fn with_add_to_drive(settings: &LibrarySettings) -> LibrarySettings {
+    LibrarySettings {
+        add_to_drive: true,
+        ..settings.clone()
     }
 }
 
@@ -529,6 +588,7 @@ mod tests {
         let found = scan_library(&LibrarySettings {
             folders: vec![outer.clone(), inner.clone()],
             add_to: outer.clone(),
+            add_to_drive: true,
         });
         let files: Vec<_> = found
             .iter()
@@ -557,6 +617,7 @@ mod tests {
             let found = scan_library(&LibrarySettings {
                 folders,
                 add_to: outer.clone(),
+                add_to_drive: true,
             });
             let places: Vec<_> = found
                 .iter()
@@ -579,6 +640,7 @@ mod tests {
         let found = scan_library(&LibrarySettings {
             folders: vec![a.clone(), b.clone()],
             add_to: a.clone(),
+            add_to_drive: true,
         });
         let places: Vec<_> = found
             .iter()
@@ -703,6 +765,7 @@ mod tests {
         let books = LibrarySettings {
             folders: vec!["/Users/reader/Books".into()],
             add_to: "/Users/reader/Books".into(),
+            add_to_drive: true,
         };
         assert_eq!(decode_settings(None, home), books);
         assert_eq!(decode_settings(Some("not json"), home), books);
@@ -737,7 +800,8 @@ mod tests {
             decode_settings(Some(r#"{"folders":["/a","/b"],"addTo":"/b"}"#), home),
             LibrarySettings {
                 folders: vec!["/a".into(), "/b".into()],
-                add_to: "/b".into()
+                add_to: "/b".into(),
+                add_to_drive: true,
             }
         );
         assert_eq!(
@@ -751,10 +815,11 @@ mod tests {
         let settings = LibrarySettings {
             folders: vec!["/a".into()],
             add_to: "/a".into(),
+            add_to_drive: true,
         };
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
-            r#"{"folders":["/a"],"addTo":"/a"}"#
+            r#"{"folders":["/a"],"addTo":"/a","addToDrive":true}"#
         );
     }
 
@@ -763,13 +828,14 @@ mod tests {
         let one = LibrarySettings {
             folders: vec!["/a".into()],
             add_to: "/a".into(),
+            add_to_drive: true,
         };
         let two = with_folder(&one, "/b");
         assert_eq!(two.folders, ["/a", "/b"]);
         assert_eq!(two.add_to, "/a");
         assert_eq!(with_folder(&two, "/a"), two);
-        assert_eq!(with_add_to(&two, "/b").add_to, "/b");
-        assert_eq!(with_add_to(&two, "/elsewhere"), two);
+        assert_eq!(with_add_to(&two, "/b", true).add_to, "/b");
+        assert_eq!(with_add_to(&two, "/elsewhere", true), two);
         let left = without_folder(&two, "/a");
         assert_eq!(left.folders, ["/b"]);
         assert_eq!(left.add_to, "/b");
@@ -781,7 +847,56 @@ mod tests {
         let last = LibrarySettings {
             folders: vec!["/b".into()],
             add_to: "/b".into(),
+            add_to_drive: true,
         };
         assert_eq!(without_folder(&last, "/b"), last);
+    }
+
+    #[test]
+    fn the_choice_of_drive_is_kept_and_drive_is_chosen_by_default() {
+        let home = Path::new("/h");
+        let local = r#"{"folders":["/a"],"addTo":"/a","addToDrive":false}"#;
+        assert!(!decode_settings(Some(local), home).add_to_drive);
+        let drive = r#"{"folders":["/a"],"addTo":"/a","addToDrive":true}"#;
+        assert!(decode_settings(Some(drive), home).add_to_drive);
+        // A file of the release before the choice adds to Drive, as it did
+        assert!(decode_settings(Some(r#"{"folders":["/a"],"addTo":"/a"}"#), home).add_to_drive);
+        assert!(default_settings(home).add_to_drive);
+        // A flag that is not a flag is a broken file
+        let broken = r#"{"folders":["/a"],"addTo":"/a","addToDrive":"no"}"#;
+        assert_eq!(decode_settings(Some(broken), home), default_settings(home));
+        // What is saved reads back the same, across a restart
+        let saved = with_add_to(&decode_settings(Some(drive), home), "/a", true);
+        let raw = serde_json::to_string(&saved).unwrap();
+        assert_eq!(decode_settings(Some(&raw), home), saved);
+    }
+
+    #[test]
+    fn new_books_go_to_the_place_chosen() {
+        let two = with_folder(&default_settings(Path::new("/h")), "/b");
+        let books = Path::new("/h/Books");
+        // Drive chosen takes them while it can
+        assert_eq!(two.new_books(true), NewBooks::Drive);
+        assert_eq!(two.new_books(false), NewBooks::Folder(books));
+        // A folder chosen takes them, Drive connected or not
+        let folder = with_add_to(&two, "/b", true);
+        assert!(!folder.add_to_drive);
+        assert_eq!(folder.new_books(true), NewBooks::Folder(Path::new("/b")));
+        assert_eq!(folder.new_books(false), NewBooks::Folder(Path::new("/b")));
+        // Choosing Drive again keeps the folder for when it is disconnected
+        let drive = with_add_to_drive(&folder);
+        assert_eq!(drive.new_books(true), NewBooks::Drive);
+        assert_eq!(drive.new_books(false), NewBooks::Folder(Path::new("/b")));
+        // A folder that is not in the library changes nothing
+        assert_eq!(with_add_to(&drive, "/elsewhere", true), drive);
+        // A folder chosen while Drive does not take books leaves Drive
+        // chosen for the next connection
+        let offline = with_add_to(&two, "/b", false);
+        assert_eq!(offline.add_to, "/b");
+        assert_eq!(offline.new_books(false), NewBooks::Folder(Path::new("/b")));
+        assert_eq!(offline.new_books(true), NewBooks::Drive);
+        // Adding or removing a folder keeps the choice of Drive
+        assert!(!with_folder(&folder, "/c").add_to_drive);
+        assert!(!without_folder(&folder, "/h/Books").add_to_drive);
     }
 }

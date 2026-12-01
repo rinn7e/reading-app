@@ -18,6 +18,7 @@ fn main() {
             "add_folder",
             "remove_folder",
             "set_add_to",
+            "set_add_to_drive",
             "read_book",
             "book_path",
             "trash_book",
