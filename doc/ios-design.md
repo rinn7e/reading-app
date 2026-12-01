@@ -19,6 +19,8 @@ Touch and layout:
 - The navigation bar at the top is 44 pt tall, with the back button on its left and the title in its middle; a screen at the top of a stack may show a large title (34 pt) below it.
 - A secondary task opens as a sheet from the bottom, and a page pushed in a stack slides in from the right and goes back with a swipe from the left edge (done in #51).
 - Actions that a desktop shows on hover are reached by a visible button or a long press (done in #45).
+- Lists use the inset grouped style of the system (as the Settings app): each group of rows is a card with rounded corners (about 10 pt), on a background a step apart from the page, inset by the margins, with a header in small capitals above it; rows of about 44 to 52 pt, a separator between rows that starts where the text starts (after the icon), and on the right of a row its value, a chevron for a row that opens a page, or a switch.
+- The first page of a stack shows a large title (34 pt bold, on the left, under the navigation bar) that shrinks into the navigation bar as the page scrolls; pushed pages show their title in the navigation bar.
 
 ## How the apps apply it
 
@@ -29,7 +31,9 @@ A phone is told apart as the layout already does it (`phoneView`, one panel at a
 3. Every button, chevron and control has a tappable area of at least 44 x 44 pt (padding or a larger box around a smaller icon), and every row of a list (a book, a feed, an article, an entry of the table of contents, a group) is at least 44 pt tall.
 4. The margins of the panels on a phone are 16 pt, and the content stays inside the safe area (`env(safe-area-inset-*)`), down to the bottom edge with no empty strip.
 5. The top bar is 44 pt tall, with Back on its left and the title centred, as the navigation bar of iOS.
-6. The text of a book or an article keeps its own size, set in the reading settings, so a phone changes only the interface around it.
+6. Lists are inset grouped, as the Settings app: the books of a group, the feeds of a folder, the articles, the entries of the table of contents and the sections of the settings each sit in a card with rounded corners on a background a step apart from the page, with separators inset after the icon, rows of at least 44 pt, and a chevron on a row that opens a page; the header of a panel that repeats the title of the page (the panel header "Books" under the bar "Books") is dropped on a phone, its buttons moving into the navigation bar.
+7. The first page (the library, the feeds) shows a large title that shrinks into the navigation bar on scroll.
+8. The text of a book or an article keeps its own size, set in the reading settings, so a phone changes only the interface around it.
 
 The desktop, the RSS reader in a desktop browser and the ebook reader on a Mac keep the sizes they have today.
 
