@@ -66,13 +66,11 @@ const NAVIGATION: Navigation = {
 const profile: ProfileModel = {
   name: 'Work',
   seed: 3,
-  introduced: true,
   changedAt: 5,
 }
 const otherProfiles: ProfileModel[] = [
   { ...profile, name: 'Home' },
   { ...profile, seed: 4 },
-  { ...profile, introduced: false },
   { ...profile, changedAt: 6 },
 ]
 
@@ -137,6 +135,8 @@ describe('the shared views redraw on every change they show', () => {
       logo: [<span key='logo'>LOGO</span>],
       settings: [
         ...otherProfiles.map((each) => ({ ...base.settings, profile: each })),
+        // No sync account: no profile, the button says Settings
+        { ...base.settings, profile: null },
         { ...base.settings, appName: 'Other' },
         { ...base.settings, title: 'Other' },
         { ...base.settings, open: true },

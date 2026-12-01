@@ -34,7 +34,7 @@ describe('the profile in a sync box', () => {
     expect(laterProfile(null, random)).toEqual(random)
     expect(laterProfile(random, null)).toEqual(random)
     expect(laterProfile(null, null)).toBeNull()
-    // Two random ones of a first visit: the same one either way
+    // Two random ones made with an account: the same one either way
     const other = { name: 'Calm Fox', seed: 2, at: 0 }
     expect(laterProfile(random, other)).toEqual(laterProfile(other, random))
   })

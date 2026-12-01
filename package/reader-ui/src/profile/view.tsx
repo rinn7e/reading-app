@@ -17,6 +17,8 @@ import {
   type ProfileModel,
   ProfileModelEq,
   type ProfileMsg,
+  type ProfileState,
+  ProfileStateEq,
   displayName,
   pictureOf,
 } from './profile'
@@ -155,7 +157,8 @@ export const ProfileContentMemo = memo(
 
 // What the settings button of the top bar shows (`profileSettingsButtonView`)
 export interface SettingsButton {
-  profile: ProfileModel
+  // None without a sync account
+  profile: ProfileState
   appName: string
   // What the settings hold, as the title of the button
   title: string
@@ -165,16 +168,16 @@ export interface SettingsButton {
 
 export const SettingsButtonEq: EqClass.Eq<SettingsButton> =
   EqClass.struct<SettingsButton>({
-    profile: ProfileModelEq,
+    profile: ProfileStateEq,
     appName: S.Eq,
     title: S.Eq,
     open: B.Eq,
   })
 
 // The button at the right end of the top bar, which opens the settings on
-// the profile, their first tab: "Settings" until the settings were opened
-// once, so a newcomer knows where they are, then the picture and name of
-// the profile. A phone shows the icon or the picture alone
+// the profile, their first tab: "Settings" with no sync account (and so no
+// profile), then the picture and name of the profile. A phone shows the
+// icon or the picture alone
 export const profileSettingsButtonView = ({
   model,
   appName,
@@ -182,7 +185,7 @@ export const profileSettingsButtonView = ({
   open,
   onClick,
 }: {
-  model: ProfileModel
+  model: ProfileState
   appName: string
   // What the settings hold, as the title of the button
   title: string
@@ -192,7 +195,9 @@ export const profileSettingsButtonView = ({
 }) => (
   <button
     type='button'
-    aria-label={`Settings of ${displayName(model, appName)}`}
+    aria-label={
+      model === null ? 'Settings' : `Settings of ${displayName(model, appName)}`
+    }
     title={title}
     onClick={onClick}
     className={clsx(
@@ -200,13 +205,13 @@ export const profileSettingsButtonView = ({
       open ? 'bg-theme-hover' : 'hover:bg-theme-hover',
     )}
   >
-    {model.introduced ? (
-      profilePictureView({ seed: model.seed, size: '1.5rem' })
-    ) : (
+    {model === null ? (
       <IconSettings size='1rem' className='mx-1 shrink-0' />
+    ) : (
+      profilePictureView({ seed: model.seed, size: '1.5rem' })
     )}
     <span className='hidden truncate text-xs font-medium sm:inline'>
-      {model.introduced ? displayName(model, appName) : 'Settings'}
+      {model === null ? 'Settings' : displayName(model, appName)}
     </span>
   </button>
 )

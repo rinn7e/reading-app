@@ -8,8 +8,8 @@ import { type ProfileModel, type ProfileMsg } from './profile'
 
 // The profile in the box of a sync key, whatever the app: the name and
 // picture of the reader, and when they were chosen, so the devices of a key
-// end with the one chosen last. The random ones of a first visit are stamped
-// 0, so a new device never sends its random name over a chosen one
+// end with the one chosen last. The random ones made with an account are
+// stamped 0, so they never win over a chosen one
 
 export const ProfileEntryCodec = t.type({
   name: t.string,

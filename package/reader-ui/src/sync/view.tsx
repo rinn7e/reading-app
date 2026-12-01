@@ -23,8 +23,9 @@ import {
   keyText,
 } from './sync'
 
-// The sync key card the apps share: made, shown, copied, joined with,
-// turned off, how syncing goes, and leaving the account: Log out, Delete
+// The sync key card the apps share: the account created (its key and its
+// profile, made by the page), shown, copied, joined with, turned off, how
+// syncing goes, and leaving the account: Log out, Delete
 // account (alone with sync off). What the key carries is said in the
 // words of each app (`SyncTexts`)
 
@@ -137,7 +138,7 @@ const leaveQuestion = (
         `Then this device is cleared. ${cleared} This cannot be undone.`,
       ]
     : [
-        `Delete the account? With sync off it lives only on this device. ${cleared} This cannot be undone.`,
+        `Clear this device? With sync off nothing is on the sync server. ${cleared} This cannot be undone.`,
       ]
 }
 
@@ -325,7 +326,7 @@ const keyOnView = ({
           type='button'
           onClick={() => dispatch({ _tag: 'TurnOff' })}
           disabled={busy}
-          title='This device stops syncing and keeps what it has; the others go on'
+          title='This device stops syncing and keeps what it has, its profile set aside for an account created here later; the others go on'
           className={BUTTON}
         >
           Turn off on this device
@@ -361,8 +362,8 @@ const keyOnView = ({
   )
 }
 
-// Sync is off: turn it on with a new key, or join with the key of another
-// device
+// No sync account: create one, a new key and a profile, or join with the
+// key of another device
 const keyOffView = ({
   model,
   dispatch,
@@ -374,17 +375,18 @@ const keyOffView = ({
     <div className={CARD}>
       {cardTitleView(<IconKey size='1rem' />, 'Sync key')}
       <p className='text-theme-text-muted text-xs'>
-        No account: a key of 6 words, made on this device.{' '}
-        {capitalized(texts.carried)} are encrypted with it before they leave, so
-        the sync server only keeps a sealed box it cannot open.
+        Your account is a key of 6 words, made on this device, with no email or
+        password, and a profile, a name and picture to tell your readers apart.{' '}
+        {capitalized(texts.carried)} are encrypted with the key before they
+        leave, so the sync server only keeps a sealed box it cannot open.
       </p>
       <button
         type='button'
-        onClick={() => dispatch({ _tag: 'TurnOnKey' })}
+        onClick={() => dispatch({ _tag: 'CreateAccount' })}
         disabled={busy}
         className={clsx(SOLID, 'self-center')}
       >
-        Turn on sync
+        Create sync account
       </button>
       <form
         className='flex flex-col gap-1.5'
@@ -398,7 +400,7 @@ const keyOffView = ({
           htmlFor='join-key'
           className='text-theme-text-muted text-center text-xs'
         >
-          Or join with the key of another device
+          Or join with a key, the words of another device
         </label>
         <div className='flex gap-1.5'>
           <input
@@ -471,7 +473,7 @@ const keyOffView = ({
           onClick={() =>
             dispatch({ _tag: 'LeaveAsked', leave: 'DeleteAccount' })
           }
-          title='With sync off the account is only on this device: clears everything this app keeps here'
+          title='With sync off nothing is on the sync server: clears everything this app keeps here'
           className={clsx(BUTTON, 'text-theme-danger self-center')}
         >
           Delete account
@@ -488,7 +490,8 @@ const keyOffView = ({
   )
 }
 
-// The sync key card: turned on, or off with a way to turn it on or join
+// The sync key card: turned on, or off with a way to create an account or
+// join one
 export const syncKeyView = (props: SyncProps) =>
   props.model._tag === 'KeyOn'
     ? keyOnView({ ...props, model: props.model })
