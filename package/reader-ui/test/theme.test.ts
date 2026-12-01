@@ -144,7 +144,7 @@ const BEFORE: Record<ThemeId, { light: string; dark: string }> = {
 // The darker main text of issue #50, which the switch draws while on
 const DARKER: Record<ThemeId, { light: string; dark: string }> = {
   plain: { light: '#000000', dark: '#f5f5f5' },
-  cream: { light: '#002b36', dark: '#fdf6e3' },
+  cream: { light: '#0a0a0a', dark: '#fdf6e3' },
   gray: { light: '#1e1f24', dark: '#eef0f3' },
 }
 const SCHEMES = ['light', 'dark'] as const

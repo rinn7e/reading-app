@@ -78,7 +78,7 @@ describe('the Darker text switch of the Customize tab', () => {
     expect(toggle?.getAttribute('aria-checked')).toBe('true')
     expect(tileColors(container)).toEqual([
       'rgb(0, 0, 0)',
-      'rgb(0, 43, 54)',
+      'rgb(10, 10, 10)',
       'rgb(30, 31, 36)',
     ])
     act(() => toggle?.click())

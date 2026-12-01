@@ -117,7 +117,7 @@ export const THEMES: Theme[] = [
       danger: '#dc322f',
       link: '#e0703f',
     },
-    darkerText: { light: '#002b36', dark: '#fdf6e3' },
+    darkerText: { light: '#0a0a0a', dark: '#fdf6e3' },
   },
   {
     // One Light and One Dark Pro (after Atom One), as the presets of the
