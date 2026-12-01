@@ -195,9 +195,9 @@ The one exception is the URL. `withUrl` wraps the root update (`updateWrapper`, 
 
 ## 5. Small rules of TEA code
 
-- **`switch` on `_tag`** for a sum type with more than one case to handle (`articleListView` on `Load`, `urlCmd` on `UrlWrite`), not a chain of `if` or of ternaries. A check of one case (`model.load._tag === 'Ready'`) stays an `if` or a ternary.
+- **`switch` on `_tag`** for a sum type with more than one case to handle (`emptyText` on `Load`, `urlCmd` on `UrlWrite`), not a chain of `if` or of ternaries. A check of one case (`model.load._tag === 'Ready'`) stays an `if` or a ternary.
 - **No `let`** in `init`, `update`, subscriptions and views: build the next value with `const`, `map` and `filter` (`withRead`). Imperative code outside them (storage, crypto, parsing) may use it.
-- **No type assertions** (`as T`): use a declaration or `satisfies`, and decode what comes from outside (section 8). The owner of a branded type is the one place that casts to it (section 3); `as const` is fine. Inline CSS variables are typed in `src/css-variables.d.ts`, so a `style` needs no cast.
+- **No type assertions** (`as T`): use a declaration or `satisfies`, and decode what comes from outside (section 8). The owner of a branded type is the one place that casts to it (section 3); `as const` is fine, and so is the one cast of a generic memo component, since `memo` forgets the type parameter (`TopBarMemo`). Inline CSS variables are typed in `src/css-variables.d.ts`, so a `style` needs no cast.
 
 ```ts
 // Bad: a chain of checks of one tag, and a cast to pass CSS variables
@@ -235,7 +235,20 @@ export const SYNC_DELAY_MS = 15 * 1000
 
 ## 6. Views
 
-- A dumb view (no hooks, no state) is a camelCase helper called inline and ends with `View` (`appView`, `articleRowView`). PascalCase JSX only for memo components or ones that need hooks.
+Every message redraws the page from the model, so a view that is not a memo component redraws on a scroll, a key typed in a dialog or a sync tick, whatever it shows. The views that hold much (the panels, the rows of their lists, the article, the top bar, the open dialog) are memo components that compare their props with an fp-ts `Eq`, and redraw only when what they show changed.
+
+- Two kinds of view code:
+  - A component is rendered as JSX (`<FeedRowMemo ... />`): PascalCase and memoized, with its `XxxProps` and `XxxPropsEq` beside it. The memo is what it is for.
+  - A view helper is a plain function called inline (`xxxView({ ... })`), camelCase and ending with `View`, with no memo, no hooks and no `Eq`: a button, the frame of a row or a section of the settings has nothing for a memo to skip. It may call memo components (`panelsView` renders the panels of the app).
+- A memoized view is `XxxView`, not exported, and its module exports `XxxMemo = memo(XxxView, XxxPropsEq.equals)` (`src/panel/feeds.tsx`, `package/reader-ui/src/article-content.tsx`).
+- Every `Eq` is built with `EqClass.struct<T>` from `fp-ts/Eq`, always with the type: without it, an `Eq` that leaves out a field still type checks. It is built from the `Eq`s of the fields: the `XxxEq` next to each type of the model (`FeedEq`, `ArticleEq` and `FolderEq` in `src/common/type/feed.ts`, `SelectionEq` in `src/type.ts`, `ReadingEq`, `ThemeModelEq`, `ProfileModelEq`, `SyncModelEq` in the shared package), `S.Eq`, `N.Eq`, `B.Eq`, `A.getEq`, `R.getEq`, and for the `T | null` and `field?: T` of the models `NullableEq` and `UndefinableEq` of `@rinn7e/tea-cup-prelude`.
+- A union gets a hand written `Eq` (`EqClass.fromEquals`) that compares the tag, then the fields of each variant, `switch` on `_tag` as everywhere (`SelectionEq`, `DialogShownEq`).
+- `dispatch` is compared with `EqAlways` (`{ equals: () => true }`, of `@rinn7e/tea-cup-prelude`): tea-cup builds a new one on each render, and every one sends to the same program. A dispatcher wrapped for a child (`(msg) => dispatch({ _tag: 'Reading', msg })`) is the same, and is compared the same way. Comparing it any other way makes every memo redraw.
+- A value built afresh on each render (a list filtered from the model, the rows of a panel with their counts, the handle of a panel header) is compared by its contents, never by reference. Only a React element made once, at the top of a module (the icons of the panels, the logo), is compared as it is (`EqSame`, `package/reader-ui/src/layout/view.tsx`), since no `Eq` can look into it.
+- The props hold exactly what the view reads, worked out from the model by a function beside the component (`feedsPanelProps`, `articlesPanelProps`, `readerPanelProps`, `dialogShown`), called from `appView`. A view that would read the whole model (the top bar, the dialogs) takes what it shows (labels, flags, counts, the name of the feed a dialog asks about), so a message for one part does not redraw the others: the top bar takes `topBarStateOf` of the layout, without its widths, so resizing a panel leaves it alone.
+- A component that cannot be memoized soundly (its props hold `children`, a render function, or a callback that closes over state that changes) stays a view helper, with a comment saying why (`panelsView`, whose `render` reads the whole model; `topBarView`, whose slots are React nodes, while `TopBarMemo` draws the same bar from data, the back and forward buttons as a `Navigation`).
+- A view reads nothing but its props: no clock, no `window`. What depends on them is worked out with the props (the date of an article, `articleItemOf`, which reads the year of today; whether the system is dark, `systemIsDark`), so the next message shows a change.
+- `test/props-eq.test.ts` of the RSS reader and `test/props-eq.test.tsx` of the shared package name a change for every field of every memoized view, and one per field of each variant of a union `Eq` (`checkPropsEq` and `checkVariantsDiffer` of `package/reader-ui/test/check-props-eq.ts`, which the apps import as `reader-ui/test/check-props-eq`), so a field left out of an `Eq` fails a test. It gets one with every new field, variant or view. `test/redraw.test.tsx` of the RSS reader renders the page with a count of the renders of each memo view and checks which ones a message redraws (selecting an article, scrolling the reader, resizing a panel, typing in a dialog, a sync tick): add a case there for a message that must leave a view alone.
 - Icons come from `@tabler/icons-react`, never emoji.
 - Every clickable element shows the hand cursor (base rule in `src/asset/index.css`).
 
