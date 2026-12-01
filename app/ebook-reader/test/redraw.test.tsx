@@ -172,10 +172,10 @@ const reading = (): Model => {
   const picked = open.reduce(step, scanned)
   // The reader on screen, as once an entry of the contents is picked (a
   // book picked shows its contents first on a phone)
-  const model: Model = {
-    ...picked,
-    layout: { ...picked.layout, phoneView: 'content' },
-  }
+  const model: Model = step(picked, {
+    _tag: 'Layout',
+    msg: { _tag: 'ShowOnPhone', panel: 'content' },
+  })
   show(model)
   return model
 }
@@ -218,10 +218,10 @@ describe('a message redraws only the views whose props it changes', () => {
       ReaderPanelView: 1,
       ChapterView: 1,
       ArticleContentView: 1,
-      // The drawer of the actions of a row, closed: the view of the
-      // package draws twice as it mounts
+      // The drawer of the actions of a row and the drawer of the dialog,
+      // closed: the view of the package draws twice as it mounts
       ActionsDrawerView: 1,
-      DrawerComponent: 2,
+      DrawerComponent: 4,
     })
   })
 

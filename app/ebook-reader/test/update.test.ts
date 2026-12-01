@@ -2,6 +2,14 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import {
+  openFloatingOf,
+  openPagesOf,
+  phonePanelOf,
+  slidingFloatingOf,
+  slidingPagesOf,
+} from 'reader-ui/layout/layout'
+import { surfaceOf } from 'reader-ui/overlay/overlay'
 import { type ProfileModel } from 'reader-ui/profile/profile'
 import { profileEntryOf } from 'reader-ui/profile/sync'
 import { AccountDeletedError } from 'reader-ui/sync/remote'
@@ -9,11 +17,17 @@ import { type SyncModel, readKey } from 'reader-ui/sync/sync'
 import { Cmd } from 'tea-cup-fp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { LAYOUT } from '../src/renderer/app'
 import { type Epub } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
 import { booksPanelProps } from '../src/renderer/panel/books'
 import { type Snapshot, snapshotOf } from '../src/renderer/sync/snapshot'
-import { type Model, type Msg } from '../src/renderer/type'
+import {
+  type Model,
+  type Msg,
+  dialogOf,
+  openBookOf,
+} from '../src/renderer/type'
 import {
   modelWith,
   runFailed,
@@ -417,8 +431,11 @@ describe('the URL', () => {
     })
     // Back to no book open closes it
     expect(
-      step(open, { _tag: 'UrlChanged', index: null, appUrl: { book: null } })
-        .opening._tag,
+      step(open, {
+        _tag: 'UrlChanged',
+        index: null,
+        appUrl: { book: null, page: null },
+      }).opening._tag,
     ).toBe('None')
   })
 
@@ -455,7 +472,7 @@ describe('the URL', () => {
     expect(write).toEqual({ _tag: 'ReplaceUrl', place: '?book=a&chapter=2' })
     // And nothing changes for no book with none open
     const none = scanned(['a'], ['a'])
-    expect(showPlace(none, { book: null })[0]).toBe(none)
+    expect(showPlace(none, { book: null, page: null })[0]).toBe(none)
   })
 
   it('shows the library at once for a book just moved to the Trash', () => {
@@ -474,19 +491,29 @@ describe('the URL', () => {
   })
 
   it('shows the table of contents of a book picked on a phone, and the reader of a place asked', () => {
-    const library = scanned(['a'], ['a'])
+    const library = step(scanned(['a'], ['a']), {
+      _tag: 'Layout',
+      msg: {
+        _tag: 'ScreenChanged',
+        screen: { phone: true, reducedMotion: false },
+      },
+    })
     const picked = opened(library, 'a')
-    expect(picked.layout.phoneView).toBe('toc')
+    expect(phonePanelOf(picked.layout, LAYOUT)).toBe('toc')
+    // On a desktop the book shows in the reader, its page once narrowed
+    expect(
+      phonePanelOf(opened(scanned(['a'], ['a']), 'a').layout, LAYOUT),
+    ).toBe('content')
     // Picking it again shows its contents again
     const reading = step(picked, {
       _tag: 'ShowChapter',
       chapter: 1,
       target: { _tag: 'Top' },
     })
-    expect(reading.layout.phoneView).toBe('content')
-    expect(step(reading, { _tag: 'OpenBook', id: 'a' }).layout.phoneView).toBe(
-      'toc',
-    )
+    expect(phonePanelOf(reading.layout, LAYOUT)).toBe('content')
+    expect(
+      phonePanelOf(step(reading, { _tag: 'OpenBook', id: 'a' }).layout, LAYOUT),
+    ).toBe('toc')
     // A place the URL names opens in the reader
     const [named] = stepUrl(library, {
       _tag: 'UrlChanged',
@@ -494,7 +521,7 @@ describe('the URL', () => {
       appUrl: decodeAppUrl('?book=a&chapter=1'),
     })
     const atPlace = step(named, { _tag: 'BookOpened', id: 'a', epub: epub(5) })
-    expect(atPlace.layout.phoneView).toBe('content')
+    expect(phonePanelOf(atPlace.layout, LAYOUT)).toBe('content')
   })
 
   it('shows the library for a book that is gone, with no error', () => {
@@ -506,7 +533,7 @@ describe('the URL', () => {
     })
     expect(shown.opening._tag).toBe('None')
     expect(shown.notice).toBeNull()
-    expect(shown.layout.phoneView).toBe('books')
+    expect(phonePanelOf(shown.layout, LAYOUT)).toBe('books')
     expect(write).toEqual({ _tag: 'ReplaceUrl', place: '' })
     // A book that cannot be read, too
     const locked = step(scanned(['a'], ['a', 'locked']), {
@@ -604,13 +631,13 @@ describe('the URL', () => {
       fragment: 'note',
       via: 'link',
     })
-    expect(linked.history).toEqual({ index: 3, last: 3 })
+    expect(linked.history).toMatchObject({ index: 3, last: 3 })
     expect(canGoBack(linked.history)).toBe(true)
     expect(canGoForward(linked.history)).toBe(false)
     // Back lands on each place in turn, back to the library
     const toChapter = land(linked, chapter)
     expect(placeOf(toChapter)).toBe('?book=a&chapter=2')
-    expect(toChapter.history).toEqual({ index: 2, last: 3 })
+    expect(toChapter.history).toMatchObject({ index: 2, last: 3 })
     const toBook = land(toChapter, book)
     expect(placeOf(toBook)).toBe('?book=a&chapter=0')
     const toLibrary = land(toBook, library)
@@ -627,7 +654,7 @@ describe('the URL', () => {
       chapter: 1,
       target: { _tag: 'Top' },
     })
-    expect(moved.history).toEqual({ index: 2, last: 2 })
+    expect(moved.history).toMatchObject({ index: 2, last: 2 })
   })
 })
 
@@ -1523,7 +1550,7 @@ describe('the settings', () => {
     const model = modelWith()
     expect(model.profile.introduced).toBe(false)
     const opened = settings(model)
-    expect(opened.dialog).toEqual({ _tag: 'Settings', tab: 'profile' })
+    expect(dialogOf(opened)).toEqual({ _tag: 'Settings', tab: 'profile' })
     expect(opened.profile.introduced).toBe(true)
     // Another dialog leaves the profile as it was
     expect(
@@ -1559,5 +1586,554 @@ describe('the settings', () => {
       step(known, { _tag: 'CloseDialog' }),
     )
     expect(reopened[0].workerVersion).toEqual(known.workerVersion)
+  })
+})
+
+describe('the pages of a phone', () => {
+  const PHONE = { phone: true, reducedMotion: false }
+  const DESKTOP_SCREEN = { phone: false, reducedMotion: false }
+
+  const epub = (chapters: number): Epub => ({
+    title: 'A',
+    author: null,
+    chapters: Array.from({ length: chapters }, (_, i) => `c${i}.xhtml`),
+    toc: [],
+    files: {},
+    mediaTypes: {},
+  })
+
+  // A step through the wrapper of the URL, which moves the history, and
+  // how the history follows it
+  const go = (model: Model, msg: Msg): [Model, UrlWrite | null] => [
+    updateWrapper(msg, model)[0],
+    urlWriteOf(msg, model, update(msg, model)[0]),
+  ]
+  const goTo = (model: Model, msg: Msg): Model => go(model, msg)[0]
+
+  // The library of a phone, with book a found
+  const library = (): Model => {
+    const asked = step(
+      step(modelWith([book('a')]), {
+        _tag: 'Layout',
+        msg: { _tag: 'ScreenChanged', screen: PHONE },
+      }),
+      { _tag: 'Rescan' },
+    )
+    return step(asked, {
+      _tag: 'Scanned',
+      state: state(['a']),
+      seq: asked.scanSeq,
+    })
+  }
+
+  // The pages slid in, at rest
+  const atRest = (model: Model): Model =>
+    model.layout.pages.reduce(
+      (each, page) =>
+        step(
+          step(each, {
+            _tag: 'Layout',
+            msg: {
+              _tag: 'PageMsg',
+              name: page.name,
+              msg: {
+                _tag: 'DrawerMsg',
+                msg: {
+                  _tag: 'MountFrame',
+                  seq:
+                    page.overlay.shown._tag === 'Drawer'
+                      ? page.overlay.shown.drawer.seq
+                      : 0,
+                },
+              },
+            },
+          }),
+          {
+            _tag: 'Layout',
+            msg: {
+              _tag: 'PageMsg',
+              name: page.name,
+              msg: { _tag: 'DrawerMsg', msg: { _tag: 'TransitionEnd' } },
+            },
+          },
+        ),
+      model,
+    )
+
+  // A finger from the left edge of the page on top, to the right
+  const swipe = (name: 'toc' | 'content'): Msg[] =>
+    [
+      {
+        _tag: 'PointerDown',
+        press: {
+          pointerType: 'touch',
+          startX: 4,
+          startY: 400,
+          startedAt: 0,
+          startDistance: 0,
+          size: 390,
+          viewport: 390,
+          isNoDragTarget: false,
+          scrollerTakesGesture: false,
+          scrollerTakesOpening: false,
+          isInCrossScroller: false,
+          isContentScrolling: false,
+        },
+      } as const,
+      {
+        _tag: 'PointerMove',
+        x: 300,
+        y: 400,
+        time: 120,
+        hasSelection: false,
+      } as const,
+      { _tag: 'PointerUp', x: 300, y: 400, time: 120 } as const,
+    ].map((msg) => ({
+      _tag: 'Layout',
+      msg: { _tag: 'PageMsg', name, msg: { _tag: 'DrawerMsg', msg } },
+    }))
+
+  // The book open in the reader of a phone, from the library: three
+  // entries of the history, the library, the contents and the reader
+  const reading = (): Model => {
+    const contents = goTo(goTo(library(), { _tag: 'OpenBook', id: 'a' }), {
+      _tag: 'BookOpened',
+      id: 'a',
+      epub: epub(5),
+    })
+    return atRest(
+      goTo(contents, {
+        _tag: 'GoTo',
+        path: 'c2.xhtml',
+        fragment: null,
+        via: 'contents',
+      }),
+    )
+  }
+
+  it('slide the contents of a book picked in, then the reader of an entry, each an entry of the history', () => {
+    const [contents, opened] = go(library(), { _tag: 'OpenBook', id: 'a' })
+    expect(opened).toEqual({
+      _tag: 'PushUrl',
+      left: '',
+      // The contents name no place: back to them keeps the place reached
+      place: '?book=a&view=contents',
+    })
+    expect(slidingPagesOf(contents.layout).map((page) => page.name)).toEqual([
+      'toc',
+    ])
+    const book = goTo(contents, { _tag: 'BookOpened', id: 'a', epub: epub(5) })
+    const [reader, picked] = go(book, {
+      _tag: 'GoTo',
+      path: 'c2.xhtml',
+      fragment: null,
+      via: 'contents',
+    })
+    expect(picked).toEqual({
+      _tag: 'PushUrl',
+      left: '?book=a&view=contents',
+      place: '?book=a&chapter=2&view=reader',
+    })
+    expect(openPagesOf(reader.layout)).toEqual(['toc', 'content'])
+    expect(reader.history).toMatchObject({ index: 2, last: 2 })
+  })
+
+  it('go back one page on a swipe from the left edge, through the history, keeping the place reached', () => {
+    // Read on past the chapter picked
+    const further = goTo(reading(), { _tag: 'NextChapter' })
+    const [, back] = swipe('content').reduce<[Model, UrlWrite | null]>(
+      ([model], msg) => go(model, msg),
+      [further, null],
+    )
+    expect(back).toMatchObject({ _tag: 'BackUrl' })
+    // The page under it shows once back lands on its entry
+    const swiped = swipe('content').reduce(goTo, further)
+    expect(openPagesOf(swiped.layout)).toEqual(['toc'])
+    const [landed, write] = go(swiped, {
+      _tag: 'UrlChanged',
+      index: 1,
+      appUrl: decodeAppUrl('?book=a&view=contents'),
+    })
+    expect(openPagesOf(landed.layout)).toEqual(['toc'])
+    expect(write).toEqual({
+      _tag: 'ReplaceUrl',
+      place: '?book=a&view=contents',
+    })
+    // The place reached stays, kept and synced as it was
+    expect(openBookOf(landed)?.chapter).toBe(3)
+    expect(landed.books.find((each) => each.id === 'a')?.position).toEqual(
+      further.books.find((each) => each.id === 'a')?.position,
+    )
+  })
+
+  it('keep the place reached on the entry a back leaves, so forward goes there', () => {
+    const scrolled = goTo(reading(), { _tag: 'Scrolled', progress: 0.6 })
+    const [backed, write] = go(scrolled, {
+      _tag: 'Layout',
+      msg: { _tag: 'PhoneBack' },
+    })
+    expect(write).toEqual({
+      _tag: 'BackUrl',
+      left: '?book=a&chapter=2&at=0.6&view=reader',
+    })
+    expect(backed.history.places[2]).toBe(
+      '?book=a&chapter=2&at=0.6&view=reader',
+    )
+  })
+
+  it('close the book on back before the contents are drawn', () => {
+    const opening = goTo(library(), { _tag: 'OpenBook', id: 'a' })
+    const backed = goTo(opening, { _tag: 'Layout', msg: { _tag: 'PhoneBack' } })
+    expect(backed.opening._tag).toBe('None')
+  })
+
+  it('leave the reader where it is when only the motion asked for changes', () => {
+    const calm = step(reading(), {
+      _tag: 'Layout',
+      msg: {
+        _tag: 'ScreenChanged',
+        screen: { phone: true, reducedMotion: true },
+      },
+    })
+    expect(openBookOf(calm)?.moveSeq).toBe(openBookOf(reading())?.moveSeq)
+  })
+
+  it('close the book when a window made wide ends the slide of the contents', () => {
+    const contents = atRest(
+      goTo(goTo(library(), { _tag: 'OpenBook', id: 'a' }), {
+        _tag: 'BookOpened',
+        id: 'a',
+        epub: epub(5),
+      }),
+    )
+    const sliding = goTo(contents, {
+      _tag: 'Layout',
+      msg: { _tag: 'PhoneBack' },
+    })
+    expect(sliding.opening._tag).toBe('Open')
+    const [wide, write] = go(sliding, {
+      _tag: 'Layout',
+      msg: {
+        _tag: 'ScreenChanged',
+        screen: { phone: false, reducedMotion: false },
+      },
+    })
+    expect(wide.opening._tag).toBe('None')
+    // The entry names the library already, never the book
+    expect(write).toBeNull()
+  })
+
+  it('go back the same way from the back button of a page', () => {
+    const [backed, write] = go(reading(), {
+      _tag: 'Layout',
+      msg: { _tag: 'PhoneBack' },
+    })
+    expect(write).toMatchObject({ _tag: 'BackUrl' })
+    expect(openPagesOf(backed.layout)).toEqual(['toc'])
+  })
+
+  it('leave the book once its contents slid away to the library, which is pushed when no entry is before it', () => {
+    const contents = atRest(
+      step(
+        showPlace(library(), decodeAppUrl('?book=a&view=contents'), true)[0],
+        { _tag: 'BookOpened', id: 'a', epub: epub(5) },
+      ),
+    )
+    expect(openPagesOf(contents.layout)).toEqual(['toc'])
+    expect(canGoBack(contents.history)).toBe(false)
+    const [leaving, write] = go(contents, {
+      _tag: 'Layout',
+      msg: { _tag: 'PhoneBack' },
+    })
+    expect(write).toEqual({
+      _tag: 'PushUrl',
+      left: '?book=a&view=contents',
+      place: '',
+    })
+    // The contents show the book while they slide away
+    expect(leaving.opening._tag).toBe('Open')
+    expect(
+      step(leaving, {
+        _tag: 'Layout',
+        msg: {
+          _tag: 'PageMsg',
+          name: 'toc',
+          msg: { _tag: 'DrawerMsg', msg: { _tag: 'TransitionEnd' } },
+        },
+      }).opening._tag,
+    ).toBe('None')
+  })
+
+  it('reach the library from a page restored on start, pushing each page under when this load wrote no entry for it', () => {
+    const restored = atRest(
+      goTo(
+        showPlace(
+          library(),
+          decodeAppUrl('?book=a&chapter=3&view=reader'),
+          true,
+        )[0],
+        { _tag: 'BookOpened', id: 'a', epub: epub(5) },
+      ),
+    )
+    const [contents, first] = go(restored, {
+      _tag: 'Layout',
+      msg: { _tag: 'PhoneBack' },
+    })
+    expect(first).toMatchObject({
+      _tag: 'PushUrl',
+      place: '?book=a&view=contents',
+    })
+    // The entry below is the reader now, not the library
+    const [library_, second] = go(atRest(contents), {
+      _tag: 'Layout',
+      msg: { _tag: 'PhoneBack' },
+    })
+    expect(second).toMatchObject({ _tag: 'PushUrl', place: '' })
+    expect(phonePanelOf(library_.layout, LAYOUT)).toBe('books')
+  })
+
+  it('push the page under over entries written on a desktop', () => {
+    const asked = step(modelWith([book('a')]), { _tag: 'Rescan' })
+    const desktop = step(asked, {
+      _tag: 'Scanned',
+      state: state(['a']),
+      seq: asked.scanSeq,
+    })
+    const read = goTo(
+      goTo(goTo(desktop, { _tag: 'OpenBook', id: 'a' }), {
+        _tag: 'BookOpened',
+        id: 'a',
+        epub: epub(5),
+      }),
+      { _tag: 'GoTo', path: 'c2.xhtml', fragment: null, via: 'contents' },
+    )
+    const narrow = atRest(
+      goTo(read, {
+        _tag: 'Layout',
+        msg: { _tag: 'ScreenChanged', screen: PHONE },
+      }),
+    )
+    expect(openPagesOf(narrow.layout)).toEqual(['toc', 'content'])
+    const [, write] = go(narrow, { _tag: 'Layout', msg: { _tag: 'PhoneBack' } })
+    expect(write).toMatchObject({
+      _tag: 'PushUrl',
+      place: '?book=a&view=contents',
+    })
+  })
+
+  it('show the library when a book picked cannot be opened', () => {
+    const opening = goTo(library(), { _tag: 'OpenBook', id: 'a' })
+    const [failed, write] = go(opening, {
+      _tag: 'Failed',
+      error: 'Not a book',
+    })
+    // Back to the entry of the library under the contents
+    expect(write).toMatchObject({ _tag: 'BackUrl' })
+    expect(failed.opening._tag).toBe('None')
+    expect(failed.notice).toBe('Not a book')
+    expect(phonePanelOf(failed.layout, LAYOUT)).toBe('books')
+  })
+
+  it('move the dialog to the surface of the screen, and the reader to the place it reached, across the breakpoint', () => {
+    const asked = step(reading(), {
+      _tag: 'OpenDialog',
+      dialog: { _tag: 'Settings', tab: 'profile' },
+    })
+    const scrolled = step(asked, { _tag: 'Scrolled', progress: 0.5 })
+    const wide = step(scrolled, {
+      _tag: 'Layout',
+      msg: { _tag: 'ScreenChanged', screen: DESKTOP_SCREEN },
+    })
+    expect(surfaceOf(wide.dialog)).toBe('Dialog')
+    const open = openBookOf(wide)
+    expect(open?.moveTarget).toEqual({ _tag: 'Progress', progress: 0.5 })
+    expect(open?.moveSeq).toBe((openBookOf(scrolled)?.moveSeq ?? 0) + 1)
+  })
+
+  it('show the library on back to an entry with no book, and close the book once the contents slid away', () => {
+    const contents = atRest(
+      goTo(goTo(library(), { _tag: 'OpenBook', id: 'a' }), {
+        _tag: 'BookOpened',
+        id: 'a',
+        epub: epub(5),
+      }),
+    )
+    const [landed, write] = go(contents, {
+      _tag: 'UrlChanged',
+      index: 0,
+      appUrl: decodeAppUrl(''),
+    })
+    expect(write).toEqual({ _tag: 'ReplaceUrl', place: '' })
+    expect(phonePanelOf(landed.layout, LAYOUT)).toBe('books')
+    // The contents show the book while they slide away
+    expect(landed.opening._tag).toBe('Open')
+    expect(
+      step(landed, {
+        _tag: 'Layout',
+        msg: {
+          _tag: 'PageMsg',
+          name: 'toc',
+          msg: { _tag: 'DrawerMsg', msg: { _tag: 'TransitionEnd' } },
+        },
+      }).opening._tag,
+    ).toBe('None')
+  })
+
+  it('show the reading settings of a URL over the reader, at once on start', () => {
+    const [shown] = showPlace(
+      library(),
+      decodeAppUrl('?book=a&chapter=1&view=reading'),
+      true,
+    )
+    expect(openFloatingOf(shown.layout)).toEqual(['reading'])
+    expect(
+      shown.layout.floating.map((page) =>
+        page.overlay.shown._tag === 'Drawer'
+          ? page.overlay.shown.drawer.animate._tag
+          : null,
+      ),
+    ).toEqual(['Visible'])
+  })
+
+  it('bring the reader back on forward', () => {
+    const swiped = swipe('content').reduce(step, reading())
+    const forward = step(swiped, {
+      _tag: 'UrlChanged',
+      index: 2,
+      appUrl: decodeAppUrl('?book=a&chapter=2&view=reader'),
+    })
+    expect(openPagesOf(forward.layout)).toEqual(['toc', 'content'])
+  })
+
+  it('correct the entry of the reader for a move inside it', () => {
+    const [, next] = go(reading(), { _tag: 'NextChapter' })
+    expect(next).toEqual({
+      _tag: 'ReplaceUrl',
+      place: '?book=a&chapter=3&view=reader',
+    })
+  })
+
+  it('slide the reading settings in over the reader as a page of their own', () => {
+    const [settings, write] = go(reading(), {
+      _tag: 'Layout',
+      msg: { _tag: 'ToggleFloating', panel: 'reading' },
+    })
+    expect(write).toEqual({
+      _tag: 'PushUrl',
+      left: '?book=a&chapter=2&view=reader',
+      place: '?book=a&chapter=2&view=reading',
+    })
+    expect(slidingFloatingOf(settings.layout).length).toBe(1)
+    // Back on its entry shows the reader alone again
+    const back = step(settings, {
+      _tag: 'UrlChanged',
+      index: 2,
+      appUrl: decodeAppUrl('?book=a&chapter=2&view=reader'),
+    })
+    expect(openFloatingOf(back.layout)).toEqual([])
+    expect(openPagesOf(back.layout)).toEqual(['toc', 'content'])
+  })
+
+  it('show the pages of a URL on start at once', () => {
+    const [shown] = showPlace(
+      library(),
+      decodeAppUrl('?book=a&chapter=1&view=reader'),
+      true,
+    )
+    expect(
+      shown.layout.pages.map((page) =>
+        page.overlay.shown._tag === 'Drawer'
+          ? page.overlay.shown.drawer.animate._tag
+          : null,
+      ),
+    ).toEqual(['Visible', 'Visible'])
+  })
+
+  it('open the dialogs as sheets from the bottom, which a tap above them or a swipe down closes', () => {
+    const asked = step(library(), {
+      _tag: 'OpenDialog',
+      dialog: { _tag: 'RemoveBook', id: 'a' },
+    })
+    expect(surfaceOf(asked.dialog)).toBe('BottomSheet')
+    expect(dialogOf(asked)).toEqual({ _tag: 'RemoveBook', id: 'a' })
+    expect(
+      surfaceOf(
+        step(library(), {
+          _tag: 'OpenDialog',
+          dialog: { _tag: 'Settings', tab: 'profile' },
+        }).dialog,
+      ),
+    ).toBe('BottomSheet')
+    // The tap above it, which the drawer sends as a dismiss
+    const tapped = step(asked, {
+      _tag: 'DialogOverlay',
+      msg: { _tag: 'DrawerMsg', msg: { _tag: 'Dismiss' } },
+    })
+    expect(dialogOf(tapped)).toBeNull()
+    // A fast swipe down from the sheet at rest
+    const mounted = step(asked, {
+      _tag: 'DialogOverlay',
+      msg: {
+        _tag: 'DrawerMsg',
+        msg: {
+          _tag: 'MountFrame',
+          seq:
+            asked.dialog.shown._tag === 'Drawer'
+              ? asked.dialog.shown.drawer.seq
+              : 0,
+        },
+      },
+    })
+    const atRestSheet = step(mounted, {
+      _tag: 'DialogOverlay',
+      msg: { _tag: 'DrawerMsg', msg: { _tag: 'TransitionEnd' } },
+    })
+    const swiped = (
+      [
+        {
+          _tag: 'PointerDown',
+          press: {
+            pointerType: 'touch',
+            startX: 200,
+            startY: 500,
+            startedAt: 10_000,
+            startDistance: 0,
+            size: 400,
+            viewport: 844,
+            isNoDragTarget: false,
+            scrollerTakesGesture: false,
+            scrollerTakesOpening: false,
+            isInCrossScroller: false,
+            isContentScrolling: false,
+          },
+        },
+        {
+          _tag: 'PointerMove',
+          x: 200,
+          y: 800,
+          time: 10_100,
+          hasSelection: false,
+        },
+        { _tag: 'PointerUp', x: 200, y: 800, time: 10_110 },
+      ] as const
+    ).reduce(
+      (model, msg): Model =>
+        step(model, {
+          _tag: 'DialogOverlay',
+          msg: { _tag: 'DrawerMsg', msg },
+        }),
+      atRestSheet,
+    )
+    expect(dialogOf(swiped)).toBeNull()
+    // On a desktop, a dialog
+    expect(
+      surfaceOf(
+        step(modelWith(), {
+          _tag: 'OpenDialog',
+          dialog: { _tag: 'RemoveBook', id: 'a' },
+        }).dialog,
+      ),
+    ).toBe('Dialog')
+    expect(dialogOf(step(asked, { _tag: 'CloseDialog' }))).toBeNull()
   })
 })

@@ -3,9 +3,16 @@
  * SPDX-License-Identifier: MIT
  */
 import * as t from 'io-ts'
+import {
+  isFloatingOpen,
+  phoneDepthOf,
+  phonePanelOf,
+  screenOf,
+} from 'reader-ui/layout/layout'
 
+import { LAYOUT } from './app'
 import { START } from './library'
-import { type Model, type Msg, type Place, type Target } from './type'
+import { type Model, type Msg, type Place, type Target, openIdOf } from './type'
 
 // The URL of the window is a thin wrapper around the model, as in the RSS
 // reader: it is not state. Where the reader is (the book open, its chapter
@@ -19,11 +26,24 @@ import { type Model, type Msg, type Place, type Target } from './type'
 //   from 0), nothing with no book open;
 // - then `&at=<progress>` for how far down the chapter (0 at its top to 1
 //   at its end, left out at the top), or `#<id>` for a place of the book
-//   (a link or an entry of the contents) until the chapter scrolls again.
+//   (a link or an entry of the contents) until the chapter scrolls again;
+// - on a phone, `&view=` the page on top (`PhonePage`), so each page of a
+//   phone is an entry of the history, and back, the back button of a page
+//   and a swipe from its left edge all go to the page before. The contents
+//   of a book spell no place in it: going back to them leaves the place
+//   reached in the reader as it is.
+
+// The page a phone shows over the library: the table of contents of the
+// book, the reader, or the reading settings over the reader
+export type PhonePage = 'contents' | 'reader' | 'reading'
+
+const PHONE_PAGES: readonly PhonePage[] = ['contents', 'reader', 'reading']
 
 export interface AppUrl {
   // The book and the place in it; no place for where it was left
   book: { id: string; at: Place | null } | null
+  // The page on top on a phone, none on a desktop
+  page: PhonePage | null
 }
 
 // The place reached in a book, as kept on this device
@@ -35,12 +55,48 @@ const savedPlace = (model: Model, id: string): Place => {
   }
 }
 
+// The page on top of a phone, none on a desktop
+const phonePageOf = (model: Model): PhonePage | 'library' | null => {
+  if (!screenOf(model.layout).phone) {
+    return null
+  }
+  if (isFloatingOpen(model.layout, 'reading')) {
+    return 'reading'
+  }
+  switch (phonePanelOf(model.layout, LAYOUT)) {
+    case 'books':
+      return 'library'
+    case 'toc':
+      return 'contents'
+    case 'content':
+      return 'reader'
+  }
+}
+
 // Where the reader is, read from the model, never stored. A book still
-// being opened is at the place it opens at
+// being opened is at the place it opens at. On a phone the library names
+// no book (one still open closes once its contents slid away), and the
+// contents name no place
 export const appUrlOf = (model: Model): AppUrl => {
+  const page = phonePageOf(model)
+  switch (page) {
+    case 'library':
+      return { book: null, page: null }
+    case 'contents': {
+      const id = openIdOf(model)
+      return { book: id === null ? null : { id, at: null }, page }
+    }
+    case 'reader':
+    case 'reading':
+    case null:
+      return placeOf(model, page)
+  }
+}
+
+const placeOf = (model: Model, page: PhonePage | null): AppUrl => {
   switch (model.opening._tag) {
     case 'None':
-      return { book: null }
+      return { book: null, page }
     case 'Wanted':
     case 'Opening':
       return {
@@ -48,6 +104,7 @@ export const appUrlOf = (model: Model): AppUrl => {
           id: model.opening.id,
           at: model.opening.at ?? savedPlace(model, model.opening.id),
         },
+        page,
       }
     case 'Open': {
       const { book } = model.opening
@@ -56,6 +113,7 @@ export const appUrlOf = (model: Model): AppUrl => {
           id: book.id,
           at: { chapter: book.chapter, target: book.target },
         },
+        page,
       }
     }
   }
@@ -73,12 +131,18 @@ export const encodeAppUrl = (appUrl: AppUrl): string => {
   const params = new URLSearchParams({ book: appUrl.book.id })
   const at = appUrl.book.at
   if (at === null) {
+    if (appUrl.page !== null) {
+      params.set('view', appUrl.page)
+    }
     return `?${params.toString()}`
   }
   params.set('chapter', String(at.chapter))
   const target = at.target
   if (target._tag === 'Progress' && progressText(target.progress) !== '0') {
     params.set('at', progressText(target.progress))
+  }
+  if (appUrl.page !== null) {
+    params.set('view', appUrl.page)
   }
   const fragment =
     target._tag === 'Fragment' ? `#${encodeURIComponent(target.id)}` : ''
@@ -102,12 +166,14 @@ export const decodeAppUrl = (url: string): AppUrl => {
   const params = new URLSearchParams(search)
   const id = params.get('book')
   if (id === null || id === '') {
-    return { book: null }
+    return { book: null, page: null }
   }
+  const view = params.get('view')
+  const page = PHONE_PAGES.find((each) => each === view) ?? null
   const chapterText = params.get('chapter') ?? ''
   const chapter = /^\d+$/.test(chapterText) ? Number(chapterText) : null
   if (chapter === null) {
-    return { book: { id, at: null } }
+    return { book: { id, at: null }, page }
   }
   const fragment = hashAt < 0 ? null : fragmentOf(url.slice(hashAt))
   const progress = Number(params.get('at') ?? '0')
@@ -117,15 +183,20 @@ export const decodeAppUrl = (url: string): AppUrl => {
       : Number.isFinite(progress) && progress > 0 && progress <= 1
         ? { _tag: 'Progress', progress }
         : { _tag: 'Top' }
-  return { book: { id, at: { chapter, target } } }
+  return { book: { id, at: { chapter, target } }, page }
 }
 
 // How the history of the window follows a step. A push first writes the
 // place left on the entry it leaves, as the scroll there may not be
-// written yet
+// written yet. Back is a page of a phone closed onto the entry before (it
+// first writes the place left on its entry too, for forward),
+// which holds the page under it: the window goes back to it, and its
+// `popstate` then shows it (`UrlChanged`), so the entry left stays for
+// forward
 export type UrlWrite =
   | { _tag: 'PushUrl'; left: string; place: string }
   | { _tag: 'ReplaceUrl'; place: string }
+  | { _tag: 'BackUrl'; left: string }
 
 // The steps that move the reader somewhere, by the hand of the user: each
 // gets an entry in the history, so back returns to the place before. Any
@@ -161,6 +232,24 @@ export const urlWriteOf = (
   if (place === left) {
     return null
   }
+  // On a phone the history holds a page per entry: a page opened over
+  // another pushes one, a page closed (back, a swipe, Escape on the reading
+  // settings) goes back to the entry before when that entry holds the page
+  // under it, and a move inside a page (a link, the next chapter) corrects
+  // its entry. When the entry before holds another place (written on a
+  // desktop, by an earlier load of the window, which this one does not
+  // know, or none at all), the page under is pushed, as any move is
+  if (screenOf(before.layout).phone && screenOf(after.layout).phone) {
+    const from = phoneDepthOf(before.layout)
+    const to = phoneDepthOf(after.layout)
+    return to > from
+      ? { _tag: 'PushUrl', left, place }
+      : to < from
+        ? placeBelow(after.history) === place
+          ? { _tag: 'BackUrl', left }
+          : { _tag: 'PushUrl', left, place }
+        : { _tag: 'ReplaceUrl', place }
+  }
   return MOVES.includes(msg._tag)
     ? { _tag: 'PushUrl', left, place }
     : { _tag: 'ReplaceUrl', place }
@@ -173,9 +262,25 @@ export const urlWriteOf = (
 export interface HistoryPlace {
   index: number
   last: number
+  // The place of each entry this load of the window wrote, by index: none
+  // for an entry it did not write (of an earlier load)
+  places: (string | null)[]
 }
 
-export const FIRST_ENTRY: HistoryPlace = { index: 0, last: 0 }
+export const FIRST_ENTRY: HistoryPlace = { index: 0, last: 0, places: [] }
+
+// The place of the entry before the one shown, when this load wrote it
+const placeBelow = (history: HistoryPlace): string | null =>
+  history.places[history.index - 1] ?? null
+
+const withPlaceAt = (
+  places: (string | null)[],
+  index: number,
+  place: string,
+): (string | null)[] =>
+  Array.from({ length: Math.max(places.length, index + 1) }, (_, at) =>
+    at === index ? place : (places[at] ?? null),
+  )
 
 export const canGoBack = (history: HistoryPlace): boolean => history.index > 0
 
@@ -242,6 +347,16 @@ export const entryWrites = (
           url: write.place,
         },
       ]
+    // The entry left keeps the place reached, for forward; the entry
+    // before is written already
+    case 'BackUrl':
+      return [
+        {
+          _tag: 'Replace',
+          state: { place: write.left, index: before.index },
+          url: write.left,
+        },
+      ]
   }
 }
 
@@ -250,10 +365,34 @@ export const entryWrites = (
 export const historyAfter = (
   history: HistoryPlace,
   write: UrlWrite,
-): HistoryPlace =>
-  write._tag === 'PushUrl'
-    ? { index: history.index + 1, last: history.index + 1 }
-    : history
+): HistoryPlace => {
+  switch (write._tag) {
+    case 'PushUrl':
+      return {
+        index: history.index + 1,
+        last: history.index + 1,
+        places: [
+          ...withPlaceAt(
+            history.places.slice(0, history.index),
+            history.index,
+            write.left,
+          ),
+          write.place,
+        ],
+      }
+    case 'ReplaceUrl':
+      return {
+        ...history,
+        places: withPlaceAt(history.places, history.index, write.place),
+      }
+    // The landing moves the index (`historyLanded`)
+    case 'BackUrl':
+      return {
+        ...history,
+        places: withPlaceAt(history.places, history.index, write.left),
+      }
+  }
+}
 
 // Back or forward landed on the entry of this index. An entry with no index
 // (written by the release before) counts as the first, so back stops there
@@ -262,7 +401,11 @@ export const historyLanded = (
   index: number | null,
 ): HistoryPlace => {
   const landed = index ?? 0
-  return { index: landed, last: Math.max(history.last, landed) }
+  return {
+    index: landed,
+    last: Math.max(history.last, landed),
+    places: history.places,
+  }
 }
 
 // The window opened on an entry with this state (a reload keeps it): it
@@ -270,5 +413,5 @@ export const historyLanded = (
 // forward shows once back has gone there again
 export const historyOnLoad = (state: unknown): HistoryPlace => {
   const index = readEntryState(state).index ?? 0
-  return { index, last: index }
+  return { index, last: index, places: [] }
 }

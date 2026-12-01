@@ -25,6 +25,9 @@ export const LAYOUT: LayoutConfig<Panel> = {
   defaultWidths: { books: 16, content: 40, toc: 16 },
   growing: ['content', 'books', 'toc'],
   storageKey: 'layout:v1',
+  // On a phone each page slides in over the one before, and a swipe from
+  // its left edge goes back
+  phonePage: 'SidePage',
 }
 
 // The settings of the shared components, kept as `ebook-reader:<key>`

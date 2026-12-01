@@ -23,10 +23,13 @@ import {
 describe('the URL of a place', () => {
   it('spells each place in the query string and fragment, and reads it back', () => {
     const places: [AppUrl, string][] = [
-      [{ book: null }, ''],
-      [{ book: { id: 'a', at: null } }, '?book=a'],
+      [{ book: null, page: null }, ''],
+      [{ book: { id: 'a', at: null }, page: null }, '?book=a'],
       [
-        { book: { id: 'a', at: { chapter: 3, target: { _tag: 'Top' } } } },
+        {
+          book: { id: 'a', at: { chapter: 3, target: { _tag: 'Top' } } },
+          page: null,
+        },
         '?book=a&chapter=3',
       ],
       [
@@ -35,6 +38,7 @@ describe('the URL of a place', () => {
             id: 'a',
             at: { chapter: 0, target: { _tag: 'Progress', progress: 0.4213 } },
           },
+          page: null,
         },
         '?book=a&chapter=0&at=0.4213',
       ],
@@ -44,9 +48,29 @@ describe('the URL of a place', () => {
             id: 'a',
             at: { chapter: 2, target: { _tag: 'Fragment', id: 'note 1' } },
           },
+          page: null,
         },
         '?book=a&chapter=2#note%201',
       ],
+      // The page of a phone on top
+      [
+        {
+          book: { id: 'a', at: { chapter: 1, target: { _tag: 'Top' } } },
+          page: 'contents',
+        },
+        '?book=a&chapter=1&view=contents',
+      ],
+      [
+        {
+          book: {
+            id: 'a',
+            at: { chapter: 2, target: { _tag: 'Fragment', id: 'n' } },
+          },
+          page: 'reading',
+        },
+        '?book=a&chapter=2&view=reading#n',
+      ],
+      [{ book: { id: 'a', at: null }, page: 'reader' }, '?book=a&view=reader'],
     ]
     for (const [place, url] of places) {
       expect(encodeAppUrl(place)).toBe(url)
@@ -61,6 +85,7 @@ describe('the URL of a place', () => {
           id: 'a',
           at: { chapter: 1, target: { _tag: 'Progress', progress } },
         },
+        page: null,
       })
     expect(at(0.123456)).toBe('?book=a&chapter=1&at=0.1235')
     expect(at(0)).toBe('?book=a&chapter=1')
@@ -68,19 +93,24 @@ describe('the URL of a place', () => {
   })
 
   it('leaves out what it does not know', () => {
-    expect(decodeAppUrl('?book=&chapter=2')).toEqual({ book: null })
-    expect(decodeAppUrl('?other=1')).toEqual({ book: null })
+    expect(decodeAppUrl('?book=&chapter=2')).toEqual({ book: null, page: null })
+    expect(decodeAppUrl('?other=1')).toEqual({ book: null, page: null })
     expect(decodeAppUrl('?book=a&chapter=-1')).toEqual({
       book: { id: 'a', at: null },
+      page: null,
     })
     expect(decodeAppUrl('?book=a&chapter=1&at=2')).toEqual({
       book: { id: 'a', at: { chapter: 1, target: { _tag: 'Top' } } },
+      page: null,
     })
     expect(decodeAppUrl('?book=a&chapter=1&at=x#')).toEqual({
       book: { id: 'a', at: { chapter: 1, target: { _tag: 'Top' } } },
+      page: null,
     })
+    expect(decodeAppUrl('?book=a&view=other').page).toBeNull()
     expect(decodeAppUrl('?book=a&chapter=1#%E0')).toEqual({
       book: { id: 'a', at: { chapter: 1, target: { _tag: 'Top' } } },
+      page: null,
     })
   })
 
@@ -116,19 +146,19 @@ describe('where the window is in its history', () => {
 
   it('makes each push the last entry, and leaves a replace where it is', () => {
     const two = historyAfter(historyAfter(FIRST_ENTRY, push), push)
-    expect(two).toEqual({ index: 2, last: 2 })
+    expect(two).toMatchObject({ index: 2, last: 2 })
     expect(historyAfter(two, replace)).toEqual(two)
     // A push after going back drops the entries that were after it
-    expect(historyAfter(historyLanded(two, 0), push)).toEqual({
+    expect(historyAfter(historyLanded(two, 0), push)).toMatchObject({
       index: 1,
       last: 1,
     })
   })
 
   it('goes back and forward over the entries pushed', () => {
-    const two = { index: 2, last: 2 }
+    const two = { index: 2, last: 2, places: [] }
     const back = historyLanded(two, 1)
-    expect(back).toEqual({ index: 1, last: 2 })
+    expect(back).toMatchObject({ index: 1, last: 2 })
     expect(canGoBack(back)).toBe(true)
     expect(canGoForward(back)).toBe(true)
     const first = historyLanded(back, 0)
@@ -139,14 +169,16 @@ describe('where the window is in its history', () => {
 
   it('learns of an entry further on from a reload that went back', () => {
     // A reload knows only the index of its entry
-    expect(historyLanded({ index: 1, last: 1 }, 3)).toEqual({
+    expect(historyLanded({ index: 1, last: 1, places: [] }, 3)).toMatchObject({
       index: 3,
       last: 3,
     })
   })
 
   it('counts an entry of the release before as the first', () => {
-    expect(historyLanded({ index: 2, last: 4 }, null)).toEqual({
+    expect(
+      historyLanded({ index: 2, last: 4, places: [] }, null),
+    ).toMatchObject({
       index: 0,
       last: 4,
     })
@@ -192,7 +224,7 @@ describe('the entries written to the history', () => {
       left: '?book=a&chapter=1&at=0.5',
       place: '?book=a&chapter=3#note',
     }
-    const before = { index: 1, last: 1 }
+    const before = { index: 1, last: 1, places: [] }
     expect(entryWrites(write, before, historyAfter(before, write))).toEqual([
       {
         _tag: 'Replace',
@@ -208,7 +240,7 @@ describe('the entries written to the history', () => {
   })
 
   it('replaces the entry shown with its index', () => {
-    const history = { index: 2, last: 4 }
+    const history = { index: 2, last: 4, places: [] }
     const write = { _tag: 'ReplaceUrl' as const, place: '?book=a' }
     expect(entryWrites(write, history, historyAfter(history, write))).toEqual([
       {
@@ -248,7 +280,7 @@ describe('the entries written to the history', () => {
       return historyLanded(history, read.index)
     }
     const back = land(land(land(shown, 2), 1), 0)
-    expect(back).toEqual({ index: 0, last: 3 })
+    expect(back).toMatchObject({ index: 0, last: 3 })
     expect(canGoBack(back)).toBe(false)
     expect(readEntryState(entries[2]).place).toBe('?book=a&chapter=2')
     const forward = land(back, 3)
@@ -257,7 +289,7 @@ describe('the entries written to the history', () => {
   })
 
   it('opens at the index of its entry on a reload, or at the first', () => {
-    expect(historyOnLoad({ place: '?book=a', index: 3 })).toEqual({
+    expect(historyOnLoad({ place: '?book=a', index: 3 })).toMatchObject({
       index: 3,
       last: 3,
     })

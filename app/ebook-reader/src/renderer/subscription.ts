@@ -4,11 +4,17 @@
  */
 import * as Drawer from '@rinn7e/tea-cup-drawer'
 import { DocumentEvents, WindowEvents } from 'react-tea-cup'
-import { floatingSidesOf } from 'reader-ui/layout/layout'
+import {
+  floatingSidesOf,
+  floatingSurfaceOf,
+  layoutSubscriptions,
+  openFloatingOf,
+} from 'reader-ui/layout/layout'
+import { overlaySubscriptions, screenChanges } from 'reader-ui/overlay/overlay'
 import { Sub, Time } from 'tea-cup-fp'
 
 import { CURRENT_SCHEMA_VERSION, STORAGE_PREFIX } from './storage/schema'
-import { type Model, type Msg } from './type'
+import { type Dialog, type Model, type Msg, dialogOf } from './type'
 import { SYNC_EVERY_MS } from './update'
 import { decodeAppUrl, readEntryState } from './url'
 
@@ -54,7 +60,7 @@ export const urlChanged = (state: unknown): Msg => {
 // What Escape closes: the layer on top, the dialog, else the drawer of the
 // actions of a row, else the floating panel on top
 export const escapeMsg = (model: Model): Msg =>
-  model.dialog !== null
+  dialogOf(model) !== null
     ? { _tag: 'CloseDialog' }
     : Drawer.isOpen(model.actions.animate)
       ? { _tag: 'Actions', msg: { _tag: 'Dismiss' } }
@@ -121,23 +127,42 @@ export const subscriptions = (model: Model): Sub<Msg> =>
         ? { _tag: 'NoOp' }
         : { _tag: 'EntriesDropped', entries }
     }),
-    // The drawer of the actions of a row follows a drag of its own
+    // The drawer of the actions of a row follows a drag of its own, and so
+    // do the pages of a phone and a sheet of a dialog
     Drawer.subscriptions(model.actions).map((msg): Msg => ({
       _tag: 'Actions',
       msg,
     })),
-    model.dialog !== null ||
+    layoutSubscriptions(model.layout).map((msg): Msg => ({
+      _tag: 'Layout',
+      msg,
+    })),
+    overlaySubscriptions<Dialog, never>(model.dialog).map((msg): Msg => ({
+      _tag: 'DialogOverlay',
+      msg,
+    })),
+    // A window made as narrow as a phone, or wider, shows the pages and the
+    // dialog on the surfaces of that screen, and less motion asked for
+    // slides nothing more
+    screenChanges((screen): Msg => ({
+      _tag: 'Layout',
+      msg: { _tag: 'ScreenChanged', screen },
+    })),
+    dialogOf(model) !== null ||
     Drawer.isOpen(model.actions.animate) ||
-    model.layout.floating.length > 0 ||
+    openFloatingOf(model.layout).length > 0 ||
     floatingSidesOf(model.layout).length > 0
       ? documentEvents.on('keydown', (event): Msg =>
           event.key !== 'Escape' ? { _tag: 'NoOp' } : escapeMsg(model),
         )
       : Sub.none(),
-    // A press in the drawer of the actions of a row is not outside them
-    (model.layout.floating.length > 0 ||
+    // A press in the drawer of the actions of a row is not outside them.
+    // A floating panel shown as a page of a phone has no outside
+    (openFloatingOf(model.layout).some(
+      (panel) => floatingSurfaceOf(model.layout, panel) === 'InPlace',
+    ) ||
       floatingSidesOf(model.layout).length > 0) &&
-    model.dialog === null
+    dialogOf(model) === null
       ? documentEvents.on('pointerdown', (event): Msg =>
           event.target instanceof Element &&
           event.target.closest(

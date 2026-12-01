@@ -10,7 +10,11 @@ import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
-import { isFocused } from 'reader-ui/layout/layout'
+import {
+  floatingSurfaceOf,
+  isFloatingOpen,
+  isFocused,
+} from 'reader-ui/layout/layout'
 import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
 import { type Reading, ReadingEq } from 'reader-ui/reading/reading'
 import { ReadingSettingsMemo } from 'reader-ui/settings/view'
@@ -91,11 +95,15 @@ export const ReaderShownEq: EqClass.Eq<ReaderShown> = EqClass.fromEquals(
   },
 )
 
+// The reading settings: closed, a card the reader draws over itself (a
+// desktop), or a page of their own over it (a phone)
+export type ReadingShown = 'closed' | 'card' | 'page'
+
 export interface ReaderPanelProps {
   handle: DragHandle
   shown: ReaderShown
   reading: Reading
-  readingOpen: boolean
+  readingShown: ReadingShown
   focused: boolean
   dispatch: Dispatcher<Msg>
 }
@@ -105,7 +113,7 @@ export const ReaderPanelPropsEq: EqClass.Eq<ReaderPanelProps> =
     handle: DragHandleEq,
     shown: ReaderShownEq,
     reading: ReadingEq,
-    readingOpen: B.Eq,
+    readingShown: S.Eq,
     focused: B.Eq,
     dispatch: EqAlways,
   })
@@ -114,7 +122,7 @@ const ReaderPanelView = ({
   handle,
   shown,
   reading,
-  readingOpen,
+  readingShown,
   focused,
   dispatch,
 }: ReaderPanelProps) => (
@@ -148,7 +156,7 @@ const ReaderPanelView = ({
         type='button'
         aria-label='Reading settings'
         title='Reading settings'
-        aria-pressed={readingOpen}
+        aria-pressed={readingShown !== 'closed'}
         data-floating=''
         onClick={() =>
           dispatch({
@@ -158,7 +166,7 @@ const ReaderPanelView = ({
         }
         className={clsx(
           'rounded-md p-1.5',
-          readingOpen
+          readingShown !== 'closed'
             ? 'bg-theme-accent text-theme-bg'
             : 'hover:bg-theme-hover',
         )}
@@ -166,7 +174,7 @@ const ReaderPanelView = ({
         <IconTypography size='0.875rem' />
       </button>
     </header>
-    {readingOpen && (
+    {readingShown === 'card' && (
       <section
         aria-label='Reading settings'
         data-floating=''
@@ -242,7 +250,11 @@ export const readerPanelProps = (
     handle,
     shown: readerShownOf(model),
     reading: model.reading,
-    readingOpen: model.layout.floating.includes('reading'),
+    readingShown: !isFloatingOpen(model.layout, 'reading')
+      ? 'closed'
+      : floatingSurfaceOf(model.layout, 'reading') === 'InPlace'
+        ? 'card'
+        : 'page',
     focused: isFocused(model.layout),
     dispatch,
   }

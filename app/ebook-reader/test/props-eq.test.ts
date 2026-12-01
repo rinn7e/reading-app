@@ -67,6 +67,8 @@ import {
 import {
   type ChapterContent,
   ChapterContentEq,
+  type Dialog,
+  DialogEq,
   type Msg,
   type Target,
   TargetEq,
@@ -392,7 +394,7 @@ describe('the Eq of the props of each memoized view', () => {
         handle,
         shown: open,
         reading: DEFAULT_READING,
-        readingOpen: false,
+        readingShown: 'closed',
         focused: false,
         dispatch,
       },
@@ -400,7 +402,7 @@ describe('the Eq of the props of each memoized view', () => {
         handle: otherHandles,
         shown: [{ _tag: 'None' }, { ...open, chapter: null }],
         reading: [{ ...DEFAULT_READING, fontSize: 20 }],
-        readingOpen: [true],
+        readingShown: ['card', 'page'],
         focused: [true],
       },
     )
@@ -502,11 +504,28 @@ describe('the Eq of the props of each memoized view', () => {
     })
     // The same book in another dialog is another dialog
     checkVariantsDiffer<DialogShown>(DialogShownEq, [settings, remove, move])
+    // The dialog asked for, the payload of its overlay
+    checkVariantsDiffer<Dialog>(DialogEq, [
+      { _tag: 'Settings', tab: 'profile' },
+      { _tag: 'RemoveBook', id: 'a' },
+      { _tag: 'MoveToDrive', id: 'a' },
+    ])
+    checkPropsEq<Extract<Dialog, { _tag: 'Settings' }>>(
+      DialogEq,
+      { _tag: 'Settings', tab: 'profile' },
+      { _tag: [], tab: ['library'] },
+    )
+    checkPropsEq<Extract<Dialog, { _tag: 'RemoveBook' }>>(
+      DialogEq,
+      { _tag: 'RemoveBook', id: 'a' },
+      { _tag: [], id: ['b'] },
+    )
     checkPropsEq<DialogProps>(
       DialogPropsEq,
-      { dialog: settings, dispatch },
+      { dialog: settings, surface: 'Dialog', dispatch },
       {
         dialog: [remove, { ...settings, tab: 'customize' }],
+        surface: ['BottomSheet'],
       },
     )
   })

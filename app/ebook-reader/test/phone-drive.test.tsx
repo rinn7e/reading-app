@@ -93,6 +93,7 @@ const show = (dialog: DialogShown) =>
     root.render(
       <DialogMemo
         dialog={dialog}
+        surface='Dialog'
         dispatch={(msg) => {
           sent.push(msg)
         }}

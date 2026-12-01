@@ -15,8 +15,8 @@ import {
   type FolderRow,
   dialogShown,
 } from '../src/renderer/dialog'
-import { type Msg } from '../src/renderer/type'
-import { modelWith } from '../src/renderer/update'
+import { type Model, type Msg } from '../src/renderer/type'
+import { modelWith, update } from '../src/renderer/update'
 import { type DriveStatus, type LibraryFile } from '../src/shared/api'
 
 declare global {
@@ -81,6 +81,13 @@ const libraryTab = (
   drive,
 })
 
+// The settings open on their Library tab
+const withLibraryTab = (model: Model): Model =>
+  update(
+    { _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'library' } },
+    model,
+  )[0]
+
 let root: Root
 let container: HTMLElement
 let sent: Msg[]
@@ -90,6 +97,7 @@ const show = (folders: FolderRow[], drive?: DriveShown) =>
     root.render(
       <DialogMemo
         dialog={libraryTab(folders, drive)}
+        surface='Dialog'
         dispatch={(msg) => {
           sent.push(msg)
         }}
@@ -245,6 +253,7 @@ describe('the Google Drive card of the Profile tab', () => {
       root.render(
         <DialogMemo
           dialog={libraryTab([BOOKS_NOT_CHOSEN], drive, 'profile')}
+          surface='Dialog'
           dispatch={() => undefined}
         />,
       ),
@@ -318,15 +327,20 @@ describe('the counts of the Library tab', () => {
     drive: DriveStatus,
     token: string | null = 'refresh',
   ) => {
-    const shown = dialogShown({
-      ...modelWith([], undefined, { token, at: 1 }),
-      library: {
-        settings: { folders: ['/Books', '/More'], addTo: '/More', addToDrive },
-        files: [],
-        drive,
-      },
-      dialog: { _tag: 'Settings', tab: 'library' },
-    })
+    const shown = dialogShown(
+      withLibraryTab({
+        ...modelWith([], undefined, { token, at: 1 }),
+        library: {
+          settings: {
+            folders: ['/Books', '/More'],
+            addTo: '/More',
+            addToDrive,
+          },
+          files: [],
+          drive,
+        },
+      }),
+    )
     return shown?._tag === 'Settings'
       ? [...shown.folders.map((row) => row.addTo), shown.drive.addTo]
       : null
@@ -347,20 +361,21 @@ describe('the counts of the Library tab', () => {
   })
 
   it('counts the books of the Drive folder apart from the ones imported', () => {
-    const shown = dialogShown({
-      ...modelWith([], undefined, { token: 'refresh', at: 1 }),
-      library: {
-        settings: { folders: ['/Books'], addTo: '/Books', addToDrive: true },
-        files: [
-          file('local', 'local'),
-          file('folder-1', 'drive'),
-          file('folder-2', 'drive'),
-          file('picked', 'drive', true),
-        ],
-        drive: CONNECTED,
-      },
-      dialog: { _tag: 'Settings', tab: 'library' },
-    })
+    const shown = dialogShown(
+      withLibraryTab({
+        ...modelWith([], undefined, { token: 'refresh', at: 1 }),
+        library: {
+          settings: { folders: ['/Books'], addTo: '/Books', addToDrive: true },
+          files: [
+            file('local', 'local'),
+            file('folder-1', 'drive'),
+            file('folder-2', 'drive'),
+            file('picked', 'drive', true),
+          ],
+          drive: CONNECTED,
+        },
+      }),
+    )
     expect(shown?._tag === 'Settings' && shown.folders).toEqual([
       { ...BOOKS_ONE, addTo: false },
     ])
