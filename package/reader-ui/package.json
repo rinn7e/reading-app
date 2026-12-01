@@ -22,6 +22,7 @@
     "./profile/view": "./src/profile/view.tsx",
     "./profile/sync": "./src/profile/sync.ts",
     "./layout/layout": "./src/layout/layout.ts",
+    "./layout/bars": "./src/layout/bars.ts",
     "./layout/view": "./src/layout/view.tsx",
     "./overlay/overlay": "./src/overlay/overlay.ts",
     "./overlay/view": "./src/overlay/view.tsx",
