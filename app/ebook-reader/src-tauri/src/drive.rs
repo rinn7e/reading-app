@@ -106,8 +106,13 @@ fn non_empty(value: Option<&str>) -> Option<String> {
 impl OAuthClient {
     /// The client named at build time (`EBOOK_READER_GOOGLE_CLIENT_ID`, and
     /// `EBOOK_READER_GOOGLE_CLIENT_SECRET` for a desktop client), none in a
-    /// build without one: Drive then says it is not set up
+    /// build without one: Drive then says it is not set up. A phone has none
     pub fn from_build() -> Option<OAuthClient> {
+        // Not on a phone yet: the sign in answers on a loopback address,
+        // which a phone cannot take
+        if cfg!(mobile) {
+            return None;
+        }
         Self::of(
             option_env!("EBOOK_READER_GOOGLE_CLIENT_ID"),
             option_env!("EBOOK_READER_GOOGLE_CLIENT_SECRET"),
@@ -137,6 +142,9 @@ impl PickerKeys {
     /// The keys named at build time (`EBOOK_READER_GOOGLE_API_KEY` and
     /// `EBOOK_READER_GOOGLE_APP_ID`)
     pub fn from_build() -> Option<PickerKeys> {
+        if cfg!(mobile) {
+            return None;
+        }
         Self::of(
             option_env!("EBOOK_READER_GOOGLE_API_KEY"),
             option_env!("EBOOK_READER_GOOGLE_APP_ID"),

@@ -132,6 +132,23 @@ pub fn id_of(path: &Path) -> String {
     digest[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The id of a book on a phone: made from its path inside the Documents
+/// folder of the app, as iOS moves the folder of an app to another path
+/// when the app is updated, and the place reached in a book must stay
+pub fn phone_id_of(documents: &Path, path: &Path) -> String {
+    let inside = normalize(path)
+        .strip_prefix(normalize(documents))
+        .map(|inner| {
+            inner
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .unwrap_or_else(|_| path.to_string_lossy().into_owned());
+    id_of(Path::new(&format!("phone:/{inside}")))
+}
+
 pub fn is_library_id(value: &str) -> bool {
     value.len() == 32
         && value
@@ -333,6 +350,17 @@ pub fn default_settings(home: &Path) -> LibrarySettings {
     }
 }
 
+/// The library of a phone: the Documents folder of the app alone, which
+/// takes the books added (Google Drive is not on a phone yet)
+pub fn phone_settings(documents: &Path) -> LibrarySettings {
+    let documents = documents.to_string_lossy().into_owned();
+    LibrarySettings {
+        folders: vec![documents.clone()],
+        add_to: documents,
+        add_to_drive: false,
+    }
+}
+
 /// The settings kept, or the defaults; a broken file falls back too, and so
 /// does a library with no folder (one an earlier release left empty), so
 /// there is always a folder for the books added. A file of a release before
@@ -371,6 +399,8 @@ pub fn decode_settings(raw: Option<&str>, home: &Path) -> LibrarySettings {
     decoded.unwrap_or_else(|| default_settings(home))
 }
 
+// A phone has no library folder to add (`add_folder`)
+#[cfg_attr(mobile, allow(dead_code))]
 pub fn with_folder(settings: &LibrarySettings, folder: &str) -> LibrarySettings {
     if settings.folders.iter().any(|f| f == folder) {
         return settings.clone();
@@ -552,6 +582,16 @@ mod tests {
         assert!(!is_library_id("../../etc/passwd"));
         assert!(!is_library_id("4AB4BEC0EF45F7E3F0B3BB04C22A7F3F"));
         assert!(!is_library_id("4ab4bec0"));
+    }
+
+    #[test]
+    fn a_book_on_a_phone_keeps_its_id_when_the_app_folder_moves() {
+        let before = Path::new("/var/mobile/Containers/Data/Application/A/Documents");
+        let after = Path::new("/var/mobile/Containers/Data/Application/B/Documents");
+        let id = phone_id_of(before, &before.join("Shelf/Moby Dick.epub"));
+        assert_eq!(id, phone_id_of(after, &after.join("Shelf/Moby Dick.epub")));
+        assert!(is_library_id(&id));
+        assert_ne!(id, phone_id_of(after, &after.join("Moby Dick.epub")));
     }
 
     #[test]
