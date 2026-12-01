@@ -16,7 +16,7 @@ import {
 import { type Book, START } from '../src/renderer/library'
 import { booksPanelProps } from '../src/renderer/panel/books'
 import { escapeMsg } from '../src/renderer/subscription'
-import { type Model, type Msg } from '../src/renderer/type'
+import { type Model, type Msg, dialogOf } from '../src/renderer/type'
 import { modelWith, update } from '../src/renderer/update'
 import { type LibraryState } from '../src/shared/api'
 
@@ -211,14 +211,14 @@ describe('the drawer of the actions', () => {
     const open = opened(BOOK)
     const picked = pick(open, BOOK, 1)
     expect(phase(picked)).toBe('AnimateOut')
-    expect(picked.dialog).toEqual({ _tag: 'RemoveBook', id: 'a' })
+    expect(dialogOf(picked)).toEqual({ _tag: 'RemoveBook', id: 'a' })
     const moved = pick(open, BOOK, 0)
-    expect(moved.dialog).toEqual({ _tag: 'MoveToDrive', id: 'a' })
+    expect(dialogOf(moved)).toEqual({ _tag: 'MoveToDrive', id: 'a' })
   })
 
   it('does an action picked while it still slides in', () => {
     const mounting = drawer(modelWith(), { _tag: 'Open', internal: BOOK })
-    expect(pick(mounting, BOOK, 1).dialog).toEqual({
+    expect(dialogOf(pick(mounting, BOOK, 1))).toEqual({
       _tag: 'RemoveBook',
       id: 'a',
     })
@@ -264,7 +264,12 @@ describe('Escape', () => {
       msg: { _tag: 'Dismiss' },
     })
     expect(
-      escapeMsg({ ...open, dialog: { _tag: 'RemoveBook', id: 'a' } }),
+      escapeMsg(
+        update(
+          { _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id: 'a' } },
+          open,
+        )[0],
+      ),
     ).toEqual({ _tag: 'CloseDialog' })
     expect(escapeMsg(drawer(open, { _tag: 'Dismiss' }))).toEqual({
       _tag: 'Layout',

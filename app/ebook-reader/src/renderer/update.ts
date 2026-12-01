@@ -3,7 +3,22 @@
  * SPDX-License-Identifier: MIT
  */
 import * as Drawer from '@rinn7e/tea-cup-drawer'
-import { initLayout, layoutUpdate } from 'reader-ui/layout/layout'
+import {
+  type LayoutMsg,
+  initLayout,
+  isFloatingOpen,
+  isPageShown,
+  layoutUpdate,
+  phonePanelOf,
+  screenOf,
+} from 'reader-ui/layout/layout'
+import {
+  type OverlayMsg,
+  ScreenEq,
+  initOverlay,
+  overlayUpdate,
+  readScreen,
+} from 'reader-ui/overlay/overlay'
 import {
   DEFAULT_PROFILE,
   type ProfileModel,
@@ -49,7 +64,7 @@ import {
   hasNoHover,
   initActions,
 } from './actions'
-import { LAYOUT, ON_PHONE, PROFILE_ENV, STORE } from './app'
+import { LAYOUT, ON_PHONE, PROFILE_ENV, type Panel, STORE } from './app'
 import {
   type DriveConnection,
   NO_DRIVE,
@@ -94,17 +109,22 @@ import {
 } from './sync/snapshot'
 import { SYNC_ENV, SYNC_SERVER } from './sync/sync'
 import {
+  DIALOG_OVERLAY,
+  type Dialog,
   type Model,
   type Msg,
   type OpenBook,
   type Place,
   type Target,
+  dialogOf,
   openBookOf,
+  openIdOf,
 } from './type'
 import {
   type AppUrl,
   FIRST_ENTRY,
   type HistoryPlace,
+  type PhonePage,
   type UrlWrite,
   appUrlOf,
   decodeAppUrl,
@@ -139,7 +159,7 @@ export const modelWith = (
   drive: DriveConnection = NO_DRIVE,
   profile: ProfileModel = DEFAULT_PROFILE,
 ): Model => ({
-  layout: initLayout(LAYOUT, STORE),
+  layout: initLayout(LAYOUT, STORE, readScreen()),
   reading: initReading(STORE),
   theme: loadTheme(STORE),
   profile,
@@ -148,7 +168,7 @@ export const modelWith = (
   closedGroups: [],
   unreadable: {},
   opening: { _tag: 'None' },
-  dialog: null,
+  dialog: initOverlay(DIALOG_OVERLAY),
   readingTitles: 0,
   scanSeq: 0,
   notice: null,
@@ -406,12 +426,7 @@ const moveTo = (
     moveSeq: book.moveSeq + 1,
   }
   const placed = withPosition(
-    {
-      ...model,
-      opening: { _tag: 'Open', book: moved },
-      // On a phone the reader shows the place picked
-      layout: { ...model.layout, phoneView: 'content' },
-    },
+    { ...model, opening: { _tag: 'Open', book: moved } },
     book.id,
     {
       chapter: index,
@@ -453,14 +468,108 @@ const startOpening = (
 
 // No book open: the library shows, also on a phone
 const closeBook = (model: Model): [Model, Cmd<Msg>] => {
-  const [layout] = layoutUpdate(
-    { _tag: 'ShowOnPhone', panel: 'books' },
-    model.layout,
-    LAYOUT,
-    STORE,
+  const [shown, cmd] = showOnPhone(
+    { ...model, opening: { _tag: 'None' } },
+    'books',
   )
-  return [{ ...model, opening: { _tag: 'None' }, layout }, freeImages(model)]
+  return [shown, Cmd.batch([cmd, freeImages(model)])]
 }
+
+// --- The layout and the dialog (`reader-ui/layout`, `reader-ui/overlay`)
+
+const layoutStep = (model: Model, msg: LayoutMsg<Panel>): [Model, Cmd<Msg>] => {
+  const [layout, cmd] = layoutUpdate(msg, model.layout, LAYOUT, STORE)
+  const step: [Model, Cmd<Msg>] = [
+    layout === model.layout ? model : { ...model, layout },
+    cmd.map((layoutMsg): Msg => ({ _tag: 'Layout', msg: layoutMsg })),
+  ]
+  const before = screenOf(model.layout)
+  const after = screenOf(layout)
+  // The window crossed the breakpoint, or asked for another motion: the
+  // dialog moves with the pages, and the reader, drawn in another place
+  // when the breakpoint was crossed, goes back to the place it had reached
+  const screened = ScreenEq.equals(before, after)
+    ? step
+    : andThen(step, (moved) =>
+        dialogStep(before.phone === after.phone ? moved : placedAgain(moved), {
+          _tag: 'ScreenChanged',
+          screen: after,
+        }),
+      )
+  // A phone gone back to the library (back, a swipe) leaves the book once
+  // its contents have slid away, so they show the book while they slide,
+  // also when a window made wide ends the slide at once
+  return before.phone &&
+    isPageShown(model.layout, 'toc') &&
+    !isPageShown(layout, 'toc') &&
+    phonePanelOf(layout, LAYOUT) === 'books' &&
+    openIdOf(model) !== null
+    ? andThen(screened, closeBook)
+    : screened
+}
+
+// The reader goes again to the place it had reached, once it is drawn
+// again (a move to its own place)
+const placedAgain = (model: Model): Model => {
+  const book = openBookOf(model)
+  return book === null
+    ? model
+    : {
+        ...model,
+        opening: {
+          _tag: 'Open',
+          book: {
+            ...book,
+            moveTarget: book.target,
+            moveSeq: book.moveSeq + 1,
+          },
+        },
+      }
+}
+
+// The pages of a phone up to a panel, the others closed
+const showOnPhone = (
+  model: Model,
+  panel: Panel,
+  instant = false,
+): [Model, Cmd<Msg>] =>
+  layoutStep(
+    model,
+    instant
+      ? { _tag: 'ShowOnPhone', panel, instant: true }
+      : { _tag: 'ShowOnPhone', panel },
+  )
+
+const andThen = (
+  [model, cmd]: [Model, Cmd<Msg>],
+  next: (model: Model) => [Model, Cmd<Msg>],
+): [Model, Cmd<Msg>] => {
+  const [after, nextCmd] = next(model)
+  return [after, Cmd.batch([cmd, nextCmd])]
+}
+
+const dialogStep = (
+  model: Model,
+  msg: OverlayMsg<Dialog>,
+): [Model, Cmd<Msg>] => {
+  const [dialog, cmd] = overlayUpdate(msg, model.dialog)
+  return [
+    { ...model, dialog },
+    cmd.map((overlayMsg): Msg => ({ _tag: 'DialogOverlay', msg: overlayMsg })),
+  ]
+}
+
+// Opens a dialog, or shows another tab of the one open
+const openDialog = (model: Model, dialog: Dialog): [Model, Cmd<Msg>] =>
+  dialogStep(model, {
+    _tag: 'Open',
+    item: dialog,
+    screen: screenOf(model.layout),
+    skipAnimation: false,
+  })
+
+const closeDialog = (model: Model): [Model, Cmd<Msg>] =>
+  dialogStep(model, { _tag: 'Close' })
 
 // The library as the app answered it: the books found that were never
 // read for their title are read, and the book the URL named on start opens
@@ -527,13 +636,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [{ ...model, touch: msg.touch }, Cmd.none()]
     case 'Actions':
       return actionsUpdate(msg.msg, model)
-    case 'Layout': {
-      const [layout, cmd] = layoutUpdate(msg.msg, model.layout, LAYOUT, STORE)
-      return [
-        { ...model, layout },
-        cmd.map((layoutMsg): Msg => ({ _tag: 'Layout', msg: layoutMsg })),
-      ]
-    }
+    case 'Layout':
+      return layoutStep(model, msg.msg)
     case 'Reading': {
       const [reading, cmd] = readingUpdate(msg.msg, model.reading, STORE)
       return [
@@ -682,13 +786,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       const open = openBookOf(model)
       // On a phone a book picked shows its table of contents first, as a
       // feed picked shows its articles; picking an entry then reads it
-      if (open?.id === msg.id) {
-        return [
-          { ...model, layout: { ...model.layout, phoneView: 'toc' } },
-          Cmd.none(),
-        ]
-      }
-      return startOpening(model, msg.id, null)
+      return open?.id === msg.id
+        ? showOnPhone(model, 'toc')
+        : andThen(startOpening(model, msg.id, null), (opening) =>
+            showOnPhone(opening, 'toc'),
+          )
     }
     case 'BookOpened': {
       // Another book was picked meanwhile
@@ -735,18 +837,18 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
               },
             ],
           }
-      const [moved, cmd] = moveTo(counted, book, at.chapter, at.target)
-      // A book picked in the library (no place asked, unlike the URL or a
-      // move of the history) shows its table of contents first on a phone
-      return model.opening.at === null
-        ? [{ ...moved, layout: { ...moved.layout, phoneView: 'toc' } }, cmd]
-        : [moved, cmd]
+      const moved = moveTo(counted, book, at.chapter, at.target)
+      // On a desktop the book shows in the reader, which a window made
+      // narrow then shows as its page
+      return screenOf(model.layout).phone
+        ? moved
+        : andThen(moved, (shown) => showOnPhone(shown, 'content'))
     }
     case 'ShowChapter': {
       const book = openBookOf(model)
       return book === null
         ? [model, Cmd.none()]
-        : moveTo(model, book, msg.chapter, msg.target)
+        : readOnPhone(moveTo(model, book, msg.chapter, msg.target))
     }
     case 'NextChapter': {
       const book = openBookOf(model)
@@ -754,13 +856,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         return [model, Cmd.none()]
       }
       // The move keeps the library, the mark with it
-      return moveTo(
-        withChapterOnScreenRead(model, book, Date.now()),
-        book,
-        book.chapter + 1,
-        {
-          _tag: 'Top',
-        },
+      return readOnPhone(
+        moveTo(
+          withChapterOnScreenRead(model, book, Date.now()),
+          book,
+          book.chapter + 1,
+          { _tag: 'Top' },
+        ),
       )
     }
     case 'GoTo': {
@@ -777,13 +879,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           ? { _tag: 'Top' }
           : { _tag: 'Fragment', id: msg.fragment }
       if (msg.via === 'link') {
-        return moveTo(model, book, chapter, target)
+        return readOnPhone(moveTo(model, book, chapter, target))
       }
       // Picked in the table of contents: read, and kept at once
       const read = withBook(model, book.id, (each) =>
         withChapterRead(each, chapter, true, Date.now()),
       )
-      const [moved, cmd] = moveTo(read, book, chapter, target)
+      const [moved, cmd] = readOnPhone(moveTo(read, book, chapter, target))
       return [moved, Cmd.batch([cmd, saveLibraryCmd(moved.books)])]
     }
     case 'ChapterLoaded': {
@@ -879,11 +981,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return syncSoonFor(book.id, model, [marked, saveLibraryCmd(marked.books)])
     }
     case 'OpenDialog': {
-      const opened = { ...model, dialog: msg.dialog }
+      const [opened, openCmd] = openDialog(model, msg.dialog)
       // The first time the settings open, the top bar starts showing the
       // picture and name of the profile instead of "Settings"
       if (msg.dialog._tag !== 'Settings') {
-        return [opened, Cmd.none()]
+        return [opened, openCmd]
       }
       const [introduced, profileCmd] = update(
         { _tag: 'Profile', msg: { _tag: 'SettingsOpened' } },
@@ -894,6 +996,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         ? [
             { ...introduced, workerVersion: { _tag: 'Loading' } },
             Cmd.batch([
+              openCmd,
               profileCmd,
               workerVersionCmd(deployedWorkerVersion, (deployed): Msg => ({
                 _tag: 'WorkerVersionLoaded',
@@ -901,7 +1004,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
               })),
             ]),
           ]
-        : [introduced, profileCmd]
+        : [introduced, Cmd.batch([openCmd, profileCmd])]
     }
     case 'WorkerVersionLoaded':
       return [
@@ -909,18 +1012,21 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         Cmd.none(),
       ]
     case 'CloseDialog':
-      return [{ ...model, dialog: null }, Cmd.none()]
+      return closeDialog(model)
+    case 'DialogOverlay':
+      return dialogStep(model, msg.msg)
     case 'ShowSettingsTab':
-      return model.dialog?._tag === 'Settings'
-        ? [{ ...model, dialog: { _tag: 'Settings', tab: msg.tab } }, Cmd.none()]
+      return dialogOf(model)?._tag === 'Settings'
+        ? openDialog(model, { _tag: 'Settings', tab: msg.tab })
         : [model, Cmd.none()]
     case 'RemoveBook': {
       // The file goes to the Trash; the place reached in it is forgotten
       const books = model.books.filter((book) => book.id !== msg.id)
       const closing = openBookOf(model)?.id === msg.id
+      const [closed, closeCmd] = closeDialog(model)
       const [asked, trashCmd] = toLibrary(
         {
-          ...model,
+          ...closed,
           books,
           // Gone from the library at once, so back to it shows the library
           library:
@@ -932,7 +1038,6 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
                     (file) => file.id !== msg.id,
                   ),
                 },
-          dialog: null,
           opening: closing ? { _tag: 'None' } : model.opening,
         },
         () => window.books.trash(msg.id),
@@ -940,25 +1045,21 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [
         asked,
         Cmd.batch([
+          closeCmd,
           closing ? freeImages(model) : Cmd.none(),
           saveLibraryCmd(books),
           trashCmd,
         ]),
       ]
     }
-    case 'Failed':
-      return [
-        {
-          ...model,
-          notice: msg.error,
-          // A book being opened, or waiting for a scan that failed, is given up
-          opening:
-            model.opening._tag === 'Opening' || model.opening._tag === 'Wanted'
-              ? { _tag: 'None' }
-              : model.opening,
-        },
-        Cmd.none(),
-      ]
+    case 'Failed': {
+      const noticed = { ...model, notice: msg.error }
+      // A book being opened, or waiting for a scan that failed, is given
+      // up, and a phone goes back to the library
+      return model.opening._tag === 'Opening' || model.opening._tag === 'Wanted'
+        ? closeBook(noticed)
+        : [noticed, Cmd.none()]
+    }
     case 'CloseNotice':
       return [{ ...model, notice: null }, Cmd.none()]
     case 'PageOutdated':
@@ -1064,45 +1165,52 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'MoveToDrive': {
       const seq = model.scanSeq + 1
+      const [closed, closeCmd] = closeDialog(model)
       return [
-        { ...model, scanSeq: seq, dialog: null, driveBusy: true },
-        Task.attempt(
-          Task.fromPromise(() => window.books.moveToDrive(msg.id)),
-          (result) =>
-            result.match<Msg>(
-              ({ state, id, trashError }) => ({
-                _tag: 'MovedToDrive',
-                state,
-                from: msg.id,
-                to: id,
-                trashError,
-                seq,
-              }),
-              (error) => ({
-                _tag: 'MoveToDriveFailed',
-                error: `Could not move the book to Google Drive (${errorText(error)})`,
-              }),
-            ),
-        ),
+        { ...closed, scanSeq: seq, driveBusy: true },
+        Cmd.batch([
+          closeCmd,
+          Task.attempt(
+            Task.fromPromise(() => window.books.moveToDrive(msg.id)),
+            (result) =>
+              result.match<Msg>(
+                ({ state, id, trashError }) => ({
+                  _tag: 'MovedToDrive',
+                  state,
+                  from: msg.id,
+                  to: id,
+                  trashError,
+                  seq,
+                }),
+                (error) => ({
+                  _tag: 'MoveToDriveFailed',
+                  error: `Could not move the book to Google Drive (${errorText(error)})`,
+                }),
+              ),
+          ),
+        ]),
       ]
     }
     case 'ImportFromDrive':
       return model.driveBusy
         ? [model, Cmd.none()]
-        : [
-            { ...model, dialog: null, driveBusy: true },
-            Task.attempt(
-              Task.fromPromise(() => window.books.importFromDrive()),
-              (result) =>
-                result.match<Msg>(
-                  (imported) => ({ _tag: 'ImportedFromDrive', imported }),
-                  (error) => ({
-                    _tag: 'ImportFromDriveFailed',
-                    error: `Could not import from Google Drive (${errorText(error)})`,
-                  }),
-                ),
-            ),
-          ]
+        : andThen(
+            [
+              { ...model, driveBusy: true },
+              Task.attempt(
+                Task.fromPromise(() => window.books.importFromDrive()),
+                (result) =>
+                  result.match<Msg>(
+                    (imported) => ({ _tag: 'ImportedFromDrive', imported }),
+                    (error) => ({
+                      _tag: 'ImportFromDriveFailed',
+                      error: `Could not import from Google Drive (${errorText(error)})`,
+                    }),
+                  ),
+              ),
+            ],
+            closeDialog,
+          )
     case 'ImportedFromDrive': {
       // The user picked in the browser meanwhile, and the scans asked when
       // the window came back were answered before the books joined: the
@@ -1222,7 +1330,7 @@ const rowActionStep = (
   switch (action._tag) {
     // A dialog that asks first, as from the hover button
     case 'OpenDialog':
-      return [{ ...model, dialog: action.dialog }, Cmd.none()]
+      return openDialog(model, action.dialog)
     // Back or forward may have opened another book meanwhile: its chapter
     // of the same number is not the one the drawer showed
     case 'MarkChapter':
@@ -1438,52 +1546,93 @@ const pushCmd = (
 // The reader moved to a place: the book and the place in it. A book that
 // is not in the library any more falls back to the library; before the
 // first scan, the book waits for it (`Wanted`)
-export const showPlace = (model: Model, appUrl: AppUrl): [Model, Cmd<Msg>] => {
+export const showPlace = (
+  model: Model,
+  appUrl: AppUrl,
+  instant = false,
+): [Model, Cmd<Msg>] => {
   if (appUrl.book === null) {
-    return model.opening._tag === 'None'
-      ? [model, Cmd.none()]
+    // On a phone the contents slide away first, and the book closes once
+    // they are gone (`layoutStep`)
+    return model.opening._tag === 'None' ||
+      (screenOf(model.layout).phone && isPageShown(model.layout, 'toc'))
+      ? showOnPhone(model, 'books', instant)
       : closeBook(model)
   }
   const { id, at } = appUrl.book
   const open = openBookOf(model)
+  const paged = (step: [Model, Cmd<Msg>]) =>
+    andThen(step, (placed) => showPage(placed, appUrl.page, instant))
   // The book open stays where it is for a URL that names no place in it
   if (open?.id === id) {
     return at === null
-      ? [model, Cmd.none()]
-      : moveTo(model, open, at.chapter, at.target)
+      ? paged([model, Cmd.none()])
+      : paged(moveTo(model, open, at.chapter, at.target))
   }
   if (model.opening._tag === 'Opening' && model.opening.id === id) {
-    return [{ ...model, opening: { ...model.opening, at } }, Cmd.none()]
+    return paged([{ ...model, opening: { ...model.opening, at } }, Cmd.none()])
   }
   if (model.library === null) {
-    return [
+    return paged([
       { ...model, opening: { _tag: 'Wanted', id, at } },
       freeImages(model),
-    ]
+    ])
   }
-  return isReadable(model, id) ? startOpening(model, id, at) : closeBook(model)
+  return isReadable(model, id)
+    ? paged(startOpening(model, id, at))
+    : closeBook(model)
 }
+
+// The pages of a phone the URL names over the book: its contents, the
+// reader, or the reading settings over it. A URL with no page, from a
+// desktop, shows the reader, as a move there does
+const showPage = (
+  model: Model,
+  page: PhonePage | null,
+  instant: boolean,
+): [Model, Cmd<Msg>] => {
+  switch (page) {
+    case 'contents':
+      return showOnPhone(model, 'toc', instant)
+    case 'reading':
+      return andThen(showOnPhone(model, 'content', instant), (shown) =>
+        isFloatingOpen(shown.layout, 'reading')
+          ? [shown, Cmd.none()]
+          : layoutStep(
+              shown,
+              instant
+                ? { _tag: 'ToggleFloating', panel: 'reading', instant: true }
+                : { _tag: 'ToggleFloating', panel: 'reading' },
+            ),
+      )
+    case 'reader':
+    case null:
+      return showOnPhone(model, 'content', instant)
+  }
+}
+
+// A move in the book, on a phone, shows the reader
+const readOnPhone = (step: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] =>
+  andThen(step, (moved) => showOnPhone(moved, 'content'))
 
 // The window opens on the place of its URL, and the URL is corrected to
 // how that place is spelled, at the index of its entry (`historyOnLoad`)
 export const initWrapper = (): [Model, Cmd<Msg>] => {
   const [model, cmd] = init()
-  const history = historyOnLoad(window.history.state)
+  const loaded = historyOnLoad(window.history.state)
   const [shown, placeCmd] = showPlace(
-    { ...model, history },
+    { ...model, history: loaded },
     decodeAppUrl(`${window.location.search}${window.location.hash}`),
+    true,
   )
+  const write: UrlWrite = {
+    _tag: 'ReplaceUrl',
+    place: encodeAppUrl(appUrlOf(shown)),
+  }
+  const history = historyAfter(loaded, write)
   return [
-    shown,
-    Cmd.batch([
-      urlCmd(
-        { _tag: 'ReplaceUrl', place: encodeAppUrl(appUrlOf(shown)) },
-        history,
-        history,
-      ),
-      cmd,
-      placeCmd,
-    ]),
+    { ...shown, history },
+    Cmd.batch([urlCmd(write, history, history), cmd, placeCmd]),
   ]
 }
 
@@ -1531,6 +1680,9 @@ const urlCmd = (
             window.history.pushState(entry.state, '', url)
             break
         }
+      }
+      if (write._tag === 'BackUrl') {
+        window.history.back()
       }
     }),
     (): Msg => ({ _tag: 'NoOp' }),

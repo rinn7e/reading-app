@@ -54,6 +54,7 @@ describe('back and forward landing on an entry', () => {
       _tag: 'UrlChanged',
       appUrl: {
         book: { id: 'a', at: { chapter: 2, target: { _tag: 'Top' } } },
+        page: null,
       },
       index: 4,
     })
@@ -62,7 +63,7 @@ describe('back and forward landing on an entry', () => {
   it('reads an entry of the release before as a place with no index', () => {
     expect(urlChanged('?book=a')).toEqual({
       _tag: 'UrlChanged',
-      appUrl: { book: { id: 'a', at: null } },
+      appUrl: { book: { id: 'a', at: null }, page: null },
       index: null,
     })
   })
@@ -71,7 +72,7 @@ describe('back and forward landing on an entry', () => {
     window.history.replaceState(null, '', '/?book=b')
     expect(urlChanged(null)).toEqual({
       _tag: 'UrlChanged',
-      appUrl: { book: { id: 'b', at: null } },
+      appUrl: { book: { id: 'b', at: null }, page: null },
       index: null,
     })
   })

@@ -19,7 +19,8 @@ import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { type ReactNode, memo } from 'react'
-import { dialogView } from 'reader-ui/layout/view'
+import { dialogOnView } from 'reader-ui/layout/view'
+import { type Surface, itemOf } from 'reader-ui/overlay/overlay'
 import { type ProfileModel, ProfileModelEq } from 'reader-ui/profile/profile'
 import { ProfileContentMemo } from 'reader-ui/profile/view'
 import { type WorkerVersion, WorkerVersionEq } from 'reader-ui/settings/version'
@@ -43,7 +44,7 @@ import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { BUTTON, ICON_BUTTON } from './style'
 import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { SYNC_TEXTS } from './sync/sync'
-import { type Model, type Msg, type SettingsTab } from './type'
+import { type Dialog, type Model, type Msg, type SettingsTab } from './type'
 import { APP_COMMIT, APP_VERSION, BUILD_DATE } from './version'
 
 // The dialog open over the window, as a memo component: typing in it
@@ -180,12 +181,15 @@ export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
 
 export interface DialogProps {
   dialog: DialogShown
+  // A dialog, or a sheet from the bottom of a phone
+  surface: Surface
   dispatch: Dispatcher<Msg>
 }
 
 export const DialogPropsEq: EqClass.Eq<DialogProps> =
   EqClass.struct<DialogProps>({
     dialog: DialogShownEq,
+    surface: S.Eq,
     dispatch: EqAlways,
   })
 
@@ -197,6 +201,9 @@ const SETTINGS_TABS: { tab: SettingsTab; label: string }[] = [
 ]
 
 type Send = { dispatch: Dispatcher<Msg> }
+
+// A dialog of its own, drawn on the surface of its overlay
+type OnSurface = Send & { surface: Surface }
 
 const booksText = (count: number) => (count === 1 ? '1 book' : `${count} books`)
 
@@ -609,9 +616,11 @@ const settingsTabView = ({
 // a tab each
 const settingsDialogView = ({
   dispatch,
+  surface,
   shown,
-}: Send & { shown: SettingsShown }) =>
+}: OnSurface & { shown: SettingsShown }) =>
   settingsDialogShellView({
+    surface,
     tabs: SETTINGS_TABS,
     current: shown.tab,
     onTab: (tab) => dispatch({ _tag: 'ShowSettingsTab', tab }),
@@ -621,10 +630,11 @@ const settingsDialogView = ({
 
 const removeBookDialogView = ({
   dispatch,
+  surface,
   shown: { id, title, inAppleBooks: apple, inDrive, imported },
-}: Send & { shown: RemoveBookShown }) => {
+}: OnSurface & { shown: RemoveBookShown }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
-  return dialogView({
+  return dialogOnView(surface, {
     title: imported
       ? 'Remove this book from the library?'
       : inDrive
@@ -668,10 +678,11 @@ const removeBookDialogView = ({
 // chapters read
 const moveToDriveDialogView = ({
   dispatch,
+  surface,
   shown: { id, title, inAppleBooks: apple },
-}: Send & { shown: MoveToDriveShown }) => {
+}: OnSurface & { shown: MoveToDriveShown }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
-  return dialogView({
+  return dialogOnView(surface, {
     title: 'Move this book to Google Drive?',
     description: `${title ?? 'This book'} is uploaded to the R7E Ebook Reader folder of your Google Drive, where every device of your sync key reads it, with the place you reached and the chapters you read. ${ON_PHONE ? 'Its file on this iPhone is then deleted, as the book stays in your Drive.' : `Its file here then goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`}`,
     onClose: close,
@@ -694,14 +705,14 @@ const moveToDriveDialogView = ({
   })
 }
 
-const DialogView = ({ dialog, dispatch }: DialogProps) => {
+const DialogView = ({ dialog, surface, dispatch }: DialogProps) => {
   switch (dialog._tag) {
     case 'Settings':
-      return settingsDialogView({ dispatch, shown: dialog })
+      return settingsDialogView({ dispatch, surface, shown: dialog })
     case 'RemoveBook':
-      return removeBookDialogView({ dispatch, shown: dialog })
+      return removeBookDialogView({ dispatch, surface, shown: dialog })
     case 'MoveToDrive':
-      return moveToDriveDialogView({ dispatch, shown: dialog })
+      return moveToDriveDialogView({ dispatch, surface, shown: dialog })
   }
 }
 
@@ -722,9 +733,10 @@ const bookAskedOf = (model: Model, id: string) => {
   }
 }
 
-// What the open dialog shows of the model, none when no dialog is open
+// What the dialog shows of the model, also while it slides away, none
+// when no dialog shows
 export const dialogShown = (model: Model): DialogShown | null => {
-  const dialog = model.dialog
+  const dialog: Dialog | null = itemOf(model.dialog)
   switch (dialog?._tag) {
     case undefined:
       return null

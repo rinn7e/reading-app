@@ -2,6 +2,8 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import * as Drawer from '@rinn7e/tea-cup-drawer'
+import { NullableEq } from '@rinn7e/tea-cup-prelude'
 import {
   IconAlertCircle,
   IconBook,
@@ -9,25 +11,64 @@ import {
   IconList,
   IconX,
 } from '@tabler/icons-react'
-import { type LayoutMsg, topBarStateOf } from 'reader-ui/layout/layout'
+import clsx from 'clsx'
+import * as EqClass from 'fp-ts/Eq'
+import { Fragment } from 'react'
 import {
+  type FloatingPanel,
+  type LayoutMsg,
+  isFocused,
+  slidingFloatingOf,
+  slidingPagesOf,
+  topBarStateOf,
+} from 'reader-ui/layout/layout'
+import {
+  type DragHandle,
   type PanelLabel,
+  PhoneBarMemo,
+  type PhoneBarMsg,
+  type PhoneBarProps,
+  PhoneBarPropsEq,
   TopBarMemo,
   type TopBarMsg,
   dialogView,
+  pageView,
   panelsView,
 } from 'reader-ui/layout/view'
+import { type OverlayMsg, isOverlayClosed } from 'reader-ui/overlay/overlay'
+import { overlayView } from 'reader-ui/overlay/view'
+import { type SettingsButton } from 'reader-ui/profile/view'
+import {
+  ReadingSettingsMemo,
+  type ReadingSettingsProps,
+  ReadingSettingsPropsEq,
+} from 'reader-ui/settings/view'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { ActionsDrawerMemo } from './actions'
 import { APP_NAME, HISTORY_KEY, LAYOUT, type Panel, TITLE_BAR } from './app'
-import { DialogMemo, dialogShown } from './dialog'
+import {
+  DialogMemo,
+  type DialogShown,
+  DialogShownEq,
+  dialogShown,
+} from './dialog'
 import { logoView } from './logo'
 import { BooksPanelMemo, booksPanelProps } from './panel/books'
-import { ReaderPanelMemo, readerPanelProps } from './panel/reader'
-import { TocPanelMemo, tocPanelProps } from './panel/toc'
+import {
+  ReaderPanelMemo,
+  type ReaderPanelProps,
+  ReaderPanelPropsEq,
+  readerPanelProps,
+} from './panel/reader'
+import {
+  TocPanelMemo,
+  type TocPanelProps,
+  TocPanelPropsEq,
+  tocPanelProps,
+} from './panel/toc'
 import { BUTTON, ICON_BUTTON } from './style'
-import { type Model, type Msg } from './type'
+import { type Dialog, DialogEq, type Model, type Msg, dialogOf } from './type'
 import { canGoBack, canGoForward } from './url'
 
 // The window: the top bar, the panels and the dialog open, each a memo
@@ -51,6 +92,136 @@ const LOGO = logoView()
 const SETTINGS_TITLE =
   'Settings: profile and sync, library folders, and customize the look'
 
+// A page of a phone is dragged by itself, not by the header of its panel
+const NO_DRAG: DragHandle = { draggable: false }
+
+const READING_TITLE = 'Reading settings'
+
+// What a page of a phone draws: its bar and its panel, each a memo
+// component with its own props
+interface PageShown<Props> {
+  bar: PhoneBarProps
+  panel: Props
+}
+
+const pageShownEq = <Props,>(
+  panelEq: EqClass.Eq<Props>,
+): EqClass.Eq<PageShown<Props>> =>
+  EqClass.struct<PageShown<Props>>({ bar: PhoneBarPropsEq, panel: panelEq })
+
+const TocPageEq = pageShownEq<TocPanelProps>(TocPanelPropsEq)
+const ReaderPageEq = pageShownEq<ReaderPanelProps>(ReaderPanelPropsEq)
+const ReadingPageEq = pageShownEq<ReadingSettingsProps>(ReadingSettingsPropsEq)
+
+// The pages that slide in on a phone over the library, each with a bar
+// that goes back and names it: the table of contents, the reader, and the
+// reading settings over the reader
+const phonePagesView = (
+  model: Model,
+  dispatch: Dispatcher<Msg>,
+  settings: SettingsButton,
+) => {
+  const barDispatch = (msg: PhoneBarMsg) => {
+    switch (msg._tag) {
+      case 'Back':
+        return dispatch({ _tag: 'Layout', msg: { _tag: 'PhoneBack' } })
+      case 'OpenSettings':
+        return dispatch({
+          _tag: 'OpenDialog',
+          dialog: { _tag: 'Settings', tab: 'profile' },
+        })
+    }
+  }
+  const barOf = (page: Panel | FloatingPanel, title: string) => ({
+    page,
+    title,
+    settings,
+    dispatch: barDispatch,
+  })
+  const pageDispatch = (name: Panel) => (msg: OverlayMsg<Panel>) =>
+    dispatch({ _tag: 'Layout', msg: { _tag: 'PageMsg', name, msg } })
+  return (
+    <>
+      {slidingPagesOf(model.layout).map((page) => {
+        switch (page.name) {
+          // The first panel is the layout itself
+          case 'books':
+            return null
+          case 'toc':
+            return (
+              <Fragment key={page.name}>
+                {pageView({
+                  page,
+                  dispatch: pageDispatch(page.name),
+                  parent: {
+                    bar: barOf('toc', PANEL_LABELS.toc.label),
+                    panel: tocPanelProps(model, NO_DRAG, dispatch),
+                  },
+                  parentEq: TocPageEq,
+                  render: (shown) => (
+                    <>
+                      <PhoneBarMemo {...shown.bar} />
+                      <TocPanelMemo {...shown.panel} />
+                    </>
+                  ),
+                })}
+              </Fragment>
+            )
+          case 'content':
+            return (
+              <Fragment key={page.name}>
+                {pageView({
+                  page,
+                  dispatch: pageDispatch(page.name),
+                  parent: {
+                    bar: barOf('content', PANEL_LABELS.content.label),
+                    panel: readerPanelProps(model, NO_DRAG, dispatch),
+                  },
+                  parentEq: ReaderPageEq,
+                  render: (shown) => (
+                    <>
+                      <PhoneBarMemo {...shown.bar} />
+                      <ReaderPanelMemo {...shown.panel} />
+                    </>
+                  ),
+                })}
+              </Fragment>
+            )
+        }
+      })}
+      {slidingFloatingOf(model.layout).map((page) => (
+        <Fragment key={page.name}>
+          {pageView({
+            page,
+            dispatch: (msg) =>
+              dispatch({
+                _tag: 'Layout',
+                msg: { _tag: 'FloatingMsg', name: page.name, msg },
+              }),
+            parent: {
+              bar: barOf(page.name, READING_TITLE),
+              panel: {
+                reading: model.reading,
+                focused: isFocused(model.layout),
+                dispatch: (msg) => dispatch({ _tag: 'Reading', msg }),
+              },
+            },
+            parentEq: ReadingPageEq,
+            render: (shown) => (
+              <>
+                <PhoneBarMemo {...shown.bar} />
+                <div className='flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4'>
+                  <ReadingSettingsMemo {...shown.panel} />
+                </div>
+              </>
+            ),
+          })}
+        </Fragment>
+      ))}
+    </>
+  )
+}
+
 export const appView = ({ model, dispatch }: Props) => {
   const layoutDispatch = (msg: LayoutMsg<Panel>) =>
     dispatch({ _tag: 'Layout', msg })
@@ -66,20 +237,20 @@ export const appView = ({ model, dispatch }: Props) => {
         })
     }
   }
-  const dialog = dialogShown(model)
+  const settings: SettingsButton = {
+    profile: model.profile,
+    appName: APP_NAME,
+    title: SETTINGS_TITLE,
+    open: dialogOf(model)?._tag === 'Settings',
+  }
   return (
     <div className='flex h-full flex-col'>
       <TopBarMemo
-        bar={topBarStateOf(model.layout)}
+        bar={topBarStateOf(model.layout, LAYOUT)}
         config={LAYOUT}
         labels={PANEL_LABELS}
         logo={LOGO}
-        settings={{
-          profile: model.profile,
-          appName: APP_NAME,
-          title: SETTINGS_TITLE,
-          open: model.dialog?._tag === 'Settings',
-        }}
+        settings={settings}
         // Back and forward through the history of the window, as Command [
         // and ] and the side buttons of a mouse do, each disabled with no
         // entry that way
@@ -95,7 +266,16 @@ export const appView = ({ model, dispatch }: Props) => {
       {model.notice !== null && (
         <div
           role='status'
-          className='bg-theme-panel border-theme-line flex items-center gap-2 border-b px-4 py-2 text-xs'
+          // On a phone it stays at the bottom of the screen, above the
+          // pages that slide over the library, and under a sheet, whose
+          // buttons are there
+          className={clsx(
+            'bg-theme-panel border-theme-line flex items-center gap-2 border-b px-4 py-2 text-xs max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:border-t max-md:border-b-0 max-md:pb-[max(env(safe-area-inset-bottom),0.5rem)]',
+            isOverlayClosed(model.dialog) &&
+              !Drawer.isOpen(model.actions.animate)
+              ? 'max-md:z-[60]'
+              : 'max-md:z-40',
+          )}
         >
           <IconAlertCircle size='0.875rem' className='text-theme-danger' />
           <span className='flex-1'>{model.notice}</span>
@@ -153,7 +333,19 @@ export const appView = ({ model, dispatch }: Props) => {
           },
         })}
       </div>
-      {dialog !== null && <DialogMemo dialog={dialog} dispatch={dispatch} />}
+      {phonePagesView(model, dispatch, settings)}
+      {/* A dialog on a desktop, a sheet from the bottom on a phone */}
+      {overlayView<Dialog, never, DialogShown | null>({
+        model: model.dialog,
+        dispatch: (msg) => dispatch({ _tag: 'DialogOverlay', msg }),
+        itemEq: DialogEq,
+        parent: dialogShown(model),
+        parentEq: NullableEq(DialogShownEq),
+        render: (_dialog, surface, _send, shown) =>
+          shown === null ? null : (
+            <DialogMemo dialog={shown} surface={surface} dispatch={dispatch} />
+          ),
+      })}
       {/* The actions of a row on a device with no hover, from a long press */}
       <ActionsDrawerMemo
         model={model.actions}

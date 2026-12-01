@@ -3,8 +3,15 @@
  * SPDX-License-Identifier: MIT
  */
 import * as EqClass from 'fp-ts/Eq'
+import * as O from 'fp-ts/Option'
 import * as S from 'fp-ts/string'
 import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
+import {
+  type OverlayConfig,
+  type OverlayModel,
+  type OverlayMsg,
+  openItemOf,
+} from 'reader-ui/overlay/overlay'
 import { type ProfileModel, type ProfileMsg } from 'reader-ui/profile/profile'
 import { type Reading, type ReadingMsg } from 'reader-ui/reading/reading'
 import {
@@ -96,6 +103,45 @@ export type Dialog =
   | { _tag: 'RemoveBook'; id: string }
   | { _tag: 'MoveToDrive'; id: string }
 
+export const DialogEq: EqClass.Eq<Dialog> = EqClass.fromEquals((x, y) => {
+  switch (x._tag) {
+    case 'Settings':
+      return y._tag === 'Settings' && S.Eq.equals(x.tab, y.tab)
+    case 'RemoveBook':
+    case 'MoveToDrive':
+      return y._tag === x._tag && S.Eq.equals(x.id, y.id)
+  }
+})
+
+// Another tab of the settings is the same dialog; a dialog about another
+// book is another one
+const dialogKey = (dialog: Dialog): string => {
+  switch (dialog._tag) {
+    case 'Settings':
+      return 'settings'
+    case 'RemoveBook':
+    case 'MoveToDrive':
+      return `${dialog._tag}:${dialog.id}`
+  }
+}
+
+// A dialog on a desktop, a sheet from the bottom on a phone, named by its
+// title (`dialogView` and `sheetDialogView` of `reader-ui/layout/view`)
+export const DIALOG_OVERLAY: OverlayConfig<Dialog> = {
+  id: 'dialog',
+  key: dialogKey,
+  aria: {
+    label: { _tag: 'ElementId', id: 'dialog-title' },
+    describedBy: O.none,
+  },
+  desktop: 'Dialog',
+  phone: 'BottomSheet',
+}
+
+// The dialog open, none while it slides away
+export const dialogOf = (model: Pick<Model, 'dialog'>): Dialog | null =>
+  openItemOf(model.dialog)
+
 export interface Model {
   layout: LayoutModel<Panel>
   reading: Reading
@@ -116,7 +162,8 @@ export interface Model {
   // to it), by its id, so it is not read again on every scan
   unreadable: Record<string, string>
   opening: Opening
-  dialog: Dialog | null
+  // The dialog open, or sliding away (`dialogOf`)
+  dialog: OverlayModel<Dialog>
   // Books found being read for their title
   readingTitles: number
   // Counts the requests to the library, so an answer older than the last
@@ -247,6 +294,8 @@ export type Msg =
   | { _tag: 'ReferenceCopied'; key: string }
   | { _tag: 'OpenDialog'; dialog: Dialog }
   | { _tag: 'CloseDialog' }
+  // Its phases, and a swipe down or a tap above a sheet, which closes it
+  | { _tag: 'DialogOverlay'; msg: OverlayMsg<Dialog> }
   | { _tag: 'ShowSettingsTab'; tab: SettingsTab }
   | { _tag: 'WorkerVersionLoaded'; deployed: DeployedVersion | null }
   | { _tag: 'RemoveBook'; id: string }
