@@ -47,7 +47,7 @@ import {
   bookGroupsOf,
   getBookGroupsEq,
 } from '../group'
-import { unreadCount } from '../library'
+import { lastReadOf, unreadCount } from '../library'
 import { useLongPress } from '../long-press'
 import {
   BOOK_ICON_PHONE,
@@ -60,6 +60,7 @@ import {
   SIDE_ROW,
   TOUCH_ROW,
   emptyView,
+  lastReadBadgeView,
 } from '../style'
 import { type Model, type Msg, openIdOf } from '../type'
 
@@ -117,6 +118,8 @@ export interface BookRow {
   movable: boolean
   // A book of Drive being downloaded, or whose download failed
   download: Download | null
+  // The book read most recently (`lastReadOf`), marked Last read
+  lastRead: boolean
 }
 
 export const BookRowEq: EqClass.Eq<BookRow> = EqClass.struct<BookRow>({
@@ -128,6 +131,7 @@ export const BookRowEq: EqClass.Eq<BookRow> = EqClass.struct<BookRow>({
   current: B.Eq,
   movable: B.Eq,
   download: NullableEq(DownloadEq),
+  lastRead: B.Eq,
 })
 
 export interface BookRowProps {
@@ -182,7 +186,17 @@ export const bookDetailText = (detail: BookDetail): string => {
 }
 
 const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
-  const { id, fileName, place, read, error, current, movable, download } = row
+  const {
+    id,
+    fileName,
+    place,
+    read,
+    error,
+    current,
+    movable,
+    download,
+    lastRead,
+  } = row
   const inDrive = place._tag === 'Drive'
   const cached = isOnDevice(place)
   // A book of Drive not read here yet is downloaded when opened
@@ -236,7 +250,13 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
           className={clsx('mt-0.5 shrink-0', BOOK_ICON_PHONE)}
         />
         <span className='flex min-w-0 flex-1 flex-col'>
-          <span className={BOOK_ROW_TITLE}>{title}</span>
+          <span className={clsx(BOOK_ROW_TITLE, 'flex items-center gap-1.5')}>
+            <span className='min-w-0 truncate'>{title}</span>
+            {lastRead &&
+              lastReadBadgeView(
+                'text-[0.6875rem] leading-4 max-md:text-[0.75rem]',
+              )}
+          </span>
           <span
             className={clsx(
               BOOK_ROW_DETAIL,
@@ -617,6 +637,9 @@ export const BooksPanelMemo = memo(BooksPanelView, BooksPanelPropsEq.equals)
 // the Books panel
 const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
   const open = openIdOf(model)
+  // Among the books found: one gone from the library marks none
+  const found = new Set(model.library?.files.map((file) => file.id) ?? [])
+  const lastRead = lastReadOf(model.books.filter((book) => found.has(book.id)))
   return (model.library?.files ?? []).map((file): Shelved<BookRow> => {
     const book = model.books.find((each) => each.id === file.id) ?? null
     const error = model.unreadable[file.id] ?? null
@@ -639,6 +662,7 @@ const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
       current: open === file.id,
       download: model.downloads[file.id] ?? null,
       movable: !inDrive && takesBooks && error === null && !model.driveBusy,
+      lastRead: lastRead === file.id,
     }
     return {
       row,

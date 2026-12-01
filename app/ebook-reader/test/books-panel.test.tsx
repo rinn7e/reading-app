@@ -104,6 +104,7 @@ const row: BookRow = {
   current: false,
   movable: false,
   download: null,
+  lastRead: false,
 }
 
 // The names of the groups and books shown, in order: a book by the first
@@ -210,7 +211,7 @@ describe('the Books panel', () => {
       const { title, detail } = linesOf(id)
       expect(title?.textContent).toBe(id)
       // One line each, whatever it says: the classes that set their height
-      expect(title?.className).toBe(BOOK_ROW_TITLE)
+      expect(title?.className).toContain(BOOK_ROW_TITLE)
       expect(detail?.className).toContain(BOOK_ROW_DETAIL)
       expect(detail?.textContent).not.toBe('')
     }
@@ -272,6 +273,7 @@ describe('a book of Drive not downloaded but read on another device', () => {
       read: [],
       marks: {},
       chapters: [0, 1, 2],
+      contentsScroll: { progress: 0, at: 0 },
     }
     const withBook = (each: Model): Model => ({
       ...each,

@@ -236,6 +236,9 @@ export interface Model {
   copiedReference: string | null
   // Counts the scrolls, so only the last of a burst keeps the place
   positionSeq: number
+  // Counts the scrolls of the table of contents, so only the last of a
+  // burst is kept
+  contentsSeq: number
   // A newer release took over the stored data in another window: this one
   // saves nothing more and asks to be reloaded
   outdated: boolean
@@ -366,6 +369,12 @@ export type Msg =
   // move put it, and a tap on its text that is not a link shows them
   | { _tag: 'Bars'; msg: BarsMsg }
   | { _tag: 'PositionDue'; seq: number }
+  // The table of contents of a book scrolled, kept once the scrolling stops
+  | { _tag: 'ContentsScrolled'; id: string; progress: number }
+  | { _tag: 'ContentsScrollDue'; seq: number }
+  // The entry of the contents marked Last read: the book open goes on at
+  // the place reached in it, not at the top of the chapter of the entry
+  | { _tag: 'ContinueReading' }
   // The chapter fits on the screen: shown whole, it counts as read
   | { _tag: 'ShownWhole' }
   // Marks by hand, in the book open: a chapter, or every chapter

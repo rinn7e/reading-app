@@ -1,0 +1,5 @@
+{
+  "ebook-reader:library:v1": "{\"books\":[{\"id\":\"long-book-0000000000000000000000\",\"title\":\"The Long River\",\"author\":\"Ann Author\",\"addedAt\":1796168158939,\"position\":{\"chapter\":0,\"progress\":0.5,\"at\":1796168160678},\"read\":[],\"marks\":{},\"chapters\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39]},{\"id\":\"short-book-000000000000000000000\",\"title\":\"Short Stories\",\"author\":\"Ben Writer\",\"addedAt\":1796168158939,\"position\":{\"chapter\":0,\"progress\":0,\"at\":0},\"read\":[],\"marks\":{},\"chapters\":[0,1,2,3]}]}",
+  "ebook-reader:schema": "7",
+  "ebook-reader:settings-sync:v1": "{\"device\":{\"id\":\"16b4e384-711b-41f8-a0eb-9b7a86bd1f46\",\"name\":\"Mac\"},\"account\":{},\"own\":[],\"at\":0,\"devices\":{}}"
+}

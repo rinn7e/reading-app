@@ -90,6 +90,7 @@ const book = (id: string, title: string, author: string | null): Book => ({
   read: [],
   marks: {},
   chapters: null,
+  contentsScroll: { progress: 0, at: 0 },
 })
 
 const state = (files: LibraryFile[]): LibraryState => ({

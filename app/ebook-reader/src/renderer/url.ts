@@ -2,9 +2,11 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { phoneDepthOf, phonePanelOf, screenOf } from 'reader-ui/layout/layout'
 import { queryWords } from 'reader-ui/search/match'
+import { type Store } from 'reader-ui/store'
 
 import { LAYOUT } from './app'
 import { START } from './library'
@@ -113,6 +115,64 @@ const placeOf = (model: Model, page: PhonePage | null): AppUrl => {
   }
 }
 
+// --- Where the window was left
+
+// A start of the app has no URL of its own, so the book and, on a phone,
+// the page on top of each place written to the URL are kept on this device
+// with it (`last-open:v1`, by `urlCmd` of `src/renderer/update.ts`, after
+// the entries of the history): none for the library. The window opens
+// there again after a restart. The place in the book is not kept here: the
+// book opens where it was left (`position` of `Book`), which sync may have
+// moved on meanwhile
+export const LastOpenCodec = t.union([
+  t.null,
+  t.type({
+    book: t.string,
+    page: t.union([t.literal('contents'), t.literal('reader'), t.null]),
+  }),
+])
+export type LastOpen = t.TypeOf<typeof LastOpenCodec>
+
+const LAST_OPEN_KEY = 'last-open:v1'
+
+export const lastOpenOf = (appUrl: AppUrl): LastOpen =>
+  appUrl.book === null ? null : { book: appUrl.book.id, page: appUrl.page }
+
+// What is kept, or the library for nothing kept or nothing this release
+// can read
+export const decodeLastOpen = (raw: string | null): LastOpen => {
+  if (raw === null) {
+    return null
+  }
+  try {
+    const decoded = LastOpenCodec.decode(JSON.parse(raw))
+    return isRight(decoded) ? decoded.right : null
+  } catch {
+    return null
+  }
+}
+
+export const loadLastOpen = (store: Store): LastOpen =>
+  decodeLastOpen(store.read(LAST_OPEN_KEY))
+
+// Keeps the book and the page of a place written to the URL (its query
+// string and fragment), only when they changed, as most writes are a
+// scroll in the same chapter
+export const keepLastOpen = (store: Store, place: string): void => {
+  const last = lastOpenOf(decodeAppUrl(place))
+  if (store.read(LAST_OPEN_KEY) !== JSON.stringify(last)) {
+    store.write(LAST_OPEN_KEY, last)
+  }
+}
+
+// Where the window opens: the place of its URL (a reload, or back and
+// forward of the dev server), or with none the book and the pages left
+// open, at the place reached in the book
+export const startUrlOf = (url: AppUrl, last: LastOpen): AppUrl =>
+  url.book !== null || last === null
+    ? url
+    : { book: { id: last.book, at: null }, page: last.page }
+
 // Four digits keep the place to a line in a long chapter
 const progressText = (progress: number): string =>
   String(Number(progress.toFixed(4)))
@@ -209,6 +269,7 @@ const MOVES: Msg['_tag'][] = [
   'ShowChapter',
   'NextChapter',
   'GoTo',
+  'ContinueReading',
   'DownloadBook',
   'RetryDownload',
 ]

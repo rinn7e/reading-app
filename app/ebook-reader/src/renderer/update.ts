@@ -119,6 +119,7 @@ import {
 import { loadClosedGroups, saveClosedGroups, toggledGroups } from './group'
 import {
   type Book,
+  CONTENTS_TOP,
   type Position,
   READ_AT,
   START,
@@ -128,6 +129,7 @@ import {
   saveLibrary,
   withBookRead,
   withChapterRead,
+  withContentsScroll,
   withPlace,
 } from './library'
 import { referenceKey, referenceText } from './reference'
@@ -168,6 +170,9 @@ import {
   historyAfter,
   historyLanded,
   historyOnLoad,
+  keepLastOpen,
+  loadLastOpen,
+  startUrlOf,
   urlWriteOf,
 } from './url'
 import { deployedWorkerVersion } from './version'
@@ -211,6 +216,7 @@ export const modelWith = (
   notice: null,
   copiedReference: null,
   positionSeq: 0,
+  contentsSeq: 0,
   outdated: false,
   history: FIRST_ENTRY,
   sync,
@@ -376,6 +382,7 @@ const readBookCmd = (file: LibraryFile, at: number): Cmd<Msg> =>
         read: [],
         marks: {},
         chapters: countedChapters(epub),
+        contentsScroll: CONTENTS_TOP,
       }
     }),
     (result) =>
@@ -1292,6 +1299,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
                 read: [],
                 marks: {},
                 chapters: countedChapters(msg.epub),
+                contentsScroll: CONTENTS_TOP,
               },
             ],
           }
@@ -1390,6 +1398,46 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
             saveLibraryCmd(model.books),
           ])
         : [model, Cmd.none()]
+    }
+    case 'ContentsScrolled': {
+      if (!model.books.some((book) => book.id === msg.id)) {
+        return [model, Cmd.none()]
+      }
+      const seq = model.contentsSeq + 1
+      return [
+        {
+          ...withBook(model, msg.id, (book) =>
+            withContentsScroll(book, msg.progress, Date.now()),
+          ),
+          contentsSeq: seq,
+        },
+        Task.perform(Time.in(POSITION_DELAY_MS), (): Msg => ({
+          _tag: 'ContentsScrollDue',
+          seq,
+        })),
+      ]
+    }
+    case 'ContentsScrollDue':
+      return msg.seq === model.contentsSeq
+        ? [model, saveLibraryCmd(model.books)]
+        : [model, Cmd.none()]
+    case 'ContinueReading': {
+      const book = openBookOf(model)
+      const kept =
+        book === null
+          ? undefined
+          : model.books.find((each) => each.id === book.id)
+      if (book === null || kept === undefined) {
+        return [model, Cmd.none()]
+      }
+      // Not read by the pick, as an entry picked is: the reader is in the
+      // middle of it
+      return readOnPhone(
+        moveTo(model, book, kept.position.chapter, {
+          _tag: 'Progress',
+          progress: kept.position.progress,
+        }),
+      )
     }
     case 'ShownWhole': {
       const book = openBookOf(model)
@@ -2256,14 +2304,20 @@ const showPage = (
 const readOnPhone = (step: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] =>
   andThen(step, (moved) => showOnPhone(moved, 'content'))
 
-// The window opens on the place of its URL, and the URL is corrected to
-// how that place is spelled, at the index of its entry (`historyOnLoad`)
+// The window opens on the place of its URL, or with none (a start of the
+// app) on the book and the pages left open (`startUrlOf`), and the URL is
+// corrected to how that place is spelled, at the index of its entry
+// (`historyOnLoad`)
 export const initWrapper = (): [Model, Cmd<Msg>] => {
   const [model, cmd] = init()
   const loaded = historyOnLoad(window.history.state)
+  const last = loadLastOpen(STORE)
   const [shown, placeCmd] = showPlace(
     { ...model, history: loaded },
-    decodeAppUrl(`${window.location.search}${window.location.hash}`),
+    startUrlOf(
+      decodeAppUrl(`${window.location.search}${window.location.hash}`),
+      last,
+    ),
     true,
   )
   const write: UrlWrite = {
@@ -2303,7 +2357,12 @@ export const updateWrapper = (msg: Msg, model: Model): [Model, Cmd<Msg>] =>
 // Pushes or replaces the entries of the history (no popstate fires for
 // them), on the path the window loaded: the file of the app, or the dev
 // server. The place and the index of each entry are its state
-// (`entryWrites`), which back and forward read (`UrlChanged`)
+// (`entryWrites`), which back and forward read (`UrlChanged`). The book and
+// the page of the place written are kept too (`keepLastOpen`), for a start
+// of the app, whose URL names none; back writes no place of its own, the
+// `UrlChanged` of its landing does. A window out of date writes the history
+// but not the store, which refuses it, as every write it makes
+// (`OutdatedPageError`)
 const urlCmd = (
   write: UrlWrite,
   before: HistoryPlace,
@@ -2322,8 +2381,14 @@ const urlCmd = (
             break
         }
       }
-      if (write._tag === 'BackUrl') {
-        window.history.back()
+      switch (write._tag) {
+        case 'PushUrl':
+        case 'ReplaceUrl':
+          keepLastOpen(STORE, write.place)
+          break
+        case 'BackUrl':
+          window.history.back()
+          break
       }
     }),
     (): Msg => ({ _tag: 'NoOp' }),

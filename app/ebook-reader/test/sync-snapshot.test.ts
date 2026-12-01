@@ -12,7 +12,7 @@ import { readSnapshotOf } from 'reader-ui/sync/snapshot'
 import { describe, expect, it } from 'vitest'
 
 import { DriveConnectionCodec } from '../src/renderer/drive'
-import { type Book, START } from '../src/renderer/library'
+import { type Book, CONTENTS_TOP, START } from '../src/renderer/library'
 import {
   EMPTY_SNAPSHOT,
   SNAPSHOT_FORMAT,
@@ -35,6 +35,7 @@ const bookWith = (change: Partial<Book> = {}): Book => ({
   read: [],
   marks: {},
   chapters: [0, 1, 2, 3],
+  contentsScroll: CONTENTS_TOP,
   ...change,
 })
 
@@ -185,6 +186,17 @@ describe('the books of this device after a sync', () => {
     })
     // A book of a library folder stays as it is
     expect(books.find((book) => book.id === 'local')).toBe(local[1])
+  })
+
+  it('keep the scroll of the contents of this device, which they never carry', () => {
+    const scrolled = bookWith({ contentsScroll: { progress: 0.4, at: 3 } })
+    const merged = snapshotOf([
+      bookWith({ position: { chapter: 2, progress: 0.5, at: 900 } }),
+    ])
+    expect(booksOf(merged, [scrolled])[0]).toEqual({
+      ...scrolled,
+      position: { chapter: 2, progress: 0.5, at: 900 },
+    })
   })
 
   it('bring a book first read on another device', () => {
