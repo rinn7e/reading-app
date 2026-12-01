@@ -31,6 +31,7 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { actionsButtonView, openActionsMsg } from '../actions'
 import { ON_PHONE, PHONE_FOLDER } from '../app'
+import { type Download, DownloadEq, downloadView } from '../download'
 import { driveTakesBooks } from '../drive'
 import {
   type BookGroup,
@@ -77,6 +78,8 @@ export interface BookRow {
   current: boolean
   // It can move to Google Drive
   movable: boolean
+  // A book of Drive being downloaded, or whose download failed
+  download: Download | null
 }
 
 export const BookRowEq: EqClass.Eq<BookRow> = EqClass.struct<BookRow>({
@@ -87,6 +90,7 @@ export const BookRowEq: EqClass.Eq<BookRow> = EqClass.struct<BookRow>({
   error: NullableEq(S.Eq),
   current: B.Eq,
   movable: B.Eq,
+  download: NullableEq(DownloadEq),
 })
 
 export interface BookRowProps {
@@ -105,7 +109,7 @@ export const BookRowPropsEq: EqClass.Eq<BookRowProps> =
   })
 
 const BookRowView = ({
-  row: { id, fileName, inDrive, read, error, current, movable },
+  row: { id, fileName, inDrive, read, error, current, movable, download },
   touch,
   dispatch,
 }: BookRowProps) => {
@@ -148,6 +152,8 @@ const BookRowView = ({
         {/* The chapters not read yet, as the unread count of a feed */}
         {read !== null && unreadCountView(read.unread)}
       </button>
+      {download !== null &&
+        downloadView({ id, title, download, compact: true, dispatch })}
       {touch &&
         actionsButtonView({
           title,
@@ -443,6 +449,7 @@ const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
             },
       error,
       current: open === file.id,
+      download: model.downloads[file.id] ?? null,
       movable: !inDrive && takesBooks && error === null && !model.driveBusy,
     }
     return {

@@ -38,7 +38,7 @@ const epub: Epub = {
   author: null,
   chapters: ['one.xhtml', 'two.xhtml', 'three.xhtml', 'four.xhtml'],
   toc: [],
-  files: {},
+  names: [],
   mediaTypes: {},
 }
 

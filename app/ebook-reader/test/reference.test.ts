@@ -27,7 +27,7 @@ const epub: Epub = {
     entry('Title page', 'OEBPS/title.xhtml'),
     entry('Part one', null, [entry('One', 'OEBPS/text/one.xhtml')]),
   ],
-  files: {},
+  names: [],
   mediaTypes: {},
 }
 

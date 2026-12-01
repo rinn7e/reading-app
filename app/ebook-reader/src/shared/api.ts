@@ -39,7 +39,21 @@ export interface LibraryFile {
   // A book of Drive picked elsewhere in Drive (Import from Google Drive),
   // not in the folder of the books: removing it leaves the file there
   imported: boolean
+  // The size of a book of Drive in bytes, as Drive tells it; none for a
+  // book of a library folder
+  size: number | null
 }
+
+// How far the download of a book of Drive is: the bytes received, out of
+// its size when Drive told it
+export interface DownloadProgress {
+  received: number
+  total: number | null
+}
+
+// Why a download of a book ended with no copy: the user cancelled it
+// (`CANCELLED` of `src-tauri/src/drive.rs`)
+export const DOWNLOAD_CANCELLED = 'The download was cancelled'
 
 // How Google Drive is: whether this build can connect it (it has an OAuth
 // client), whether it is connected, whether this build can open the Google
@@ -113,7 +127,18 @@ export interface BooksApi {
   setAddTo: (folder: string) => Promise<LibraryState>
   // Chooses Google Drive for new books, which it takes while it is connected
   setAddToDrive: () => Promise<LibraryState>
-  read: (id: string) => Promise<Uint8Array>
+  // Makes sure the app has the book to read: downloads a book of Drive the
+  // first time, telling how far it is; nothing to do for another. Rejects
+  // with `DOWNLOAD_CANCELLED` once `cancelDownload` stopped it
+  download: (
+    id: string,
+    onProgress: (progress: DownloadProgress) => void,
+  ) => Promise<void>
+  cancelDownload: (id: string) => Promise<void>
+  // The names of the files of a book, and one of its files: the window
+  // reads a book a file at a time, never whole
+  entries: (id: string) => Promise<string[]>
+  entry: (id: string, name: string) => Promise<Uint8Array>
   // Where a book is on this computer, for a reference an agent can follow
   // (Copy reference); the only time the window learns a path
   path: (id: string) => Promise<BookPath>

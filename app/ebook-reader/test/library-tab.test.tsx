@@ -320,6 +320,7 @@ describe('the counts of the Library tab', () => {
     source,
     cached: false,
     imported,
+    size: null,
   })
 
   const settingsOf = (

@@ -201,8 +201,16 @@ export type UrlWrite =
 // The steps that move the reader somewhere, by the hand of the user: each
 // gets an entry in the history, so back returns to the place before. Any
 // other step that changes the place (a book opened once read, a scroll, a
-// book moved to the Trash) only corrects the entry shown
-const MOVES: Msg['_tag'][] = ['OpenBook', 'ShowChapter', 'NextChapter', 'GoTo']
+// book moved to the Trash) only corrects the entry shown. A download asked
+// for, or tried again, opens its book as `OpenBook` does
+const MOVES: Msg['_tag'][] = [
+  'OpenBook',
+  'ShowChapter',
+  'NextChapter',
+  'GoTo',
+  'DownloadBook',
+  'RetryDownload',
+]
 
 // The write after a step, from the place before and after it
 export const urlWriteOf = (

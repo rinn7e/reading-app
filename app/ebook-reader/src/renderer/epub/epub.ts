@@ -2,17 +2,20 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { unzipSync } from 'fflate'
 import * as EqClass from 'fp-ts/Eq'
 import * as B from 'fp-ts/boolean'
 import * as S from 'fp-ts/string'
+
+import { type BooksApi } from '../../shared/api'
 
 // An EPUB book, read in the page: a zip whose `META-INF/container.xml`
 // names its package file (the OPF: title, author, the files and the order
 // of the chapters, the spine), and whose table of contents is a nav page
 // (EPUB 3) or an NCX file (EPUB 2). Chapters are XHTML pages, shown through
 // the sanitizer of the shared reader like an article, so every reading
-// setting applies
+// setting applies. The page never holds the whole book: it reads the files
+// it needs from the app one by one (`BookSource`), the package and the
+// contents on opening, a chapter and its images when it shows them
 
 // The made-up site a book lives on: a link inside a book resolves to it, and
 // the reader goes to that chapter instead of opening it
@@ -45,26 +48,49 @@ export interface TocEntry {
   children: TocEntry[]
 }
 
+// Reads one file of a book by its name from the root of the zip
+export type ReadFile = (path: string) => Promise<Uint8Array>
+
+// Where the files of a book come from: the names of its files and one file
+// read when asked (`book_entries` and `book_entry` of the app, `sourceOf`)
+export interface BookSource {
+  names: string[]
+  read: ReadFile
+}
+
+// The files of a book of the library, read from the app one by one when
+// asked
+export const sourceOf = async (
+  books: Pick<BooksApi, 'entries' | 'entry'>,
+  id: string,
+): Promise<BookSource> => ({
+  names: await books.entries(id),
+  read: (path) => books.entry(id, path),
+})
+
 export interface Epub {
   title: string
   author: string | null
   // The chapters in reading order (the spine): their files
   chapters: string[]
   toc: TocEntry[]
-  // The files of the zip, by path
-  files: Record<string, Uint8Array>
+  // The names of its files, from the root of the zip: its chapters and
+  // images are read by name when shown, from the book of its id
+  names: string[]
   // The media type of each file the package lists
   mediaTypes: Record<string, string>
 }
 
 const decoder = new TextDecoder()
 
-const textOf = (files: Record<string, Uint8Array>, path: string): string => {
-  const bytes = files[path]
-  if (bytes === undefined) {
+const textOf = async (
+  { names, read }: BookSource,
+  path: string,
+): Promise<string> => {
+  if (!names.includes(path)) {
     throw new Error(`The book has no file ${path}`)
   }
-  return decoder.decode(bytes)
+  return decoder.decode(await read(path))
 }
 
 const xmlOf = (text: string): Document =>
@@ -144,11 +170,8 @@ const plainRuns = (label: string): LabelRun[] =>
   label === '' ? [] : [{ text: label, bold: false, italic: false }]
 
 // EPUB 3: the `<nav epub:type="toc">` of the nav page, its nested lists
-const navToc = (files: Record<string, Uint8Array>, navPath: string) => {
-  const doc = new DOMParser().parseFromString(
-    textOf(files, navPath),
-    'application/xhtml+xml',
-  )
+const navToc = (text: string, navPath: string) => {
+  const doc = new DOMParser().parseFromString(text, 'application/xhtml+xml')
   const navs = byTag(doc, 'nav')
   const toc =
     navs.find(
@@ -197,11 +220,8 @@ const navToc = (files: Record<string, Uint8Array>, navPath: string) => {
 }
 
 // EPUB 2: the `navMap` of the NCX file, its nested `navPoint`s
-const ncxToc = (
-  files: Record<string, Uint8Array>,
-  ncxPath: string,
-): TocEntry[] => {
-  const doc = xmlOf(textOf(files, ncxPath))
+const ncxToc = (text: string, ncxPath: string): TocEntry[] => {
+  const doc = xmlOf(text)
   const map = byTag(doc, 'navMap')[0]
   const entriesOf = (parent: Element): TocEntry[] =>
     Array.from(parent.children)
@@ -235,20 +255,16 @@ const ncxToc = (
   return map === undefined ? [] : entriesOf(map)
 }
 
-// Reads a book from the bytes of its file, or says why it cannot
-export const openEpub = (bytes: Uint8Array): Epub => {
-  let files: Record<string, Uint8Array>
-  try {
-    files = unzipSync(bytes)
-  } catch {
-    throw new Error('This file is not an EPUB book (it is not a zip)')
-  }
-  const container = xmlOf(textOf(files, 'META-INF/container.xml'))
+// Reads a book from its files, only the package and the contents, or says
+// why it cannot
+export const openEpub = async (source: BookSource): Promise<Epub> => {
+  const files = new Set(source.names)
+  const container = xmlOf(await textOf(source, 'META-INF/container.xml'))
   const opfPath = byTag(container, 'rootfile')[0]?.getAttribute('full-path')
   if (opfPath === null || opfPath === undefined) {
     throw new Error('The book names no package file')
   }
-  const opf = xmlOf(textOf(files, opfPath))
+  const opf = xmlOf(await textOf(source, opfPath))
   const manifest = new Map<
     string,
     { path: string; mediaType: string; properties: string }
@@ -273,7 +289,7 @@ export const openEpub = (bytes: Uint8Array): Epub => {
   const chapters = byTag(opf, 'itemref')
     .filter((ref) => ref.getAttribute('linear') !== 'no')
     .map((ref) => manifest.get(ref.getAttribute('idref') ?? '')?.path)
-    .filter((path): path is string => path !== undefined && path in files)
+    .filter((path): path is string => path !== undefined && files.has(path))
   if (chapters.length === 0) {
     throw new Error('The book has no chapter to read')
   }
@@ -289,10 +305,10 @@ export const openEpub = (bytes: Uint8Array): Epub => {
   let toc: TocEntry[] = []
   try {
     toc =
-      nav !== undefined && nav.path in files
-        ? navToc(files, nav.path)
-        : ncx !== undefined && ncx.path in files
-          ? ncxToc(files, ncx.path)
+      nav !== undefined && files.has(nav.path)
+        ? navToc(await textOf(source, nav.path), nav.path)
+        : ncx !== undefined && files.has(ncx.path)
+          ? ncxToc(await textOf(source, ncx.path), ncx.path)
           : []
   } catch {
     // A broken table of contents leaves the book readable, chapter by
@@ -306,7 +322,7 @@ export const openEpub = (bytes: Uint8Array): Epub => {
     author: author === '' ? null : author,
     chapters,
     toc,
-    files,
+    names: source.names,
     mediaTypes,
   }
 }
@@ -315,19 +331,32 @@ export const openEpub = (bytes: Uint8Array): Epub => {
 export const chapterOf = (epub: Epub, path: string): number =>
   epub.chapters.indexOf(path)
 
+// How many images of a chapter are asked of the app at the same time: a
+// picture book with hundreds of them does not start hundreds of reads
+const IMAGES_AT_ONCE = 4
+
+// Makes the address of an image of a chapter from its bytes and its media
+// type, freed with `URL.revokeObjectURL` when the chapter is left
+export type ImageUrl = (bytes: Uint8Array, type: string) => string
+
+export const blobUrl: ImageUrl = (bytes, type) =>
+  URL.createObjectURL(new Blob([bytes as BlobPart], { type }))
+
 // The content of a chapter, for the sanitizer: the HTML of its body, its
-// images turned into `blob:` addresses of their bytes in the zip (made once
-// per image, through `imageUrl`), and the address its links resolve from
-export const chapterContent = (
+// images read from the book and turned into `blob:` addresses (`images`,
+// one per file, to free when the chapter is left), and the address its
+// links resolve from
+export const chapterContent = async (
   epub: Epub,
   index: number,
-  imageUrl: (path: string) => string | null,
-): { html: string; base: string } => {
+  read: ReadFile,
+  imageUrl: ImageUrl = blobUrl,
+): Promise<{ html: string; base: string; images: string[] }> => {
   const path = epub.chapters[index]
   if (path === undefined) {
-    return { html: '', base: BOOK_ORIGIN }
+    return { html: '', base: BOOK_ORIGIN, images: [] }
   }
-  const text = textOf(epub.files, path)
+  const text = await textOf({ names: epub.names, read }, path)
   let doc = new DOMParser().parseFromString(text, 'application/xhtml+xml')
   // Not well formed XHTML: read it as HTML, which forgives
   if (doc.getElementsByTagName('parsererror').length > 0) {
@@ -335,12 +364,41 @@ export const chapterContent = (
   }
   const body = byTag(doc, 'body')[0]
   if (body === undefined) {
-    return { html: '', base: `${BOOK_ORIGIN}${path}` }
+    return { html: '', base: `${BOOK_ORIGIN}${path}`, images: [] }
   }
-  for (const image of byTag(body, 'img')) {
+  const imagesOf = byTag(body, 'img').map((image) => {
     const src = image.getAttribute('src')
-    const url = src === null ? null : imageUrl(resolvePath(path, src).path)
-    if (url === null) {
+    return { image, path: src === null ? null : resolvePath(path, src).path }
+  })
+  // Each image file once, a few asked at the same time; one the book does
+  // not have, or cannot give, is left out
+  const paths = [
+    ...new Set(
+      imagesOf.flatMap(({ path: each }) =>
+        each !== null && epub.names.includes(each) ? [each] : [],
+      ),
+    ),
+  ]
+  const files: (Uint8Array | null)[] = []
+  for (let at = 0; at < paths.length; at += IMAGES_AT_ONCE) {
+    files.push(
+      ...(await Promise.all(
+        paths
+          .slice(at, at + IMAGES_AT_ONCE)
+          .map((each) => read(each).catch(() => null)),
+      )),
+    )
+  }
+  const made = new Map<string, string>()
+  paths.forEach((each, index) => {
+    const bytes = files[index]
+    if (bytes !== null && bytes !== undefined) {
+      made.set(each, imageUrl(bytes, epub.mediaTypes[each] ?? ''))
+    }
+  })
+  for (const { image, path: each } of imagesOf) {
+    const url = each === null ? undefined : made.get(each)
+    if (url === undefined) {
       image.removeAttribute('src')
     } else {
       image.setAttribute('src', url)
@@ -351,32 +409,11 @@ export const chapterContent = (
       .serializeToString(body)
       .replace(/^<body[^>]*>|<\/body>$/g, ''),
     base: `${BOOK_ORIGIN}${path}`,
+    images: [...made.values()],
   }
 }
 
-// Turns the images of a book into `blob:` addresses, each once, and frees
-// them when the book closes
-export const imageUrls = (epub: Epub) => {
-  const made = new Map<string, string>()
-  return {
-    url: (path: string): string | null => {
-      const known = made.get(path)
-      if (known !== undefined) {
-        return known
-      }
-      const bytes = epub.files[path]
-      if (bytes === undefined) {
-        return null
-      }
-      const url = URL.createObjectURL(
-        new Blob([bytes as BlobPart], { type: epub.mediaTypes[path] ?? '' }),
-      )
-      made.set(path, url)
-      return url
-    },
-    free: () => {
-      for (const url of made.values()) URL.revokeObjectURL(url)
-      made.clear()
-    },
-  }
+// Frees the images of a chapter left
+export const freeImages = (images: string[]): void => {
+  for (const url of images) URL.revokeObjectURL(url)
 }

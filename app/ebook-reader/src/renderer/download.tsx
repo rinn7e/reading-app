@@ -1,0 +1,207 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { NullableEq } from '@rinn7e/tea-cup-prelude'
+import clsx from 'clsx'
+import * as EqClass from 'fp-ts/Eq'
+import * as N from 'fp-ts/number'
+import * as S from 'fp-ts/string'
+import { type Dispatcher } from 'tea-cup-fp'
+
+import { type LibraryFile } from '../shared/api'
+import { BUTTON } from './style'
+import { type Model, type Msg } from './type'
+
+// The download of a book of Google Drive the first time it is opened
+// (`download_book` of the app): how far it is, the bytes received out of
+// its size in Drive when known, or why it stopped. A cancelled download
+// leaves nothing to show
+
+export type Download =
+  | { _tag: 'Downloading'; received: number; total: number | null }
+  | { _tag: 'Failed'; error: string }
+
+export const DownloadEq: EqClass.Eq<Download> = EqClass.fromEquals((x, y) => {
+  switch (x._tag) {
+    case 'Downloading':
+      return (
+        y._tag === 'Downloading' &&
+        x.received === y.received &&
+        NullableEq(N.Eq).equals(x.total, y.total)
+      )
+    case 'Failed':
+      return y._tag === 'Failed' && S.Eq.equals(x.error, y.error)
+  }
+})
+
+// The download of the book being opened: its title, or its file name
+// before it was read, and how far it is; shown in the Reader, and on a
+// phone in the table of contents, the page that slides in for it
+export interface ShownDownload {
+  id: string
+  title: string
+  download: Download
+}
+
+export const ShownDownloadEq: EqClass.Eq<ShownDownload> =
+  EqClass.struct<ShownDownload>({
+    id: S.Eq,
+    title: S.Eq,
+    download: DownloadEq,
+  })
+
+export const shownDownloadOf = (model: Model): ShownDownload | null => {
+  if (model.opening._tag !== 'Opening') {
+    return null
+  }
+  const id = model.opening.id
+  const download = model.downloads[id]
+  if (download === undefined) {
+    return null
+  }
+  const fileName =
+    model.library?.files.find((file) => file.id === id)?.fileName ?? ''
+  return {
+    id,
+    title:
+      model.books.find((book) => book.id === id)?.title ??
+      fileName.replace(/\.epub$/i, ''),
+    download,
+  }
+}
+
+// A book of Drive larger than this asks first on a phone, with its size
+export const BIG_BOOK_BYTES = 100 * 1000 * 1000
+
+// Whether opening a book downloads it first: a book of Drive not read here
+export const needsDownload = (file: LibraryFile | undefined): boolean =>
+  file?.source === 'drive' && !file.cached
+
+// Whether a book asks before it is downloaded: on a phone, a book of Drive
+// over `BIG_BOOK_BYTES`, which takes long and much of the room of the phone
+export const asksBeforeDownload = (
+  file: LibraryFile | undefined,
+  phone: boolean,
+): boolean => phone && needsDownload(file) && (file?.size ?? 0) > BIG_BOOK_BYTES
+
+// A size in MB, as a phone or a Mac counts them (1 MB is 1,000,000
+// bytes), whole from 10 MB, with one decimal below
+export const megabytes = (bytes: number): string => {
+  const mb = bytes / 1_000_000
+  return mb >= 10 ? `${Math.round(mb)}` : mb.toFixed(1)
+}
+
+// "123 of 329 MB", or "123 MB" while the size is not known
+export const progressText = (received: number, total: number | null): string =>
+  total === null
+    ? `${megabytes(received)} MB`
+    : `${megabytes(received)} of ${megabytes(total)} MB`
+
+// The share of the book received, 0 to 1; none while the size is not known
+export const progressShare = (
+  received: number,
+  total: number | null,
+): number | null =>
+  total === null || total <= 0 ? null : Math.min(1, received / total)
+
+// A thin bar of how far a download is; a third of it, standing, while its
+// size is not known
+const barView = (share: number | null) => (
+  <div
+    role='progressbar'
+    aria-label='Downloaded'
+    aria-valuemin={0}
+    aria-valuemax={100}
+    aria-valuenow={share === null ? undefined : Math.round(share * 100)}
+    className='bg-theme-line h-1 w-full overflow-hidden rounded-full'
+  >
+    <div
+      className={clsx(
+        'bg-theme-accent h-full rounded-full',
+        share === null && 'w-1/3',
+      )}
+      style={share === null ? undefined : { width: `${share * 100}%` }}
+    />
+  </div>
+)
+
+// How a download is, with Cancel while it runs and Retry once it failed:
+// under the row of the book (`compact`), or in the Reader with the title
+export const downloadView = ({
+  id,
+  title,
+  download,
+  compact,
+  dispatch,
+}: {
+  id: string
+  title: string
+  download: Download
+  compact: boolean
+  dispatch: Dispatcher<Msg>
+}) => {
+  const action =
+    download._tag === 'Downloading' ? (
+      <button
+        type='button'
+        aria-label={`Cancel the download of ${title}`}
+        onClick={() => dispatch({ _tag: 'CancelDownload', id })}
+        className={BUTTON}
+      >
+        Cancel
+      </button>
+    ) : (
+      <button
+        type='button'
+        aria-label={`Retry the download of ${title}`}
+        onClick={() => dispatch({ _tag: 'RetryDownload', id })}
+        className={BUTTON}
+      >
+        Retry
+      </button>
+    )
+  const status =
+    download._tag === 'Downloading'
+      ? progressText(download.received, download.total)
+      : download.error
+  return (
+    <div
+      role='group'
+      aria-label={`Download of ${title}`}
+      className={clsx(
+        'flex flex-col gap-2',
+        compact ? 'px-2 pb-1.5 pl-8' : 'mx-auto w-full max-w-sm px-4 py-10',
+      )}
+    >
+      {!compact && (
+        <p className='truncate text-center text-sm font-medium'>{title}</p>
+      )}
+      {download._tag === 'Downloading' &&
+        barView(progressShare(download.received, download.total))}
+      <div
+        className={clsx(
+          'flex items-center gap-2',
+          compact ? 'justify-between' : 'flex-col',
+        )}
+      >
+        <span
+          // A failure is told at once; the progress, which changes about a
+          // hundred times, is read from the bar when asked
+          role={download._tag === 'Failed' ? 'alert' : undefined}
+          className={clsx(
+            'text-xs',
+            download._tag === 'Failed'
+              ? 'text-theme-danger'
+              : 'text-theme-text-muted',
+          )}
+        >
+          {download._tag === 'Downloading' && !compact
+            ? `Downloading from Google Drive: ${status}`
+            : status}
+        </span>
+        {action}
+      </div>
+    </div>
+  )
+}

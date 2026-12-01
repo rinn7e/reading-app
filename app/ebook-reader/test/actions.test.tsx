@@ -75,7 +75,7 @@ const EPUB = {
   author: null,
   chapters: ['c0.xhtml', 'c1.xhtml', 'c2.xhtml'],
   toc: [],
-  files: {},
+  names: [],
   mediaTypes: {},
 }
 
@@ -107,6 +107,7 @@ const reading = (id: string): Model => {
     source: 'local',
     cached: true,
     imported: false,
+    size: null,
   }))
   const asked = step(modelWith([kept('a'), kept('b')]), { _tag: 'Rescan' })
   const scanned = step(asked, {

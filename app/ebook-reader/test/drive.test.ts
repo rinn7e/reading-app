@@ -55,6 +55,7 @@ describe('where the books added go', () => {
               source: 'local',
               cached: true,
               imported: false,
+              size: null,
             },
           ],
           drive: WITHOUT_CLIENT,

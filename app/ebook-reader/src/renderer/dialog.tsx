@@ -38,13 +38,21 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { type DriveStatus, DriveStatusEq } from '../shared/api'
 import { APP_NAME, ON_PHONE, PHONE_FOLDER } from './app'
+import { megabytes } from './download'
 import { driveTakesBooks, driveTakesNewBooks, emailOf } from './drive'
 import { folderText, inAppleBooks } from './folder'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { BUTTON, ICON_BUTTON } from './style'
 import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { SYNC_TEXTS } from './sync/sync'
-import { type Dialog, type Model, type Msg, type SettingsTab } from './type'
+import {
+  type Dialog,
+  type Model,
+  type Msg,
+  type Place,
+  PlaceEq,
+  type SettingsTab,
+} from './type'
 import { APP_COMMIT, APP_VERSION, BUILD_DATE } from './version'
 
 // The dialog open over the window, as a memo component: typing in it
@@ -130,10 +138,19 @@ export type DialogShown =
       title: string | null
       inAppleBooks: boolean
     }
+  | {
+      _tag: 'BigDownload'
+      id: string
+      at: Place | null
+      title: string | null
+      // Its size in Drive, in bytes
+      size: number | null
+    }
 
 type SettingsShown = Extract<DialogShown, { _tag: 'Settings' }>
 type RemoveBookShown = Extract<DialogShown, { _tag: 'RemoveBook' }>
 type MoveToDriveShown = Extract<DialogShown, { _tag: 'MoveToDrive' }>
+type BigDownloadShown = Extract<DialogShown, { _tag: 'BigDownload' }>
 
 const SettingsShownEq: EqClass.Eq<SettingsShown> =
   EqClass.struct<SettingsShown>({
@@ -166,6 +183,15 @@ const MoveToDriveShownEq: EqClass.Eq<MoveToDriveShown> =
     inAppleBooks: B.Eq,
   })
 
+const BigDownloadShownEq: EqClass.Eq<BigDownloadShown> =
+  EqClass.struct<BigDownloadShown>({
+    _tag: S.Eq,
+    id: S.Eq,
+    at: NullableEq(PlaceEq),
+    title: NullableEq(S.Eq),
+    size: NullableEq(N.Eq),
+  })
+
 export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
   (x, y) => {
     switch (x._tag) {
@@ -175,6 +201,8 @@ export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
         return y._tag === 'RemoveBook' && RemoveBookShownEq.equals(x, y)
       case 'MoveToDrive':
         return y._tag === 'MoveToDrive' && MoveToDriveShownEq.equals(x, y)
+      case 'BigDownload':
+        return y._tag === 'BigDownload' && BigDownloadShownEq.equals(x, y)
     }
   },
 )
@@ -705,6 +733,37 @@ const moveToDriveDialogView = ({
   })
 }
 
+// A large book of Drive on a phone, downloaded only once the user says so:
+// it takes long, and much of the room of the phone
+const bigDownloadDialogView = ({
+  dispatch,
+  surface,
+  shown: { id, at, title, size },
+}: OnSurface & { shown: BigDownloadShown }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogOnView(surface, {
+    title: 'Download this book now?',
+    description: `${title ?? 'This book'} is ${size === null ? 'large' : `${megabytes(size)} MB`}. It is downloaded from Google Drive once and kept on this iPhone, to read offline after. A large download takes a while, longer on a cellular connection.`,
+    onClose: close,
+    actions: (
+      <>
+        <button type='button' onClick={close} className={BUTTON}>
+          Not now
+        </button>
+        <button
+          type='button'
+          autoFocus
+          onClick={() => dispatch({ _tag: 'DownloadBook', id, at })}
+          className={BUTTON}
+        >
+          <IconCloudDownload size='0.875rem' />
+          Download
+        </button>
+      </>
+    ),
+  })
+}
+
 const DialogView = ({ dialog, surface, dispatch }: DialogProps) => {
   switch (dialog._tag) {
     case 'Settings':
@@ -713,6 +772,8 @@ const DialogView = ({ dialog, surface, dispatch }: DialogProps) => {
       return removeBookDialogView({ dispatch, surface, shown: dialog })
     case 'MoveToDrive':
       return moveToDriveDialogView({ dispatch, surface, shown: dialog })
+    case 'BigDownload':
+      return bigDownloadDialogView({ dispatch, surface, shown: dialog })
   }
 }
 
@@ -781,5 +842,15 @@ export const dialogShown = (model: Model): DialogShown | null => {
       const { title, inAppleBooks: apple } = bookAskedOf(model, dialog.id)
       return { ...dialog, title, inAppleBooks: apple }
     }
+    case 'BigDownload':
+      return {
+        ...dialog,
+        // Its file name before it is read, as the row shows it
+        title:
+          bookAskedOf(model, dialog.id).title?.replace(/\.epub$/i, '') ?? null,
+        size:
+          model.library?.files.find((file) => file.id === dialog.id)?.size ??
+          null,
+      }
   }
 }

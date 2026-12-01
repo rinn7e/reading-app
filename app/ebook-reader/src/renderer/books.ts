@@ -2,11 +2,12 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 
 import {
   type BookPath,
   type BooksApi,
+  type DownloadProgress,
   type DriveConnected,
   type ImportedFromDrive,
   type LibraryState,
@@ -51,8 +52,15 @@ export const books: BooksApi = {
   removeFolder: (folder) => library('remove_folder', { folder }),
   setAddTo: (folder) => library('set_add_to', { folder }),
   setAddToDrive: () => library('set_add_to_drive'),
-  read: async (id) =>
-    new Uint8Array(await invoke<ArrayBuffer>('read_book', { id })),
+  download: (id, onProgress) => {
+    const channel = new Channel<DownloadProgress>()
+    channel.onmessage = onProgress
+    return invoke<undefined>('download_book', { id, onProgress: channel })
+  },
+  cancelDownload: (id) => invoke<undefined>('cancel_download', { id }),
+  entries: (id) => invoke<string[]>('book_entries', { id }),
+  entry: async (id, name) =>
+    new Uint8Array(await invoke<ArrayBuffer>('book_entry', { id, name })),
   path: (id) => invoke<BookPath>('book_path', { id }),
   trash: (id) => library('trash_book', { id }),
   useDrive: (token) => invoke<undefined>('drive_use', { token }),

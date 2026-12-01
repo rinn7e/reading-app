@@ -21,6 +21,7 @@ import { LAYOUT } from '../src/renderer/app'
 import { type Epub } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
 import { booksPanelProps } from '../src/renderer/panel/books'
+import { readerPanelProps } from '../src/renderer/panel/reader'
 import { type Snapshot, snapshotOf } from '../src/renderer/sync/snapshot'
 import {
   type Model,
@@ -30,6 +31,7 @@ import {
 } from '../src/renderer/type'
 import {
   modelWith,
+  rereadAfterMove,
   runFailed,
   showPlace,
   update,
@@ -44,7 +46,11 @@ import {
   encodeAppUrl,
   urlWriteOf,
 } from '../src/renderer/url'
-import { type LibraryState } from '../src/shared/api'
+import {
+  DOWNLOAD_CANCELLED,
+  type DownloadProgress,
+  type LibraryState,
+} from '../src/shared/api'
 
 const step = (model: Model, msg: Msg): Model => update(msg, model)[0]
 
@@ -63,6 +69,7 @@ const state = (ids: string[]): LibraryState => ({
     source: id.startsWith('drive:') ? ('drive' as const) : ('local' as const),
     cached: true,
     imported: false,
+    size: null,
   })),
   drive: {
     available: false,
@@ -208,7 +215,7 @@ describe('the URL', () => {
     author: null,
     chapters: Array.from({ length: chapters }, (_, i) => `c${i}.xhtml`),
     toc: [],
-    files: {},
+    names: [],
     mediaTypes: {},
   })
 
@@ -664,7 +671,7 @@ describe('the chapters read', () => {
     author: null,
     chapters: Array.from({ length: chapters }, (_, i) => `c${i}.xhtml`),
     toc: [],
-    files: {},
+    names: [],
     mediaTypes: {},
   })
 
@@ -924,7 +931,7 @@ describe('sync', () => {
     author: null,
     chapters: Array.from({ length: chapters }, (_, i) => `c${i}.xhtml`),
     toc: [],
-    files: {},
+    names: [],
     mediaTypes: {},
   })
   const opened = (model: Model, id: string): Model => {
@@ -1461,7 +1468,7 @@ describe('Google Drive', () => {
       author: 'Someone',
       chapters: ['a.xhtml', 'b.xhtml'],
       toc: [],
-      files: {},
+      names: [],
       mediaTypes: {},
     }
     const asked = step(modelWith(), { _tag: 'Rescan' })
@@ -1539,6 +1546,451 @@ describe('Google Drive', () => {
   })
 })
 
+describe('the download of a book of Drive', () => {
+  // The library with a book of Drive not read here yet, of 329 MB
+  const SIZE = 329_000_000
+  const listed = (): Model => {
+    const asked = step(modelWith(), { _tag: 'Rescan' })
+    const files = state(['drive:big', 'local']).files.map((file) =>
+      file.id === 'drive:big' ? { ...file, cached: false, size: SIZE } : file,
+    )
+    return step(asked, {
+      _tag: 'Scanned',
+      state: { ...state([]), files },
+      seq: asked.scanSeq,
+    })
+  }
+  const downloading = (model: Model) => model.downloads['drive:big']
+
+  it('downloads a book opened first, showing how far it is on its row', () => {
+    const opened = step(listed(), { _tag: 'OpenBook', id: 'drive:big' })
+    // On a computer it downloads at once, whatever its size
+    expect(dialogOf(opened)).toBeNull()
+    expect(opened.opening).toEqual({
+      _tag: 'Opening',
+      id: 'drive:big',
+      at: null,
+    })
+    expect(downloading(opened)).toEqual({
+      _tag: 'Downloading',
+      received: 0,
+      total: SIZE,
+    })
+    const moved = step(opened, {
+      _tag: 'DownloadProgressed',
+      id: 'drive:big',
+      progress: { received: 123_000_000, total: SIZE },
+    })
+    expect(downloading(moved)).toEqual({
+      _tag: 'Downloading',
+      received: 123_000_000,
+      total: SIZE,
+    })
+    const row = booksPanelProps(moved, { draggable: true }, () => undefined)
+      .groups?.flatMap((group) => group.books)
+      .find((each) => each.id === 'drive:big')
+    expect(row?.download).toEqual(downloading(moved))
+    // Opened again meanwhile, the same download goes on
+    const again = step(moved, { _tag: 'OpenBook', id: 'drive:big' })
+    expect(downloading(again)).toEqual(downloading(moved))
+  })
+
+  it('opens the book once it is here, and keeps it as read offline', () => {
+    const opened = step(listed(), { _tag: 'OpenBook', id: 'drive:big' })
+    const [done, cmd] = update({ _tag: 'Downloaded', id: 'drive:big' }, opened)
+    expect(done.downloads).toEqual({})
+    expect(
+      done.library?.files.find((file) => file.id === 'drive:big')?.cached,
+    ).toBe(true)
+    // Reading it starts
+    expect(cmd).not.toEqual(Cmd.none())
+    expect(done.opening._tag).toBe('Opening')
+    // A progress that comes after the end changes nothing
+    expect(
+      step(done, {
+        _tag: 'DownloadProgressed',
+        id: 'drive:big',
+        progress: { received: 1, total: SIZE },
+      }).downloads,
+    ).toEqual({})
+  })
+
+  it('leaves a book downloaded for later when another was picked meanwhile', () => {
+    const opened = step(listed(), { _tag: 'OpenBook', id: 'drive:big' })
+    const other = step(opened, { _tag: 'OpenBook', id: 'local' })
+    const [done, cmd] = update({ _tag: 'Downloaded', id: 'drive:big' }, other)
+    expect(cmd).toEqual(Cmd.none())
+    expect(done.opening).toEqual({ _tag: 'Opening', id: 'local', at: null })
+  })
+
+  it('says why a download failed, and tries it again', () => {
+    const opened = step(listed(), { _tag: 'OpenBook', id: 'drive:big' })
+    const failed = step(opened, {
+      _tag: 'DownloadStopped',
+      id: 'drive:big',
+      error: 'The download stopped (connection lost)',
+    })
+    expect(downloading(failed)).toEqual({
+      _tag: 'Failed',
+      error: 'The download stopped (connection lost)',
+    })
+    // Still the book being opened, so the Reader says why
+    expect(failed.opening._tag).toBe('Opening')
+    const retried = step(failed, { _tag: 'RetryDownload', id: 'drive:big' })
+    expect(downloading(retried)).toEqual({
+      _tag: 'Downloading',
+      received: 0,
+      total: SIZE,
+    })
+  })
+
+  it('shows the library again once the download is cancelled', () => {
+    const opened = step(listed(), { _tag: 'OpenBook', id: 'drive:big' })
+    // Asking to cancel waits for the app to stop it
+    expect(step(opened, { _tag: 'CancelDownload', id: 'drive:big' })).toBe(
+      opened,
+    )
+    const cancelled = step(opened, {
+      _tag: 'DownloadStopped',
+      id: 'drive:big',
+      error: DOWNLOAD_CANCELLED,
+    })
+    expect(cancelled.downloads).toEqual({})
+    expect(cancelled.opening).toEqual({ _tag: 'None' })
+  })
+
+  // The library with A open and read, and the book of Drive not read
+  const reading = (): Model => {
+    const opened = step(listed(), { _tag: 'OpenBook', id: 'local' })
+    return step(opened, {
+      _tag: 'BookOpened',
+      id: 'local',
+      epub: {
+        title: 'Local',
+        author: null,
+        chapters: ['c0.xhtml', 'c1.xhtml'],
+        toc: [],
+        names: ['c0.xhtml', 'c1.xhtml'],
+        mediaTypes: {},
+      },
+    })
+  }
+
+  it('leaves the book being opened alone when another download ends or stops', () => {
+    // Downloading on its row, then another book picked
+    const other = step(step(listed(), { _tag: 'OpenBook', id: 'drive:big' }), {
+      _tag: 'OpenBook',
+      id: 'local',
+    })
+    const cancelled = step(other, {
+      _tag: 'DownloadStopped',
+      id: 'drive:big',
+      error: DOWNLOAD_CANCELLED,
+    })
+    expect(cancelled.downloads).toEqual({})
+    expect(cancelled.opening).toEqual({
+      _tag: 'Opening',
+      id: 'local',
+      at: null,
+    })
+    const failed = step(other, {
+      _tag: 'DownloadStopped',
+      id: 'drive:big',
+      error: 'The download stopped (connection lost)',
+    })
+    expect(downloading(failed)?._tag).toBe('Failed')
+    expect(failed.opening).toEqual(other.opening)
+    // Retry from its row opens it, where it was left
+    const retried = step(failed, { _tag: 'RetryDownload', id: 'drive:big' })
+    expect(retried.opening).toEqual({
+      _tag: 'Opening',
+      id: 'drive:big',
+      at: null,
+    })
+    expect(downloading(retried)?._tag).toBe('Downloading')
+  })
+
+  it('gives an entry of the history to a download asked for or tried again', () => {
+    const open = reading()
+    const write = (model: Model, msg: Msg) =>
+      urlWriteOf(msg, model, step(model, msg))
+    expect(
+      write(open, { _tag: 'DownloadBook', id: 'drive:big', at: null }),
+    ).toEqual({
+      _tag: 'PushUrl',
+      left: encodeAppUrl(appUrlOf(open)),
+      place: '?book=drive%3Abig&chapter=0',
+    })
+    const failed = step(
+      step(open, { _tag: 'DownloadBook', id: 'drive:big', at: null }),
+      { _tag: 'DownloadStopped', id: 'drive:big', error: 'Lost' },
+    )
+    const back = step(failed, { _tag: 'OpenBook', id: 'local' })
+    expect(write(back, { _tag: 'RetryDownload', id: 'drive:big' })?._tag).toBe(
+      'PushUrl',
+    )
+  })
+
+  it('keeps a book being downloaded open through an unrelated failure', () => {
+    const opened = step(listed(), { _tag: 'OpenBook', id: 'drive:big' })
+    const failed = step(opened, {
+      _tag: 'Failed',
+      error: 'Could not keep the library',
+    })
+    expect(failed.opening).toEqual(opened.opening)
+    expect(failed.notice).toBe('Could not keep the library')
+  })
+
+  it('stops the download of a book removed meanwhile, and shows the library', () => {
+    const opened = step(listed(), { _tag: 'OpenBook', id: 'drive:big' })
+    const [removed, cmd] = update(
+      { _tag: 'RemoveBook', id: 'drive:big' },
+      opened,
+    )
+    expect(removed.downloads).toEqual({})
+    expect(removed.opening).toEqual({ _tag: 'None' })
+    expect(cmd).not.toEqual(Cmd.none())
+    // A book not downloading is removed as before
+    const [other] = update({ _tag: 'RemoveBook', id: 'local' }, opened)
+    expect(other.opening).toEqual(opened.opening)
+    expect(downloading(other)?._tag).toBe('Downloading')
+  })
+
+  it('says why a chapter could not be read, and reads it again on Retry', () => {
+    const open = reading()
+    const failed = step(open, {
+      _tag: 'ChapterFailed',
+      id: 'local',
+      chapter: 0,
+      error: 'This book is not in the library',
+    })
+    expect(openBookOf(failed)?.failed).toBe('This book is not in the library')
+    expect(
+      readerPanelProps(failed, { draggable: true }, () => undefined).shown,
+    ).toMatchObject({ _tag: 'Book', chapter: null, failed: expect.any(String) })
+    // A failure of a chapter left meanwhile says nothing
+    expect(
+      step(open, {
+        _tag: 'ChapterFailed',
+        id: 'local',
+        chapter: 1,
+        error: 'gone',
+      }),
+    ).toBe(open)
+    const [retried, cmd] = update({ _tag: 'RetryChapter' }, failed)
+    expect(openBookOf(retried)?.failed).toBeNull()
+    expect(cmd).not.toEqual(Cmd.none())
+    // Read at last
+    const loaded = step(retried, {
+      _tag: 'ChapterLoaded',
+      id: 'local',
+      chapter: 0,
+      content: { html: '<p>One</p>', base: '' },
+      images: [],
+    })
+    expect(openBookOf(loaded)?.content?.html).toBe('<p>One</p>')
+  })
+
+  it('forgets a download that stops after its book was removed', () => {
+    const opened = step(listed(), { _tag: 'OpenBook', id: 'drive:big' })
+    const removed = step(opened, { _tag: 'RemoveBook', id: 'drive:big' })
+    const stopped = step(removed, {
+      _tag: 'DownloadStopped',
+      id: 'drive:big',
+      error: 'This book is not in Google Drive',
+    })
+    expect(stopped.downloads).toEqual({})
+  })
+
+  it('reads a chapter in flight again from the copy of a book moved to Drive', () => {
+    // Moved while its chapter is being read from the file that goes away
+    const open = reading()
+    const moving = step(open, { _tag: 'MoveToDrive', id: 'local' })
+    const library = state(['drive:moved'])
+    const [moved, cmd] = update(
+      {
+        _tag: 'MovedToDrive',
+        state: library,
+        from: 'local',
+        to: 'drive:moved',
+        trashError: null,
+        seq: moving.scanSeq,
+      },
+      moving,
+    )
+    expect(openBookOf(moved)?.id).toBe('drive:moved')
+    expect(rereadAfterMove(moved, 'drive:moved')?.chapter).toBe(0)
+    expect(cmd).not.toEqual(Cmd.none())
+    // A chapter already on screen is not read again
+    const shown = step(moved, {
+      _tag: 'ChapterLoaded',
+      id: 'drive:moved',
+      chapter: 0,
+      content: { html: '<p>One</p>', base: '' },
+      images: [],
+    })
+    expect(rereadAfterMove(shown, 'drive:moved')).toBeNull()
+    expect(rereadAfterMove(moved, 'drive:other')).toBeNull()
+    // Its copy not kept: Retry downloads it, to open at the same place
+    const failed = step(
+      step(moved, {
+        _tag: 'Scanned',
+        state: {
+          ...library,
+          files: library.files.map((file) => ({
+            ...file,
+            cached: false,
+            size: 10,
+          })),
+        },
+        seq: moved.scanSeq,
+      }),
+      {
+        _tag: 'ChapterFailed',
+        id: 'drive:moved',
+        chapter: 0,
+        error: 'This book of Google Drive is not downloaded yet',
+      },
+    )
+    const retried = step(failed, { _tag: 'RetryChapter' })
+    expect(retried.opening).toEqual({
+      _tag: 'Opening',
+      id: 'drive:moved',
+      at: { chapter: 0, target: { _tag: 'Progress', progress: 0 } },
+    })
+    expect(retried.downloads['drive:moved']?._tag).toBe('Downloading')
+  })
+
+  it('leaves the failures of other downloads behind when a book opens', () => {
+    const failed = step(step(listed(), { _tag: 'OpenBook', id: 'drive:big' }), {
+      _tag: 'DownloadStopped',
+      id: 'drive:big',
+      error: 'Lost',
+    })
+    expect(downloading(failed)?._tag).toBe('Failed')
+    expect(step(failed, { _tag: 'OpenBook', id: 'local' }).downloads).toEqual(
+      {},
+    )
+  })
+
+  it('tells the progress and the end of a download, a cancel, and a chapter not read', async () => {
+    const sent: Msg[] = []
+    const run = async (cmd: Cmd<Msg>) => {
+      cmd.execute((msg) => {
+        sent.push(msg)
+      })
+      // The promises of the app settle
+      await new Promise((settled) => setTimeout(settled, 0))
+    }
+    const answers: (() => Promise<undefined>)[] = [
+      () => Promise.resolve(undefined),
+      () => Promise.reject(new Error('The download stopped (lost)')),
+      () => Promise.reject(DOWNLOAD_CANCELLED),
+    ]
+    vi.stubGlobal('books', {
+      download: (_id: string, onProgress: (p: DownloadProgress) => void) => {
+        onProgress({ received: 1, total: SIZE })
+        return (answers.shift() ?? answers[0])?.() ?? Promise.resolve()
+      },
+      entry: () => Promise.reject(new Error('This book is not in the library')),
+    })
+    try {
+      for (let n = 0; n < 3; n += 1) {
+        await run(update({ _tag: 'OpenBook', id: 'drive:big' }, listed())[1])
+      }
+      expect(sent).toEqual([
+        {
+          _tag: 'DownloadProgressed',
+          id: 'drive:big',
+          progress: { received: 1, total: SIZE },
+        },
+        { _tag: 'Downloaded', id: 'drive:big' },
+        {
+          _tag: 'DownloadProgressed',
+          id: 'drive:big',
+          progress: { received: 1, total: SIZE },
+        },
+        {
+          _tag: 'DownloadStopped',
+          id: 'drive:big',
+          error: 'The download stopped (lost)',
+        },
+        {
+          _tag: 'DownloadProgressed',
+          id: 'drive:big',
+          progress: { received: 1, total: SIZE },
+        },
+        { _tag: 'DownloadStopped', id: 'drive:big', error: DOWNLOAD_CANCELLED },
+      ])
+      sent.length = 0
+      await run(update({ _tag: 'NextChapter' }, reading())[1])
+      expect(sent).toContainEqual({
+        _tag: 'ChapterFailed',
+        id: 'local',
+        chapter: 1,
+        error: 'This book is not in the library',
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reads a book of Drive kept here with no download', () => {
+    const asked = step(modelWith(), { _tag: 'Rescan' })
+    const scanned = step(asked, {
+      _tag: 'Scanned',
+      state: state(['drive:here']),
+      seq: asked.scanSeq,
+    })
+    expect(
+      step(scanned, { _tag: 'OpenBook', id: 'drive:here' }).downloads,
+    ).toEqual({})
+  })
+
+  it('keeps the images of the chapter on screen only', () => {
+    const asked = step(modelWith(), { _tag: 'Rescan' })
+    const scanned = step(asked, {
+      _tag: 'Scanned',
+      state: state(['a']),
+      seq: asked.scanSeq,
+    })
+    const epub: Epub = {
+      title: 'A',
+      author: null,
+      chapters: ['c0.xhtml', 'c1.xhtml'],
+      toc: [],
+      names: [],
+      mediaTypes: {},
+    }
+    const open = step(step(scanned, { _tag: 'OpenBook', id: 'a' }), {
+      _tag: 'BookOpened',
+      id: 'a',
+      epub,
+    })
+    const loaded = (model: Model, chapter: number, images: string[]) =>
+      update(
+        {
+          _tag: 'ChapterLoaded',
+          id: 'a',
+          chapter,
+          content: { html: '', base: '' },
+          images,
+        },
+        model,
+      )
+    const [first] = loaded(open, 0, ['blob:one'])
+    expect(openBookOf(first)?.images).toEqual(['blob:one'])
+    const moved = step(first, { _tag: 'NextChapter' })
+    // A chapter left before it was read: its images are freed, not kept
+    const [stale, freeStale] = loaded(moved, 0, ['blob:late'])
+    expect(openBookOf(stale)?.images).toEqual(['blob:one'])
+    expect(freeStale).not.toEqual(Cmd.none())
+    const [second, freeFirst] = loaded(moved, 1, ['blob:two'])
+    expect(openBookOf(second)?.images).toEqual(['blob:two'])
+    expect(freeFirst).not.toEqual(Cmd.none())
+  })
+})
+
 describe('the settings', () => {
   const settings = (model: Model) =>
     step(model, {
@@ -1598,7 +2050,7 @@ describe('the pages of a phone', () => {
     author: null,
     chapters: Array.from({ length: chapters }, (_, i) => `c${i}.xhtml`),
     toc: [],
-    files: {},
+    names: [],
     mediaTypes: {},
   })
 
