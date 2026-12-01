@@ -70,6 +70,8 @@ import {
   TocRowPropsEq,
 } from '../src/renderer/panel/toc'
 import { type Found, type FoundAt, FoundAtEq } from '../src/renderer/search'
+import { type EbookBackup } from '../src/renderer/sync/backup'
+import { EMPTY_SNAPSHOT } from '../src/renderer/sync/snapshot'
 import {
   type ChapterContent,
   ChapterContentEq,
@@ -688,13 +690,36 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'Text', chapter: 1 },
       { _tag: [], chapter: [2] },
     )
+    const importBackup: Shown<'ImportBackup'> = {
+      _tag: 'ImportBackup',
+      exportedAt: 5,
+      summary: ['2 books'],
+      confirm: false,
+      synced: false,
+    }
+    checkPropsEq<Shown<'ImportBackup'>>(DialogShownEq, importBackup, {
+      _tag: [],
+      exportedAt: [6],
+      summary: [['3 books'], []],
+      confirm: [true],
+      synced: [true],
+    })
     checkVariantsDiffer<DialogShown>(DialogShownEq, [
       settings,
       remove,
       move,
       big,
       search,
+      importBackup,
     ])
+    // A backup file read, told apart by when it was made
+    const backup: EbookBackup = {
+      app: 'ebook-reader',
+      exportedAt: 5,
+      snapshot: EMPTY_SNAPSHOT,
+      device: null,
+      local: { library: null, contents: {} },
+    }
     // The dialog asked for, the payload of its overlay
     checkVariantsDiffer<Dialog>(DialogEq, [
       { _tag: 'Settings', tab: 'profile' },
@@ -702,7 +727,13 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'MoveToDrive', id: 'a' },
       { _tag: 'BigDownload', id: 'a', at: null },
       { _tag: 'Search', search: searchModel },
+      { _tag: 'ImportBackup', backup, confirm: false },
     ])
+    checkPropsEq<Extract<Dialog, { _tag: 'ImportBackup' }>>(
+      DialogEq,
+      { _tag: 'ImportBackup', backup, confirm: false },
+      { _tag: [], backup: [{ ...backup, exportedAt: 6 }], confirm: [true] },
+    )
     checkPropsEq<Extract<Dialog, { _tag: 'Search' }>>(
       DialogEq,
       { _tag: 'Search', search: searchModel },

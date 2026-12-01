@@ -55,6 +55,9 @@ fn main() {
             "drive_email",
             "move_to_drive",
             "reset_device",
+            "save_backup",
+            "open_backup",
+            "restore_library",
         ]),
     ))
     .expect("the Tauri build step failed");

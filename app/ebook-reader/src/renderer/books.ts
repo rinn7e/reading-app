@@ -73,6 +73,10 @@ export const books: BooksApi = {
   disconnectDrive: (token) => library('drive_disconnect', { token }),
   moveToDrive: (id) => invoke<MovedToDrive>('move_to_drive', { id }),
   resetDevice: () => invoke<undefined>('reset_device'),
+  saveBackup: (fileName, text) =>
+    invoke<boolean>('save_backup', { fileName, text }),
+  openBackup: () => invoke<string | null>('open_backup'),
+  restoreLibrary: (replace) => library('restore_library', { replace }),
   // Only web links, which the window hands to the browser
   // (`on_new_window` in `src-tauri/src/lib.rs`): the window must not open
   // files or other schemes

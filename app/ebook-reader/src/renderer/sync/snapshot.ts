@@ -125,12 +125,14 @@ const readOf = (book: Book): BookEntry['read'] => {
 
 // The snapshot of this device: its profile (none: this device sends none,
 // a join with Replace taking the synced one), its connection of Drive, and
-// its books named the same everywhere
+// its books named the same everywhere, or every book (`isKept`: a backup
+// file, which keeps the books of the library folders too)
 export const snapshotOf = (
   books: Book[],
   drive: DriveConnection = NO_DRIVE,
   profile: ProfileEntry | null = null,
   settings: SettingsBox = EMPTY_SETTINGS_BOX,
+  isKept: (id: string) => boolean = isSyncedId,
 ): Snapshot => ({
   v: 3,
   profile,
@@ -138,7 +140,7 @@ export const snapshotOf = (
   drive,
   books: Object.fromEntries(
     books
-      .filter((book) => isSyncedId(book.id))
+      .filter((book) => isKept(book.id))
       .map((book): [string, BookEntry] => [
         book.id,
         {
@@ -295,8 +297,14 @@ const bookOf = (id: string, entry: BookEntry, kept: Book | undefined): Book => {
 
 // The books of this device once a merged snapshot is taken: each synced
 // book as the snapshot has it, a synced book only here started again (a
-// join with Replace), the books of the library folders left as they are
-export const booksOf = (snapshot: Snapshot, books: Book[]): Book[] => {
+// join with Replace), the books of the library folders left as they are.
+// A backup file keeps every book (`isKept`), so with Replace every book
+// only here starts again
+export const booksOf = (
+  snapshot: Snapshot,
+  books: Book[],
+  isKept: (id: string) => boolean = isSyncedId,
+): Book[] => {
   const kept = new Map(books.map((book) => [book.id, book]))
   const synced = Object.entries(snapshot.books).map(([id, entry]) =>
     bookOf(id, entry, kept.get(id)),
@@ -304,7 +312,7 @@ export const booksOf = (snapshot: Snapshot, books: Book[]): Book[] => {
   const others = books
     .filter((book) => !(book.id in snapshot.books))
     .map((book) =>
-      isSyncedId(book.id)
+      isKept(book.id)
         ? { ...book, position: START, read: [], marks: {} }
         : book,
     )

@@ -182,5 +182,14 @@ export interface BooksApi {
   // revoked), its list and its copies of books, and the library settings
   // back to their default. Book files and files in Drive stay
   resetDevice: () => Promise<void>
+  // A backup file (`reader-ui/sync/backup`): saved where the user picks
+  // with the save dialog of a computer (whether it was saved; a phone hands
+  // it to the share sheet from the window instead), and picked with the
+  // open dialog or the document picker (its text, none when nothing was
+  // picked). The app reads the library folders of the file picked itself,
+  // and takes them with Merge or Replace once the window took the rest
+  saveBackup: (fileName: string, text: string) => Promise<boolean>
+  openBackup: () => Promise<string | null>
+  restoreLibrary: (replace: boolean) => Promise<LibraryState>
   openUrl: (url: string) => Promise<void>
 }
