@@ -74,10 +74,8 @@ impl App {
     fn scan(&self) -> LibraryState {
         let settings = self.load_settings();
         // The folder new books go to is made when missing (`~/Books` at
-        // first)
-        if !settings.add_to.is_empty() {
-            let _ = fs::create_dir_all(&settings.add_to);
-        }
+        // first, or for a library kept with no folder)
+        let _ = fs::create_dir_all(settings.add_to());
         let found = library::scan_library(&settings);
         *self.paths.lock().unwrap() = found
             .iter()
@@ -201,8 +199,8 @@ async fn add_books(
             return Ok(app.scan());
         }
         let settings = app.load_settings();
-        if !picked.is_empty() && !settings.add_to.is_empty() {
-            library::copy_into(Path::new(&settings.add_to), &picked).map_err(failed)?;
+        if !picked.is_empty() {
+            library::copy_into(settings.add_to(), &picked).map_err(failed)?;
         }
         Ok(app.scan())
     })
@@ -232,9 +230,7 @@ async fn add_book_file(handle: AppHandle, request: Request<'_>) -> Answer<Librar
             return Ok(app.scan());
         }
         let settings = app.load_settings();
-        if !settings.add_to.is_empty() {
-            library::add_bytes(Path::new(&settings.add_to), &name, &bytes).map_err(failed)?;
-        }
+        library::add_bytes(settings.add_to(), &name, &bytes).map_err(failed)?;
         Ok(app.scan())
     })
     .await?
@@ -276,6 +272,8 @@ async fn add_folder(
     .await?
 }
 
+/// Takes a folder out of the library, its files left where they are; the
+/// last folder stays (`without_folder`), so an added book always has a place
 #[tauri::command]
 async fn remove_folder(handle: AppHandle, folder: String) -> Answer<LibraryState> {
     blocking(move || {

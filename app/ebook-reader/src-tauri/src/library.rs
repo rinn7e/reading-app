@@ -21,12 +21,21 @@ use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-/// The library folders, and the one the books added with the + go to
+/// The library folders, and the one the books added with the + go to: at
+/// least one folder, and `add_to` one of them. The functions of this module
+/// are the only makers, so no other code builds a library with no folder
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LibrarySettings {
-    pub folders: Vec<String>,
-    pub add_to: String,
+    folders: Vec<String>,
+    add_to: String,
+}
+
+impl LibrarySettings {
+    /// The folder the books added go to when Drive is not connected
+    pub fn add_to(&self) -> &Path {
+        Path::new(&self.add_to)
+    }
 }
 
 /// Where a book is kept
@@ -296,7 +305,9 @@ pub fn default_settings(home: &Path) -> LibrarySettings {
     }
 }
 
-/// The settings kept, or the defaults; a broken file falls back too
+/// The settings kept, or the defaults; a broken file falls back too, and so
+/// does a library with no folder (one an earlier release left empty), so
+/// there is always a folder for the books added
 pub fn decode_settings(raw: Option<&str>, home: &Path) -> LibrarySettings {
     let decoded = raw
         .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
@@ -306,7 +317,10 @@ pub fn decode_settings(raw: Option<&str>, home: &Path) -> LibrarySettings {
                 .as_array()?
                 .iter()
                 .map(|folder| folder.as_str().map(str::to_owned))
-                .collect::<Option<Vec<_>>>()?;
+                .collect::<Option<Vec<_>>>()?
+                .into_iter()
+                .filter(|folder| !folder.is_empty())
+                .collect::<Vec<_>>();
             let add_to = value.get("addTo")?.as_str()?.to_owned();
             let add_to = if folders.contains(&add_to) {
                 add_to
@@ -314,7 +328,8 @@ pub fn decode_settings(raw: Option<&str>, home: &Path) -> LibrarySettings {
                 folders.first().cloned().unwrap_or_default()
             };
             Some(LibrarySettings { folders, add_to })
-        });
+        })
+        .filter(|settings| !settings.folders.is_empty());
     decoded.unwrap_or_else(|| default_settings(home))
 }
 
@@ -326,15 +341,16 @@ pub fn with_folder(settings: &LibrarySettings, folder: &str) -> LibrarySettings 
     folders.push(folder.to_owned());
     LibrarySettings {
         folders,
-        add_to: if settings.add_to.is_empty() {
-            folder.to_owned()
-        } else {
-            settings.add_to.clone()
-        },
+        add_to: settings.add_to.clone(),
     }
 }
 
+/// Takes a folder out of the library, never the last one: the library keeps
+/// at least one folder, the one books added go to when Drive is not connected
 pub fn without_folder(settings: &LibrarySettings, folder: &str) -> LibrarySettings {
+    if settings.folders.iter().all(|f| f == folder) {
+        return settings.clone();
+    }
     let folders: Vec<String> = settings
         .folders
         .iter()
@@ -342,7 +358,7 @@ pub fn without_folder(settings: &LibrarySettings, folder: &str) -> LibrarySettin
         .cloned()
         .collect();
     let add_to = if settings.add_to == folder {
-        folders.first().cloned().unwrap_or_default()
+        folders[0].clone()
     } else {
         settings.add_to.clone()
     };
@@ -612,6 +628,23 @@ mod tests {
     }
 
     #[test]
+    fn a_library_with_no_folder_gets_the_books_folder_back() {
+        let home = Path::new("/Users/reader");
+        assert_eq!(
+            decode_settings(Some(r#"{"folders":[],"addTo":""}"#), home),
+            default_settings(home)
+        );
+        assert_eq!(
+            decode_settings(Some(r#"{"folders":[],"addTo":"/gone"}"#), home).add_to,
+            "/Users/reader/Books"
+        );
+        assert_eq!(
+            decode_settings(Some(r#"{"folders":[""],"addTo":""}"#), home),
+            default_settings(home)
+        );
+    }
+
+    #[test]
     fn settings_keep_add_to_among_the_folders() {
         let home = Path::new("/h");
         assert_eq!(
@@ -624,10 +657,6 @@ mod tests {
         assert_eq!(
             decode_settings(Some(r#"{"folders":["/a"],"addTo":"/gone"}"#), home).add_to,
             "/a"
-        );
-        assert_eq!(
-            decode_settings(Some(r#"{"folders":[],"addTo":"/gone"}"#), home).add_to,
-            ""
         );
     }
 
@@ -645,12 +674,10 @@ mod tests {
 
     #[test]
     fn folders_are_added_once_and_removed_with_add_to() {
-        let empty = LibrarySettings {
-            folders: vec![],
-            add_to: String::new(),
+        let one = LibrarySettings {
+            folders: vec!["/a".into()],
+            add_to: "/a".into(),
         };
-        let one = with_folder(&empty, "/a");
-        assert_eq!(one.add_to, "/a");
         let two = with_folder(&one, "/b");
         assert_eq!(two.folders, ["/a", "/b"]);
         assert_eq!(two.add_to, "/a");
@@ -660,6 +687,15 @@ mod tests {
         let left = without_folder(&two, "/a");
         assert_eq!(left.folders, ["/b"]);
         assert_eq!(left.add_to, "/b");
-        assert_eq!(without_folder(&left, "/b").add_to, "");
+        assert_eq!(without_folder(&left, "/elsewhere"), left);
+    }
+
+    #[test]
+    fn the_last_folder_is_never_removed() {
+        let last = LibrarySettings {
+            folders: vec!["/b".into()],
+            add_to: "/b".into(),
+        };
+        assert_eq!(without_folder(&last, "/b"), last);
     }
 }
