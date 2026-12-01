@@ -249,6 +249,19 @@ const toLibrary = (
   return [{ ...model, scanSeq: seq }, libraryCmd(seq, change)]
 }
 
+// A dialog of the system that changes the library. While it is open, the
+// window loses the focus, and asks the library again when it gets it back
+// (`Rescan`), before the books or the folder picked are added: so its
+// answer is not numbered like a scan, but taken when it comes
+// (`DialogAnswered`), as the library after the change
+const dialogCmd = (change: () => Promise<LibraryState>): Cmd<Msg> =>
+  Task.attempt(Task.fromPromise(change), (result) =>
+    result.match<Msg>(
+      (state) => ({ _tag: 'DialogAnswered', state }),
+      failed('Could not change the library'),
+    ),
+  )
+
 // Reads the title and the author of a book found in the library
 const readBookCmd = (file: LibraryFile, at: number): Cmd<Msg> =>
   Task.attempt(
@@ -502,11 +515,14 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return msg.msg._tag === 'Stamped' ? syncSoon(next) : next
     }
     case 'AddBooks':
-      return toLibrary(model, () =>
-        window.books.add(
-          msg.from === 'apple-books' ? 'apple-books' : undefined,
+      return [
+        model,
+        dialogCmd(() =>
+          window.books.add(
+            msg.from === 'apple-books' ? 'apple-books' : undefined,
+          ),
         ),
-      )
+      ]
     case 'EntriesDropped':
       return [
         model,
@@ -555,11 +571,20 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     }
     case 'AddFolder':
-      return toLibrary(model, () =>
-        window.books.addFolder(
-          msg.from === 'apple-books' ? 'apple-books' : undefined,
+      return [
+        model,
+        dialogCmd(() =>
+          window.books.addFolder(
+            msg.from === 'apple-books' ? 'apple-books' : undefined,
+          ),
         ),
-      )
+      ]
+    case 'DialogAnswered': {
+      // The library after the change, newer than any scan asked while the
+      // dialog was open: it is taken as the last answer
+      const seq = model.scanSeq + 1
+      return scanned({ ...model, scanSeq: seq }, msg.state, seq)
+    }
     case 'RemoveFolder':
       return toLibrary(model, () => window.books.removeFolder(msg.folder))
     case 'SetAddTo':

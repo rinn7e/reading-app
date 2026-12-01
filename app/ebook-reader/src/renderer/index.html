@@ -2,6 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- On an iPhone the page takes the whole screen, under the notch and the
+         home indicator, and keeps out of them by their safe areas
+         (`reader.css`); it does not zoom, as its text has its own sizes, nor
+         when a field takes the focus -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
     <!-- The Content Security Policy is set by Tauri (`src-tauri/tauri.conf.json`):
          its `img-src` takes `blob:`, since the images of a book are blob:
          addresses made from its bytes -->

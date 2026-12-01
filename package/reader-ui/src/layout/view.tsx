@@ -707,7 +707,8 @@ export const dialogView = ({
   // (the settings)
   closeButton?: boolean
 }) => (
-  <div className='fixed inset-0 z-50 flex items-center justify-center p-6'>
+  // Kept out of the safe areas of a phone, as the page is (`reader.css`)
+  <div className='fixed inset-0 z-50 flex items-center justify-center pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.5rem,env(safe-area-inset-right))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1.5rem,env(safe-area-inset-left))]'>
     <button
       type='button'
       aria-label='Close the dialog'

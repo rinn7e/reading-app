@@ -10,6 +10,7 @@ import * as S from 'fp-ts/string'
 import * as t from 'io-ts'
 import { type Store } from 'reader-ui/store'
 
+import { ON_PHONE, PHONE_FOLDER } from './app'
 import { folderNames } from './folder'
 
 // The books of the Books panel grouped by where they are kept: a group per
@@ -109,7 +110,10 @@ export const bookGroupsOf = <Row>(
 ): BookGroup<Row>[] => {
   const local = books.filter((book) => book.source === 'local')
   const all = [...new Set([...folders, ...local.map((book) => book.folder)])]
-  const names = folderNames(all)
+  // A phone has one folder, the Documents folder of the app
+  const names: Record<string, string> = ON_PHONE
+    ? Object.fromEntries(all.map((folder) => [folder, PHONE_FOLDER]))
+    : folderNames(all)
   const drive = books.filter((book) => book.source === 'drive')
   return [
     ...all.map((folder) =>

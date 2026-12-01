@@ -84,6 +84,34 @@ describe('the library', () => {
     expect(fresh.library?.files.map((file) => file.id)).toEqual(['a'])
   })
 
+  it('shows the books added once the dialog answers, whatever the scans asked meanwhile', () => {
+    // The dialog takes the focus; when it gives it back, the window asks the
+    // library again before the books picked are added
+    const adding = step(modelWith(), { _tag: 'AddBooks', from: 'file' })
+    const back = step(adding, { _tag: 'Rescan' })
+    const before = step(back, {
+      _tag: 'Scanned',
+      state: state([]),
+      seq: back.scanSeq,
+    })
+    expect(before.library?.files).toEqual([])
+    const added = step(before, {
+      _tag: 'DialogAnswered',
+      state: state(['picked']),
+    })
+    expect(added.library?.files.map((file) => file.id)).toEqual(['picked'])
+    // A scan asked before the answer, and answered after it, is older
+    const late = step(
+      step(back, { _tag: 'DialogAnswered', state: state(['picked']) }),
+      {
+        _tag: 'Scanned',
+        state: state([]),
+        seq: back.scanSeq,
+      },
+    )
+    expect(late.library?.files.map((file) => file.id)).toEqual(['picked'])
+  })
+
   it('closes a group of the Books panel by its chevron, and opens it again', () => {
     const closed = step(modelWith(), {
       _tag: 'ToggleGroup',

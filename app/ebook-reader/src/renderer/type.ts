@@ -191,6 +191,9 @@ export type Msg =
   // after every change
   | { _tag: 'Rescan' }
   | { _tag: 'Scanned'; state: LibraryState; seq: number }
+  // The answer of a dialog of the system (books or a folder added), the
+  // library once the change is made
+  | { _tag: 'DialogAnswered'; state: LibraryState }
   | { _tag: 'BookRead'; book: Book }
   | { _tag: 'BookUnreadable'; id: string; error: string }
   | { _tag: 'OpenBook'; id: string }

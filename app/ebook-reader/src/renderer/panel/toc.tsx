@@ -180,7 +180,7 @@ const TocRowView = ({
             dispatch({ _tag: 'MarkChapter', chapter, read: unread })
           }
           // Sized from the text of the contents, as its rows are
-          className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-[0.2em] right-1 flex h-[1.75em] w-[1.75em] items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+          className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-[0.2em] right-1 flex h-[1.75em] w-[1.75em] items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100'
         >
           {markIconView(!unread)}
         </button>

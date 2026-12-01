@@ -10,6 +10,7 @@ import {
   IconCloudDownload,
   IconCloudUpload,
   IconDeviceLaptop,
+  IconDeviceMobile,
   IconLoader2,
   IconPlus,
   IconRefresh,
@@ -28,6 +29,7 @@ import { SCROLLBAR } from 'reader-ui/style'
 import { unreadCountView } from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import { ON_PHONE, PHONE_FOLDER } from '../app'
 import { driveTakesBooks } from '../drive'
 import {
   type BookGroup,
@@ -105,8 +107,10 @@ const BookRowView = ({
         className={clsx(
           SIDE_ROW,
           // The count of the chapters not read at the right edge, lined up
-          // down the panel; the buttons of the row cover it on hover
-          'items-start',
+          // down the panel; the buttons of the row cover it on hover. A
+          // touch screen, with no hover, shows the button to remove the
+          // book always, and leaves it room
+          'items-start pointer-coarse:pr-8',
           'disabled:cursor-default disabled:opacity-60',
           current && 'bg-theme-hover font-medium',
         )}
@@ -150,14 +154,16 @@ const BookRowView = ({
         title={
           inDrive
             ? 'Move the book to the trash of Google Drive'
-            : 'Move the book to the Trash'
+            : ON_PHONE
+              ? 'Delete the book'
+              : 'Move the book to the Trash'
         }
         onClick={() =>
           dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id } })
         }
         className={clsx(
           ICON_BUTTON,
-          'text-theme-text-muted bg-theme-hover absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus:opacity-100',
+          'text-theme-text-muted bg-theme-hover absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100',
         )}
       >
         <IconTrash size='0.875rem' />
@@ -235,7 +241,13 @@ const groupView = (
               ),
             }
           : top && {
-              icon: (
+              // The library folder of a computer, or of a phone
+              icon: ON_PHONE ? (
+                <IconDeviceMobile
+                  size='0.875rem'
+                  className='text-theme-text-muted shrink-0'
+                />
+              ) : (
                 <IconDeviceLaptop
                   size='0.875rem'
                   className='text-theme-text-muted shrink-0'
@@ -314,15 +326,17 @@ const BooksPanelView = ({
       >
         <IconRefresh size='0.875rem' />
       </button>
-      <button
-        type='button'
-        aria-label='Add the Apple Books folder'
-        title='Add the folder of Apple Books to the library: its books are read where they are (not the ones bought in its store, which only Apple Books can open)'
-        onClick={() => dispatch({ _tag: 'AddFolder', from: 'apple-books' })}
-        className={ICON_BUTTON}
-      >
-        <IconBrandApple size='0.875rem' />
-      </button>
+      {!ON_PHONE && (
+        <button
+          type='button'
+          aria-label='Add the Apple Books folder'
+          title='Add the folder of Apple Books to the library: its books are read where they are (not the ones bought in its store, which only Apple Books can open)'
+          onClick={() => dispatch({ _tag: 'AddFolder', from: 'apple-books' })}
+          className={ICON_BUTTON}
+        >
+          <IconBrandApple size='0.875rem' />
+        </button>
+      )}
     </header>
     <div className={clsx('flex min-h-0 flex-1 flex-col p-2', SCROLLBAR)}>
       {groups === null ? (
@@ -339,16 +353,22 @@ const BooksPanelView = ({
             <IconPlus size='0.875rem' />
             Add your first book
           </button>
-          <button
-            type='button'
-            onClick={() => dispatch({ _tag: 'AddFolder', from: 'apple-books' })}
-            className={clsx(SIDE_ROW, 'text-theme-text-muted')}
-          >
-            <IconBrandApple size='0.875rem' />
-            Add the Apple Books folder
-          </button>
+          {!ON_PHONE && (
+            <button
+              type='button'
+              onClick={() =>
+                dispatch({ _tag: 'AddFolder', from: 'apple-books' })
+              }
+              className={clsx(SIDE_ROW, 'text-theme-text-muted')}
+            >
+              <IconBrandApple size='0.875rem' />
+              Add the Apple Books folder
+            </button>
+          )}
           {emptyView(
-            'Your books are the EPUB files in your library folders (Settings, Library). Add books with the +, drop them on the window, or add the folder of Apple Books.',
+            ON_PHONE
+              ? `Your books are the EPUB files of the R7E Ebook Reader folder of the Files app, under ${PHONE_FOLDER}. Add books with the +, or put them in that folder.`
+              : 'Your books are the EPUB files in your library folders (Settings, Library). Add books with the +, drop them on the window, or add the folder of Apple Books.',
           )}
         </>
       ) : (
