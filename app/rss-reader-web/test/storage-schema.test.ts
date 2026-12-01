@@ -218,6 +218,8 @@ describe('the stored data of format 1', () => {
       theme: 'cream',
       scheme: 'dark',
       fontSize: 16,
+      // Kept before the darker text was a choice: off
+      darkerText: false,
     })
     expect(
       decodeLayout(storage.getItem('rss-reader:layout:v1'), LAYOUT)?.locked,

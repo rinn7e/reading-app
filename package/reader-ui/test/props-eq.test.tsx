@@ -219,6 +219,7 @@ describe('the shared views redraw on every change they show', () => {
           { ...theme, theme: 'cream' },
           { ...theme, scheme: 'dark' },
           { ...theme, fontSize: 18 },
+          { ...theme, darkerText: true },
         ],
         readerHint: ['Other'],
         systemDark: [true],

@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { memoryStore } from '../src/store'
 import {
@@ -13,6 +13,8 @@ import {
   type ThemeModel,
   type ThemeMsg,
   decodeTheme,
+  injectTheme,
+  loadTheme,
   paletteOf,
   resolveIsDark,
   themeUpdate,
@@ -43,6 +45,7 @@ describe('the color theme', () => {
       theme: 'plain',
       scheme: 'auto',
       fontSize: 16,
+      darkerText: false,
     })
   })
 
@@ -51,7 +54,7 @@ describe('the color theme', () => {
     expect(resolveIsDark('auto', false)).toBe(false)
     expect(resolveIsDark('light', true)).toBe(false)
     expect(resolveIsDark('dark', false)).toBe(true)
-    const cream = { theme: 'cream', scheme: 'dark' } as const
+    const cream = { theme: 'cream', scheme: 'dark', darkerText: false } as const
     expect(paletteOf(cream, false).bg).toBe('#002b36')
     expect(paletteOf({ ...cream, scheme: 'light' }, true).bg).toBe('#fdf6e3')
   })
@@ -63,45 +66,25 @@ describe('the color theme', () => {
     }
   })
 
-  it('draws the main text dark and firm, the muted text apart', () => {
-    // The main text of each palette before issue #50, which drew it
-    // darker: its contrast never goes below what it was
-    const before: Record<ThemeId, { light: string; dark: string }> = {
-      plain: { light: '#1f2328', dark: '#e6e6e6' },
-      cream: { light: '#073642', dark: '#eee8d5' },
-      gray: { light: '#383a42', dark: '#dcdfe4' },
-    }
-    for (const theme of THEMES) {
-      for (const scheme of ['light', 'dark'] as const) {
-        const palette = theme[scheme]
-        const main = contrast(palette['text-main'], palette.bg)
-        // Near black on a light background, near white on a dark one, as a
-        // book on white in Apple Books
-        expect(main).toBeGreaterThanOrEqual(12)
-        expect(main).toBeGreaterThan(
-          contrast(before[theme.id][scheme], palette.bg),
-        )
-        // The muted text stays a softer shade
-        expect(contrast(palette['text-muted'], palette.bg)).toBeLessThan(
-          main / 1.5,
-        )
-      }
-    }
-  })
-
   it('sets the theme and the scheme', () => {
     const gray = step(DEFAULT_THEME, { _tag: 'SetTheme', theme: 'gray' })
     expect(step(gray, { _tag: 'SetScheme', scheme: 'dark' })).toEqual({
       theme: 'gray',
       scheme: 'dark',
       fontSize: 16,
+      darkerText: false,
     })
   })
 
   it('comes back as kept, and falls back for a choice it cannot read', () => {
     expect(
       decodeTheme(JSON.stringify({ theme: 'cream', scheme: 'light' })),
-    ).toEqual({ theme: 'cream', scheme: 'light', fontSize: 16 })
+    ).toEqual({
+      theme: 'cream',
+      scheme: 'light',
+      fontSize: 16,
+      darkerText: false,
+    })
     expect(
       decodeTheme(JSON.stringify({ theme: 'neon', scheme: 'light' })),
     ).toEqual(DEFAULT_THEME)
@@ -115,6 +98,7 @@ describe('the font size of the app', () => {
       theme: 'cream',
       scheme: 'dark',
       fontSize: FONT_SIZE_PX.default,
+      darkerText: false,
     })
   })
 
@@ -138,9 +122,129 @@ describe('the font size of the app', () => {
 })
 
 describe('resetting the look', () => {
-  it('brings back the theme, the scheme and the font size', () => {
-    const changed = { theme: 'gray', scheme: 'dark', fontSize: 19 } as const
+  it('brings back the theme, the scheme, the font size and the text', () => {
+    const changed = {
+      theme: 'gray',
+      scheme: 'dark',
+      fontSize: 19,
+      darkerText: true,
+    } as const
     const [reset] = themeUpdate({ _tag: 'Reset' }, changed, memoryStore())
     expect(reset).toEqual(DEFAULT_THEME)
+  })
+})
+
+// The main text of each palette before issue #50, which drew it darker in
+// every theme: issue #55 made the darker shade a choice, off by default
+const BEFORE: Record<ThemeId, { light: string; dark: string }> = {
+  plain: { light: '#1f2328', dark: '#e6e6e6' },
+  cream: { light: '#073642', dark: '#eee8d5' },
+  gray: { light: '#383a42', dark: '#dcdfe4' },
+}
+// The darker main text of issue #50, which the switch draws while on
+const DARKER: Record<ThemeId, { light: string; dark: string }> = {
+  plain: { light: '#000000', dark: '#f5f5f5' },
+  cream: { light: '#002b36', dark: '#fdf6e3' },
+  gray: { light: '#1e1f24', dark: '#eef0f3' },
+}
+const SCHEMES = ['light', 'dark'] as const
+const schemeOf = (scheme: 'light' | 'dark') => ({
+  scheme,
+  systemDark: scheme === 'dark',
+})
+
+describe('the darker text', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.documentElement.removeAttribute('style')
+  })
+
+  it('is off by default, every main text as it was before', () => {
+    for (const theme of THEMES) {
+      for (const name of SCHEMES) {
+        const { scheme, systemDark } = schemeOf(name)
+        const palette = paletteOf(
+          { theme: theme.id, scheme, darkerText: false },
+          systemDark,
+        )
+        expect(palette).toEqual(theme[name])
+        expect(palette['text-main']).toBe(BEFORE[theme.id][name])
+      }
+    }
+  })
+
+  it('draws the main text near black or near white, the muted text as is', () => {
+    for (const theme of THEMES) {
+      for (const name of SCHEMES) {
+        const { scheme, systemDark } = schemeOf(name)
+        const soft = paletteOf(
+          { theme: theme.id, scheme, darkerText: false },
+          systemDark,
+        )
+        const darker = paletteOf(
+          { theme: theme.id, scheme, darkerText: true },
+          systemDark,
+        )
+        expect(darker).toEqual({
+          ...soft,
+          'text-main': DARKER[theme.id][name],
+        })
+        const main = contrast(darker['text-main'], darker.bg)
+        // Near black on a light background, near white on a dark one, as a
+        // book on white in Apple Books, and firmer than the soft shade
+        expect(main).toBeGreaterThanOrEqual(12)
+        expect(main).toBeGreaterThan(contrast(soft['text-main'], soft.bg))
+        // The muted text stays a softer shade
+        expect(contrast(darker['text-muted'], darker.bg)).toBeLessThan(
+          main / 1.5,
+        )
+      }
+    }
+  })
+
+  it('is turned on and off, and nothing else changes', () => {
+    const on = step(DEFAULT_THEME, { _tag: 'SetDarkerText', on: true })
+    expect(on).toEqual({ ...DEFAULT_THEME, darkerText: true })
+    expect(step(on, { _tag: 'SetDarkerText', on: false })).toEqual(
+      DEFAULT_THEME,
+    )
+  })
+
+  it('is kept across a restart, and written into the page', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: () => undefined,
+    }))
+    const store = memoryStore()
+    const light = { ...DEFAULT_THEME, scheme: 'light' } as const
+    const [on, cmd] = themeUpdate(
+      { _tag: 'SetDarkerText', on: true },
+      light,
+      store,
+    )
+    cmd.execute(() => undefined)
+    await new Promise((done) => setTimeout(done, 0))
+    expect(loadTheme(store)).toEqual(on)
+    const root = document.documentElement
+    expect(root.style.getPropertyValue('--color-text-main')).toBe('#000000')
+    injectTheme(light)
+    expect(root.style.getPropertyValue('--color-text-main')).toBe('#1f2328')
+    expect(root.style.getPropertyValue('--color-text-muted')).toBe('#59636e')
+  })
+
+  it('reads off from a theme kept before it was a choice', () => {
+    expect(
+      decodeTheme('{"theme":"gray","scheme":"dark","fontSize":18}'),
+    ).toEqual({
+      theme: 'gray',
+      scheme: 'dark',
+      fontSize: 18,
+      darkerText: false,
+    })
+    expect(
+      decodeTheme(
+        '{"theme":"gray","scheme":"dark","fontSize":18,"darkerText":true}',
+      ).darkerText,
+    ).toBe(true)
   })
 })

@@ -30,7 +30,7 @@ Open [reader.rinn7e.com/rss](https://reader.rinn7e.com/rss/) in your browser: th
 - **Read**: All articles, the unread ones, a folder or one feed, newest first, and the whole article in the reader when the feed gives it, with a link to the original. Reading an article marks it read.
 - **Read Your Way**: The Aa button sets the size of the text, the space between lines, the width of the column, its position (for a screen that is not straight ahead of you), the font (San Francisco, Iowan or Palatino, each button drawn in its own font), and one sentence per line.
 - **Your Layout**: On a desktop, show, hide, move and resize the panels (feeds, articles, reader), lock them in place, or focus on the reader with the others floating over it. On a phone, one panel at a time.
-- **Themes**: Plain, Solarized or One, each light, dark or following your system.
+- **Themes**: Plain, Solarized or One, each light, dark or following your system, and Darker text (off by default), which draws the text of every theme near black, or near white in the dark, as a book in Apple Books.
 - **Sync, With No Account**: A sync key of 6 words shares your feeds and what you have read between your devices. Everything is encrypted on the device first, so the sync server only keeps a sealed box it cannot open.
 - **Move Your Feeds**: Import an OPML file from another reader (NetNewsWire: File, Export Subscriptions) and export yours, folders included: each feed comes in its folder (a folder nested deeper goes into the one at the top), and a feed you follow already keeps its own.
 - **Copy an Article**: Copy the whole article, its title, link and text, to paste anywhere.

@@ -123,6 +123,8 @@ describe('the stored data of format 1', () => {
       theme: 'cream',
       scheme: 'auto',
       fontSize: 16,
+      // Kept before the darker text was a choice: off
+      darkerText: false,
     })
     expect(
       decodeLayout(storage.getItem('ebook-reader:layout:v1'), LAYOUT)?.order,

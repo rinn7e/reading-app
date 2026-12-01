@@ -359,7 +359,10 @@ describe('the open dialog redraws on every change it shows', () => {
           replacing: false,
         },
       ],
-      theme: [{ ...DEFAULT_THEME, scheme: 'dark' }],
+      theme: [
+        { ...DEFAULT_THEME, scheme: 'dark' },
+        { ...DEFAULT_THEME, darkerText: true },
+      ],
       workerVersion: [{ _tag: 'Loading' }],
       systemDark: [true],
       hasFeeds: [false],
