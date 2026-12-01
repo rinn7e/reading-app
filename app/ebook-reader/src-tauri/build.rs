@@ -45,6 +45,7 @@ fn main() {
             "cancel_download",
             "book_entries",
             "book_entry",
+            "search_book",
             "book_path",
             "trash_book",
             "drive_use",

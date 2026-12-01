@@ -23,6 +23,13 @@ import { dialogOnView } from 'reader-ui/layout/view'
 import { type Surface, itemOf } from 'reader-ui/overlay/overlay'
 import { type ProfileState, ProfileStateEq } from 'reader-ui/profile/profile'
 import { ProfileContentMemo } from 'reader-ui/profile/view'
+import { type SearchModel } from 'reader-ui/search/search'
+import {
+  type SearchSource,
+  SearchSourceEq,
+  type SearchTexts,
+  searchDialogParts,
+} from 'reader-ui/search/view'
 import { type WorkerVersion, WorkerVersionEq } from 'reader-ui/settings/version'
 import {
   ThemeSettingsMemo,
@@ -47,6 +54,7 @@ import { APP_NAME, ON_PHONE, PHONE_FOLDER } from './app'
 import { megabytes } from './download'
 import { driveTakesBooks, driveTakesNewBooks, emailOf } from './drive'
 import { folderText, inAppleBooks } from './folder'
+import { type Found, searchSources } from './search'
 import { CURRENT_SCHEMA_VERSION } from './storage/schema'
 import { BUTTON, ICON_BUTTON } from './style'
 import { SNAPSHOT_VERSION } from './sync/snapshot'
@@ -57,6 +65,7 @@ import {
   type Msg,
   type Place,
   PlaceEq,
+  SearchEq,
   type SettingsTab,
 } from './type'
 import { APP_COMMIT, APP_VERSION, BUILD_DATE } from './version'
@@ -156,9 +165,22 @@ export type DialogShown =
       // Its size in Drive, in bytes
       size: number | null
     }
+  | {
+      _tag: 'Search'
+      search: SearchModel<Found>
+      // The books it can be narrowed to, by title
+      sources: SearchSource[]
+    }
 
 type SettingsShown = Extract<DialogShown, { _tag: 'Settings' }>
 type RemoveBookShown = Extract<DialogShown, { _tag: 'RemoveBook' }>
+type SearchShown = Extract<DialogShown, { _tag: 'Search' }>
+
+const SearchShownEq: EqClass.Eq<SearchShown> = EqClass.struct<SearchShown>({
+  _tag: S.Eq,
+  search: SearchEq,
+  sources: A.getEq(SearchSourceEq),
+})
 type MoveToDriveShown = Extract<DialogShown, { _tag: 'MoveToDrive' }>
 type BigDownloadShown = Extract<DialogShown, { _tag: 'BigDownload' }>
 
@@ -214,6 +236,8 @@ export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
         return y._tag === 'MoveToDrive' && MoveToDriveShownEq.equals(x, y)
       case 'BigDownload':
         return y._tag === 'BigDownload' && BigDownloadShownEq.equals(x, y)
+      case 'Search':
+        return y._tag === 'Search' && SearchShownEq.equals(x, y)
     }
   },
 )
@@ -707,6 +731,7 @@ const removeBookDialogView = ({
           type='button'
           // The answer that changes something waits for a choice
           autoFocus
+          data-autofocus=''
           onClick={() => dispatch({ _tag: 'RemoveBook', id })}
           className={clsx(BUTTON, 'text-theme-danger')}
         >
@@ -742,6 +767,7 @@ const moveToDriveDialogView = ({
         <button
           type='button'
           autoFocus
+          data-autofocus=''
           onClick={() => dispatch({ _tag: 'MoveToDrive', id })}
           className={BUTTON}
         >
@@ -773,6 +799,7 @@ const bigDownloadDialogView = ({
         <button
           type='button'
           autoFocus
+          data-autofocus=''
           onClick={() => dispatch({ _tag: 'DownloadBook', id, at })}
           className={BUTTON}
         >
@@ -784,6 +811,34 @@ const bigDownloadDialogView = ({
   })
 }
 
+// What a search counts and leaves out
+const SEARCH_TEXTS: SearchTexts = {
+  everything: 'Every book',
+  sourceOne: 'book',
+  sourceMany: 'books',
+  // A book of Google Drive not downloaded here, or a file that cannot be
+  // read since the last scan
+  skippedOne: 'book searched by its title only',
+  skippedMany: 'books searched by their title only',
+}
+
+// The search of the books, by title, content or both
+const searchDialogView = ({
+  dispatch,
+  surface,
+  shown,
+}: OnSurface & { shown: SearchShown }) =>
+  dialogOnView(
+    surface,
+    searchDialogParts({
+      search: shown.search,
+      sources: shown.sources,
+      texts: SEARCH_TEXTS,
+      dispatch: (msg) => dispatch({ _tag: 'Search', msg }),
+      onClose: () => dispatch({ _tag: 'CloseDialog' }),
+    }),
+  )
+
 const DialogView = ({ dialog, surface, dispatch }: DialogProps) => {
   switch (dialog._tag) {
     case 'Settings':
@@ -794,6 +849,8 @@ const DialogView = ({ dialog, surface, dispatch }: DialogProps) => {
       return moveToDriveDialogView({ dispatch, surface, shown: dialog })
     case 'BigDownload':
       return bigDownloadDialogView({ dispatch, surface, shown: dialog })
+    case 'Search':
+      return searchDialogView({ dispatch, surface, shown: dialog })
   }
 }
 
@@ -876,5 +933,7 @@ export const dialogShown = (model: Model): DialogShown | null => {
           model.library?.files.find((file) => file.id === dialog.id)?.size ??
           null,
       }
+    case 'Search':
+      return { ...dialog, sources: searchSources(model) }
   }
 }

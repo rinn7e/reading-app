@@ -35,6 +35,12 @@ ureq = "2"
 getrandom = "0.3"
 base64 = "0.22"
 url = "2"
+# The search of a book ignores accents: its text taken apart into letters
+# and their marks (NFD), as the window does
+unicode-normalization = "0.1"
+# The search reads the entities of a chapter as the window does (`&eacute;`
+# of an EPUB 2 book)
+html-escape = "0.3"
 
 # Removing a book moves its file to the Trash. A phone has no Trash: there
 # the file is deleted (`remove_book` in `src/lib.rs`)

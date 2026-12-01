@@ -9,6 +9,7 @@ import {
   phonePanelOf,
   screenOf,
 } from 'reader-ui/layout/layout'
+import { queryWords } from 'reader-ui/search/match'
 
 import { LAYOUT } from './app'
 import { START } from './library'
@@ -141,6 +142,10 @@ export const encodeAppUrl = (appUrl: AppUrl): string => {
   if (target._tag === 'Progress' && progressText(target.progress) !== '0') {
     params.set('at', progressText(target.progress))
   }
+  // The words of a search it was opened from, so back returns to them
+  if (target._tag === 'Match') {
+    params.set('find', target.words.join(' '))
+  }
   if (appUrl.page !== null) {
     params.set('view', appUrl.page)
   }
@@ -177,12 +182,15 @@ export const decodeAppUrl = (url: string): AppUrl => {
   }
   const fragment = hashAt < 0 ? null : fragmentOf(url.slice(hashAt))
   const progress = Number(params.get('at') ?? '0')
+  const words = queryWords(params.get('find') ?? '')
   const target: Target =
     fragment !== null
       ? { _tag: 'Fragment', id: fragment }
-      : Number.isFinite(progress) && progress > 0 && progress <= 1
-        ? { _tag: 'Progress', progress }
-        : { _tag: 'Top' }
+      : words.length > 0
+        ? { _tag: 'Match', words }
+        : Number.isFinite(progress) && progress > 0 && progress <= 1
+          ? { _tag: 'Progress', progress }
+          : { _tag: 'Top' }
   return { book: { id, at: { chapter, target } }, page }
 }
 
@@ -211,6 +219,13 @@ const MOVES: Msg['_tag'][] = [
   'DownloadBook',
   'RetryDownload',
 ]
+
+// A result of a search picked is a move too: on a desktop back returns to
+// where the search was opened; on a phone, whose history holds a page per
+// entry, it opens the reader page as an entry picked in the contents does,
+// or corrects the entry of the reader page shown, as a link does
+const isMove = (msg: Msg): boolean =>
+  MOVES.includes(msg._tag) || (msg._tag === 'Search' && msg.msg._tag === 'Pick')
 
 // The write after a step, from the place before and after it
 export const urlWriteOf = (
@@ -258,7 +273,7 @@ export const urlWriteOf = (
           : { _tag: 'PushUrl', left, place }
         : { _tag: 'ReplaceUrl', place }
   }
-  return MOVES.includes(msg._tag)
+  return isMove(msg)
     ? { _tag: 'PushUrl', left, place }
     : { _tag: 'ReplaceUrl', place }
 }

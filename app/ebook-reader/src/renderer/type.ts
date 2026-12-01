@@ -5,6 +5,7 @@
 import { NullableEq } from '@rinn7e/tea-cup-prelude'
 import * as EqClass from 'fp-ts/Eq'
 import * as O from 'fp-ts/Option'
+import * as A from 'fp-ts/ReadonlyArray'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { type LayoutModel, type LayoutMsg } from 'reader-ui/layout/layout'
@@ -16,6 +17,11 @@ import {
 } from 'reader-ui/overlay/overlay'
 import { type ProfileMsg, type ProfileState } from 'reader-ui/profile/profile'
 import { type Reading, type ReadingMsg } from 'reader-ui/reading/reading'
+import {
+  type SearchModel,
+  type SearchMsg,
+  getSearchModelEq,
+} from 'reader-ui/search/search'
 import {
   type DeployedVersion,
   type WorkerVersion,
@@ -39,15 +45,18 @@ import { type Download } from './download'
 import { type DriveConnection } from './drive'
 import { type Epub } from './epub/epub'
 import { type Book } from './library'
+import { type Found, FoundEq } from './search'
 import { type Snapshot } from './sync/snapshot'
 import { type AppUrl, type HistoryPlace } from './url'
 
 // Where the reader goes in a chapter once it shows: back to where it was
-// left, to a place of the contents, or to the top
+// left, to a place of the contents, to the top, or to the first of the
+// words of a search, which it marks (folded, `queryWords`)
 export type Target =
   | { _tag: 'Progress'; progress: number }
   | { _tag: 'Fragment'; id: string }
   | { _tag: 'Top' }
+  | { _tag: 'Match'; words: string[] }
 
 export const TargetEq: EqClass.Eq<Target> = EqClass.fromEquals((x, y) => {
   switch (x._tag) {
@@ -57,6 +66,8 @@ export const TargetEq: EqClass.Eq<Target> = EqClass.fromEquals((x, y) => {
       return y._tag === 'Fragment' && x.id === y.id
     case 'Top':
       return y._tag === 'Top'
+    case 'Match':
+      return y._tag === 'Match' && A.getEq(S.Eq).equals(x.words, y.words)
   }
 })
 
@@ -121,6 +132,11 @@ export type Dialog =
   // A large book of Drive, on a phone: downloaded only once the user says
   // so, at the place it was opened at
   | { _tag: 'BigDownload'; id: string; at: Place | null }
+  // The search of the books: a result opens a book, or a chapter at the
+  // first word found
+  | { _tag: 'Search'; search: SearchModel<Found> }
+
+export const SearchEq = getSearchModelEq<Found>(FoundEq)
 
 export const PlaceEq: EqClass.Eq<Place> = EqClass.struct<Place>({
   chapter: N.Eq,
@@ -140,6 +156,8 @@ export const DialogEq: EqClass.Eq<Dialog> = EqClass.fromEquals((x, y) => {
         S.Eq.equals(x.id, y.id) &&
         NullableEq(PlaceEq).equals(x.at, y.at)
       )
+    case 'Search':
+      return y._tag === 'Search' && SearchEq.equals(x.search, y.search)
   }
 })
 
@@ -154,6 +172,9 @@ const dialogKey = (dialog: Dialog): string => {
       return `${dialog._tag}:${dialog.id}`
     case 'BigDownload':
       return `BigDownload:${dialog.id}`
+    // The same search as it goes on
+    case 'Search':
+      return 'search'
   }
 }
 
@@ -346,6 +367,10 @@ export type Msg =
   | { _tag: 'CopyReference' }
   | { _tag: 'ReferenceCopied'; key: string }
   | { _tag: 'OpenDialog'; dialog: Dialog }
+  // The search icon: the search opens on the book open, or on every book
+  | { _tag: 'OpenSearch' }
+  // The search in its dialog; a result picked opens its book or chapter
+  | { _tag: 'Search'; msg: SearchMsg<Found> }
   | { _tag: 'CloseDialog' }
   // Its phases, and a swipe down or a tap above a sheet, which closes it
   | { _tag: 'DialogOverlay'; msg: OverlayMsg<Dialog> }
