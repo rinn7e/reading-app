@@ -27,6 +27,7 @@ import {
   SettingsButtonEq,
   profileSettingsButtonView,
 } from '../profile/view'
+import { searchButtonView } from '../search/view'
 import { SCROLLBAR_SMALL } from '../style'
 import {
   type LayoutConfig,
@@ -217,8 +218,8 @@ interface TopBarSlots<P extends string> {
   labels: Record<P, PanelLabel>
   // The logo of the app, in the middle
   logo: React.ReactNode
-  // Buttons of the top bar that open a dialog (the settings), at its right
-  // end
+  // Buttons of the top bar that open a dialog (the search, the settings),
+  // at its right end
   actions?: React.ReactNode
   // Back and forward, for a desktop app whose window has no browser
   // buttons: at the start of the bar, after the window buttons and before
@@ -355,8 +356,9 @@ export const phoneBarView = ({
 )
 
 // What the bar at the top of a page of a phone sends: back, or the press on
-// the settings button
-export type PhoneBarMsg = { _tag: 'Back' } | { _tag: 'OpenSettings' }
+// the search or the settings button
+export type PhoneBarMsg =
+  { _tag: 'Back' } | { _tag: 'OpenSearch' } | { _tag: 'OpenSettings' }
 
 // The bar at the top of a page that slides in on a phone, as the top bar
 // heads the page under it: back, which the page always has, the name of the
@@ -365,6 +367,8 @@ export interface PhoneBarProps {
   // The page: a panel or a floating panel
   page: string
   title: string
+  // Whether the search dialog is open
+  searchOpen: boolean
   settings: SettingsButton
   dispatch: Dispatcher<PhoneBarMsg>
 }
@@ -373,22 +377,28 @@ export const PhoneBarPropsEq: EqClass.Eq<PhoneBarProps> =
   EqClass.struct<PhoneBarProps>({
     page: S.Eq,
     title: S.Eq,
+    searchOpen: B.Eq,
     settings: SettingsButtonEq,
     dispatch: EqAlways,
   })
 
-const PhoneBarView = ({ page, title, settings, dispatch }: PhoneBarProps) => (
+const PhoneBarView = ({
+  page,
+  title,
+  searchOpen,
+  settings,
+  dispatch,
+}: PhoneBarProps) => (
   <header className='bg-theme-panel border-theme-line border-b px-2 py-1'>
     {phoneBarView({
       title,
       titleId: pageTitleId(page),
       onBack: () => dispatch({ _tag: 'Back' }),
-      actions: profileSettingsButtonView({
-        model: settings.profile,
-        appName: settings.appName,
-        title: settings.title,
-        open: settings.open,
-        onClick: () => dispatch({ _tag: 'OpenSettings' }),
+      actions: barActionsView({
+        searchOpen,
+        settings,
+        onSearch: () => dispatch({ _tag: 'OpenSearch' }),
+        onSettings: () => dispatch({ _tag: 'OpenSettings' }),
       }),
     })}
   </header>
@@ -480,10 +490,36 @@ export const navigationView = ({
   </>
 )
 
-// What the top bar sends: a message of the layout, the press on the
-// settings button, or a move back or forward
+// The buttons at the right end of a bar, which open a dialog: the search,
+// then the settings
+const barActionsView = ({
+  searchOpen,
+  settings,
+  onSearch,
+  onSettings,
+}: {
+  searchOpen: boolean
+  settings: SettingsButton
+  onSearch: () => void
+  onSettings: () => void
+}) => (
+  <>
+    {searchButtonView({ open: searchOpen, onClick: onSearch })}
+    {profileSettingsButtonView({
+      model: settings.profile,
+      appName: settings.appName,
+      title: settings.title,
+      open: settings.open,
+      onClick: onSettings,
+    })}
+  </>
+)
+
+// What the top bar sends: a message of the layout, the press on the search
+// or the settings button, or a move back or forward
 export type TopBarMsg<P extends string> =
   | { _tag: 'Layout'; msg: LayoutMsg<P> }
+  | { _tag: 'OpenSearch' }
   | { _tag: 'OpenSettings' }
   | { _tag: 'MoveInHistory'; by: -1 | 1 }
 
@@ -495,6 +531,8 @@ export interface TopBarProps<P extends string> {
   labels: Record<P, PanelLabel>
   // Made once, at the top of the module of the app (`EqSame`)
   logo: React.ReactNode
+  // Whether the search dialog is open
+  searchOpen: boolean
   settings: SettingsButton
   // Back and forward, none in a browser tab, which has its own
   navigation: Navigation | null
@@ -516,6 +554,7 @@ export const TopBarPropsEq: EqClass.Eq<TopBarProps<string>> = EqClass.struct<
   config: LayoutConfigEq,
   labels: R.getEq(PanelLabelEq),
   logo: EqSame,
+  searchOpen: B.Eq,
   settings: SettingsButtonEq,
   navigation: NullableEq(NavigationEq),
   titleBar: NullableEq(TitleBarEq),
@@ -527,6 +566,7 @@ const TopBarView = <P extends string>({
   config,
   labels,
   logo,
+  searchOpen,
   settings,
   navigation,
   titleBar,
@@ -546,12 +586,11 @@ const TopBarView = <P extends string>({
             navigation,
             onMove: (by) => dispatch({ _tag: 'MoveInHistory', by }),
           }),
-    actions: profileSettingsButtonView({
-      model: settings.profile,
-      appName: settings.appName,
-      title: settings.title,
-      open: settings.open,
-      onClick: () => dispatch({ _tag: 'OpenSettings' }),
+    actions: barActionsView({
+      searchOpen,
+      settings,
+      onSearch: () => dispatch({ _tag: 'OpenSearch' }),
+      onSettings: () => dispatch({ _tag: 'OpenSettings' }),
     }),
   })
 

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import * as Drawer from '@rinn7e/tea-cup-drawer'
-import { EqAlways } from '@rinn7e/tea-cup-prelude'
+import { EqAlways, performIO_ } from '@rinn7e/tea-cup-prelude'
 import * as EqClass from 'fp-ts/Eq'
 import * as O from 'fp-ts/Option'
 import * as B from 'fp-ts/boolean'
@@ -234,6 +234,21 @@ export const contentMsgOf = <Item, ItemMsg>(
 
 type Step<Item, ItemMsg> = [OverlayModel<Item>, Cmd<OverlayMsg<Item, ItemMsg>>]
 
+// The element of a payload that takes the focus when it shows (the field of
+// the search, of a form), marked `data-autofocus`. A dialog takes it with
+// `autoFocus`; a modal drawer moves the focus to its sheet once it is drawn
+// (`MountFrame`, `FocusFrame`), so the overlay hands it on to the field
+// right after
+export const AUTOFOCUS = 'data-autofocus'
+
+const focusMarkedCmd = (id: string) =>
+  performIO_(() => {
+    document
+      .getElementById(Drawer.contentDomId(id))
+      ?.querySelector<HTMLElement>(`[${AUTOFOCUS}]`)
+      ?.focus({ preventScroll: true })
+  })
+
 // A drawer message run on the drawer shown: once the drawer is gone, the
 // overlay is closed (its closing commands still run)
 const drawerStep = <Item, ItemMsg>(
@@ -241,7 +256,11 @@ const drawerStep = <Item, ItemMsg>(
   shown: Extract<Shown<Item>, { _tag: 'Drawer' }>,
   msg: Drawer.Msg<Item, ItemMsg>,
 ): Step<Item, ItemMsg> => {
-  const [drawer, cmd] = Drawer.update(msg, shown.drawer)
+  const [drawer, drawerCmd] = Drawer.update(msg, shown.drawer)
+  const cmd =
+    msg._tag === 'MountFrame' || msg._tag === 'FocusFrame'
+      ? Cmd.batch([drawerCmd, focusMarkedCmd(drawer.config.id)])
+      : drawerCmd
   return [
     {
       ...model,
@@ -309,9 +328,30 @@ const open = <Item, ItemMsg>(
     case 'Fixed':
       // The new payload where it is
       return [{ ...model, shown: { ...shown, item } }, Cmd.none()]
-    case 'Drawer':
-      // Opened again while it slides away: it comes back from where it is
-      return drawerStep(model, shown, { _tag: 'Open', internal: item })
+    case 'Drawer': {
+      // Opened again while it slides away: it comes back from where it is,
+      // with no new frame, so the overlay hands the focus to its field
+      // here. One open already only takes its new payload, the focus where
+      // the user left it
+      const [opened, cmd] = drawerStep<Item, ItemMsg>(model, shown, {
+        _tag: 'Open',
+        internal: item,
+      })
+      return Drawer.isOpen(shown.drawer.animate)
+        ? [opened, cmd]
+        : [
+            opened,
+            Cmd.batch([
+              cmd,
+              focusMarkedCmd(shown.drawer.config.id).map(
+                (msg): OverlayMsg<Item, ItemMsg> => ({
+                  _tag: 'DrawerMsg',
+                  msg,
+                }),
+              ),
+            ]),
+          ]
+    }
   }
 }
 

@@ -279,3 +279,22 @@ button:disabled {
   display: block;
   overflow-x: auto;
 }
+
+/* The words of a search: marked in its results, and in the article or
+   chapter it opened (the CSS Custom Highlight API, `highlightRanges`). Two
+   rules: an engine with no `::highlight` drops a rule that names it, and
+   the marks of the results keep their color there */
+:root {
+  --color-search-mark: color-mix(in srgb, #f5b800 45%, transparent);
+}
+
+.search-mark {
+  border-radius: 0.125rem;
+  background-color: var(--color-search-mark);
+  color: inherit;
+}
+
+::highlight(search-match) {
+  background-color: var(--color-search-mark);
+  color: inherit;
+}

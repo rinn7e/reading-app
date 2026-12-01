@@ -100,6 +100,7 @@ describe('the shared views redraw on every change they show', () => {
         content: { label: 'Reader', icon: CONTENT_ICON },
       },
       logo: LOGO,
+      searchOpen: false,
       settings: {
         profile,
         appName: 'App',
@@ -133,6 +134,7 @@ describe('the shared views redraw on every change they show', () => {
         { ...base.labels, feeds: { label: 'Feeds', icon: <span>F</span> } },
       ],
       logo: [<span key='logo'>LOGO</span>],
+      searchOpen: [true],
       settings: [
         ...otherProfiles.map((each) => ({ ...base.settings, profile: each })),
         // No sync account: no profile, the button says Settings
@@ -155,10 +157,17 @@ describe('the shared views redraw on every change they show', () => {
     }
     checkPropsEq(
       PhoneBarPropsEq,
-      { page: 'toc', title: 'Table of contents', settings, dispatch },
+      {
+        page: 'toc',
+        title: 'Table of contents',
+        searchOpen: false,
+        settings,
+        dispatch,
+      },
       {
         page: ['content'],
         title: ['Reader'],
+        searchOpen: [true],
         settings: [{ ...settings, open: true }],
       },
     )
@@ -266,6 +275,7 @@ describe('the shared views redraw on every change they show', () => {
       base: 'https://a.example/',
       sentenceLines: false,
       options: { book: true, allowLocal: false },
+      marks: ['one'],
     }
     checkPropsEq(ArticleContentPropsEq, base, {
       html: ['<p>Two</p>'],
@@ -277,6 +287,7 @@ describe('the shared views redraw on every change they show', () => {
         { book: true },
         { book: true, allowLocal: true },
       ],
+      marks: [undefined, [], ['two'], ['one', 'two']],
     })
   })
 })
