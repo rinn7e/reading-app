@@ -12,7 +12,9 @@ import {
   initLayout,
   isFocused,
   layoutUpdate,
+  phonePanelOf,
 } from 'reader-ui/layout/layout'
+import { readScreen } from 'reader-ui/overlay/overlay'
 import {
   DEFAULT_PROFILE,
   type ProfileModel,
@@ -158,7 +160,7 @@ export const modelWith = (
 export const init = (): [Model, Cmd<Msg>] => [
   {
     ...modelWith(
-      initLayout(LAYOUT, STORE),
+      initLayout(LAYOUT, STORE, readScreen()),
       initReading(STORE),
       initSync(),
       loadTheme(STORE),
@@ -210,9 +212,9 @@ export const showPlace = (model: Model, appUrl: AppUrl): Model => {
   const phonePanel =
     article !== null
       ? 'content'
-      : model.layout.phoneView === 'content'
+      : phonePanelOf(model.layout, LAYOUT) === 'content'
         ? 'articles'
-        : model.layout.phoneView
+        : phonePanelOf(model.layout, LAYOUT)
   return layoutStep(
     { ...model, selection, selectedArticle: selected(model, article) },
     { _tag: 'ShowOnPhone', panel: phonePanel },

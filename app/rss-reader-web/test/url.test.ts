@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { layoutWith } from 'reader-ui/layout/layout'
+import { layoutWith, phonePanelOf } from 'reader-ui/layout/layout'
 import { describe, expect, it } from 'vitest'
 
 import { LAYOUT } from '../src/app'
@@ -116,10 +116,15 @@ describe('the URL of a place', () => {
       selection: { _tag: 'Feed', url: FEED },
       article: `${FEED}\ng1`,
     })
-    expect(open.layout.phoneView).toBe('content')
+    expect(phonePanelOf(open.layout, LAYOUT)).toBe('content')
     expect(
-      showPlace(open, { selection: { _tag: 'Feed', url: FEED }, article: null })
-        .layout.phoneView,
+      phonePanelOf(
+        showPlace(open, {
+          selection: { _tag: 'Feed', url: FEED },
+          article: null,
+        }).layout,
+        LAYOUT,
+      ),
     ).toBe('articles')
   })
 })

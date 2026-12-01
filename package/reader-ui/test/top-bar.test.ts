@@ -16,6 +16,7 @@ const CONFIG: LayoutConfig<Panel> = {
   defaultWidths: { feeds: 16, content: 40 },
   growing: ['content', 'feeds'],
   storageKey: 'layout:v1',
+  phonePage: 'InPlace',
 }
 
 const topBar = (titleBar?: TitleBar, navigation?: string) => {

@@ -26,6 +26,7 @@ const CONFIG: LayoutConfig<Panel> = {
   defaultWidths: { feeds: 16, content: 40 },
   growing: ['content', 'feeds'],
   storageKey: 'layout:v1',
+  phonePage: 'InPlace',
 }
 const LABELS = {
   feeds: { label: 'Feeds', icon: 'F' },
@@ -51,7 +52,7 @@ const render = () => {
   act(() =>
     root.render(
       <TopBarMemo
-        bar={topBarStateOf(layoutWith(null, CONFIG))}
+        bar={topBarStateOf(layoutWith(null, CONFIG), CONFIG)}
         config={CONFIG}
         labels={LABELS}
         logo='LOGO'

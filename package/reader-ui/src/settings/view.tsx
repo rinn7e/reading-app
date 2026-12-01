@@ -11,7 +11,8 @@ import * as S from 'fp-ts/string'
 import { memo } from 'react'
 import { type Dispatcher } from 'tea-cup-fp'
 
-import { dialogView } from '../layout/view'
+import { dialogOnView } from '../layout/view'
+import { type Surface } from '../overlay/overlay'
 import {
   FONT_SIZE,
   LINE_HEIGHT,
@@ -200,6 +201,8 @@ export const positionView = ({
       }
       onChange={(event) => onChange(Number(event.target.value))}
       onDoubleClick={() => onChange(0.5)}
+      // A slide along it moves the slider, not the page of a phone it is on
+      data-drawer-no-drag=''
       // The slider takes the room the row has left
       className='accent-theme-accent w-28 min-w-0 shrink cursor-pointer'
     />
@@ -531,14 +534,17 @@ export const settingsDialogShellView = <T extends string>({
   onTab,
   onClose,
   content,
+  surface = 'Dialog',
 }: {
   tabs: { tab: T; label: string }[]
   current: T
   onTab: (tab: T) => void
   onClose: () => void
   content: React.ReactNode
+  // A dialog, or a sheet from the bottom of a phone
+  surface?: Surface
 }) =>
-  dialogView({
+  dialogOnView(surface, {
     title: 'Settings',
     wide: true,
     closeButton: true,

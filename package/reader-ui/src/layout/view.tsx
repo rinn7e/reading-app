@@ -20,6 +20,8 @@ import * as S from 'fp-ts/string'
 import { memo } from 'react'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import { type OverlayMsg, type Surface } from '../overlay/overlay'
+import { overlayView } from '../overlay/view'
 import {
   type SettingsButton,
   SettingsButtonEq,
@@ -31,13 +33,17 @@ import {
   LayoutConfigEq,
   type LayoutModel,
   type LayoutMsg,
+  type Page,
   type TopBarState,
   TopBarStateEq,
   floatingSidesOf,
   growingPanel,
   isFocused,
+  pageTitleId,
+  phoneInPlaceOf,
   shownPanels,
   sideOf,
+  slidingPagesOf,
   topBarStateOf,
 } from './layout'
 
@@ -226,7 +232,7 @@ export const topBarView = <P extends string>({
   model,
   ...rest
 }: LayoutProps<P> & TopBarSlots<P>) =>
-  topBarFrameView({ bar: topBarStateOf(model), ...rest })
+  topBarFrameView({ bar: topBarStateOf(model, rest.config), ...rest })
 
 const topBarFrameView = <P extends string>({
   bar: model,
@@ -299,27 +305,128 @@ const topBarFrameView = <P extends string>({
           {actions}
         </div>
       </nav>
-      <div className='grid grid-cols-[1fr_auto_1fr] items-center md:hidden'>
-        <div className='flex'>
-          {model.phoneView !== config.panels[0] && (
-            <button
-              type='button'
-              onClick={() => dispatch({ _tag: 'PhoneBack' })}
-              className='hover:bg-theme-hover flex items-center gap-1 rounded-md py-1.5 pr-2 pl-1 text-sm'
-            >
-              <IconChevronLeft size='1rem' />
-              Back
-            </button>
-          )}
-        </div>
-        <span className='text-sm font-semibold'>
-          {labels[model.phoneView].label}
-        </span>
-        <div className='flex justify-end gap-1'>{actions}</div>
+      <div className='md:hidden'>
+        {phoneBarView({
+          title: labels[model.phoneView].label,
+          titleId: undefined,
+          onBack:
+            model.phoneView === config.panels[0]
+              ? undefined
+              : () => dispatch({ _tag: 'PhoneBack' }),
+          actions,
+        })}
       </div>
     </header>
   )
 }
+
+// The bar of a phone: back, when there is a page to go back to, the name
+// of the page, and the buttons that open a dialog
+export const phoneBarView = ({
+  title,
+  titleId,
+  onBack,
+  actions,
+}: {
+  title: string
+  // The id of the title, which names the page it heads
+  titleId: string | undefined
+  onBack: (() => void) | undefined
+  actions: React.ReactNode
+}) => (
+  <div className='grid grid-cols-[1fr_auto_1fr] items-center'>
+    <div className='flex'>
+      {onBack !== undefined && (
+        <button
+          type='button'
+          onClick={onBack}
+          className='hover:bg-theme-hover flex items-center gap-1 rounded-md py-1.5 pr-2 pl-1 text-sm'
+        >
+          <IconChevronLeft size='1rem' />
+          Back
+        </button>
+      )}
+    </div>
+    <span id={titleId} className='truncate text-sm font-semibold'>
+      {title}
+    </span>
+    <div className='flex justify-end gap-1'>{actions}</div>
+  </div>
+)
+
+// What the bar at the top of a page of a phone sends: back, or the press on
+// the settings button
+export type PhoneBarMsg = { _tag: 'Back' } | { _tag: 'OpenSettings' }
+
+// The bar at the top of a page that slides in on a phone, as the top bar
+// heads the page under it: back, which the page always has, the name of the
+// page, which names it, and the settings
+export interface PhoneBarProps {
+  // The page: a panel or a floating panel
+  page: string
+  title: string
+  settings: SettingsButton
+  dispatch: Dispatcher<PhoneBarMsg>
+}
+
+export const PhoneBarPropsEq: EqClass.Eq<PhoneBarProps> =
+  EqClass.struct<PhoneBarProps>({
+    page: S.Eq,
+    title: S.Eq,
+    settings: SettingsButtonEq,
+    dispatch: EqAlways,
+  })
+
+const PhoneBarView = ({ page, title, settings, dispatch }: PhoneBarProps) => (
+  <header className='bg-theme-panel border-theme-line border-b px-2 py-1'>
+    {phoneBarView({
+      title,
+      titleId: pageTitleId(page),
+      onBack: () => dispatch({ _tag: 'Back' }),
+      actions: profileSettingsButtonView({
+        model: settings.profile,
+        appName: settings.appName,
+        title: settings.title,
+        open: settings.open,
+        onClick: () => dispatch({ _tag: 'OpenSettings' }),
+      }),
+    })}
+  </header>
+)
+
+export const PhoneBarMemo = memo(PhoneBarView, PhoneBarPropsEq.equals)
+
+// A page that slides in on a phone, over the layout: its content is drawn
+// by `render` from `parent` only, the props of its memo components,
+// compared with `parentEq` (the drawer of the page is the memo, see
+// `overlayView`)
+export const pageView = <N extends string, Parent>({
+  page,
+  dispatch,
+  parent,
+  parentEq,
+  render,
+}: {
+  page: Page<N>
+  dispatch: Dispatcher<OverlayMsg<N>>
+  parent: Parent
+  parentEq: EqClass.Eq<Parent>
+  render: (parent: Parent) => React.ReactNode
+}) =>
+  overlayView<N, never, Parent>({
+    model: page.overlay,
+    dispatch,
+    itemEq: S.Eq,
+    parent,
+    parentEq,
+    render: (_name: N, _surface: Surface, _dispatch, drawn: Parent) => (
+      // The panel of the page fills it under its bar, as a panel fills its
+      // place in the layout
+      <div className='relative flex min-h-0 flex-1 flex-col'>
+        {render(drawn)}
+      </div>
+    ),
+  })
 
 // Back and forward, for an app whose window has no browser buttons (the
 // ebook reader): whether each can move, and their titles, which name the
@@ -606,6 +713,9 @@ export const panelsView = <P extends string>({
 }) => {
   // In focus the reader alone has a place, with no divider
   const shown: P[] = isFocused(model) ? [config.content] : shownPanels(model)
+  // A panel that slides in as a page is drawn by its page, not here
+  const sliding = slidingPagesOf(model).map((page) => page.name)
+  const onPhone = phoneInPlaceOf(model, config)
   const growing = isFocused(model)
     ? config.content
     : growingPanel(model, config)
@@ -651,13 +761,18 @@ export const panelsView = <P extends string>({
                         ? 'md:min-w-[18rem] md:flex-1'
                         : 'md:w-[var(--panel-width)] md:min-w-[10rem] md:shrink',
                     ),
-                model.phoneView === panel ? 'max-md:flex-1' : 'max-md:hidden',
+                onPhone === panel ? 'max-md:flex-1' : 'max-md:hidden',
               )}
             >
-              {render(
-                panel,
-                dragHandleOf(dispatch, panel, model.locked || isFocused(model)),
-              )}
+              {!sliding.includes(panel) &&
+                render(
+                  panel,
+                  dragHandleOf(
+                    dispatch,
+                    panel,
+                    model.locked || isFocused(model),
+                  ),
+                )}
               {model.dragging?.over === panel && (
                 <div
                   aria-hidden='true'
@@ -685,17 +800,9 @@ export const panelsView = <P extends string>({
   )
 }
 
-// A dialog, over everything: a title, a line that says what it is for, what
-// it holds (a form) and its buttons. The backdrop and Escape close it
-export const dialogView = ({
-  title,
-  description,
-  children,
-  actions,
-  onClose,
-  wide = false,
-  closeButton = false,
-}: {
+// What a dialog holds: a title, a line that says what it is for, what it
+// holds (a form) and its buttons
+export interface DialogParts {
   title: string
   description?: React.ReactNode
   children?: React.ReactNode
@@ -706,14 +813,53 @@ export const dialogView = ({
   // An X at its top right corner, for a dialog with no buttons of its own
   // (the settings)
   closeButton?: boolean
-}) => (
+}
+
+const closeButtonView = (onClose: () => void, className: string) => (
+  <button
+    type='button'
+    aria-label='Close'
+    title='Close'
+    onClick={onClose}
+    className={clsx(
+      'hover:bg-theme-hover text-theme-text-muted rounded-md p-1',
+      className,
+    )}
+  >
+    <IconX size='1rem' />
+  </button>
+)
+
+// The X, where it is placed, comes right after the title, so the keyboard
+// reaches it first
+const dialogBodyView = (
+  { title, description, children, actions, onClose, closeButton }: DialogParts,
+  closeAt: string,
+) => (
+  <>
+    <h2 id='dialog-title' className='text-center font-semibold'>
+      {title}
+    </h2>
+    {closeButton === true && closeButtonView(onClose, closeAt)}
+    {description !== undefined && (
+      <p className='text-theme-text-muted text-center text-sm'>{description}</p>
+    )}
+    {children}
+    {actions !== undefined && (
+      <div className='flex justify-center gap-2'>{actions}</div>
+    )}
+  </>
+)
+
+// A dialog, over everything. The backdrop and Escape close it
+export const dialogView = (parts: DialogParts) => (
   // Kept out of the safe areas of a phone, as the page is (`reader.css`)
   <div className='fixed inset-0 z-50 flex items-center justify-center pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.5rem,env(safe-area-inset-right))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1.5rem,env(safe-area-inset-left))]'>
     <button
       type='button'
       aria-label='Close the dialog'
       className='absolute inset-0 bg-black/50'
-      onClick={onClose}
+      onClick={parts.onClose}
     />
     <section
       role='dialog'
@@ -722,33 +868,29 @@ export const dialogView = ({
       // A dialog taller than the window scrolls inside itself
       className={clsx(
         'bg-theme-bg border-theme-line relative flex max-h-full flex-col gap-4 rounded-xl border p-5 shadow-sm',
-        wide ? 'w-[min(46rem,100%)]' : 'w-[min(26rem,100%)]',
+        parts.wide === true ? 'w-[min(46rem,100%)]' : 'w-[min(26rem,100%)]',
         SCROLLBAR_SMALL,
       )}
     >
-      <h2 id='dialog-title' className='text-center font-semibold'>
-        {title}
-      </h2>
-      {closeButton && (
-        <button
-          type='button'
-          aria-label='Close'
-          title='Close'
-          onClick={onClose}
-          className='hover:bg-theme-hover text-theme-text-muted absolute top-4 right-4 rounded-md p-1'
-        >
-          <IconX size='1rem' />
-        </button>
-      )}
-      {description !== undefined && (
-        <p className='text-theme-text-muted text-center text-sm'>
-          {description}
-        </p>
-      )}
-      {children}
-      {actions !== undefined && (
-        <div className='flex justify-center gap-2'>{actions}</div>
-      )}
+      {dialogBodyView(parts, 'absolute top-4 right-4')}
     </section>
   </div>
 )
+
+// The same dialog in a sheet from the bottom of a phone, which frames it
+// (`overlayView`, `BottomSheet`): it scrolls inside itself, and a swipe down
+// at its top or a tap above it closes it, as its X does
+export const sheetDialogView = (parts: DialogParts) => (
+  <div
+    className={clsx(
+      'relative flex min-h-0 flex-col gap-4 overflow-y-auto px-5 pb-2',
+      SCROLLBAR_SMALL,
+    )}
+  >
+    {dialogBodyView(parts, 'absolute top-0 right-4')}
+  </div>
+)
+
+// A dialog drawn on the surface its overlay shows it on
+export const dialogOnView = (surface: Surface, parts: DialogParts) =>
+  surface === 'BottomSheet' ? sheetDialogView(parts) : dialogView(parts)
