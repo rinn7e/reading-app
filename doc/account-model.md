@@ -46,6 +46,16 @@ A device that already has data and joins a key chooses:
 - Merge: the data of both, sent to every device of the key.
 - Replace: the device takes the data of the key and drops its own, cleared only once the box was read, in the same step as the synced data is written, so a failed pull loses nothing.
 
+## Leaving a device
+
+A device leaves the account in one of three ways, told apart in the sync key card, each but the first after a confirm:
+
+- Turn off on this device: the device stops syncing and keeps what it has, the key words forgotten here.
+- Log out: the device syncs once more, so nothing changed here is lost, then it is cleared of everything the app keeps (its data, the profile, the settings, the key, the connection of storage kept here, with its copies of files) and starts again as new. The box stays on the server, and the other devices of the key go on syncing as before. The credential of storage is forgotten here, never revoked, as the other devices use it. The key words are forgotten here, so the confirm offers to copy them first: joining with them again later brings the account back. A last sync that fails clears nothing, unless the user logs out anyway and loses what changed here since the last sync.
+- Delete account: the box is deleted from the server, so every device of the key loses the account (they stop syncing and keep only what they have), then this device is cleared as Log out clears it. With sync off the account lives only on this device, and Delete account only clears it.
+
+Nothing the user owns is deleted either way: their files stay, here and in the storage. Another open tab of the app learns that the device was cleared (its database deleted, its format gone), stops writing and syncing, and asks to be reloaded, so it never writes the account back.
+
 ## What the key should carry
 
 Treat the key as the key of the whole account:
@@ -86,7 +96,8 @@ Both apps build the model on one shared implementation (`package/reader-ui/src/s
 | Sealing and opening a box: gzip, AES-GCM with a 12 byte IV, base64                                                                                                                                                    | `package/reader-ui/src/sync/crypto.ts` (`seal`, `open`)                                                                                                  |
 | Reading a snapshot of any format: steps up to the current one, a newer one refused                                                                                                                                    | `package/reader-ui/src/sync/snapshot.ts` (`readSnapshotOf`, `SnapshotFormat`)                                                                            |
 | The client of the server                                                                                                                                                                                              | `package/reader-ui/src/sync/remote.ts` (`SyncServer`)                                                                                                    |
-| The sync key card: make, show, copy, join with Merge or Replace, turn off                                                                                                                                             | `package/reader-ui/src/sync/view.tsx` (`syncKeyView`)                                                                                                    |
+| The sync key card: make, show, copy, join with Merge or Replace, turn off, log out, delete the account                                                                                                                | `package/reader-ui/src/sync/view.tsx` (`syncKeyView`)                                                                                                    |
+| Log out and Delete account: what the app keeps elsewhere, then every key of its prefix, then a start as new                                                                                                           | `package/reader-ui/src/storage/clear.ts` (`clearDevice`), `clearThisDevice` of each app, `reset_device` of the ebook reader                              |
 | The snapshot of the RSS reader: the feeds followed and removed, the read marks, the profile and the folders                                                                                                           | `app/rss-reader-web/src/sync/snapshot.ts` (`SnapshotCodec`, `SNAPSHOT_VERSION`, `SNAPSHOT_STEPS`, `mergeSnapshots`, `KEEP_MARKS_MS`, `KEEP_REMOVALS_MS`) |
 | The snapshot of the ebook reader: the profile, the connection of Google Drive, and for each book of Drive its place and the chapters marked read or not read                                                          | `app/ebook-reader/src/renderer/sync/snapshot.ts` (`SnapshotCodec`, `SNAPSHOT_VERSION`, `SNAPSHOT_STEPS`, `mergeSnapshots`, `booksOf`)                    |
 | The profile in a box: the name and picture chosen last win, the random ones of a first visit stamped 0                                                                                                                | `package/reader-ui/src/profile/sync.ts` (`ProfileEntryCodec`, `laterProfile`, `profileEntryOf`)                                                          |
@@ -118,5 +129,5 @@ Planned:
 2. Define the snapshot of the app: every item with the time it changed, removals kept as records, and a format number with migration steps from the first release.
 3. Write the merge as a pure function with tests: the later change wins, ties break the same way everywhere, old records are dropped after a set time.
 4. Run the same server: three routes, the token checked against the address, optimistic concurrency on the version, a size limit. Any storage with an atomic compare and set fits (D1 here).
-5. In the app: make a key on first use, show it hidden with Show and Copy and the warning that it cannot be recovered, join with Merge or Replace, sync after a burst of changes, on a timer and when the app comes back, and refuse a box of a newer format.
+5. In the app: make a key on first use, show it hidden with Show and Copy and the warning that it cannot be recovered, join with Merge or Replace, offer Log out (a last sync, then the device cleared) apart from Delete account (the box deleted, then the device cleared), sync after a burst of changes, on a timer and when the app comes back, and refuse a box of a newer format.
 6. For large files, connect a storage provider as storage only, its credential sealed in the box.

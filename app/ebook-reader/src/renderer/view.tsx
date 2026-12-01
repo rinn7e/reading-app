@@ -113,7 +113,7 @@ export const appView = ({ model, dispatch }: Props) => {
         dialogView({
           title: 'This window is out of date',
           description:
-            'The reader was updated in another window. Reload to keep going: until then, nothing more is saved here.',
+            'The reader was updated, or this device was cleared, in another window. Reload to keep going: until then, nothing more is saved here.',
           onClose: () => undefined,
           actions: (
             <button

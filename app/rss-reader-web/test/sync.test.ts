@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { Cmd } from 'tea-cup-fp'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -22,6 +23,7 @@ const off: SyncModel = {
   joinKey: '',
   joinError: null,
   confirmReplace: false,
+  leaving: { _tag: 'None' },
 }
 
 const KEY = keyOf('acid-acorn-abacus-agent-alarm-album')
@@ -66,26 +68,27 @@ describe('the sync key', () => {
     })
   })
 
-  it('keeps the sync running when a delete from the server fails', () => {
+  it('keeps the sync running when a delete of the account fails', () => {
     const syncing = step(step(off, { _tag: 'KeyCreated', key: KEY }), {
       _tag: 'SyncStarted',
     })
-    const deleting = step(syncing, { _tag: 'TurnOffAndDelete' })
-    expect(deleting).toMatchObject({ deletion: { _tag: 'Deleting' } })
-    const refused = step(deleting, { _tag: 'DeleteFailed', error: 'offline' })
+    const asked = step(syncing, { _tag: 'LeaveAsked', leave: 'DeleteAccount' })
+    const deleting = step(asked, { _tag: 'LeaveConfirmed', anyway: false })
+    expect(deleting).toMatchObject({ leaving: { _tag: 'Deleting' } })
+    const refused = step(deleting, { _tag: 'LeaveFailed', error: 'offline' })
     expect(refused).toMatchObject({
       status: { _tag: 'Syncing' },
-      deletion: { _tag: 'Failed', error: 'offline' },
+      leaving: { _tag: 'Failed', leave: 'DeleteAccount', error: 'offline' },
     })
     // A delete under way outlasts the news of the sync
     expect(step(deleting, { _tag: 'SyncSucceeded', at: 4 })).toMatchObject({
-      deletion: { _tag: 'Deleting' },
+      status: { _tag: 'Synced', at: 4 },
+      leaving: { _tag: 'Deleting' },
     })
-    // The next news of the sync takes the place of the failed delete
-    expect(step(refused, { _tag: 'SyncSucceeded', at: 5 })).toMatchObject({
-      status: { _tag: 'Synced', at: 5 },
-      deletion: { _tag: 'None' },
-    })
+    // Tried again, it deletes again
+    expect(
+      step(refused, { _tag: 'LeaveConfirmed', anyway: false }),
+    ).toMatchObject({ leaving: { _tag: 'Deleting' } })
   })
 
   it('joins with the key of another device, read however it is typed', () => {
@@ -125,6 +128,144 @@ describe('the sync key', () => {
     expect(step(joined, { _tag: 'Replaced' })).toMatchObject({
       replacing: false,
     })
+  })
+
+  it('asks before a log out, syncs once more, then clears', () => {
+    const on = step(off, { _tag: 'KeyCreated', key: KEY })
+    const asked = step(on, { _tag: 'LeaveAsked', leave: 'LogOut' })
+    expect(asked).toMatchObject({
+      _tag: 'KeyOn',
+      leaving: { _tag: 'Asking', leave: 'LogOut' },
+    })
+    expect(step(asked, { _tag: 'LeaveCancelled' })).toMatchObject({
+      leaving: { _tag: 'None' },
+    })
+    // The key can still be copied from the confirm
+    expect(step(asked, { _tag: 'Copied' })).toMatchObject({
+      copied: true,
+      leaving: { _tag: 'Asking', leave: 'LogOut' },
+    })
+    // The page runs the last sync; nothing is cleared before it ends
+    const [lastSync, none] = syncUpdate(
+      { _tag: 'LeaveConfirmed', anyway: false },
+      asked,
+    )
+    expect(lastSync).toMatchObject({ leaving: { _tag: 'LastSync' } })
+    expect(none).toEqual(Cmd.none())
+    const syncing = step(lastSync, { _tag: 'SyncStarted' })
+    const [cleared, clearCmd] = syncUpdate(
+      { _tag: 'SyncSucceeded', at: 3 },
+      syncing,
+    )
+    expect(cleared).toMatchObject({
+      leaving: { _tag: 'Clearing', leave: 'LogOut' },
+    })
+    expect(clearCmd).not.toEqual(Cmd.none())
+    // Once clearing, nothing takes it back, turns off nor starts again
+    expect(step(cleared, { _tag: 'LeaveCancelled' })).toEqual(cleared)
+    expect(step(cleared, { _tag: 'TurnOff' })).toEqual(cleared)
+    expect(
+      step(cleared, { _tag: 'LeaveAsked', leave: 'DeleteAccount' }),
+    ).toEqual(cleared)
+    expect(step(cleared, { _tag: 'LeaveConfirmed', anyway: false })).toEqual(
+      cleared,
+    )
+    // A failure says why, and can be confirmed again
+    const failed = step(cleared, { _tag: 'LeaveFailed', error: 'blocked' })
+    expect(failed).toMatchObject({
+      leaving: { _tag: 'Failed', leave: 'LogOut', error: 'blocked' },
+    })
+  })
+
+  it('waits for a sync queued during the last sync of a log out', () => {
+    const asked = step(step(off, { _tag: 'KeyCreated', key: KEY }), {
+      _tag: 'LeaveAsked',
+      leave: 'LogOut',
+    })
+    const queued = step(
+      step(step(asked, { _tag: 'LeaveConfirmed', anyway: false }), {
+        _tag: 'SyncStarted',
+      }),
+      { _tag: 'SyncQueued' },
+    )
+    expect(step(queued, { _tag: 'SyncSucceeded', at: 3 })).toMatchObject({
+      leaving: { _tag: 'LastSync' },
+    })
+    // A failed last sync clears nothing, and Log out anyway clears
+    const failed = step(queued, { _tag: 'SyncFailed', error: 'offline' })
+    expect(failed).toMatchObject({
+      leaving: { _tag: 'LastSyncFailed', error: 'offline' },
+    })
+    expect(
+      step(failed, { _tag: 'LeaveConfirmed', anyway: false }),
+    ).toMatchObject({
+      leaving: { _tag: 'LastSync' },
+    })
+    expect(
+      step(failed, { _tag: 'LeaveConfirmed', anyway: true }),
+    ).toMatchObject({
+      leaving: { _tag: 'Clearing', leave: 'LogOut' },
+    })
+  })
+
+  it('deletes the account, forgets the key, then clears this device', () => {
+    const asked = step(step(off, { _tag: 'KeyCreated', key: KEY }), {
+      _tag: 'LeaveAsked',
+      leave: 'DeleteAccount',
+    })
+    const deleting = step(asked, { _tag: 'LeaveConfirmed', anyway: false })
+    expect(deleting).toMatchObject({ leaving: { _tag: 'Deleting' } })
+    const [deleted, cmd] = syncUpdate({ _tag: 'BoxDeleted' }, deleting)
+    expect(deleted).toEqual({
+      ...off,
+      leaving: { _tag: 'Clearing', leave: 'DeleteAccount' },
+    })
+    expect(cmd).not.toEqual(Cmd.none())
+    // Only the delete under way is answered
+    expect(step(asked, { _tag: 'BoxDeleted' })).toEqual(asked)
+  })
+
+  it('deletes the account of a device with sync off by clearing it alone', () => {
+    // Log out needs a key
+    expect(step(off, { _tag: 'LeaveAsked', leave: 'LogOut' })).toEqual(off)
+    const asked = step(off, { _tag: 'LeaveAsked', leave: 'DeleteAccount' })
+    expect(asked).toMatchObject({
+      _tag: 'Off',
+      leaving: { _tag: 'Asking', leave: 'DeleteAccount' },
+    })
+    const clearing = step(asked, { _tag: 'LeaveConfirmed', anyway: false })
+    expect(clearing).toMatchObject({
+      leaving: { _tag: 'Clearing', leave: 'DeleteAccount' },
+    })
+    // Nothing else starts while it clears
+    expect(step(clearing, { _tag: 'KeyCreated', key: KEY })).toEqual(clearing)
+    const typed = step(clearing, {
+      _tag: 'JoinKeyChanged',
+      key: 'acid acorn abacus agent alarm album',
+    })
+    expect(step(typed, { _tag: 'JoinSubmitted', replace: false })).toEqual(
+      typed,
+    )
+    expect(step(typed, { _tag: 'ReplaceAsked' })).toEqual(typed)
+  })
+
+  it('asks one question at a time with sync off', () => {
+    const typed = step(off, {
+      _tag: 'JoinKeyChanged',
+      key: 'acid acorn abacus agent alarm album',
+    })
+    const replace = step(typed, { _tag: 'ReplaceAsked' })
+    expect(
+      step(replace, { _tag: 'LeaveAsked', leave: 'DeleteAccount' }),
+    ).toMatchObject({
+      confirmReplace: false,
+      leaving: { _tag: 'Asking', leave: 'DeleteAccount' },
+    })
+    expect(
+      step(step(typed, { _tag: 'LeaveAsked', leave: 'DeleteAccount' }), {
+        _tag: 'ReplaceAsked',
+      }),
+    ).toMatchObject({ confirmReplace: true, leaving: { _tag: 'None' } })
   })
 
   it('reads a key as words with spaces, the way it is copied', () => {

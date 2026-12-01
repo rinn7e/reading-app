@@ -94,8 +94,8 @@ const start: Model = {
     showKey: false,
     copied: false,
     status: { _tag: 'Idle' },
-    deletion: { _tag: 'None' },
     replacing: false,
+    leaving: { _tag: 'None' },
   },
 }
 

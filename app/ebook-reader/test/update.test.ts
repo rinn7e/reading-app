@@ -882,8 +882,8 @@ describe('sync', () => {
     showKey: false,
     copied: false,
     status: { _tag: 'Syncing', again: false },
-    deletion: { _tag: 'None' },
     replacing,
+    leaving: { _tag: 'None' },
   })
   const drive = (change: Partial<Book> = {}): Book => ({
     ...book('drive:abc'),
@@ -1087,10 +1087,64 @@ describe('sync', () => {
       joinKey: '',
       joinError: null,
       confirmReplace: false,
+      leaving: { _tag: 'None' },
     })
     expect(
       step(off, { _tag: 'Profile', msg: { _tag: 'Stamped', at: 40 } }).syncSeq,
     ).toBe(off.syncSeq)
+  })
+
+  describe('Log out', () => {
+    const idle = (): Model =>
+      modelWith([], {
+        ...keyOn(),
+        status: { _tag: 'Synced', at: 1 },
+      } as SyncModel)
+    const confirmed = (model: Model) =>
+      step(
+        step(model, {
+          _tag: 'Sync',
+          msg: { _tag: 'LeaveAsked', leave: 'LogOut' },
+        }),
+        { _tag: 'Sync', msg: { _tag: 'LeaveConfirmed', anyway: false } },
+      )
+
+    it('syncs once more, then clears this device', () => {
+      const syncing = confirmed(idle())
+      expect(syncing.sync).toMatchObject({
+        leaving: { _tag: 'LastSync' },
+        status: { _tag: 'Syncing', again: false },
+      })
+      const pushed = step(syncing, {
+        _tag: 'SyncPushed',
+        pushed: { _tag: 'Stored', version: 4 },
+        at: 5,
+      })
+      expect(pushed.sync).toMatchObject({
+        leaving: { _tag: 'Clearing', leave: 'LogOut' },
+      })
+    })
+
+    it('clears nothing when the last sync fails', () => {
+      const failed = step(confirmed(idle()), {
+        _tag: 'SyncRunFailed',
+        error: 'offline',
+      })
+      expect(failed.sync).toMatchObject({
+        _tag: 'KeyOn',
+        key: KEY,
+        leaving: { _tag: 'LastSyncFailed', error: 'offline' },
+      })
+    })
+
+    it('clears with no sync in a window that is out of date', () => {
+      const outdated = confirmed({ ...idle(), outdated: true })
+      expect(outdated.sync).toMatchObject({
+        leaving: { _tag: 'Clearing', leave: 'LogOut' },
+        status: { _tag: 'Synced', at: 1 },
+      })
+      expect(step(outdated, { _tag: 'SyncNow' }).sync).toEqual(outdated.sync)
+    })
   })
 
   it('pulls again when another device wrote first', () => {
@@ -1163,8 +1217,8 @@ describe('Google Drive', () => {
       showKey: false,
       copied: false,
       status: { _tag: 'Idle' },
-      deletion: { _tag: 'None' },
       replacing: false,
+      leaving: { _tag: 'None' },
     })
     const busy = step(model, { _tag: 'ConnectDrive' })
     expect(busy.driveBusy).toBe(true)

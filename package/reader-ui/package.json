@@ -25,6 +25,7 @@
     "./settings/view": "./src/settings/view.tsx",
     "./settings/version": "./src/settings/version.ts",
     "./storage/schema": "./src/storage/schema.ts",
+    "./storage/clear": "./src/storage/clear.ts",
     "./storage/boot-screen": "./src/storage/boot-screen.tsx",
     "./storage/steps": "./src/storage/steps.ts",
     "./unread": "./src/unread.tsx",

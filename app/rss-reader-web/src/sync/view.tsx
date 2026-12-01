@@ -22,6 +22,8 @@ const TEXTS: SyncTexts = {
     'Merge combines the feeds of this device with the synced ones, on all your devices. Replace drops the ones of this device and takes only the synced ones.',
   replaceQuestion:
     'Replace the feeds, articles and read marks of this device with the synced ones?',
+  cleared:
+    'your feeds, folders and articles, what you have read, your name and picture, the theme, the layout and the reading settings',
 }
 
 // Google Drive, the other way to sync: not built yet, so it says so

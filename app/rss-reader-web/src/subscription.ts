@@ -23,13 +23,13 @@ const windowEvents = new WindowEvents<Msg>()
 export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
     // A newer release in another tab migrated the stored settings, or
-    // needs the database: this page is out of date
+    // needs the database, or another tab cleared this device (Log out,
+    // Delete account, which remove the format): this page is out of date
     model.outdated
       ? Sub.none()
       : Sub.batch([
           windowEvents.on('storage', (event): Msg =>
             event.key === SCHEMA_KEY &&
-            event.newValue !== null &&
             event.newValue !== String(CURRENT_SCHEMA_VERSION)
               ? { _tag: 'PageOutdated' }
               : { _tag: 'NoOp' },
@@ -44,7 +44,9 @@ export const subscriptions = (model: Model): Sub<Msg> =>
       _tag: 'UrlChanged',
       appUrl: decodeAppUrl(window.location.search),
     })),
-    model.sync._tag === 'KeyOn' && model.load._tag === 'Ready'
+    model.sync._tag === 'KeyOn' &&
+    model.load._tag === 'Ready' &&
+    !model.outdated
       ? Sub.batch([
           Time.every(SYNC_EVERY_MS, (): Msg => ({
             _tag: 'SyncTick',

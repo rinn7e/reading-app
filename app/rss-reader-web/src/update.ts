@@ -85,6 +85,7 @@ import {
   type SyncModel,
   type SyncMsg,
   initSync,
+  isLastSyncDue,
   syncUpdate,
 } from './sync/sync'
 import {
@@ -128,6 +129,7 @@ export const modelWith = (
     joinKey: '',
     joinError: null,
     confirmReplace: false,
+    leaving: { _tag: 'None' },
   },
   theme: ThemeModel = DEFAULT_THEME,
   profile: ProfileModel = DEFAULT_PROFILE,
@@ -652,15 +654,29 @@ const syncSoon = ([model, cmd]: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] => {
 // and the pull it asks for
 const runStep = (model: Model, step: RunStep): [Model, Cmd<Msg>] => [
   { ...model, sync: step.sync },
-  step.pull === null ? Cmd.none() : pullCmd(step.pull),
+  Cmd.batch([
+    step.pull === null ? Cmd.none() : pullCmd(step.pull),
+    step.cmd.map((msg): Msg => ({ _tag: 'Sync', msg })),
+  ]),
 ]
 
 // Starts a sync, or asks for one more after the one running, once the
-// library is read
+// library is read, and never in a page that is out of date (another tab may
+// have cleared this device)
 const startSync = (model: Model): [Model, Cmd<Msg>] =>
-  model.load._tag !== 'Ready'
+  model.load._tag !== 'Ready' || model.outdated
     ? [model, Cmd.none()]
     : runStep(model, startRun(model.sync, SYNC_ENV))
+
+// The last sync of a Log out, or, when none can run (nothing read yet, or
+// the page is out of date), the clearing at once
+const lastSync = (model: Model): [Model, Cmd<Msg>] => {
+  if (model.load._tag === 'Ready' && !model.outdated) {
+    return startSync(model)
+  }
+  const [sync, cmd] = syncUpdate({ _tag: 'LastSyncSkipped' }, model.sync)
+  return [{ ...model, sync }, cmd.map((msg): Msg => ({ _tag: 'Sync', msg }))]
+}
 
 // The snapshot of this device
 export const localSnapshot = (
@@ -1134,6 +1150,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       // with what the key holds already
       if (model.sync._tag === 'Off' && sync._tag === 'KeyOn') {
         const [started, syncCmd] = startSync({ ...model, sync })
+        return [started, Cmd.batch([childCmd, syncCmd])]
+      }
+      // Log out confirmed: one last sync, then the device is cleared
+      if (!isLastSyncDue(model.sync) && isLastSyncDue(sync)) {
+        const [started, syncCmd] = lastSync({ ...model, sync })
         return [started, Cmd.batch([childCmd, syncCmd])]
       }
       return [{ ...model, sync }, childCmd]

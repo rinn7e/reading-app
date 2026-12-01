@@ -31,6 +31,7 @@ import {
   type SyncModel,
   type SyncMsg,
   initSync,
+  isLastSyncDue,
   syncUpdate,
 } from 'reader-ui/sync/sync'
 import { loadTheme, themeUpdate } from 'reader-ui/theme/theme'
@@ -123,6 +124,7 @@ const SYNC_OFF: SyncModel = {
   joinKey: '',
   joinError: null,
   confirmReplace: false,
+  leaving: { _tag: 'None' },
 }
 
 export const modelWith = (
@@ -973,6 +975,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         const [started, syncCmd] = startSync({ ...model, sync })
         return [started, Cmd.batch([childCmd, syncCmd])]
       }
+      // Log out confirmed: one last sync, then the device is cleared
+      if (!isLastSyncDue(model.sync) && isLastSyncDue(sync)) {
+        const [started, syncCmd] = lastSync({ ...model, sync })
+        return [started, Cmd.batch([childCmd, syncCmd])]
+      }
       return [{ ...model, sync }, childCmd]
     }
     case 'SyncDue':
@@ -1235,12 +1242,32 @@ const syncSoonFor = (
 // and the pull it asks for
 const runStep = (model: Model, step: RunStep): [Model, Cmd<Msg>] => [
   { ...model, sync: step.sync },
-  step.pull === null ? Cmd.none() : pullCmd(step.pull),
+  Cmd.batch([
+    step.pull === null ? Cmd.none() : pullCmd(step.pull),
+    step.cmd.map((msg): Msg => ({ _tag: 'Sync', msg })),
+  ]),
 ]
 
-// Starts a sync, or asks for one more after the one running
+// Starts a sync, or asks for one more after the one running, never in a
+// window that is out of date
 const startSync = (model: Model): [Model, Cmd<Msg>] =>
-  runStep(model, startRun(model.sync, SYNC_ENV))
+  model.outdated
+    ? [model, Cmd.none()]
+    : runStep(model, startRun(model.sync, SYNC_ENV))
+
+// The last sync of a Log out, or, when none can run (the window is out of
+// date), the clearing at once
+const lastSync = (model: Model): [Model, Cmd<Msg>] => {
+  if (!model.outdated) {
+    return startSync(model)
+  }
+  const [sync, cmd] = syncUpdate(
+    { _tag: 'LastSyncSkipped' },
+    model.sync,
+    SYNC_ENV,
+  )
+  return [{ ...model, sync }, cmd.map((msg): Msg => ({ _tag: 'Sync', msg }))]
+}
 
 // A sync over: another one follows if something changed meanwhile
 const syncFinished = (model: Model, at: number): [Model, Cmd<Msg>] =>

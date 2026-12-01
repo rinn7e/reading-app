@@ -459,8 +459,8 @@ describe('syncing with the other devices', () => {
       showKey: false,
       copied: false,
       status: { _tag: 'Syncing', again: false },
-      deletion: { _tag: 'None' },
       replacing: false,
+      leaving: { _tag: 'None' },
     },
   }
 
@@ -591,11 +591,20 @@ describe('syncing with the other devices', () => {
     expect(library.feedRemovals[OTHER]).toBe(later - 5)
   })
 
-  it('runs a queued sync even when a delete from the server failed meanwhile', () => {
+  it('runs a queued sync even when a delete of the account failed meanwhile', () => {
     const queued = step(syncing, { _tag: 'SyncNow' })
-    const refused = step(queued, {
+    const asked = step(queued, {
       _tag: 'Sync',
-      msg: { _tag: 'DeleteFailed', error: 'Cannot reach' },
+      msg: { _tag: 'LeaveAsked', leave: 'DeleteAccount' },
+    })
+    const deleting = step(asked, {
+      _tag: 'Sync',
+      msg: { _tag: 'LeaveConfirmed', anyway: false },
+    })
+    expect(deleting.sync).toMatchObject({ leaving: { _tag: 'Deleting' } })
+    const refused = step(deleting, {
+      _tag: 'Sync',
+      msg: { _tag: 'LeaveFailed', error: 'Cannot reach' },
     })
     const pushed = step(refused, {
       _tag: 'SyncPushed',
@@ -604,7 +613,105 @@ describe('syncing with the other devices', () => {
     })
     expect(pushed.sync).toMatchObject({
       status: { _tag: 'Syncing', again: false },
+      leaving: {
+        _tag: 'Failed',
+        leave: 'DeleteAccount',
+        error: 'Cannot reach',
+      },
     })
+  })
+
+  it('logs out only after a last sync that sends what changed here', () => {
+    const idle: Model = {
+      ...syncing,
+      sync: {
+        ...syncing.sync,
+        status: { _tag: 'Synced', at: 1 },
+      } as Model['sync'],
+    }
+    const asked = step(idle, {
+      _tag: 'Sync',
+      msg: { _tag: 'LeaveAsked', leave: 'LogOut' },
+    })
+    const confirmed = step(asked, {
+      _tag: 'Sync',
+      msg: { _tag: 'LeaveConfirmed', anyway: false },
+    })
+    // The last sync starts: nothing is cleared yet
+    expect(confirmed.sync).toMatchObject({
+      leaving: { _tag: 'LastSync' },
+      status: { _tag: 'Syncing', again: false },
+    })
+    // Something changed during it: one more sync follows before clearing
+    const changed = step(confirmed, { _tag: 'SyncNow' })
+    const first = step(changed, {
+      _tag: 'SyncPushed',
+      pushed: { _tag: 'Stored', version: 4 },
+      at: 5,
+    })
+    expect(first.sync).toMatchObject({
+      leaving: { _tag: 'LastSync' },
+      status: { _tag: 'Syncing', again: false },
+    })
+    // The last one over: this device is cleared
+    const last = step(first, {
+      _tag: 'SyncPushed',
+      pushed: { _tag: 'Stored', version: 5 },
+      at: 6,
+    })
+    expect(last.sync).toMatchObject({
+      leaving: { _tag: 'Clearing', leave: 'LogOut' },
+    })
+  })
+
+  it('clears nothing when the last sync of a log out fails, unless asked to', () => {
+    const asked = step(syncing, {
+      _tag: 'Sync',
+      msg: { _tag: 'LeaveAsked', leave: 'LogOut' },
+    })
+    const confirmed = step(asked, {
+      _tag: 'Sync',
+      msg: { _tag: 'LeaveConfirmed', anyway: false },
+    })
+    const failed = step(confirmed, {
+      _tag: 'SyncRunFailed',
+      error: 'Cannot reach the sync server',
+    })
+    expect(failed.sync).toMatchObject({
+      leaving: {
+        _tag: 'LastSyncFailed',
+        error: 'Cannot reach the sync server',
+      },
+    })
+    expect(
+      step(failed, {
+        _tag: 'Sync',
+        msg: { _tag: 'LeaveConfirmed', anyway: true },
+      }).sync,
+    ).toMatchObject({ leaving: { _tag: 'Clearing', leave: 'LogOut' } })
+  })
+
+  it('syncs nothing in a page another tab made out of date', () => {
+    const outdated: Model = {
+      ...syncing,
+      outdated: true,
+      sync: {
+        ...syncing.sync,
+        status: { _tag: 'Synced', at: 1 },
+      } as Model['sync'],
+    }
+    expect(step(outdated, { _tag: 'SyncNow' }).sync).toEqual(outdated.sync)
+    // A log out there clears with no last sync
+    const asked = step(outdated, {
+      _tag: 'Sync',
+      msg: { _tag: 'LeaveAsked', leave: 'LogOut' },
+    })
+    expect(
+      step(asked, {
+        _tag: 'Sync',
+        msg: { _tag: 'LeaveConfirmed', anyway: false },
+      }).sync,
+    ).toMatchObject({ leaving: { _tag: 'Clearing', leave: 'LogOut' } })
   })
 
   it('ends the sync when the server has nothing new, and runs a queued one', () => {
@@ -636,8 +743,8 @@ describe('syncing with the other devices', () => {
         showKey: false,
         copied: false,
         status: { _tag: 'Idle' },
-        deletion: { _tag: 'None' },
         replacing: false,
+        leaving: { _tag: 'None' },
       },
       syncSeq: 2,
     }
@@ -656,8 +763,8 @@ describe('syncing with the other devices', () => {
         showKey: false,
         copied: false,
         status,
-        deletion: { _tag: 'None' },
         replacing: false,
+        leaving: { _tag: 'None' },
       },
     })
     const startsAt = (model: Model, at: number) =>
@@ -1026,8 +1133,8 @@ describe('folders', () => {
         showKey: false,
         copied: false,
         status: { _tag: 'Syncing', again: false },
-        deletion: { _tag: 'None' },
         replacing: false,
+        leaving: { _tag: 'None' },
       },
     }
     const later = Date.now() + 1000

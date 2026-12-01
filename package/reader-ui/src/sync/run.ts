@@ -2,11 +2,16 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { Cmd } from 'tea-cup-fp'
+
 import { type Pushed } from './remote'
 import {
   type SyncEnv,
   type SyncKey,
   type SyncModel,
+  type SyncMsg,
+  isLastSyncDue,
+  isLeaving,
   isSyncQueued,
   isSyncing,
   lastSyncedAt,
@@ -28,27 +33,37 @@ export const SYNC_DELAY_MS = 15 * 1000
 export const SYNC_EVERY_MS = 5 * 60 * 1000
 export const SYNC_FRESH_MS = 60 * 1000
 
-// The sync model after a step, and the key to pull with now, if any
+// The sync model after a step, the key to pull with now, if any, and what
+// the sync component asks for (the clearing that follows the last sync of
+// a Log out), for the app to map
 export interface RunStep {
   sync: SyncModel
   pull: SyncKey | null
+  cmd: Cmd<SyncMsg>
 }
 
-const told = (
-  sync: SyncModel,
-  env: SyncEnv,
-  msg: Parameters<typeof syncUpdate>[0],
-) => syncUpdate(msg, sync, env)[0]
+const told = (sync: SyncModel, env: SyncEnv, msg: SyncMsg) =>
+  syncUpdate(msg, sync, env)[0]
 
 // A sync asked for: pulled now, or queued after the one running; nothing
 // with sync off
 export const startRun = (sync: SyncModel, env: SyncEnv): RunStep => {
-  if (sync._tag !== 'KeyOn') {
-    return { sync, pull: null }
+  // Nor while the box is deleted or this device cleared: a push then would
+  // make a box again
+  if (sync._tag !== 'KeyOn' || (isLeaving(sync) && !isLastSyncDue(sync))) {
+    return { sync, pull: null, cmd: Cmd.none() }
   }
   return isSyncing(sync)
-    ? { sync: told(sync, env, { _tag: 'SyncQueued' }), pull: null }
-    : { sync: told(sync, env, { _tag: 'SyncStarted' }), pull: sync.key }
+    ? {
+        sync: told(sync, env, { _tag: 'SyncQueued' }),
+        pull: null,
+        cmd: Cmd.none(),
+      }
+    : {
+        sync: told(sync, env, { _tag: 'SyncStarted' }),
+        pull: sync.key,
+        cmd: Cmd.none(),
+      }
 }
 
 // A sync over at `at`: the one queued meanwhile starts
@@ -58,8 +73,12 @@ export const finishRun = (
   env: SyncEnv,
 ): RunStep => {
   const queued = isSyncQueued(sync)
-  const done = told(sync, env, { _tag: 'SyncSucceeded', at })
-  return queued ? startRun(done, env) : { sync: done, pull: null }
+  const [done, cmd] = syncUpdate({ _tag: 'SyncSucceeded', at }, sync, env)
+  if (!queued) {
+    return { sync: done, pull: null, cmd }
+  }
+  const next = startRun(done, env)
+  return { ...next, cmd: Cmd.batch([cmd, next.cmd]) }
 }
 
 // A push answered: stored ends the sync, refused (another device wrote
@@ -71,10 +90,10 @@ export const pushedRun = (
   env: SyncEnv,
 ): RunStep => {
   if (sync._tag !== 'KeyOn') {
-    return { sync, pull: null }
+    return { sync, pull: null, cmd: Cmd.none() }
   }
   return pushed._tag === 'Conflict'
-    ? { sync, pull: sync.key }
+    ? { sync, pull: sync.key, cmd: Cmd.none() }
     : finishRun(sync, at, env)
 }
 

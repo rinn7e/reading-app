@@ -27,8 +27,8 @@ import {
   ThemeSettingsPropsEq,
 } from '../src/settings/view'
 import {
-  type Deletion,
-  DeletionEq,
+  type Leaving,
+  LeavingEq,
   type SyncKey,
   type SyncModel,
   SyncModelEq,
@@ -298,14 +298,41 @@ describe('the unions the views read tell every variant and field apart', () => {
     checkPropsEq(SyncStatusEq, failed, { _tag: [], error: ['gone'] })
   })
 
-  it('a delete from the server', () => {
-    const failed: Deletion = { _tag: 'Failed', error: 'down' }
-    checkVariantsDiffer(DeletionEq, [
+  it('leaving the account', () => {
+    const failed: Extract<Leaving, { _tag: 'Failed' }> = {
+      _tag: 'Failed',
+      leave: 'LogOut',
+      error: 'blocked',
+    }
+    checkVariantsDiffer(LeavingEq, [
       { _tag: 'None' },
+      { _tag: 'Asking', leave: 'LogOut' },
+      { _tag: 'LastSync' },
       { _tag: 'Deleting' },
+      { _tag: 'Clearing', leave: 'LogOut' },
+      { _tag: 'LastSyncFailed', error: 'offline' },
       failed,
     ])
-    checkPropsEq(DeletionEq, failed, { _tag: [], error: ['gone'] })
+    checkPropsEq<typeof failed>(LeavingEq, failed, {
+      _tag: [],
+      leave: ['DeleteAccount'],
+      error: ['gone'],
+    })
+    checkPropsEq<Extract<Leaving, { _tag: 'Asking' }>>(
+      LeavingEq,
+      { _tag: 'Asking', leave: 'LogOut' },
+      { _tag: [], leave: ['DeleteAccount'] },
+    )
+    checkPropsEq<Extract<Leaving, { _tag: 'Clearing' }>>(
+      LeavingEq,
+      { _tag: 'Clearing', leave: 'LogOut' },
+      { _tag: [], leave: ['DeleteAccount'] },
+    )
+    checkPropsEq<Extract<Leaving, { _tag: 'LastSyncFailed' }>>(
+      LeavingEq,
+      { _tag: 'LastSyncFailed', error: 'offline' },
+      { _tag: [], error: ['gone'] },
+    )
   })
 
   it('the sync key', () => {
@@ -314,6 +341,7 @@ describe('the unions the views read tell every variant and field apart', () => {
       joinKey: '',
       joinError: null,
       confirmReplace: false,
+      leaving: { _tag: 'None' },
     }
     const on: SyncModel = {
       _tag: 'KeyOn',
@@ -321,8 +349,8 @@ describe('the unions the views read tell every variant and field apart', () => {
       showKey: false,
       copied: false,
       status: { _tag: 'Idle' },
-      deletion: { _tag: 'None' },
       replacing: false,
+      leaving: { _tag: 'None' },
     }
     checkVariantsDiffer(SyncModelEq, [off, on])
     checkPropsEq(SyncModelEq, off, {
@@ -330,6 +358,7 @@ describe('the unions the views read tell every variant and field apart', () => {
       joinKey: ['acid'],
       joinError: ['Not a key'],
       confirmReplace: [true],
+      leaving: [{ _tag: 'Asking', leave: 'DeleteAccount' }],
     })
     checkPropsEq(SyncModelEq, on, {
       _tag: [],
@@ -337,8 +366,8 @@ describe('the unions the views read tell every variant and field apart', () => {
       showKey: [true],
       copied: [true],
       status: [{ _tag: 'Syncing', again: false }],
-      deletion: [{ _tag: 'Deleting' }],
       replacing: [true],
+      leaving: [{ _tag: 'Deleting' }],
     })
   })
 })
