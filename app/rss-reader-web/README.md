@@ -46,7 +46,7 @@ Built with **React**, **Vite**, **TypeScript**, **Tailwind CSS**, **react-tea-cu
 
 ### Build from Source
 
-You need [Node.js](https://nodejs.org/) 24+ and [pnpm](https://pnpm.io/). From the root of the repository:
+You need [Node.js](https://nodejs.org/) 24+, [pnpm](https://pnpm.io/) and a GitHub token for the `@rinn7e` packages of GitHub Packages ([CONTRIBUTING.md](../../CONTRIBUTING.md#installing)). From the root of the repository:
 
 ```bash
 pnpm install

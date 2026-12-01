@@ -52,7 +52,7 @@ Built with **Tauri 2** (Rust), **React**, **Vite**, **TypeScript**, **Tailwind C
 
 ### Build from Source
 
-You need [Node.js](https://nodejs.org/) 24+, [pnpm](https://pnpm.io/), [Rust](https://www.rust-lang.org/tools/install) (stable, through rustup) and, on macOS, the Xcode command line tools (`xcode-select --install`; Xcode 26 to compile the Icon Composer icon, otherwise the app keeps `icon.icns`). From the root of the repository:
+You need [Node.js](https://nodejs.org/) 24+, [pnpm](https://pnpm.io/), [Rust](https://www.rust-lang.org/tools/install) (stable, through rustup) and, on macOS, the Xcode command line tools (`xcode-select --install`; Xcode 26 to compile the Icon Composer icon, otherwise the app keeps `icon.icns`), and a GitHub token for the `@rinn7e` packages of GitHub Packages ([CONTRIBUTING.md](../../CONTRIBUTING.md#installing)). From the root of the repository:
 
 ```bash
 pnpm install

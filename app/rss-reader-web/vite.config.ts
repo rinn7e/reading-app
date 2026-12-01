@@ -166,6 +166,8 @@ export default defineConfig({
   test: {
     exclude: ['**/node_modules/**', '**/dist/**', '.claude/**'],
     environment: 'jsdom',
-    server: { deps: { inline: ['fp-ts'] } },
+    // The prelude imports `fp-ts/lib/*` with no extension, which Node
+    // cannot resolve outside Vite
+    server: { deps: { inline: ['fp-ts', '@rinn7e/tea-cup-prelude'] } },
   },
 })

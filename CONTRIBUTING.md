@@ -17,6 +17,16 @@ package/                   shared packages
 
 Code follows [`doc/code-convention.md`](doc/code-convention.md). [`AGENTS.md`](AGENTS.md) maps the code, for people and agents alike.
 
+## Installing
+
+The `@rinn7e/*` packages (`@rinn7e/tea-cup-prelude`) come from GitHub Packages, not npm: the `.npmrc` at the root points the `@rinn7e` scope there. Its npm registry asks for a login even for a public package, so create a GitHub personal access token (classic) with the `read:packages` scope, export it as `INSTALL_GITHUB_PACKAGE_TOKEN` in your shell, and give it to npm in your own `~/.npmrc` (never in the repository):
+
+```
+//npm.pkg.github.com/:_authToken=${INSTALL_GITHUB_PACKAGE_TOKEN}
+```
+
+Then `pnpm install` from the root. CI logs in with the secret `INSTALL_GITHUB_PACKAGE_TOKEN` of the repository, or the `GITHUB_TOKEN` of the workflow when the package grants this repository read access.
+
 ## Before calling a change done
 
 From the root (each runs in every package; CI runs them too, with `pnpm run build`):

@@ -7,3 +7,7 @@ packages:
 allowBuilds:
   esbuild: true
   workerd: true
+# Our own package, taken as soon as it is published, younger than the minimum
+# release age of pnpm
+minimumReleaseAgeExclude:
+  - '@rinn7e/tea-cup-prelude@1.0.4'
