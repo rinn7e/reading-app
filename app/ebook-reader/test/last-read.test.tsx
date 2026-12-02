@@ -57,6 +57,7 @@ const contents = (book: string, scroll: number): TocContents => ({
   scroll,
   target: [1],
   jump: null,
+  bookmarks: [],
 })
 
 let root: Root
@@ -69,6 +70,7 @@ const dispatch = (msg: Msg) => {
 
 const panel = (shown: TocContents | null): TocPanelProps => ({
   handle: { draggable: false, title: '' },
+  tab: 'contents',
   contents: shown,
   download: null,
   fontSize: 16,

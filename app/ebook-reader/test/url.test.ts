@@ -87,6 +87,37 @@ describe('the URL of a place', () => {
         },
         '?book=a&chapter=2#note%201',
       ],
+      // The words of a bookmark, found again whatever the text size
+      [
+        {
+          book: {
+            id: 'a',
+            at: {
+              chapter: 2,
+              target: {
+                _tag: 'Text',
+                progress: 0.4,
+                words: 'It was a dark night',
+              },
+            },
+          },
+          page: null,
+        },
+        '?book=a&chapter=2&at=0.4&text=It+was+a+dark+night',
+      ],
+      [
+        {
+          book: {
+            id: 'a',
+            at: {
+              chapter: 0,
+              target: { _tag: 'Text', progress: 0, words: 'Chapter One' },
+            },
+          },
+          page: null,
+        },
+        '?book=a&chapter=0&text=Chapter+One',
+      ],
       // The page of a phone on top
       [
         {
@@ -162,6 +193,7 @@ describe('the URL of a place', () => {
           marks: {},
           chapters: [0, 1, 2, 3, 4],
           contentsScroll: { progress: 0, at: 0 },
+          bookmarks: { kept: {}, removed: {} },
         },
       ]),
       opening: { _tag: 'Wanted' as const, id: 'a', at: null },

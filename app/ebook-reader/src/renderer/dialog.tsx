@@ -60,6 +60,7 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { type DriveStatus, DriveStatusEq } from '../shared/api'
 import { APP_NAME, ON_PHONE, ON_WEB, PHONE_FOLDER } from './app'
+import { bookmarkOf } from './bookmark'
 import { megabytes } from './download'
 import { driveTakesBooks, driveTakesNewBooks, emailOf } from './drive'
 import { folderText, inAppleBooks } from './folder'
@@ -208,6 +209,9 @@ export type DialogShown =
   // A backup file read: what it holds, and Merge or Replace
   | ({ _tag: 'ImportBackup' } & ImportShown)
   | { _tag: 'AddFromUrl'; url: string; adding: AddingFromUrl }
+  // The name typed, and the words of the bookmark, which show while it has
+  // none
+  | { _tag: 'RenameBookmark'; name: string; words: string }
 
 type SettingsShown = Extract<DialogShown, { _tag: 'Settings' }>
 type RemoveBookShown = Extract<DialogShown, { _tag: 'RemoveBook' }>
@@ -222,6 +226,14 @@ const SearchShownEq: EqClass.Eq<SearchShown> = EqClass.struct<SearchShown>({
 type MoveToDriveShown = Extract<DialogShown, { _tag: 'MoveToDrive' }>
 type BigDownloadShown = Extract<DialogShown, { _tag: 'BigDownload' }>
 type AddFromUrlShown = Extract<DialogShown, { _tag: 'AddFromUrl' }>
+type RenameBookmarkShown = Extract<DialogShown, { _tag: 'RenameBookmark' }>
+
+const RenameBookmarkShownEq: EqClass.Eq<RenameBookmarkShown> =
+  EqClass.struct<RenameBookmarkShown>({
+    _tag: S.Eq,
+    name: S.Eq,
+    words: S.Eq,
+  })
 
 const AddFromUrlShownEq: EqClass.Eq<AddFromUrlShown> =
   EqClass.struct<AddFromUrlShown>({
@@ -291,6 +303,8 @@ export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
         return y._tag === 'ImportBackup' && ImportShownEq.equals(x, y)
       case 'AddFromUrl':
         return y._tag === 'AddFromUrl' && AddFromUrlShownEq.equals(x, y)
+      case 'RenameBookmark':
+        return y._tag === 'RenameBookmark' && RenameBookmarkShownEq.equals(x, y)
     }
   },
 )
@@ -1086,6 +1100,53 @@ const addFromUrlDialogView = ({
   })
 }
 
+// The name of a bookmark, which shows in the list in place of its words;
+// an empty name shows its words again
+const renameBookmarkDialogView = ({
+  dispatch,
+  surface,
+  shown: { name, words },
+}: OnSurface & { shown: RenameBookmarkShown }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  return dialogOnView(surface, {
+    title: 'Rename bookmark',
+    description:
+      'The name shows in the list of bookmarks. Leave it empty to show the words of the place again.',
+    onClose: close,
+    children: (
+      <form
+        className='flex flex-col gap-3'
+        onSubmit={(event) => {
+          event.preventDefault()
+          dispatch({ _tag: 'BookmarkRenamed' })
+        }}
+      >
+        <input
+          type='text'
+          autoComplete='off'
+          autoFocus
+          data-autofocus=''
+          aria-label='The name of the bookmark'
+          placeholder={words}
+          value={name}
+          onChange={(event) =>
+            dispatch({ _tag: 'BookmarkNameChanged', name: event.target.value })
+          }
+          className='border-theme-line focus:border-theme-text-muted rounded-md border bg-transparent px-3 py-2 text-sm outline-none'
+        />
+        <div className='flex justify-center gap-2'>
+          <button type='button' onClick={close} className={BUTTON}>
+            Cancel
+          </button>
+          <button type='submit' className={BUTTON}>
+            Rename
+          </button>
+        </div>
+      </form>
+    ),
+  })
+}
+
 // What a search counts and leaves out
 const SEARCH_TEXTS: SearchTexts = {
   everything: 'Every book',
@@ -1130,6 +1191,8 @@ const DialogView = ({ dialog, surface, dispatch }: DialogProps) => {
       return importBackupDialogView({ dispatch, surface, shown: dialog })
     case 'AddFromUrl':
       return addFromUrlDialogView({ dispatch, surface, shown: dialog })
+    case 'RenameBookmark':
+      return renameBookmarkDialogView({ dispatch, surface, shown: dialog })
   }
 }
 
@@ -1149,6 +1212,12 @@ const bookAskedOf = (model: Model, id: string) => {
     imported: file?.imported === true,
     inWeb: file?.source === 'web',
   }
+}
+
+// The words of a bookmark, which show while its name is empty
+const bookmarkWordsOf = (model: Model, book: string, id: string): string => {
+  const kept = model.books.find((each) => each.id === book)
+  return kept === undefined ? '' : (bookmarkOf(kept.bookmarks, id)?.words ?? '')
 }
 
 // What the dialog shows of the model, also while it slides away, none
@@ -1235,5 +1304,11 @@ export const dialogShown = (model: Model): DialogShown | null => {
       }
     case 'AddFromUrl':
       return dialog
+    case 'RenameBookmark':
+      return {
+        _tag: 'RenameBookmark',
+        name: dialog.name,
+        words: bookmarkWordsOf(model, dialog.book, dialog.id),
+      }
   }
 }
