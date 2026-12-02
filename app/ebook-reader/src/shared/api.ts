@@ -21,39 +21,57 @@ export interface LibrarySettings {
 }
 
 // A book found in a library folder, named by an id made from its path (the
-// window never sees the path itself, only the folder it is in), or a book
-// of Google Drive, named `drive:<its Drive file id>`, the same on every
-// device
+// window never sees the path itself, only the folder it is in), a book of
+// Google Drive, named `drive:<its Drive file id>`, or a book added from a
+// URL, named `url:<the start of the SHA-256 of its URL>`, both the same on
+// every device
 export interface LibraryFile {
   id: string
   fileName: string
-  // The library folder, empty for a book of Drive
+  // The library folder, empty for a book of Drive or of the web
   folder: string
   // The subfolders of the library folder the book is in, joined by `/`
   // (`Fiction/Old`), empty for a book right in it and for a book of Drive
+  // or of the web
   subfolder: string
   modifiedAt: number
-  source: 'local' | 'drive'
-  // Whether it reads with no download: a book of Drive once read here
+  source: 'local' | 'drive' | 'web'
+  // Whether it reads with no download: a book of Drive or of the web once
+  // read here
   cached: boolean
   // A book of Drive picked elsewhere in Drive (Import from Google Drive),
   // not in the folder of the books: removing it leaves the file there
   imported: boolean
-  // The size of a book of Drive in bytes, as Drive tells it; none for a
-  // book of a library folder
+  // The size of a book of Drive in bytes, as Drive tells it, or of a book
+  // of the web, as its copy here or the device that added it tells it;
+  // none for a book of a library folder
   size: number | null
 }
 
-// How far the download of a book of Drive is: the bytes received, out of
-// its size when Drive told it
+// A book added from the `https` address of an EPUB file: its id (made by
+// the app from the URL), its URL and its size when known
+export interface WebBookRef {
+  id: string
+  url: string
+  size: number | null
+}
+
+// How far the download of a book of Drive or of the web is: the bytes
+// received, out of its size when known
 export interface DownloadProgress {
   received: number
   total: number | null
 }
 
 // Why a download of a book ended with no copy: the user cancelled it
-// (`CANCELLED` of `src-tauri/src/drive.rs`)
+// (`CANCELLED` of `src-tauri/src/download.rs`)
 export const DOWNLOAD_CANCELLED = 'The download was cancelled'
+
+// The start of why the download of a book of the web ended with no copy
+// when its link no longer gives the book: not found or gone, a page that is
+// not an EPUB, a redirect to an address refused (`DEAD_LINK` of
+// `src-tauri/src/web.rs`)
+export const DEAD_LINK = 'The link no longer gives the book'
 
 // How Google Drive is: whether this build can connect it (it has an OAuth
 // client), whether it is connected, whether this build can open the Google
@@ -134,9 +152,11 @@ export interface BooksApi {
   setAddTo: (folder: string) => Promise<LibraryState>
   // Chooses Google Drive for new books, which it takes while it is connected
   setAddToDrive: () => Promise<LibraryState>
-  // Makes sure the app has the book to read: downloads a book of Drive the
-  // first time, telling how far it is; nothing to do for another. Rejects
-  // with `DOWNLOAD_CANCELLED` once `cancelDownload` stopped it
+  // Makes sure the app has the book to read: downloads a book of Drive or
+  // of the web the first time, telling how far it is; nothing to do for
+  // another. Rejects with `DOWNLOAD_CANCELLED` once `cancelDownload`
+  // stopped it, and for a book of the web whose link no longer gives it
+  // with an error that starts with `DEAD_LINK`
   download: (
     id: string,
     onProgress: (progress: DownloadProgress) => void,
@@ -158,8 +178,17 @@ export interface BooksApi {
   // (Copy reference); the only time the window learns a path
   path: (id: string) => Promise<BookPath>
   // Moves the file of a book to the Trash, or a book of Drive to the trash
-  // of Drive
+  // of Drive; a book of the web leaves the library here, its copy deleted
   trash: (id: string) => Promise<LibraryState>
+  // Adds a book from the `https` address of an EPUB file: the app
+  // downloads it at once and keeps it only when it is an EPUB book;
+  // rejects with why it is refused (not `https`, a host of this device or
+  // its network, not an EPUB book)
+  addFromUrl: (url: string) => Promise<WebBookRef>
+  // The books of the web of the library, from the box of the sync key, and
+  // the addresses being added: the app lists the books, and deletes the
+  // copies of the others but the ones being added
+  useWebBooks: (books: WebBookRef[], adding: string[]) => Promise<void>
   // The refresh token of Google Drive the app uses, from the box of the
   // sync key, or none
   useDrive: (token: string | null) => Promise<void>

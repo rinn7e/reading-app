@@ -58,6 +58,8 @@ fn main() {
             "save_backup",
             "open_backup",
             "restore_library",
+            "add_url_book",
+            "use_web_books",
         ]),
     ))
     .expect("the Tauri build step failed");
