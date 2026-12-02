@@ -227,8 +227,12 @@ const TocRowView = ({
           className={clsx(
             TOC_ROW,
             // Room for the mark control, or the actions button on touch,
-            // which is 44pt on a phone (`reader.css`)
-            chapter >= 0 && 'pr-[2.5em] max-md:pr-[calc(44px+0.25rem)]',
+            // which is 44pt on a phone (`reader.css`). The control is
+            // 1.75em of the panel from `right-1`, and the row is 0.75 of
+            // the panel (`TOC_ROW`), so its room is counted in the em of
+            // the panel, with a little more as a gap
+            chapter >= 0 &&
+              'pr-[calc(2em/0.75+0.25rem)] max-md:pr-[calc(44px+0.25rem)]',
             current && 'bg-theme-hover',
             // One weight: not read wins over the chapter on screen
             unread ? UNREAD_TITLE : current && 'font-medium',
