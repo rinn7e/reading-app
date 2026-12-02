@@ -4,6 +4,7 @@
  */
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { showToast } from 'reader-ui/toast/toast'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -18,6 +19,7 @@ import { booksPanelProps } from '../src/renderer/panel/books'
 import { escapeMsg } from '../src/renderer/subscription'
 import { type Model, type Msg, dialogOf } from '../src/renderer/type'
 import { modelWith, update } from '../src/renderer/update'
+import { copiedAbout } from '../src/renderer/web'
 import { type LibraryState } from '../src/shared/api'
 
 // The drawer of the actions of a row, on a device with no hover: its
@@ -336,5 +338,48 @@ describe('the view of the drawer', () => {
         msg: { _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id: 'a' } },
       },
     ])
+  })
+})
+
+describe('Copy share link in the drawer of a book of the web', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('closes the drawer and answers with a toast once the link is copied', async () => {
+    const url = 'https://e.org/a.epub'
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText: () => Promise.resolve() },
+    })
+    const row: RowActions = { ...BOOK, movable: false, url }
+    const shown = opened(row)
+    const action = rowActionsOf(row).find(
+      (each) => each.label === 'Copy share link',
+    )
+    if (action === undefined) {
+      throw new Error('no Copy share link')
+    }
+    const [closed, cmd] = update(
+      {
+        _tag: 'Actions',
+        msg: {
+          _tag: 'ContentMsg',
+          key: shown.actions.config.uniqueKeyField(row),
+          msg: action.msg,
+        },
+      },
+      shown,
+    )
+    expect(phase(closed)).not.toBe(phase(shown))
+    const sent: Msg[] = []
+    cmd.execute((msg) => sent.push(msg))
+    await new Promise((done) => setTimeout(done, 0))
+    expect(sent).toContainEqual({
+      _tag: 'Toast',
+      msg: showToast(
+        'Share link copied',
+        'Done',
+        copiedAbout('ShareLink', url),
+      ),
+    })
   })
 })

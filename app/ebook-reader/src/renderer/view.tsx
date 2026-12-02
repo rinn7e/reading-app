@@ -42,6 +42,7 @@ import {
   ReadingSettingsPropsEq,
 } from 'reader-ui/settings/view'
 import { SCROLLBAR_SMALL } from 'reader-ui/style'
+import { ToastMemo } from 'reader-ui/toast/view'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { ActionsDrawerMemo } from './actions'
@@ -301,6 +302,7 @@ export const appView = ({ model, dispatch }: Props) => {
           </button>
         </div>
       )}
+      <ToastMemo {...model.toast} />
       {model.outdated &&
         dialogView({
           title: 'This window is out of date',

@@ -7,6 +7,7 @@ import {
   IconBook,
   IconBrandApple,
   IconBrandGoogleDrive,
+  IconCheck,
   IconCloudDownload,
   IconCloudUpload,
   IconDeviceDesktop,
@@ -78,7 +79,7 @@ import {
   lastReadBadgeView,
 } from '../style'
 import { type Model, type Msg, openIdOf } from '../type'
-import { isDeadLink, urlOf } from '../web'
+import { type CopiedLink, copiedLinkOf, isDeadLink, urlOf } from '../web'
 
 // The Books panel: the books of the library, each a row of its own
 
@@ -112,6 +113,9 @@ export type BookPlace =
       size: number | null
       url: string
       dead: boolean
+      // Its link or share link was just copied: a check on its button while
+      // the toast that says so shows
+      copied: CopiedLink | null
     }
 
 export const BookPlaceEq: EqClass.Eq<BookPlace> = EqClass.fromEquals((x, y) => {
@@ -132,7 +136,8 @@ export const BookPlaceEq: EqClass.Eq<BookPlace> = EqClass.fromEquals((x, y) => {
         x.cached === y.cached &&
         NullableEq(N.Eq).equals(x.size, y.size) &&
         x.url === y.url &&
-        x.dead === y.dead
+        x.dead === y.dead &&
+        NullableEq(S.Eq).equals(x.copied, y.copied)
       )
   }
 })
@@ -262,6 +267,7 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
   } = row
   const inDrive = place._tag === 'Drive'
   const url = place._tag === 'Web' ? place.url : null
+  const copied = place._tag === 'Web' ? place.copied : null
   const cached = isOnDevice(place)
   // A book of Drive or of the web not read here yet is downloaded when
   // opened, and one downloaded is read for its title meanwhile
@@ -425,7 +431,11 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
               : 'right-15 max-md:right-[calc(88px+0.5rem)]',
           )}
         >
-          <IconShare size='0.875rem' />
+          {copied === 'ShareLink' ? (
+            <IconCheck size='0.875rem' aria-label='Copied' />
+          ) : (
+            <IconShare size='0.875rem' />
+          )}
         </button>
       )}
       {hoverable && url !== null && (
@@ -443,7 +453,11 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
               : 'right-8 max-md:right-[calc(44px+0.25rem)]',
           )}
         >
-          <IconLink size='0.875rem' />
+          {copied === 'Link' ? (
+            <IconCheck size='0.875rem' aria-label='Copied' />
+          ) : (
+            <IconLink size='0.875rem' />
+          )}
         </button>
       )}
       {!touch && movable && download === null && (
@@ -883,6 +897,7 @@ const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
                 size: file.size,
                 url: url ?? file.fileName,
                 dead: isDeadLink(model.web, file.id),
+                copied: copiedLinkOf(model.toast, url),
               }
             : { _tag: 'Local' },
       read:

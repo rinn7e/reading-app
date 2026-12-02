@@ -4,6 +4,12 @@
  */
 import { act } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
+import {
+  NO_TOAST,
+  type ToastTone,
+  showToast,
+  toastUpdate,
+} from 'reader-ui/toast/toast'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { NO_DRIVE } from '../src/renderer/drive'
@@ -19,7 +25,12 @@ import {
 import { BOOK_ROW_DETAIL, BOOK_ROW_TITLE } from '../src/renderer/style'
 import { type Model, type Msg } from '../src/renderer/type'
 import { modelWith } from '../src/renderer/update'
-import { EMPTY_WEB, withLink, withWebBook } from '../src/renderer/web'
+import {
+  EMPTY_WEB,
+  copiedAbout,
+  withLink,
+  withWebBook,
+} from '../src/renderer/web'
 import { DEAD_LINK, type LibraryFile } from '../src/shared/api'
 
 declare global {
@@ -452,7 +463,14 @@ describe('a book of the web on its row', () => {
   const webRow: BookRow = {
     ...row,
     id: ID,
-    place: { _tag: 'Web', cached: false, size: 10, url: URL, dead: false },
+    place: {
+      _tag: 'Web',
+      cached: false,
+      size: 10,
+      url: URL,
+      dead: false,
+      copied: null,
+    },
   }
 
   it('says the link no longer works, and what that means for each device', () => {
@@ -486,6 +504,30 @@ describe('a book of the web on its row', () => {
       { _tag: 'CopyShareLink', url: URL },
       { _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id: ID } },
     ])
+  })
+
+  it('shows a check on the button whose copy the toast says was done', () => {
+    const button = (label: string) =>
+      container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)
+    const copiedOf = (label: string) =>
+      button(label)?.querySelector('[aria-label="Copied"]') ?? null
+    const share = `Copy the share link of ${ID}.epub`
+    const link = `Copy the link of ${ID}.epub`
+    const toastOf = (tone: ToastTone, about: string): Model => ({
+      ...libraryOf(false, false),
+      toast: toastUpdate(showToast('Copied', tone, about), NO_TOAST, {
+        reducedMotion: false,
+      })[0],
+    })
+    show([], toastOf('Done', copiedAbout('ShareLink', URL)))
+    expect(copiedOf(share)).not.toBeNull()
+    expect(copiedOf(link)).toBeNull()
+    show([], toastOf('Done', copiedAbout('Link', URL)))
+    expect(copiedOf(share)).toBeNull()
+    expect(copiedOf(link)).not.toBeNull()
+    // A copy that failed shows no check
+    show([], toastOf('Failed', copiedAbout('ShareLink', URL)))
+    expect(copiedOf(share)).toBeNull()
   })
 
   it('tells a download on its way first, then a dead link, then the rest', () => {
