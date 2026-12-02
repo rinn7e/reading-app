@@ -8,6 +8,7 @@ import {
   DEAD_HEADER,
   MAX_BOOK_BYTES,
   SIZE_HEADER,
+  bookStart,
   epubStart,
   handleBook,
   noStoreFetch,
@@ -153,7 +154,48 @@ describe('the start of an EPUB', () => {
   })
 })
 
+describe('the start of a book', () => {
+  // A Palm database: its name, then its type and creator at offset 60
+  const pdb = (typeCreator: string) =>
+    joined(
+      new Uint8Array(60),
+      new TextEncoder().encode(typeCreator),
+      new Uint8Array(40),
+    )
+
+  it('is an EPUB, or a Kindle book by the BOOKMOBI of its Palm database', () => {
+    expect(bookStart(EPUB_START)).toBe('epub')
+    expect(bookStart(pdb('BOOKMOBI'))).toBe('kindle')
+    expect(bookStart(pdb('TEXtREAd'))).toBe(false)
+    expect(bookStart(zipStart('META-INF/x', 'application/epub+zip'))).toBe(
+      false,
+    )
+  })
+
+  it('asks for the bytes of the type of a Palm database', () => {
+    expect(bookStart(new Uint8Array(2))).toBe(4)
+    expect(bookStart(pdb('BOOKMOBI').subarray(0, 50))).toBe(68)
+    expect(bookStart(EPUB_START.subarray(0, 10))).toBe(30)
+  })
+})
+
 describe('the route of books', () => {
+  it('streams a Kindle book through as it is', async () => {
+    const book = joined(
+      new Uint8Array(60),
+      new TextEncoder().encode('BOOKMOBI'),
+      new Uint8Array(5000).fill(3),
+    )
+    const { page } = bookPage(book)
+    const { fetchFn } = webOf({ [BOOK_URL]: page })
+    const response = await handleBook(BOOK_URL, fetchFn)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toBe(
+      'application/x-mobipocket-ebook',
+    )
+    expect(await bytesOf(response)).toEqual(book)
+  })
+
   it('streams an EPUB through, with its size, keeping nothing', async () => {
     const book = joined(EPUB_START, new Uint8Array(5000).fill(7))
     const { page } = bookPage(book)
@@ -417,7 +459,7 @@ describe('the route of books', () => {
     })
     const response = await handleBook(BOOK_URL, fetchFn)
     expect(await response.text()).toBe(
-      'This address does not give an EPUB book',
+      'This address does not give an EPUB or Kindle book',
     )
     // Nor when a link of Drive names no file
     const home = 'https://drive.google.com/drive/my-drive'
@@ -426,7 +468,7 @@ describe('the route of books', () => {
       [signIn]: bookPage(html).page,
     })
     expect(await (await handleBook(home, fromHome.fetchFn)).text()).toBe(
-      'This address does not give an EPUB book',
+      'This address does not give an EPUB or Kindle book',
     )
   })
 
@@ -440,7 +482,7 @@ describe('the route of books', () => {
     expect(response.status).toBe(422)
     expect(response.headers.get(DEAD_HEADER)).toBe('1')
     expect(await response.text()).toBe(
-      'This address does not give an EPUB book',
+      'This address does not give an EPUB or Kindle book',
     )
     expect(seen.cancelled).toBe(true)
   })

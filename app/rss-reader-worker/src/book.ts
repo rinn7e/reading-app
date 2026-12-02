@@ -15,12 +15,14 @@ import { DEAD_HEADER, SIZE_HEADER } from 'reader-ui/web/worker'
 
 import { targetOf } from './guard'
 
-// The route of EPUB books, `GET /book?url=<https address of an EPUB>`: a
-// page cannot read most EPUB files of other sites (CORS), so the web release
+// The route of books, `GET /book?url=<https address of an EPUB or Kindle
+// book>`: a page cannot read most book files of other sites (CORS), so the
+// web release
 // of the ebook reader downloads a book added from a URL through here. A
 // public "fetch any file" service gets abused, and a book is large, so it
 // fetches only public `https` addresses (also at each redirect), passes on
-// only an EPUB (checked on its first bytes, before anything is passed on),
+// only an EPUB or a Kindle book (checked on its first bytes, before
+// anything is passed on),
 // at most `MAX_BOOK_BYTES`, and keeps nothing: the body is streamed
 // through, never read whole, never cached and never stored. The browser is
 // the only place the book is kept
@@ -45,6 +47,8 @@ const MAX_REDIRECTS = 5
 const ANSWER_TIMEOUT_MS = 15_000
 
 const EPUB_MIMETYPE = 'application/epub+zip'
+
+const NOT_A_BOOK = 'This address does not give an EPUB or Kindle book'
 
 // The start of an EPUB: a zip whose first entry is the file `mimetype`,
 // stored as it is, holding `application/epub+zip`. The bytes the check
@@ -92,6 +96,32 @@ const isZip = (head: Uint8Array): boolean =>
   head.byteLength >= 4 &&
   new DataView(head.buffer, head.byteOffset, 4).getUint32(0, true) ===
     0x04034b50
+
+// A Kindle book (MOBI 6, KF8) is a Palm database whose type and creator, at
+// offset 60, are `BOOKMOBI` (`isMobi` of `reader-ui/mobi/mobi`); the web
+// release converts it to EPUB
+const KINDLE_HEAD_BYTES = 68
+const KINDLE_TYPE = 'application/x-mobipocket-ebook'
+
+// What the start of a file is: an EPUB, a Kindle book, neither (`false`),
+// or how many bytes the check needs
+export const bookStart = (
+  head: Uint8Array,
+): 'epub' | 'kindle' | false | number => {
+  if (head.byteLength < 4) {
+    return 4
+  }
+  if (isZip(head)) {
+    const epub = epubStart(head)
+    return epub === true ? 'epub' : epub
+  }
+  if (head.byteLength < KINDLE_HEAD_BYTES) {
+    return KINDLE_HEAD_BYTES
+  }
+  return new TextDecoder().decode(head.subarray(60, 68)) === 'BOOKMOBI'
+    ? 'kindle'
+    : false
+}
 
 // The address of a book to fetch, or why not: `https` only, since a plain
 // `http` download could be swapped on the way, to a public host
@@ -206,27 +236,27 @@ const pageText = async (
   return pieces.map((piece) => text.decode(piece, { stream: true })).join('')
 }
 
-// The first bytes of a body, as many as the EPUB check needs, and whether
-// it is an EPUB; the reader keeps the rest
+// The first bytes of a body, as many as the check needs, and whether it is
+// an EPUB or a Kindle book; the reader keeps the rest
 const readHead = async (
   reader: ReadableStreamDefaultReader<Uint8Array>,
-): Promise<{ head: Uint8Array; epub: boolean }> => {
+): Promise<{ head: Uint8Array; book: 'epub' | 'kindle' | false }> => {
   let head = new Uint8Array(0)
   for (;;) {
-    const verdict = epubStart(head)
-    if (typeof verdict === 'boolean') {
-      return { head, epub: verdict }
+    const verdict = bookStart(head)
+    if (typeof verdict !== 'number') {
+      return { head, book: verdict }
     }
     const { done, value } = await reader.read()
     if (done) {
-      return { head, epub: false }
+      return { head, book: false }
     }
     const longer = new Uint8Array(head.byteLength + value.byteLength)
     longer.set(head)
     longer.set(value, head.byteLength)
     head = longer
     if (head.byteLength > MAX_HEAD_BYTES) {
-      return { head, epub: epubStart(head) === true }
+      return { head, book: epubStart(head) === true ? 'epub' : false }
     }
   }
 }
@@ -343,10 +373,10 @@ export const handleBook = async (
     const reader = upstream.body?.getReader()
     if (reader === undefined) {
       stopTimer()
-      return refused(422, 'This address does not give an EPUB book', dead)
+      return refused(422, NOT_A_BOOK, dead)
     }
-    const { head, epub } = await readHead(reader)
-    if (!epub) {
+    const { head, book } = await readHead(reader)
+    if (book === false) {
       // A page of Drive in place of the file says why, read in the time of
       // the answer
       const drive =
@@ -367,14 +397,14 @@ export const handleBook = async (
             'This zip file does not look like an EPUB book as the standard writes one (its first entry is not the stored mimetype), so the web release cannot read it; if it is a book, open it in the desktop and iPhone apps',
             false,
           )
-        : refused(422, 'This address does not give an EPUB book', dead)
+        : refused(422, NOT_A_BOOK, dead)
     }
     // The first bytes came: the rest of a large book on a slow line takes
     // longer than the answer may
     stopTimer()
     return new Response(passedOn(head, reader), {
       headers: {
-        'Content-Type': EPUB_MIMETYPE,
+        'Content-Type': book === 'kindle' ? KINDLE_TYPE : EPUB_MIMETYPE,
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         ...(Number.isFinite(length) ? { [SIZE_HEADER]: String(length) } : {}),
