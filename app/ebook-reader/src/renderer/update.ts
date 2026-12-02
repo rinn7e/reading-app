@@ -80,6 +80,7 @@ import {
   type SettingsBox,
   type SettingsSyncStep,
   applySettingsBox,
+  canonicalJson,
   changedSettings,
   freshSettingsSync,
   loadSettingsSync,
@@ -153,6 +154,7 @@ import {
   withBookRead,
   withChapterRead,
   withContentsScroll,
+  withFollowedBooks,
   withPlace,
 } from './library'
 import { referenceKey, referenceText } from './reference'
@@ -207,6 +209,7 @@ import {
   isDeadLinkError,
   isWebId,
   loadWeb,
+  mergeWeb,
   sameWeb,
   saveWeb,
   webBooksOf,
@@ -401,6 +404,24 @@ const withWebLibrary = (
   const step: [Model, Cmd<Msg>] = [asked, Cmd.batch([saveWebCmd(web), cmd])]
   return changed ? syncSoon(step) : step
 }
+
+// Two lists of books alike, whatever the order of the books and of the
+// fields of each, so two tabs never write back and forth
+const sameBooks = (a: Book[], b: Book[]): boolean => {
+  const sorted = (books: Book[]) =>
+    canonicalJson([...books].sort((x, y) => (x.id < y.id ? -1 : 1)))
+  return sorted(a) === sorted(b)
+}
+
+// The books of the web another tab stored, merged with the ones here: the
+// app (the browser) lists them, as a change of this tab does, but they are
+// not synced (the tab that changed them does)
+const followWeb = (model: Model, web: WebLibrary): [Model, Cmd<Msg>] =>
+  sameWeb(web, model.web)
+    ? [model, Cmd.none()]
+    : JSON.stringify(webBooksOf(web)) === JSON.stringify(webBooksOf(model.web))
+      ? [{ ...model, web }, Cmd.none()]
+      : giveWebBooks({ ...model, web })
 
 // The books of the web given to the app, the one owner of the list being
 // this window, with the addresses being added, then the library as it is
@@ -1934,6 +1955,25 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'PageOutdated':
       return [{ ...model, outdated: true }, Cmd.none()]
+    // Another tab stored them: taken with the later change winning, so this
+    // tab never saves its older copy over them. Written back only when this
+    // tab holds something newer, which the other tab then takes the same
+    // way and writes no more
+    case 'LibraryFollowed': {
+      const books = withFollowedBooks(model.books, msg.books)
+      return [
+        { ...model, books },
+        sameBooks(books, msg.books) ? Cmd.none() : saveLibraryCmd(books),
+      ]
+    }
+    case 'WebFollowed': {
+      const web = mergeWeb(model.web, msg.web)
+      const [followed, cmd] = followWeb(model, web)
+      return [
+        followed,
+        sameWeb(web, msg.web) ? cmd : Cmd.batch([cmd, saveWebCmd(web)]),
+      ]
+    }
     case 'ReloadPage':
       return [
         model,

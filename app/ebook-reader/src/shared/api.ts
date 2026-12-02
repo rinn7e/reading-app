@@ -6,10 +6,13 @@ import { NullableEq } from '@rinn7e/tea-cup-prelude'
 import * as EqClass from 'fp-ts/Eq'
 import * as B from 'fp-ts/boolean'
 import * as S from 'fp-ts/string'
+import { type BrowserStorage } from 'reader-ui/web/shell'
 
 // What the window asks of the app (`src-tauri/`): the app keeps the
 // library folders and reads the books in them; the window keeps what it read
-// from each book (its title and author) and the place reached in it
+// from each book (its title and author) and the place reached in it. In the
+// web release the browser plays the app (`src/renderer/browser/books.ts`),
+// with only the books added from a URL
 
 // The library folders, and where the books added with the + go: the folder
 // for new books (`addTo`), unless Google Drive is chosen (`addToDrive`) and
@@ -115,7 +118,13 @@ export interface LibraryState {
   settings: LibrarySettings
   files: LibraryFile[]
   drive: DriveStatus
+  // The storage of the browser the books are kept in, in the web release
+  // (`browser/books.ts`); none in the apps, which keep them on disk
+  browser: BrowserStorage | null
 }
+
+// The library as the app answers it, which keeps the books on disk
+export type AppLibraryState = Omit<LibraryState, 'browser'>
 
 // A chapter found by a search: its index in the chapters asked, and a piece
 // of its text around the first word found

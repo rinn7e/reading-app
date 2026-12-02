@@ -5,6 +5,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 
 import {
+  type AppLibraryState,
   type BookPath,
   type BooksApi,
   type ChapterFound,
@@ -19,8 +20,16 @@ import {
 // `BooksApi` on the commands of the app (`src-tauri/src/lib.rs`), each
 // allowed to the window in `src-tauri/capabilities/default.json`
 
-const library = (command: string, args?: Record<string, unknown>) =>
-  invoke<LibraryState>(command, args)
+// The app keeps the books on disk, not in the storage of a browser
+const onDisk = (state: AppLibraryState): LibraryState => ({
+  ...state,
+  browser: null,
+})
+
+const library = async (
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<LibraryState> => onDisk(await invoke<AppLibraryState>(command, args))
 
 // The lists of the books of the web sent to the app, numbered within this
 // load of the window so the app leaves a list older than the last one it
@@ -43,10 +52,10 @@ const addFiles = async (files: File[]): Promise<LibraryState> => {
   for (const file of files.filter(isEpub)) {
     const bytes = await file.arrayBuffer().catch(() => null)
     if (bytes !== null && bytes.byteLength > 0) {
-      state = await invoke<LibraryState>(
-        'add_book_file',
-        new Uint8Array(bytes),
-        { headers: { 'x-file-name': encodeURIComponent(file.name) } },
+      state = onDisk(
+        await invoke<AppLibraryState>('add_book_file', new Uint8Array(bytes), {
+          headers: { 'x-file-name': encodeURIComponent(file.name) },
+        }),
       )
     }
   }
@@ -89,7 +98,12 @@ export const books: BooksApi = {
   importFromDrive: () => invoke<ImportedFromDrive>('drive_import'),
   driveEmail: (token) => invoke<string | null>('drive_email', { token }),
   disconnectDrive: (token) => library('drive_disconnect', { token }),
-  moveToDrive: (id) => invoke<MovedToDrive>('move_to_drive', { id }),
+  moveToDrive: async (id) => {
+    const moved = await invoke<
+      Omit<MovedToDrive, 'state'> & { state: AppLibraryState }
+    >('move_to_drive', { id })
+    return { ...moved, state: onDisk(moved.state) }
+  },
   resetDevice: () => invoke<undefined>('reset_device'),
   saveBackup: (fileName, text) =>
     invoke<boolean>('save_backup', { fileName, text }),

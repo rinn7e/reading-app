@@ -113,6 +113,7 @@ const LIBRARY: LibraryState = {
     imported: false,
     size: null,
   })),
+  browser: null,
   drive: {
     available: false,
     connected: false,

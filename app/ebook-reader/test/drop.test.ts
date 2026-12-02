@@ -121,6 +121,7 @@ describe('books dropped on the window', () => {
         imported: false,
         size: null,
       })),
+      browser: null,
       drive: {
         available: false,
         connected: false,

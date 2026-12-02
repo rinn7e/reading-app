@@ -55,10 +55,11 @@ import {
 import { type SyncModel, SyncModelEq } from 'reader-ui/sync/sync'
 import { CARD, SOLID, cardTitleView, syncKeyView } from 'reader-ui/sync/view'
 import { type ThemeModel, ThemeModelEq } from 'reader-ui/theme/theme'
+import { type BrowserStorage, BrowserStorageEq } from 'reader-ui/web/shell'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { type DriveStatus, DriveStatusEq } from '../shared/api'
-import { APP_NAME, ON_PHONE, PHONE_FOLDER } from './app'
+import { APP_NAME, ON_PHONE, ON_WEB, PHONE_FOLDER } from './app'
 import { megabytes } from './download'
 import { driveTakesBooks, driveTakesNewBooks, emailOf } from './drive'
 import { folderText, inAppleBooks } from './folder'
@@ -134,15 +135,18 @@ export const DriveShownEq: EqClass.Eq<DriveShown> = EqClass.struct<DriveShown>({
 })
 
 // The books added from a URL, as the Cloud Library shows them: how many,
-// and how many of their links no longer give the book
+// how many of their links no longer give the book, and in the web release
+// the storage of the browser their copies are kept in
 export interface WebShown {
   count: number
   dead: number
+  browser: BrowserStorage | null
 }
 
 export const WebShownEq: EqClass.Eq<WebShown> = EqClass.struct<WebShown>({
   count: N.Eq,
   dead: N.Eq,
+  browser: NullableEq(BrowserStorageEq),
 })
 
 // What the open dialog shows: its case of `Dialog`, with what it reads of
@@ -459,6 +463,36 @@ const phoneLibraryView = ({
     ),
   })
 
+// The library of the web release: the books added from a URL, downloaded
+// into the storage of this browser, and what the browser may do with them
+const browserLibraryView = ({ web: { count, browser } }: { web: WebShown }) =>
+  settingsSectionView({
+    title: 'This browser',
+    children: (
+      <div className='flex flex-col gap-2 text-xs'>
+        <p className='text-theme-text-muted'>
+          In the browser the library is the books you add from a URL (
+          {booksText(count)}). Each one is downloaded once into the storage of
+          this browser, and read from there, offline too. Books of library
+          folders and of Google Drive are read in the desktop and iPhone apps.
+        </p>
+        <p className='text-theme-text-muted'>
+          {browser === null
+            ? 'This browser does not tell whether it keeps them for good.'
+            : browser.persisted
+              ? 'This browser keeps them until you clear the data of this site.'
+              : 'This browser may clear them when it runs short of space, or after weeks with no visit: it is asked to keep them once a book is downloaded.'}
+        </p>
+        <p className='text-theme-text-muted'>
+          Clearing the data of this site deletes the downloaded copies: the
+          books stay in your library and download again from their link. It also
+          forgets your sync key in this browser, so keep a copy of it (Profile
+          tab).
+        </p>
+      </div>
+    ),
+  })
+
 // A line of the Cloud Library: where its books are, how many, and for the
 // folder of the app, whether it takes new books
 const cloudRowView = (
@@ -533,6 +567,10 @@ const cloudDriveView = ({
   </div>
 )
 
+// Google Drive in the web release, which reads only books added from a URL
+const DRIVE_IN_THE_APPS =
+  'The books of your Google Drive are read in the desktop and iPhone apps: in the browser the library holds only books added from a URL.'
+
 // The Google Drive card while Drive takes no books: one line pointing to
 // the Profile tab, where it is connected, or saying this build has no
 // Google client to use it with
@@ -540,11 +578,13 @@ const driveOffView = ({ status }: DriveShown) => (
   <div className={CARD}>
     {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
     <p className='text-theme-text-muted text-xs'>
-      {status !== null && !status.available
-        ? 'This build of the app cannot use Google Drive (it has no Google client to connect with).'
-        : ON_PHONE
-          ? 'Not connected: Google Drive comes with your sync key, from a computer where you connect it in the Profile tab.'
-          : 'Not connected: connect it in the Profile tab, next to your sync key.'}
+      {ON_WEB
+        ? DRIVE_IN_THE_APPS
+        : status !== null && !status.available
+          ? 'This build of the app cannot use Google Drive (it has no Google client to connect with).'
+          : ON_PHONE
+            ? 'Not connected: Google Drive comes with your sync key, from a computer where you connect it in the Profile tab.'
+            : 'Not connected: connect it in the Profile tab, next to your sync key.'}
     </p>
   </div>
 )
@@ -609,13 +649,15 @@ const libraryTabView = ({
   shown,
 }: Send & { shown: SettingsShown }) => (
   <div className='divide-theme-line flex flex-col divide-y'>
-    {ON_PHONE
-      ? phoneLibraryView({
-          dispatch,
-          folders: shown.folders,
-          cloud: driveCardOn(shown.drive),
-        })
-      : localLibraryView({ dispatch, folders: shown.folders })}
+    {ON_WEB
+      ? browserLibraryView({ web: shown.web })
+      : ON_PHONE
+        ? phoneLibraryView({
+            dispatch,
+            folders: shown.folders,
+            cloud: driveCardOn(shown.drive),
+          })
+        : localLibraryView({ dispatch, folders: shown.folders })}
     {cloudLibraryView({ dispatch, drive: shown.drive, web: shown.web })}
   </div>
 )
@@ -630,7 +672,9 @@ const driveView = ({
 }: Send & { drive: DriveShown }) => (
   <div className={CARD}>
     {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
-    {status !== null && !status.available ? (
+    {ON_WEB ? (
+      <p className='text-theme-text-muted text-xs'>{DRIVE_IN_THE_APPS}</p>
+    ) : status !== null && !status.available ? (
       <p className='text-theme-text-muted text-xs'>
         Google Drive is not set up in this build of the app (it has no Google
         client to connect with).
@@ -1150,6 +1194,7 @@ export const dialogShown = (model: Model): DialogShown | null => {
           dead: webBooksOf(model.web).filter((book) =>
             isDeadLink(model.web, book.id),
           ).length,
+          browser: model.library?.browser ?? null,
         },
         devices: devicesShownOf(
           model.settingsSync,

@@ -87,7 +87,7 @@ const settings = (
   systemDark: false,
   folders,
   drive,
-  web: { count: 0, dead: 0 },
+  web: { count: 0, dead: 0, browser: null },
   devices: null,
 })
 
@@ -190,6 +190,7 @@ describe('a book of the iPhone moved to Google Drive', () => {
             addToDrive: true,
           },
           files: [],
+          browser: null,
           drive: ON_PHONE_STATUS,
         },
         from: 'a',
@@ -234,6 +235,7 @@ describe('a large book of Google Drive on the iPhone', () => {
             file('drive:Return of Kings 2018', 329_000_000),
             file('drive:Small', 2_000_000),
           ],
+          browser: null,
           drive: ON_PHONE_STATUS,
         },
         seq: asked.scanSeq,

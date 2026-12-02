@@ -118,6 +118,7 @@ const reading = (id: string): Model => {
     state: {
       settings: { folders: ['/Books'], addTo: '/Books', addToDrive: true },
       files,
+      browser: null,
       drive: {
         available: false,
         connected: false,

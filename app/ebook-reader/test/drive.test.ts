@@ -58,6 +58,7 @@ describe('where the books added go', () => {
               size: null,
             },
           ],
+          browser: null,
           drive: WITHOUT_CLIENT,
         },
       },

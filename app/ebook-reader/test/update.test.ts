@@ -97,6 +97,7 @@ const state = (ids: string[]): LibraryState => ({
     imported: false,
     size: null,
   })),
+  browser: null,
   drive: {
     available: false,
     connected: false,

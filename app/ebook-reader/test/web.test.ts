@@ -35,9 +35,14 @@ describe('a book of the web', () => {
       'https://[::1]/a.epub',
       'ftp://example.org/a.epub',
       'example.org/a.epub',
+      // As the Worker refuses them, so it downloads on the web too
+      'https://example.org:8443/a.epub',
+      'https://me:secret@example.org/a.epub',
     ]) {
       expect(checkBookUrl(refused)._tag, refused).toBe('Refused')
     }
+    // The usual port, written out, is the usual port
+    expect(checkBookUrl('https://example.org:443/a.epub')._tag).toBe('Url')
     const plain = checkBookUrl('http://example.org/a.epub')
     expect(plain._tag === 'Refused' && plain.error).toMatch(/https/)
   })

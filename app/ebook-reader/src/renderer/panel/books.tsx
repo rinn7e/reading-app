@@ -9,6 +9,7 @@ import {
   IconBrandGoogleDrive,
   IconCloudDownload,
   IconCloudUpload,
+  IconDeviceDesktop,
   IconDeviceLaptop,
   IconDeviceMobile,
   IconLink,
@@ -37,7 +38,7 @@ import { unreadCountView } from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { actionsButtonView, openActionsMsg } from '../actions'
-import { ON_PHONE, PHONE_FOLDER } from '../app'
+import { ON_PHONE, ON_WEB, PHONE_FOLDER } from '../app'
 import {
   type PagePhone,
   PagePhoneEq,
@@ -97,9 +98,12 @@ export const BookReadEq: EqClass.Eq<BookRead> = EqClass.struct<BookRead>({
 // Where a book is kept: in a library folder, always on this device, in
 // Google Drive, downloaded here or not, with its size from the listing of
 // Drive when Drive told it, or on the web, downloaded here or not, with its
-// URL, its size when known, and whether its link no longer gives the book
+// URL, its size when known, and whether its link no longer gives the book;
+// in the web release, a book of Drive the sync key knows, which only the
+// apps read (`InApp`)
 export type BookPlace =
   | { _tag: 'Local' }
+  | { _tag: 'InApp' }
   | { _tag: 'Drive'; cached: boolean; size: number | null }
   | {
       _tag: 'Web'
@@ -113,6 +117,8 @@ export const BookPlaceEq: EqClass.Eq<BookPlace> = EqClass.fromEquals((x, y) => {
   switch (x._tag) {
     case 'Local':
       return y._tag === 'Local'
+    case 'InApp':
+      return y._tag === 'InApp'
     case 'Drive':
       return (
         y._tag === 'Drive' &&
@@ -133,7 +139,7 @@ export const BookPlaceEq: EqClass.Eq<BookPlace> = EqClass.fromEquals((x, y) => {
 // Whether a book can be read here with no download: a book of a library
 // folder, or a book of Drive or of the web once downloaded
 const isOnDevice = (place: BookPlace): boolean =>
-  place._tag === 'Local' || place.cached
+  place._tag === 'Local' || (place._tag !== 'InApp' && place.cached)
 
 // A book of the library: what was read from it, or its file name while it
 // is read, or why it cannot be (a book bought in Apple Books)
@@ -186,6 +192,7 @@ export const BookRowPropsEq: EqClass.Eq<BookRowProps> =
 // downloaded here and its size, its author, or that it is not known
 export type BookDetail =
   | { _tag: 'Unreadable' }
+  | { _tag: 'InApp' }
   | { _tag: 'Downloading'; received: number; total: number | null }
   | { _tag: 'Failed'; error: string }
   | { _tag: 'DeadLink'; cached: boolean }
@@ -195,15 +202,22 @@ export type BookDetail =
 export const bookDetailOf = (row: BookRow): BookDetail =>
   row.error !== null
     ? { _tag: 'Unreadable' }
-    : row.download?._tag === 'Downloading'
-      ? row.download
-      : row.place._tag === 'Web' && row.place.dead
-        ? { _tag: 'DeadLink', cached: row.place.cached }
-        : row.download !== null
-          ? row.download
-          : row.place._tag !== 'Local' && !row.place.cached
-            ? { _tag: 'NotDownloaded', size: row.place.size }
-            : { _tag: 'Author', author: row.read?.author ?? null }
+    : row.place._tag === 'InApp'
+      ? { _tag: 'InApp' }
+      : row.download?._tag === 'Downloading'
+        ? row.download
+        : row.place._tag === 'Web' && row.place.dead
+          ? { _tag: 'DeadLink', cached: row.place.cached }
+          : row.download !== null
+            ? row.download
+            : (row.place._tag === 'Drive' || row.place._tag === 'Web') &&
+                !row.place.cached
+              ? { _tag: 'NotDownloaded', size: row.place.size }
+              : { _tag: 'Author', author: row.read?.author ?? null }
+
+// Why a book of Drive does not open in the browser, in full (its tooltip)
+const IN_APP_TEXT =
+  'A book of your Google Drive: the browser does not reach your Drive, so open it in the desktop or iPhone app. Its place and chapters read sync here.'
 
 // What a dead link means, in full: on the row of the book (its tooltip),
 // and in the Reader
@@ -216,6 +230,8 @@ export const bookDetailText = (detail: BookDetail): string => {
   switch (detail._tag) {
     case 'Unreadable':
       return 'Cannot be opened (locked to Apple Books?)'
+    case 'InApp':
+      return 'Opens in the desktop and iPhone apps'
     case 'Downloading':
       return progressText(detail.received, detail.total)
     case 'Failed':
@@ -248,11 +264,14 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
   const cached = isOnDevice(place)
   // A book of Drive or of the web not read here yet is downloaded when
   // opened, and one downloaded is read for its title meanwhile
-  const readable = error === null && (read !== null || place._tag !== 'Local')
+  // A book of Drive in the browser opens only in the apps
+  const inApp = place._tag === 'InApp'
+  const readable =
+    error === null && !inApp && (read !== null || place._tag !== 'Local')
   // The hover buttons of the row stay once a download failed, left of its
   // Retry, so a dead link can still be copied and its book removed
   const failed = download?._tag === 'Failed'
-  const hoverable = !touch && download?._tag !== 'Downloading'
+  const hoverable = !touch && !inApp && download?._tag !== 'Downloading'
   const name = read?.title ?? fileName
   const title = read?.title ?? fileName.replace(/\.epub$/i, '')
   const detail = bookDetailOf(row)
@@ -269,7 +288,8 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
       }),
     )
   // On the row, as the button of a book that cannot be read is disabled
-  const longPress = useLongPress(touch ? openActions : null)
+  // A book of Drive in the browser has no action here
+  const longPress = useLongPress(touch && !inApp ? openActions : null)
   return (
     <li {...longPress} className={clsx('group relative', touch && TOUCH_ROW)}>
       <button
@@ -281,13 +301,15 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
         // panel cuts
         title={
           error ??
-          (detail._tag === 'DeadLink'
-            ? deadLinkText(detail.cached)
-            : download !== null
-              ? bookDetailText(detail)
-              : cached
-                ? undefined
-                : `Opening the book downloads it from ${url === null ? 'Google Drive' : url}`)
+          (inApp
+            ? IN_APP_TEXT
+            : detail._tag === 'DeadLink'
+              ? deadLinkText(detail.cached)
+              : download !== null
+                ? bookDetailText(detail)
+                : cached
+                  ? undefined
+                  : `Opening the book downloads it from ${url === null ? 'Google Drive' : url}`)
         }
         onClick={() => dispatch({ _tag: 'OpenBook', id })}
         className={clsx(
@@ -299,7 +321,7 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
           // Room for the actions button of a device with no hover, and for
           // the Cancel or Retry of a download, 44pt each on a phone
           download === null
-            ? touch && 'pr-10 max-md:pr-[calc(44px+0.25rem)]'
+            ? touch && !inApp && 'pr-10 max-md:pr-[calc(44px+0.25rem)]'
             : touch
               ? 'pr-20 max-md:pr-[calc(88px+0.5rem)]'
               : 'pr-11 max-md:pr-[calc(44px+0.25rem)]',
@@ -339,6 +361,13 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
             {detail._tag === 'DeadLink' && (
               <IconLinkOff size='0.75rem' aria-hidden className='shrink-0' />
             )}
+            {detail._tag === 'InApp' && (
+              <IconDeviceDesktop
+                size='0.75rem'
+                aria-hidden
+                className='shrink-0'
+              />
+            )}
             <span className='truncate'>{bookDetailText(detail)}</span>
           </span>
         </span>
@@ -369,6 +398,7 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
       {download !== null &&
         downloadActionView({ id, title, download, touch, dispatch })}
       {touch &&
+        !inApp &&
         actionsButtonView({
           title,
           onClick: openActions,
@@ -647,19 +677,22 @@ const BooksPanelView = ({
           className='text-theme-text-muted animate-spin'
         />
       )}
-      <button
-        type='button'
-        aria-label='Add books'
-        title={
-          takesBooks
-            ? 'Add EPUB books: uploaded to Google Drive'
-            : 'Add EPUB books: copied into the folder new books go to'
-        }
-        onClick={() => dispatch({ _tag: 'AddBooks', from: 'file' })}
-        className={ICON_BUTTON}
-      >
-        <IconPlus size='0.875rem' />
-      </button>
+      {/* The browser keeps only books added from a URL */}
+      {!ON_WEB && (
+        <button
+          type='button'
+          aria-label='Add books'
+          title={
+            takesBooks
+              ? 'Add EPUB books: uploaded to Google Drive'
+              : 'Add EPUB books: copied into the folder new books go to'
+          }
+          onClick={() => dispatch({ _tag: 'AddBooks', from: 'file' })}
+          className={ICON_BUTTON}
+        >
+          <IconPlus size='0.875rem' />
+        </button>
+      )}
       <button
         type='button'
         aria-label='Add a book from a URL'
@@ -681,16 +714,18 @@ const BooksPanelView = ({
           <IconCloudDownload size='0.875rem' />
         </button>
       )}
-      <button
-        type='button'
-        aria-label='Look for new books'
-        title='Look for new books in the library folders'
-        onClick={() => dispatch({ _tag: 'Rescan' })}
-        className={ICON_BUTTON}
-      >
-        <IconRefresh size='0.875rem' />
-      </button>
-      {!ON_PHONE && (
+      {!ON_WEB && (
+        <button
+          type='button'
+          aria-label='Look for new books'
+          title='Look for new books in the library folders'
+          onClick={() => dispatch({ _tag: 'Rescan' })}
+          className={ICON_BUTTON}
+        >
+          <IconRefresh size='0.875rem' />
+        </button>
+      )}
+      {!ON_PHONE && !ON_WEB && (
         <button
           type='button'
           aria-label='Add the Apple Books folder'
@@ -747,13 +782,23 @@ const BooksPanelView = ({
         <>
           <button
             type='button'
-            onClick={() => dispatch({ _tag: 'AddBooks', from: 'file' })}
+            onClick={() =>
+              dispatch(
+                ON_WEB
+                  ? { _tag: 'OpenAddFromUrl' }
+                  : { _tag: 'AddBooks', from: 'file' },
+              )
+            }
             className={clsx(SIDE_ROW, 'text-theme-text-muted')}
           >
-            <IconPlus size='0.875rem' />
+            {ON_WEB ? (
+              <IconLink size='0.875rem' />
+            ) : (
+              <IconPlus size='0.875rem' />
+            )}
             Add your first book
           </button>
-          {!ON_PHONE && (
+          {!ON_PHONE && !ON_WEB && (
             <button
               type='button'
               onClick={() =>
@@ -766,9 +811,11 @@ const BooksPanelView = ({
             </button>
           )}
           {emptyView(
-            ON_PHONE
-              ? `Your books are the EPUB files of the R7E Ebook Reader folder of the Files app, under ${PHONE_FOLDER}. Add books with the +, or put them in that folder.`
-              : 'Your books are the EPUB files in your library folders (Settings, Library). Add books with the +, drop them on the window, or add the folder of Apple Books.',
+            ON_WEB
+              ? 'In the browser your books are the EPUB books you add from their https address, as on Standard Ebooks or Project Gutenberg: each is downloaded into this browser when you add it, and a book added on another device the first time you open it here. Books of your library folders and of Google Drive are read in the desktop and iPhone apps.'
+              : ON_PHONE
+                ? `Your books are the EPUB files of the R7E Ebook Reader folder of the Files app, under ${PHONE_FOLDER}. Add books with the +, or put them in that folder.`
+                : 'Your books are the EPUB files in your library folders (Settings, Library). Add books with the +, drop them on the window, or add the folder of Apple Books.',
           )}
         </>
       ) : (
@@ -799,7 +846,7 @@ const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
   // Among the books found: one gone from the library marks none
   const found = new Set(model.library?.files.map((file) => file.id) ?? [])
   const lastRead = lastReadOf(model.books.filter((book) => found.has(book.id)))
-  return (model.library?.files ?? []).map((file): Shelved<BookRow> => {
+  const shelved = (model.library?.files ?? []).map((file): Shelved<BookRow> => {
     const book = model.books.find((each) => each.id === file.id) ?? null
     const error = model.unreadable[file.id] ?? null
     const url = urlOf(model.web, file.id)
@@ -844,7 +891,44 @@ const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
       sortKey: row.read?.title ?? row.fileName,
     }
   })
+  return ON_WEB ? [...shelved, ...inAppOf(model, found)] : shelved
 }
+
+// In the web release, the books of Google Drive the sync key brought (their
+// place and chapters read), which the browser cannot read: shown greyed in
+// the Google Drive group, so they do not seem lost. Only while the key
+// carries a connection of Drive: with none, its books are in no Drive this
+// account reads. The box keeps no removal of a book of Drive, so one
+// trashed in Drive still shows here (as it keeps its place in the box)
+export const inAppOf = (
+  model: Model,
+  found: Set<string>,
+): Shelved<BookRow>[] =>
+  model.drive.token === null
+    ? []
+    : model.books
+        .filter((book) => book.id.startsWith('drive:') && !found.has(book.id))
+        .map((book) => ({
+          row: {
+            id: book.id,
+            fileName: book.title,
+            place: { _tag: 'InApp' },
+            read: {
+              title: book.title,
+              author: book.author,
+              unread: unreadCount(book) ?? 0,
+            },
+            error: null,
+            current: false,
+            download: null,
+            movable: false,
+            lastRead: false,
+          },
+          source: 'drive',
+          folder: '',
+          subfolder: '',
+          sortKey: book.title,
+        }))
 
 // What the Books panel shows of the model: under the top bar of a desktop,
 // or on a phone with its bar (`phoneBar`), where the bars hide while the
