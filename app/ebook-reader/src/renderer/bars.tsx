@@ -59,7 +59,7 @@ const followBarsHeight = (bars: HTMLDivElement | null) => {
 // Dynamic Island), which the page and the window keep out of otherwise:
 // the bars cover it in the color of the page while they show, as the safe
 // area had, and slide up out of the screen with it; what scrolls then goes
-// on under a frosted strip there (`.safe-area-strip` of `index.css`). Both
+// on under the clock with nothing over it, as in Safari. Both
 // bars have the color of the page (`onPage` of the bar), so they slide
 // with no change of color, and the line under the header is all that
 // parts them from what scrolls
@@ -85,13 +85,6 @@ export const pageBarsView = ({
       {header}
     </div>
     {body}
-    {isBarsHidden(phone.bars) && (
-      <div
-        aria-hidden='true'
-        data-safe-area-strip=''
-        className='safe-area-strip pointer-events-none absolute inset-x-0 top-0 z-20'
-      />
-    )}
   </div>
 )
 

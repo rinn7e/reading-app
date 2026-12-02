@@ -133,8 +133,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const strip = () => container.querySelector('[data-safe-area-strip]')
-
 describe('the bars of the library on a phone', () => {
   it('draw the bar of the page, with no Back, and the header over the list', () => {
     act(() => root.render(<BooksPanelMemo {...books(LIBRARY('Shown'))} />))
@@ -144,7 +142,6 @@ describe('the bars of the library on a phone', () => {
     expect(bars?.textContent).toContain('Books')
     expect(bars?.querySelector('[aria-label="Add books"]')).not.toBeNull()
     expect(container.textContent).not.toContain('Back')
-    expect(strip()).toBeNull()
   })
 
   it('tell the bars how far the list scrolled, and show them on a tap beside the books', () => {
@@ -166,9 +163,8 @@ describe('the bars of the library on a phone', () => {
     ])
   })
 
-  it('leave the safe area to a frosted strip while hidden, out of reach', () => {
+  it('leave the safe area to the page while hidden, out of reach', () => {
     act(() => root.render(<BooksPanelMemo {...books(LIBRARY('Hidden'))} />))
-    expect(strip()?.className).toContain('safe-area-strip')
     expect(container.querySelector('[inert]')).not.toBeNull()
   })
 

@@ -15,25 +15,3 @@
 }
 
 @import 'reader-ui/reader.css';
-
-/* The safe area at the top of a phone (behind the clock and the Dynamic
-   Island) while the bars of a page are hidden: a frosted strip the page
-   scrolls on under, blurred and dimmed, as Safari draws it, so the text
-   never runs into the clock (`pageBarsView` of `src/renderer/bars.tsx`).
-   This blur is the one approved exception to the rule of the maintainer
-   against `backdrop-filter`: keep it to this strip only */
-.safe-area-strip {
-  height: env(safe-area-inset-top);
-  background-color: color-mix(in srgb, var(--color-bg) 75%, transparent);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-}
-
-/* A system that asks for less transparency gets the page color, solid */
-@media (prefers-reduced-transparency: reduce) {
-  .safe-area-strip {
-    background-color: var(--color-bg);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-}
