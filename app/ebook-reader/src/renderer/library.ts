@@ -6,6 +6,7 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { type Store } from 'reader-ui/store'
 
+import { BookmarksCodec, mergeBookmarks } from './bookmark'
 import { type Epub, type TocEntry, chapterOf } from './epub/epub'
 
 // The books of the library: what was read from each file when it was added
@@ -57,6 +58,8 @@ export const BookCodec = t.type({
   // again
   chapters: t.union([t.array(t.number), t.null]),
   contentsScroll: ContentsScrollCodec,
+  // The places kept to come back to (since app data format 10)
+  bookmarks: BookmarksCodec,
 })
 export type Book = t.TypeOf<typeof BookCodec>
 
@@ -198,8 +201,8 @@ const either = <A>(a: A, b: A): A =>
   JSON.stringify(a) >= JSON.stringify(b) ? a : b
 
 // One book as two tabs of the web release keep it: the later place and
-// scroll of its contents, and each chapter as it was marked last (read on
-// a tie); a chapter read before marks had a time (format 3) stays read.
+// scroll of its contents, each chapter as it was marked last (read on
+// a tie), and the bookmarks as a sync merges them; a chapter read before marks had a time (format 3) stays read.
 // The same whichever tab merges, so two tabs that follow each other stop
 // writing once they agree
 export const mergeBook = (here: Book, there: Book): Book => {
@@ -241,6 +244,7 @@ export const mergeBook = (here: Book, there: Book): Book => {
     read: [...read].sort((a, b) => a - b),
     marks,
     chapters: meta.chapters,
+    bookmarks: mergeBookmarks(here.bookmarks, there.bookmarks),
   }
 }
 
@@ -308,6 +312,22 @@ export const entryOfPlace = (
   const inLatest = found.filter((each) => each.chapter === latest)
   const deepest = Math.max(0, ...inLatest.map((each) => each.path.length))
   return inLatest.find((each) => each.path.length === deepest)?.path ?? null
+}
+
+// The label of the entry of the contents a chapter belongs to
+// (`entryOfPlace`), for the list of the bookmarks; none when the contents
+// name no entry before it
+export const entryLabelOf = (epub: Epub, chapter: number): string | null => {
+  const path = entryOfPlace(epub, epub.toc, chapter)
+  const entry =
+    path === null
+      ? null
+      : path.reduce<TocEntry | null>(
+          (level, index, depth) =>
+            (depth === 0 ? epub.toc : (level?.children ?? []))[index] ?? null,
+          null,
+        )
+  return entry?.label ?? null
 }
 
 // The entry of the contents marked Last read (`entryOfPlace`): none for a
