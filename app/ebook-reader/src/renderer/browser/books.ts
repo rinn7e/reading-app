@@ -30,7 +30,7 @@ import {
   MAX_WEB_BOOK_BYTES,
   type WebBookRef,
 } from '../../shared/api'
-import { checkBookUrl } from '../web'
+import { bookIdOf, checkBookUrl, fileNameOf } from '../web'
 import { searchChapters } from './search'
 import { type Zip, openZip } from './zip'
 
@@ -41,39 +41,6 @@ import { type Zip, openZip } from './zip'
 // the storage of the browser (`reader-ui/web/files`) and read one file at a
 // time (`openZip`). Library folders, Google Drive, the Trash and the path
 // of a book are of the apps: the window does not offer them here
-
-// The id of the book of a URL, as the app makes it (`book_id` of
-// `web.rs`): `url:` and the first 8 bytes of the SHA-256 of the URL, in hex
-export const bookIdOf = async (url: string): Promise<string> => {
-  const hash = new Uint8Array(
-    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url)),
-  )
-  return `url:${[...hash.subarray(0, 8)]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')}`
-}
-
-// The name of the file of a URL: its last part, or its host (`file_name_of`
-// of `web.rs`)
-export const fileNameOf = (url: string): string => {
-  try {
-    const parsed = new URL(url)
-    const last = parsed.pathname
-      .split('/')
-      .filter((part) => part !== '')
-      .at(-1)
-    if (last === undefined) {
-      return parsed.hostname
-    }
-    try {
-      return decodeURIComponent(last)
-    } catch {
-      return last
-    }
-  } catch {
-    return url
-  }
-}
 
 const TOO_BIG = `This book is too big (more than ${MAX_WEB_BOOK_BYTES / 1024 / 1024} MB)`
 const ONLY_URLS =
@@ -315,7 +282,7 @@ export const browserBooks = (env: BrowserEnv): BooksApi => {
     // A book of the web leaves the library through the list the window
     // gives (`useWebBooks`); the browser has no other book
     trash: () => refused(ONLY_URLS),
-    addFromUrl: async (text) => {
+    addFromUrl: async (text, onProgress) => {
       const checked = checkBookUrl(text)
       if (checked._tag === 'Refused') {
         throw new Error(checked.error)
@@ -328,7 +295,7 @@ export const browserBooks = (env: BrowserEnv): BooksApi => {
       }
       adding.add(id)
       try {
-        await downloadOnce(id, url, null, () => undefined)
+        await downloadOnce(id, url, null, onProgress)
       } catch (error) {
         throw error instanceof LinkGone
           ? new Error(sentence(error.message))

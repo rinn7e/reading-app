@@ -198,8 +198,13 @@ export interface BooksApi {
   // Adds a book from the `https` address of an EPUB file: the app
   // downloads it at once and keeps it only when it is an EPUB book;
   // rejects with why it is refused (not `https`, a host of this device or
-  // its network, not an EPUB book)
-  addFromUrl: (url: string) => Promise<WebBookRef>
+  // its network, not an EPUB book). Tells how far the download is on
+  // `onProgress`, as `download` does, and `cancelDownload` of the id of its
+  // URL stops it
+  addFromUrl: (
+    url: string,
+    onProgress: (progress: DownloadProgress) => void,
+  ) => Promise<WebBookRef>
   // The books of the web of the library, from the box of the sync key, and
   // the addresses being added: the app lists the books, and deletes the
   // copies of the others but the ones being added

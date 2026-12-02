@@ -83,7 +83,11 @@ export const books: BooksApi = {
     invoke<ChapterFound[]>('search_book', { id, chapters, words }),
   path: (id) => invoke<BookPath>('book_path', { id }),
   trash: (id) => library('trash_book', { id }),
-  addFromUrl: (url) => invoke<WebBookRef>('add_url_book', { url }),
+  addFromUrl: (url, onProgress) => {
+    const channel = new Channel<DownloadProgress>()
+    channel.onmessage = onProgress
+    return invoke<WebBookRef>('add_url_book', { url, onProgress: channel })
+  },
   useWebBooks: (books, adding) => {
     webSeq += 1
     return invoke<undefined>('use_web_books', {
