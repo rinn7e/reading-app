@@ -22,7 +22,7 @@ export const LAYOUT: LayoutConfig<Panel> = {
   panels: ['books', 'toc', 'content'],
   content: 'content',
   defaultOrder: ['books', 'content', 'toc'],
-  defaultWidths: { books: 16, content: 40, toc: 16 },
+  defaultWidths: { books: 20, content: 40, toc: 22 },
   growing: ['content', 'books', 'toc'],
   storageKey: 'layout:v1',
   // On a phone each page slides in over the one before, and a swipe from

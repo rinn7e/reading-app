@@ -19,7 +19,7 @@ export const LAYOUT: LayoutConfig<NormalPanel> = {
   panels: ['feeds', 'articles', 'content'],
   content: 'content',
   defaultOrder: ['feeds', 'articles', 'content'],
-  defaultWidths: { feeds: 16, articles: 26, content: 40 },
+  defaultWidths: { feeds: 20, articles: 28, content: 40 },
   growing: ['content', 'articles', 'feeds'],
   storageKey: 'layout:v1',
   // On a phone each panel takes the place of the one before
