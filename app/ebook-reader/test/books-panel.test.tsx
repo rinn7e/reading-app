@@ -18,7 +18,8 @@ import {
 import { BOOK_ROW_DETAIL, BOOK_ROW_TITLE } from '../src/renderer/style'
 import { type Model, type Msg } from '../src/renderer/type'
 import { modelWith } from '../src/renderer/update'
-import { type LibraryFile } from '../src/shared/api'
+import { EMPTY_WEB, withLink, withWebBook } from '../src/renderer/web'
+import { DEAD_LINK, type LibraryFile } from '../src/shared/api'
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -374,6 +375,96 @@ describe('the second line of a book row', () => {
     ).toBe('The download stopped')
     expect(text({ ...row, error: 'Locked' })).toBe(
       'Cannot be opened (locked to Apple Books?)',
+    )
+  })
+})
+
+describe('a book of the web on its row', () => {
+  const ID = 'url:0123456789abcdef'
+  const URL = 'https://example.org/gone.epub'
+  // The library with a book of the web, its link dead, not downloaded here
+  const libraryOf = (cached: boolean, failed: boolean): Model => ({
+    ...model,
+    library:
+      model.library === null
+        ? null
+        : {
+            ...model.library,
+            files: [
+              ...model.library.files,
+              { ...file(ID, '', '', 'web'), cached, size: 10 },
+            ],
+          },
+    web: withLink(
+      withWebBook(EMPTY_WEB, { id: ID, url: URL, size: 10 }, 1),
+      ID,
+      true,
+      2,
+    ),
+    downloads: failed
+      ? { [ID]: { _tag: 'Failed', error: `${DEAD_LINK} (404)` } }
+      : {},
+  })
+  const webRow: BookRow = {
+    ...row,
+    id: ID,
+    place: { _tag: 'Web', cached: false, size: 10, url: URL, dead: false },
+  }
+
+  it('says the link no longer works, and what that means for each device', () => {
+    show([], libraryOf(false, true))
+    expect(shown()).toContain('From the web')
+    const { button, detail } = linesOf(ID)
+    expect(detail?.textContent).toBe('The link no longer works')
+    expect(detail?.className).toContain('text-theme-danger')
+    expect(button?.title).toContain(
+      'no device of your sync key can download it',
+    )
+    // Announced outside the button, as a failed download is
+    expect(
+      button?.parentElement?.querySelector(':scope > [role=alert]')
+        ?.textContent,
+    ).toContain('no device of your sync key can download it')
+    show([], libraryOf(true, false))
+    expect(linesOf(ID).button?.title).toContain('This device keeps its copy')
+  })
+
+  it('keeps Copy link and Remove beside Retry once its download failed', () => {
+    show([], libraryOf(false, true))
+    const button = (label: string) =>
+      container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)
+    expect(button(`Retry the download of ${ID}`)).not.toBeNull()
+    act(() => button(`Copy the link of ${ID}.epub`)?.click())
+    act(() => button(`Remove ${ID}.epub`)?.click())
+    expect(sent).toEqual([
+      { _tag: 'CopyBookUrl', url: URL },
+      { _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id: ID } },
+    ])
+  })
+
+  it('tells a download on its way first, then a dead link, then the rest', () => {
+    const text = (each: BookRow) => bookDetailText(bookDetailOf(each))
+    const dead: BookRow = {
+      ...webRow,
+      place: { ...webRow.place, dead: true } as BookRow['place'],
+    }
+    expect(text(webRow)).toBe('Not downloaded, 0.0 MB')
+    expect(bookDetailOf(dead)).toEqual({ _tag: 'DeadLink', cached: false })
+    expect(
+      bookDetailOf({
+        ...dead,
+        place: { ...dead.place, cached: true } as BookRow['place'],
+      }),
+    ).toEqual({ _tag: 'DeadLink', cached: true })
+    // A Retry of a dead link shows how far it is
+    expect(
+      text({
+        ...dead,
+        download: { _tag: 'Downloading', received: 5_000_000, total: null },
+      }),
+    ).toBe('5.0 MB')
+    expect(text({ ...dead, download: { _tag: 'Failed', error: 'Gone' } })).toBe(
+      'The link no longer works',
     )
   })
 })

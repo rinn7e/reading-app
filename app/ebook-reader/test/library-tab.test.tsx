@@ -13,6 +13,7 @@ import {
   type DialogShown,
   type DriveShown,
   type FolderRow,
+  type WebShown,
   dialogShown,
 } from '../src/renderer/dialog'
 import { type Model, type Msg } from '../src/renderer/type'
@@ -63,6 +64,7 @@ const libraryTab = (
   folders: FolderRow[],
   drive: DriveShown = NO_DRIVE,
   tab: 'library' | 'profile' = 'library',
+  web: WebShown = { count: 0, dead: 0 },
 ): DialogShown => ({
   _tag: 'Settings',
   tab,
@@ -79,6 +81,7 @@ const libraryTab = (
   systemDark: false,
   folders,
   drive,
+  web,
   devices: null,
 })
 
@@ -93,11 +96,11 @@ let root: Root
 let container: HTMLElement
 let sent: Msg[]
 
-const show = (folders: FolderRow[], drive?: DriveShown) =>
+const show = (folders: FolderRow[], drive?: DriveShown, web?: WebShown) =>
   act(() =>
     root.render(
       <DialogMemo
-        dialog={libraryTab(folders, drive)}
+        dialog={libraryTab(folders, drive, 'library', web)}
         surface='Dialog'
         dispatch={(msg) => {
           sent.push(msg)
@@ -179,9 +182,18 @@ describe('the library folders of the settings', () => {
 })
 
 describe('where the books of the library come from', () => {
-  it('shows the Local Library alone while Google Drive is not connected', () => {
+  it('points to the Profile tab for Google Drive while it is not connected', () => {
     show([BOOKS, { folder: '/More', count: 1, addTo: false }])
-    expect(headings()).toEqual(['Local Library'])
+    expect(headings()).toEqual([
+      'Local Library',
+      'Cloud Library',
+      'Google Drive',
+      'Web links',
+    ])
+    expect(container.textContent).toContain(
+      'Not connected: connect it in the Profile tab',
+    )
+    expect(buttonNamed('Import from Google Drive')).toBeUndefined()
     expect(container.textContent).toContain('(3 books)')
     expect(newBooksMarks()).toEqual(['chosen', 'use'])
     act(() => buttonNamed('Use for new books')?.click())
@@ -196,6 +208,7 @@ describe('where the books of the library come from', () => {
       'Local Library',
       'Cloud Library',
       'Google Drive',
+      'Web links',
     ])
     expect(container.textContent).toContain('Connected as reader@example.com')
     expect(cloudRows()).toEqual([
@@ -243,8 +256,36 @@ describe('where the books of the library come from', () => {
       ...DRIVE,
       status: { ...CONNECTED, available: false },
     })
-    expect(headings()).toEqual(['Local Library'])
+    expect(container.textContent).toContain(
+      'This build of the app cannot use Google Drive',
+    )
     expect(newBooksMarks()).toEqual(['chosen'])
+  })
+})
+
+describe('the Web links card of the Cloud Library', () => {
+  it('counts the books of the web, and the dead links only when any', () => {
+    show([BOOKS], undefined, { count: 12, dead: 0 })
+    expect(container.textContent).toContain(
+      '12 books · downloaded from their address on each device',
+    )
+    expect(container.textContent).not.toContain('no longer work')
+    // With no sync key, nothing syncs yet
+    expect(container.textContent).toContain('Create a sync account')
+    show([BOOKS], { ...NO_DRIVE, keyOn: true }, { count: 12, dead: 0 })
+    expect(container.textContent).toContain(
+      'Synced by their address through your sync key: the file itself is never uploaded.',
+    )
+    show([BOOKS], undefined, { count: 12, dead: 2 })
+    expect(container.textContent).toContain('2 links no longer work')
+    show([BOOKS], undefined, { count: 1, dead: 1 })
+    expect(container.textContent).toContain('1 link no longer works')
+  })
+
+  it('opens the dialog that adds a book from a URL', () => {
+    show([BOOKS])
+    act(() => buttonNamed('Add from URL')?.click())
+    expect(sent).toEqual([{ _tag: 'OpenAddFromUrl' }])
   })
 })
 

@@ -14,28 +14,31 @@ import { ON_PHONE, PHONE_FOLDER } from './app'
 import { folderNames } from './folder'
 
 // The books of the Books panel grouped by where they are kept: a group per
-// library folder, holding the tree of its subfolders as it is on disk, and
-// a Google Drive group, with no subfolders
+// library folder, holding the tree of its subfolders as it is on disk, a
+// Google Drive group and a group of the books added from a URL, with no
+// subfolders
 
-// The id of the Google Drive group; the group of a folder is named by its
-// path, so which groups are closed is kept by path
+// The ids of the Google Drive group and of the group of the web; the group
+// of a folder is named by its path, so which groups are closed is kept by
+// path
 export const DRIVE_GROUP = 'drive'
+export const WEB_GROUP = 'web'
 
 // A book as the grouping sees it: where it is kept, and its row (any value,
 // with the text it is sorted by)
 export interface Shelved<Row> {
   row: Row
-  source: 'local' | 'drive'
+  source: 'local' | 'drive' | 'web'
   folder: string
   subfolder: string
   sortKey: string
 }
 
 export interface BookGroup<Row> {
-  // The path of its folder, or `DRIVE_GROUP`
+  // The path of its folder, `DRIVE_GROUP` or `WEB_GROUP`
   id: string
   name: string
-  kind: 'folder' | 'drive'
+  kind: 'folder' | 'drive' | 'web'
   // The books right in it, by title
   books: Row[]
   // Its subfolders that hold a book, at any depth, by name
@@ -102,7 +105,8 @@ const partsOf = (subfolder: string) =>
 // The groups of the Books panel: one per library folder, in the order of
 // the library (and one for a folder a book names that the library has no
 // more, after them), then Google Drive while this build can use it
-// (`driveTakesBooks`) or it holds a book
+// (`driveTakesBooks`) or it holds a book, then From the web while it holds
+// a book
 export const bookGroupsOf = <Row>(
   books: Shelved<Row>[],
   folders: readonly string[],
@@ -115,6 +119,7 @@ export const bookGroupsOf = <Row>(
     ? Object.fromEntries(all.map((folder) => [folder, PHONE_FOLDER]))
     : folderNames(all)
   const drive = books.filter((book) => book.source === 'drive')
+  const web = books.filter((book) => book.source === 'web')
   return [
     ...all.map((folder) =>
       groupOf(
@@ -133,6 +138,16 @@ export const bookGroupsOf = <Row>(
             'Google Drive',
             'drive',
             drive.map((book) => ({ book, rest: [] })),
+          ),
+        ]
+      : []),
+    ...(web.length > 0
+      ? [
+          groupOf(
+            WEB_GROUP,
+            'From the web',
+            'web',
+            web.map((book) => ({ book, rest: [] })),
           ),
         ]
       : []),

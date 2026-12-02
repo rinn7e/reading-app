@@ -39,6 +39,7 @@ import {
   type DownloadProgress,
   type ImportedFromDrive,
   type LibraryState,
+  type WebBookRef,
 } from '../shared/api'
 import { type ActionsModel, type ActionsMsg } from './actions'
 import { type Panel } from './app'
@@ -50,6 +51,7 @@ import { type Found, FoundEq } from './search'
 import { type EbookBackup } from './sync/backup'
 import { type Snapshot } from './sync/snapshot'
 import { type AppUrl, type HistoryPlace } from './url'
+import { type WebLibrary } from './web'
 
 // Where the reader goes in a chapter once it shows: back to where it was
 // left, to a place of the contents, to the top, or to the first of the
@@ -127,6 +129,27 @@ export type Opening =
 // Profile first: who this reader is, sync and Google Drive, and About
 export type SettingsTab = 'profile' | 'library' | 'customize'
 
+// How the adding of a book from a URL goes: typed, being downloaded by the
+// app from the address sent, so only its answer is taken by the dialog, or
+// refused with why
+export type AddingFromUrl =
+  | { _tag: 'Typing' }
+  | { _tag: 'Adding'; url: string }
+  | { _tag: 'Failed'; error: string }
+
+export const AddingFromUrlEq: EqClass.Eq<AddingFromUrl> = EqClass.fromEquals(
+  (x, y) => {
+    switch (x._tag) {
+      case 'Typing':
+        return y._tag === 'Typing'
+      case 'Adding':
+        return y._tag === 'Adding' && x.url === y.url
+      case 'Failed':
+        return y._tag === 'Failed' && x.error === y.error
+    }
+  },
+)
+
 export type Dialog =
   | { _tag: 'Settings'; tab: SettingsTab }
   | { _tag: 'RemoveBook'; id: string }
@@ -140,6 +163,9 @@ export type Dialog =
   // A backup file read, asking Merge or Replace, and whether Replace is
   // being confirmed
   | { _tag: 'ImportBackup'; backup: EbookBackup; confirm: boolean }
+  // A book added from the `https` address of an EPUB file: the address
+  // typed, and how its adding goes
+  | { _tag: 'AddFromUrl'; url: string; adding: AddingFromUrl }
 
 export const SearchEq = getSearchModelEq<Found>(FoundEq)
 
@@ -170,6 +196,12 @@ export const DialogEq: EqClass.Eq<Dialog> = EqClass.fromEquals((x, y) => {
         x.backup.exportedAt === y.backup.exportedAt &&
         x.confirm === y.confirm
       )
+    case 'AddFromUrl':
+      return (
+        y._tag === 'AddFromUrl' &&
+        x.url === y.url &&
+        AddingFromUrlEq.equals(x.adding, y.adding)
+      )
   }
 })
 
@@ -189,6 +221,9 @@ const dialogKey = (dialog: Dialog): string => {
       return 'search'
     case 'ImportBackup':
       return 'import-backup'
+    // The same form as it is typed in
+    case 'AddFromUrl':
+      return 'add-from-url'
   }
 }
 
@@ -276,6 +311,12 @@ export interface Model {
   // The connection of Google Drive, kept on this device and in the box of
   // the sync key (`drive.ts`)
   drive: DriveConnection
+  // The books added from a URL and their removals, kept on this device and
+  // in the box of the sync key (`web.ts`)
+  web: WebLibrary
+  // The addresses the app is downloading to add a book, given to the app
+  // with each list of the books of the web, so it keeps their copies
+  addingUrls: string[]
   // Google Drive is being connected in the browser, books are being picked
   // in the Google Picker, or a book moved to it
   driveBusy: boolean
@@ -424,6 +465,17 @@ export type Msg =
   | { _tag: 'ShowSettingsTab'; tab: SettingsTab }
   | { _tag: 'WorkerVersionLoaded'; deployed: DeployedVersion | null }
   | { _tag: 'RemoveBook'; id: string }
+  // The link button of the Books panel or Add from URL of the Library tab:
+  // the form opens empty
+  | { _tag: 'OpenAddFromUrl' }
+  // A book from the `https` address of an EPUB file: the address typed,
+  // sent to the app, which downloads it, then the book added, or why not
+  | { _tag: 'AddFromUrlChanged'; url: string }
+  | { _tag: 'AddFromUrlSubmitted' }
+  | { _tag: 'AddedFromUrl'; url: string; book: WebBookRef; at: number }
+  | { _tag: 'AddFromUrlFailed'; url: string; error: string }
+  // The URL of a book of the web, copied from its row
+  | { _tag: 'CopyBookUrl'; url: string }
   | { _tag: 'Failed'; error: string }
   | { _tag: 'CloseNotice' }
   // A backup file (`sync/backup.ts`): written and saved, picked and read,

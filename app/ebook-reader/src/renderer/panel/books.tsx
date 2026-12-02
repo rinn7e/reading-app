@@ -11,6 +11,8 @@ import {
   IconCloudUpload,
   IconDeviceLaptop,
   IconDeviceMobile,
+  IconLink,
+  IconLinkOff,
   IconLoader2,
   IconPlus,
   IconRefresh,
@@ -74,6 +76,7 @@ import {
   lastReadBadgeView,
 } from '../style'
 import { type Model, type Msg, openIdOf } from '../type'
+import { isDeadLink, urlOf } from '../web'
 
 // The Books panel: the books of the library, each a row of its own
 
@@ -91,11 +94,20 @@ export const BookReadEq: EqClass.Eq<BookRead> = EqClass.struct<BookRead>({
   unread: N.Eq,
 })
 
-// Where a book is kept: in a library folder, always on this device, or in
+// Where a book is kept: in a library folder, always on this device, in
 // Google Drive, downloaded here or not, with its size from the listing of
-// Drive when Drive told it
+// Drive when Drive told it, or on the web, downloaded here or not, with its
+// URL, its size when known, and whether its link no longer gives the book
 export type BookPlace =
-  { _tag: 'Local' } | { _tag: 'Drive'; cached: boolean; size: number | null }
+  | { _tag: 'Local' }
+  | { _tag: 'Drive'; cached: boolean; size: number | null }
+  | {
+      _tag: 'Web'
+      cached: boolean
+      size: number | null
+      url: string
+      dead: boolean
+    }
 
 export const BookPlaceEq: EqClass.Eq<BookPlace> = EqClass.fromEquals((x, y) => {
   switch (x._tag) {
@@ -107,11 +119,19 @@ export const BookPlaceEq: EqClass.Eq<BookPlace> = EqClass.fromEquals((x, y) => {
         x.cached === y.cached &&
         NullableEq(N.Eq).equals(x.size, y.size)
       )
+    case 'Web':
+      return (
+        y._tag === 'Web' &&
+        x.cached === y.cached &&
+        NullableEq(N.Eq).equals(x.size, y.size) &&
+        x.url === y.url &&
+        x.dead === y.dead
+      )
   }
 })
 
 // Whether a book can be read here with no download: a book of a library
-// folder, or a book of Drive once downloaded
+// folder, or a book of Drive or of the web once downloaded
 const isOnDevice = (place: BookPlace): boolean =>
   place._tag === 'Local' || place.cached
 
@@ -161,23 +181,36 @@ export const BookRowPropsEq: EqClass.Eq<BookRowProps> =
   })
 
 // The second line of a book row, always there so every row has one height:
-// why it cannot be opened, how its download goes, that a book of Drive is
-// not downloaded here and its size, its author, or that it is not known
+// why it cannot be opened, how its download goes, that the link of a book
+// of the web no longer gives it, that a book of Drive or of the web is not
+// downloaded here and its size, its author, or that it is not known
 export type BookDetail =
   | { _tag: 'Unreadable' }
   | { _tag: 'Downloading'; received: number; total: number | null }
   | { _tag: 'Failed'; error: string }
+  | { _tag: 'DeadLink'; cached: boolean }
   | { _tag: 'NotDownloaded'; size: number | null }
   | { _tag: 'Author'; author: string | null }
 
 export const bookDetailOf = (row: BookRow): BookDetail =>
   row.error !== null
     ? { _tag: 'Unreadable' }
-    : row.download !== null
+    : row.download?._tag === 'Downloading'
       ? row.download
-      : row.place._tag === 'Drive' && !row.place.cached
-        ? { _tag: 'NotDownloaded', size: row.place.size }
-        : { _tag: 'Author', author: row.read?.author ?? null }
+      : row.place._tag === 'Web' && row.place.dead
+        ? { _tag: 'DeadLink', cached: row.place.cached }
+        : row.download !== null
+          ? row.download
+          : row.place._tag !== 'Local' && !row.place.cached
+            ? { _tag: 'NotDownloaded', size: row.place.size }
+            : { _tag: 'Author', author: row.read?.author ?? null }
+
+// What a dead link means, in full: on the row of the book (its tooltip),
+// and in the Reader
+export const deadLinkText = (cached: boolean): string =>
+  cached
+    ? 'The link no longer gives the book. This device keeps its copy, but the other devices of your sync key will not be able to download it.'
+    : 'The link no longer gives the book: no device of your sync key can download it, unless it works again.'
 
 export const bookDetailText = (detail: BookDetail): string => {
   switch (detail._tag) {
@@ -187,6 +220,8 @@ export const bookDetailText = (detail: BookDetail): string => {
       return progressText(detail.received, detail.total)
     case 'Failed':
       return detail.error
+    case 'DeadLink':
+      return 'The link no longer works'
     case 'NotDownloaded':
       return detail.size === null
         ? 'Not downloaded'
@@ -209,14 +244,30 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
     lastRead,
   } = row
   const inDrive = place._tag === 'Drive'
+  const url = place._tag === 'Web' ? place.url : null
   const cached = isOnDevice(place)
-  // A book of Drive not read here yet is downloaded when opened
-  const readable = error === null && (read !== null || inDrive)
+  // A book of Drive or of the web not read here yet is downloaded when
+  // opened, and one downloaded is read for its title meanwhile
+  const readable = error === null && (read !== null || place._tag !== 'Local')
+  // The hover buttons of the row stay once a download failed, left of its
+  // Retry, so a dead link can still be copied and its book removed
+  const failed = download?._tag === 'Failed'
+  const hoverable = !touch && download?._tag !== 'Downloading'
   const name = read?.title ?? fileName
   const title = read?.title ?? fileName.replace(/\.epub$/i, '')
   const detail = bookDetailOf(row)
   const openActions = () =>
-    dispatch(openActionsMsg({ _tag: 'Book', id, title, inDrive, movable }))
+    dispatch(
+      openActionsMsg({
+        _tag: 'Book',
+        id,
+        title,
+        inDrive,
+        movable,
+        url,
+        note: detail._tag === 'DeadLink' ? deadLinkText(detail.cached) : null,
+      }),
+    )
   // On the row, as the button of a book that cannot be read is disabled
   const longPress = useLongPress(touch ? openActions : null)
   return (
@@ -230,11 +281,13 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
         // panel cuts
         title={
           error ??
-          (download !== null
-            ? bookDetailText(detail)
-            : cached
-              ? undefined
-              : 'Opening the book downloads it from Google Drive')
+          (detail._tag === 'DeadLink'
+            ? deadLinkText(detail.cached)
+            : download !== null
+              ? bookDetailText(detail)
+              : cached
+                ? undefined
+                : `Opening the book downloads it from ${url === null ? 'Google Drive' : url}`)
         }
         onClick={() => dispatch({ _tag: 'OpenBook', id })}
         className={clsx(
@@ -271,7 +324,7 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
           <span
             className={clsx(
               BOOK_ROW_DETAIL,
-              detail._tag === 'Failed'
+              detail._tag === 'Failed' || detail._tag === 'DeadLink'
                 ? 'text-theme-danger'
                 : 'text-theme-text-muted',
             )}
@@ -283,6 +336,9 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
                 className='shrink-0'
               />
             )}
+            {detail._tag === 'DeadLink' && (
+              <IconLinkOff size='0.75rem' aria-hidden className='shrink-0' />
+            )}
             <span className='truncate'>{bookDetailText(detail)}</span>
           </span>
         </span>
@@ -293,9 +349,11 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
       {/* A failure is told at once, outside the button, whose children are
           not read as roles; the progress, which changes about a hundred
           times, is read from the bar when asked */}
-      {detail._tag === 'Failed' && (
+      {(detail._tag === 'Failed' || (detail._tag === 'DeadLink' && failed)) && (
         <span role='alert' className='sr-only'>
-          {detail.error}
+          {detail._tag === 'Failed'
+            ? detail.error
+            : deadLinkText(detail.cached)}
         </span>
       )}
       {detail._tag === 'Downloading' &&
@@ -320,6 +378,24 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
           className:
             'absolute top-1 right-1 p-1.5 max-md:top-0.5 max-md:text-[1.375rem]',
         })}
+      {hoverable && url !== null && (
+        <button
+          type='button'
+          aria-label={`Copy the link of ${name}`}
+          title={`Copy the link: ${url}`}
+          onClick={() => dispatch({ _tag: 'CopyBookUrl', url })}
+          className={clsx(
+            ICON_BUTTON,
+            // Beside the remove button, 44pt each on a phone
+            'text-theme-text-muted bg-theme-hover absolute top-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5',
+            failed
+              ? 'right-15 max-md:right-[calc(88px+0.5rem)]'
+              : 'right-8 max-md:right-[calc(44px+0.25rem)]',
+          )}
+        >
+          <IconLink size='0.875rem' />
+        </button>
+      )}
       {!touch && movable && download === null && (
         <button
           type='button'
@@ -340,21 +416,25 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
           <IconCloudUpload size='0.875rem' />
         </button>
       )}
-      {!touch && download === null && (
+      {hoverable && (
         <button
           type='button'
           aria-label={`Remove ${name}`}
           title={
             inDrive
               ? 'Move the book to the trash of Google Drive'
-              : 'Move the book to the Trash'
+              : url !== null
+                ? 'Remove the book from the library of every device'
+                : 'Move the book to the Trash'
           }
           onClick={() =>
             dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id } })
           }
           className={clsx(
             ICON_BUTTON,
-            'text-theme-text-muted bg-theme-hover absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5',
+            'text-theme-text-muted bg-theme-hover absolute top-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5',
+            // Left of the Retry of a failed download
+            failed ? 'right-8 max-md:right-[calc(44px+0.25rem)]' : 'right-1',
           )}
         >
           <IconTrash size='0.875rem' />
@@ -484,20 +564,29 @@ const groupView = (
                 />
               ),
             }
-          : top && {
-              // The library folder of a computer, or of a phone
-              icon: ON_PHONE ? (
-                <IconDeviceMobile
-                  size='0.875rem'
-                  className='text-theme-text-muted shrink-0'
-                />
-              ) : (
-                <IconDeviceLaptop
-                  size='0.875rem'
-                  className='text-theme-text-muted shrink-0'
-                />
-              ),
-            }),
+          : group.kind === 'web'
+            ? {
+                icon: (
+                  <IconLink
+                    size='0.875rem'
+                    className='text-theme-text-muted shrink-0'
+                  />
+                ),
+              }
+            : top && {
+                // The library folder of a computer, or of a phone
+                icon: ON_PHONE ? (
+                  <IconDeviceMobile
+                    size='0.875rem'
+                    className='text-theme-text-muted shrink-0'
+                  />
+                ) : (
+                  <IconDeviceLaptop
+                    size='0.875rem'
+                    className='text-theme-text-muted shrink-0'
+                  />
+                ),
+              }),
       })}
       {open && (
         // The books start under the icon of the group, past its chevron,
@@ -570,6 +659,15 @@ const BooksPanelView = ({
         className={ICON_BUTTON}
       >
         <IconPlus size='0.875rem' />
+      </button>
+      <button
+        type='button'
+        aria-label='Add a book from a URL'
+        title='Add a book from the https address of an EPUB file: every device of your sync key gets it'
+        onClick={() => dispatch({ _tag: 'OpenAddFromUrl' })}
+        className={ICON_BUTTON}
+      >
+        <IconLink size='0.875rem' />
       </button>
       {canImport && (
         <button
@@ -704,13 +802,22 @@ const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
   return (model.library?.files ?? []).map((file): Shelved<BookRow> => {
     const book = model.books.find((each) => each.id === file.id) ?? null
     const error = model.unreadable[file.id] ?? null
-    const inDrive = file.source === 'drive'
+    const url = urlOf(model.web, file.id)
     const row: BookRow = {
       id: file.id,
       fileName: file.fileName,
-      place: inDrive
-        ? { _tag: 'Drive', cached: file.cached, size: file.size }
-        : { _tag: 'Local' },
+      place:
+        file.source === 'drive'
+          ? { _tag: 'Drive', cached: file.cached, size: file.size }
+          : file.source === 'web'
+            ? {
+                _tag: 'Web',
+                cached: file.cached,
+                size: file.size,
+                url: url ?? file.fileName,
+                dead: isDeadLink(model.web, file.id),
+              }
+            : { _tag: 'Local' },
       read:
         book === null
           ? null
@@ -722,7 +829,11 @@ const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
       error,
       current: open === file.id,
       download: model.downloads[file.id] ?? null,
-      movable: !inDrive && takesBooks && error === null && !model.driveBusy,
+      movable:
+        file.source === 'local' &&
+        takesBooks &&
+        error === null &&
+        !model.driveBusy,
       lastRead: lastRead === file.id,
     }
     return {

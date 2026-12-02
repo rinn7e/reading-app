@@ -83,6 +83,7 @@ describe('the view of a download', () => {
         downloadView({
           id: 'drive:a',
           title: 'A',
+          from: 'drive',
           download,
           dispatch: (msg) => {
             sent.push(msg)

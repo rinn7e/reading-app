@@ -12,10 +12,11 @@ import { type Dispatcher } from 'tea-cup-fp'
 import { type LibraryFile } from '../shared/api'
 import { BUTTON } from './style'
 import { type Model, type Msg } from './type'
+import { isDeadLinkError } from './web'
 
-// The download of a book of Google Drive the first time it is opened
-// (`download_book` of the app): how far it is, the bytes received out of
-// its size in Drive when known, or why it stopped. A cancelled download
+// The download of a book of Google Drive or of the web the first time it
+// is opened (`download_book` of the app): how far it is, the bytes received
+// out of its size when known, or why it stopped. A cancelled download
 // leaves nothing to show
 
 export type Download =
@@ -41,6 +42,8 @@ export const DownloadEq: EqClass.Eq<Download> = EqClass.fromEquals((x, y) => {
 export interface ShownDownload {
   id: string
   title: string
+  // Where it comes from: Google Drive, or the web
+  from: 'drive' | 'web'
   download: Download
 }
 
@@ -48,6 +51,7 @@ export const ShownDownloadEq: EqClass.Eq<ShownDownload> =
   EqClass.struct<ShownDownload>({
     id: S.Eq,
     title: S.Eq,
+    from: S.Eq,
     download: DownloadEq,
   })
 
@@ -60,26 +64,30 @@ export const shownDownloadOf = (model: Model): ShownDownload | null => {
   if (download === undefined) {
     return null
   }
-  const fileName =
-    model.library?.files.find((file) => file.id === id)?.fileName ?? ''
+  const file = model.library?.files.find((each) => each.id === id)
+  const fileName = file?.fileName ?? ''
   return {
     id,
     title:
       model.books.find((book) => book.id === id)?.title ??
       fileName.replace(/\.epub$/i, ''),
+    from: file?.source === 'web' ? 'web' : 'drive',
     download,
   }
 }
 
-// A book of Drive larger than this asks first on a phone, with its size
+// A book of Drive or of the web larger than this asks first on a phone,
+// with its size
 export const BIG_BOOK_BYTES = 100 * 1000 * 1000
 
-// Whether opening a book downloads it first: a book of Drive not read here
+// Whether opening a book downloads it first: a book of Drive or of the web
+// not read here
 export const needsDownload = (file: LibraryFile | undefined): boolean =>
-  file?.source === 'drive' && !file.cached
+  file !== undefined && file.source !== 'local' && !file.cached
 
 // Whether a book asks before it is downloaded: on a phone, a book of Drive
-// over `BIG_BOOK_BYTES`, which takes long and much of the room of the phone
+// or of the web over `BIG_BOOK_BYTES`, which takes long and much of the
+// room of the phone
 export const asksBeforeDownload = (
   file: LibraryFile | undefined,
   phone: boolean,
@@ -141,11 +149,13 @@ export const progressBarView = ({
 export const downloadView = ({
   id,
   title,
+  from,
   download,
   dispatch,
 }: {
   id: string
   title: string
+  from: ShownDownload['from']
   download: Download
   dispatch: Dispatcher<Msg>
 }) => {
@@ -169,10 +179,14 @@ export const downloadView = ({
         Retry
       </button>
     )
+  // A link that no longer gives the book says what that means for the
+  // other devices too
   const status =
     download._tag === 'Downloading'
       ? progressText(download.received, download.total)
-      : download.error
+      : isDeadLinkError(download.error)
+        ? `${download.error}: no device of your sync key can download it, unless the link works again. Its copy on a device that has one still reads.`
+        : download.error
   return (
     <div
       role='group'
@@ -199,7 +213,7 @@ export const downloadView = ({
           )}
         >
           {download._tag === 'Downloading'
-            ? `Downloading from Google Drive: ${status}`
+            ? `Downloading from ${from === 'web' ? 'the web' : 'Google Drive'}: ${status}`
             : status}
         </span>
         {action}

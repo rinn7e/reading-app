@@ -1,0 +1,71 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { describe, expect, it } from 'vitest'
+
+import {
+  EMPTY_WEB,
+  checkBookUrl,
+  decodeWeb,
+  isDeadLink,
+  isDeadLinkError,
+  urlOf,
+  webBooksOf,
+  withLink,
+  withWebBook,
+  withoutWebBook,
+} from '../src/renderer/web'
+import { DEAD_LINK } from '../src/shared/api'
+
+const ID = 'url:0123456789abcdef'
+const BOOK = { id: ID, url: 'https://example.org/a.epub', size: null }
+
+describe('a book of the web', () => {
+  it('is taken only from an https address of a public host', () => {
+    expect(checkBookUrl(' https://example.org/a.epub ')).toEqual({
+      _tag: 'Url',
+      url: 'https://example.org/a.epub',
+    })
+    for (const refused of [
+      'http://example.org/a.epub',
+      'https://localhost/a.epub',
+      'https://nas/a.epub',
+      'https://192.168.1.2/a.epub',
+      'https://[::1]/a.epub',
+      'ftp://example.org/a.epub',
+      'example.org/a.epub',
+    ]) {
+      expect(checkBookUrl(refused)._tag, refused).toBe('Refused')
+    }
+    const plain = checkBookUrl('http://example.org/a.epub')
+    expect(plain._tag === 'Refused' && plain.error).toMatch(/https/)
+  })
+
+  it('is in the library from its adding to its removal', () => {
+    const added = withWebBook(EMPTY_WEB, BOOK, 10)
+    expect(webBooksOf(added)).toEqual([BOOK])
+    expect(urlOf(added, ID)).toBe(BOOK.url)
+    const removed = withoutWebBook(added, ID, 20)
+    expect(webBooksOf(removed)).toEqual([])
+    expect(urlOf(removed, ID)).toBeNull()
+    // A book not of the web is left as it is
+    expect(withoutWebBook(added, 'drive:x', 30)).toBe(added)
+  })
+
+  it('shows a dead link once a download found it, until one works again', () => {
+    const added = withWebBook(EMPTY_WEB, BOOK, 10)
+    expect(isDeadLink(added, ID)).toBe(false)
+    const dead = withLink(added, ID, true, 20)
+    expect(isDeadLink(dead, ID)).toBe(true)
+    expect(isDeadLink(withLink(dead, ID, false, 30), ID)).toBe(false)
+    expect(isDeadLinkError(`${DEAD_LINK} (the server answered 404)`)).toBe(true)
+    expect(isDeadLinkError('Cannot reach example.org')).toBe(false)
+  })
+
+  it('reads none from what it cannot read', () => {
+    expect(decodeWeb(null)).toEqual(EMPTY_WEB)
+    expect(decodeWeb('{')).toEqual(EMPTY_WEB)
+    expect(decodeWeb('{"books":1}')).toEqual(EMPTY_WEB)
+  })
+})
