@@ -44,7 +44,7 @@ afterEach(() => {
   localStorage.clear()
 })
 
-const LAPTOP = { id: 'laptop-id', name: 'MacBook' }
+const LAPTOP = { id: 'laptop-id', name: 'MacBook', kind: 'computer' as const }
 
 const keyOn: Model = {
   ...modelWith(layoutWith(null, LAYOUT)),
@@ -158,10 +158,8 @@ describe('the settings of the sync account in the RSS reader', () => {
     const synced = pulled(
       keyOn,
       {
-        account: {
-          scheme: ['dark', 10],
-          'reading.font': ['palatino', 10],
-        },
+        account: { scheme: ['dark', 10] },
+        kinds: { computer: { 'reading.font': ['palatino', 10] } },
         devices: {},
       },
       20,
@@ -169,6 +167,30 @@ describe('the settings of the sync account in the RSS reader', () => {
     expect(synced.theme.scheme).toBe('dark')
     expect(synced.reading.font).toBe('palatino')
     expect(synced.settingsSync.account.scheme).toEqual(['dark', 10])
+  })
+
+  it('take the reading settings of the kind of this device only', () => {
+    const onPhone: Model = {
+      ...keyOn,
+      settingsSync: {
+        ...keyOn.settingsSync,
+        device: { ...LAPTOP, kind: 'phone' },
+      },
+    }
+    const synced = pulled(
+      onPhone,
+      {
+        account: {},
+        kinds: {
+          computer: { 'reading.font': ['palatino', 10] },
+          phone: { 'reading.fontSize': [18, 10] },
+        },
+        devices: {},
+      },
+      20,
+    )
+    expect(synced.reading.font).toBe(keyOn.reading.font)
+    expect(synced.reading.fontSize).toBe(18)
   })
 
   it('keep a setting this device keeps for itself, and go back to the account', async () => {
@@ -179,7 +201,11 @@ describe('the settings of the sync account in the RSS reader', () => {
     expect(kept.settingsSync.own).toEqual(['scheme'])
     const synced = pulled(
       kept,
-      { account: { scheme: ['dark', Date.now() + 10] }, devices: {} },
+      {
+        account: { scheme: ['dark', Date.now() + 10] },
+        kinds: {},
+        devices: {},
+      },
       20,
     )
     expect(synced.theme.scheme).toBe('auto')
@@ -202,9 +228,11 @@ describe('the settings of the sync account in the RSS reader', () => {
       keyOn,
       {
         account: {},
+        kinds: {},
         devices: {
           phone: {
-            name: 'Phone',
+            name: 'Desktop',
+            kind: 'computer',
             at: 5,
             layout,
             own: { 'reading.fontSize': 22 },
@@ -249,7 +277,11 @@ describe('a join with Replace in the RSS reader', () => {
           version: 1,
           snapshot: {
             ...EMPTY_SNAPSHOT,
-            settings: { account: { theme: ['gray', 10] }, devices: {} },
+            settings: {
+              account: { theme: ['gray', 10] },
+              kinds: {},
+              devices: {},
+            },
           },
         },
       },
@@ -279,7 +311,9 @@ describe('another sync key in the RSS reader', () => {
         ...keyOn.settingsSync,
         own: ['scheme'],
         account: { theme: ['cream', 5] },
-        devices: { old: { name: 'Old', at: 1, layout: null, own: {} } },
+        devices: {
+          old: { name: 'Old', kind: 'computer', at: 1, layout: null, own: {} },
+        },
       },
     }
     const [created] = update(

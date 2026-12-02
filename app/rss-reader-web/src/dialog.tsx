@@ -560,8 +560,9 @@ const profileTabView = ({
       <>
         <p className='text-theme-text-muted text-xs'>
           The sync key carries your account to all your devices: your feeds and
-          folders, what you have read, the profile, the settings of the account
-          and the settings of each device.
+          folders, what you have read, the profile, the settings of the account,
+          the reader settings of each kind of device (phones and computers) and
+          the settings of each device.
         </p>
         {syncDialogContentView({
           model: shown.sync,

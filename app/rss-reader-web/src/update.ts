@@ -229,7 +229,8 @@ export const init = (): [Model, Cmd<Msg>] => {
     model,
     Cmd.batch([
       loadCmd(),
-      // This device gets its id, once (`reader-ui/sync/settings`)
+      // This device gets its id and its kind, once
+      // (`reader-ui/sync/settings`)
       settingsSync.device === null
         ? makeDeviceCmd().map((msg): Msg => ({ _tag: 'SettingsSync', msg }))
         : Cmd.none(),
@@ -985,6 +986,7 @@ export const restoreBackup = (
         [profiled, Cmd.none()],
         {
           account: merged.settings.account,
+          kinds: merged.settings.kinds,
           devices: model.settingsSync.devices,
         },
         replace,
@@ -1093,10 +1095,11 @@ const settingsChanged = (
   return [stamped, Cmd.batch([cmd, stampCmd])]
 }
 
-// The settings of a merged box made true here: the account settings this
-// device does not keep for itself (as another tab may have stored it
-// since), and the devices of the key; after a join with Replace
-// (`replace`), the defaults for the settings the key has none of
+// The settings of a merged box made true here: the shared settings (of the
+// account, and of the kind of this device) it does not keep for itself
+// (as another tab may have stored it since), and the devices of the key;
+// after a join with Replace (`replace`), the defaults for the settings the
+// key has none of
 const applySettings = (
   [model, cmd]: [Model, Cmd<Msg>],
   box: SettingsBox,

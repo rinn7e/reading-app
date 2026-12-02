@@ -351,4 +351,27 @@ describe('a message redraws only the views whose props it changes', () => {
       run(customize.model, [{ _tag: 'SyncTick', at: Date.now() }]).redrawn,
     ).toEqual({ DialogView: 1 })
   })
+
+  it('making the id and kind of this device redraws only the dialog showing its devices', () => {
+    const before = reading()
+    const model: Model = {
+      ...before,
+      settingsSync: {
+        ...before.settingsSync,
+        device: null,
+      },
+    }
+    const told: Msg = {
+      _tag: 'SettingsSync',
+      msg: {
+        _tag: 'DeviceMade',
+        device: { id: 'mac-id', name: 'Mac', kind: 'computer' },
+      },
+    }
+    expect(run(model, [told]).redrawn).toEqual({})
+    const settings = run(model, [
+      { _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'profile' } },
+    ])
+    expect(run(settings.model, [told]).redrawn).toEqual({ DialogView: 1 })
+  })
 })

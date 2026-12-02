@@ -516,7 +516,7 @@ describe('syncing with the other devices', () => {
       pulled: {
         version: 1,
         snapshot: {
-          v: 4,
+          v: 5,
           feeds: {
             'https://new.example/feed': {
               title: 'New',
@@ -556,7 +556,7 @@ describe('syncing with the other devices', () => {
       pulled: {
         version: 1,
         snapshot: {
-          v: 4,
+          v: 5,
           feeds: {},
           read: {},
           profile: { name: 'Gentle Tiger', seed: 4, at: 0 },
@@ -590,7 +590,7 @@ describe('syncing with the other devices', () => {
       pulled: {
         version: 3,
         snapshot: {
-          v: 4,
+          v: 5,
           feeds: {
             'https://new.example/feed': {
               title: 'New',
@@ -890,7 +890,7 @@ describe('the profile of the sync account', () => {
         pulled: {
           version: 1,
           snapshot: {
-            v: 4,
+            v: 5,
             feeds: {},
             read: {},
             profile,
@@ -1599,7 +1599,7 @@ describe('folders', () => {
       pulled: {
         version: 2,
         snapshot: {
-          v: 4,
+          v: 5,
           feeds: {
             // Moved out of News on another device
             [FEED]: {

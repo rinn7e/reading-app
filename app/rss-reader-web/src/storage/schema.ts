@@ -10,8 +10,13 @@ import {
   type StorageLike,
   type StoredData,
 } from 'reader-ui/storage/schema'
-import { profileOfAccount, readingFontByName } from 'reader-ui/storage/steps'
+import {
+  deviceKind,
+  profileOfAccount,
+  readingFontByName,
+} from 'reader-ui/storage/steps'
 import { type Store } from 'reader-ui/store'
+import { thisDeviceKind } from 'reader-ui/sync/settings'
 
 // The app data format of the RSS reader: one number for everything it keeps
 // on the device, in localStorage (the layout, the reading settings, the
@@ -80,6 +85,10 @@ export const MIGRATION_STEPS: MigrationStep[] = [
   // release before is asked to reload, so its settings, which it changes
   // with no stamp, never go back over the ones the sync account knows
   { to: 7, migrate: (stored) => stored },
+  // Format 8: the reading settings are shared by the devices of one kind,
+  // phones or computers: the device of the settings of the sync account
+  // gets its kind (`deviceKind`)
+  { to: 8, migrate: deviceKind(STORAGE_PREFIX, thisDeviceKind) },
 ]
 
 const schemaOf = (steps: MigrationStep[]): Schema => ({

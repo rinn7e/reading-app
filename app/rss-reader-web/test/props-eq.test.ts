@@ -354,7 +354,7 @@ describe('the open dialog redraws on every change it shows', () => {
     hasFeeds: true,
     hasFolders: false,
     devices: {
-      devices: [{ id: 'mac', name: 'Mac', here: true }],
+      devices: [{ id: 'mac', name: 'Mac', kind: 'computer', here: true }],
       own: [],
     },
   }
@@ -448,13 +448,28 @@ describe('the open dialog redraws on every change it shows', () => {
       systemDark: [true],
       devices: [
         null,
-        { devices: [{ id: 'mac', name: 'MacBook', here: true }], own: [] },
-        { devices: [{ id: 'mac', name: 'Mac', here: false }], own: [] },
-        { devices: [{ id: 'pc', name: 'Mac', here: true }], own: [] },
+        {
+          devices: [
+            { id: 'mac', name: 'MacBook', kind: 'computer', here: true },
+          ],
+          own: [],
+        },
+        {
+          devices: [{ id: 'mac', name: 'Mac', kind: 'computer', here: false }],
+          own: [],
+        },
+        {
+          devices: [{ id: 'pc', name: 'Mac', kind: 'computer', here: true }],
+          own: [],
+        },
         { devices: [], own: [] },
         {
-          devices: [{ id: 'mac', name: 'Mac', here: true }],
+          devices: [{ id: 'mac', name: 'Mac', kind: 'computer', here: true }],
           own: ['scheme'],
+        },
+        {
+          devices: [{ id: 'mac', name: 'Mac', kind: 'phone', here: true }],
+          own: [],
         },
       ],
       hasFeeds: [false],

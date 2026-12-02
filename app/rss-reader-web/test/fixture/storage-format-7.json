@@ -1,0 +1,8 @@
+{
+  "rss-reader:profile:v1": "{\"name\":\"Happy Squirrel\",\"seed\":3256838277,\"changedAt\":0}",
+  "rss-reader:reading:v1": "{\"fontSize\":19,\"lineHeight\":1.8,\"width\":\"medium\",\"font\":\"iowan\",\"sentenceLines\":false,\"position\":0.5,\"focusPosition\":0.5}",
+  "rss-reader:schema": "7",
+  "rss-reader:settings-sync:v1": "{\"device\":{\"id\":\"0b6f3c1e-5d2a-4f8e-9a71-2c4d6e8f0a13\",\"name\":\"Mac\"},\"account\":{\"theme\":[\"cream\",1796500000000],\"reading.fontSize\":[19,1796500000000],\"reading.lineHeight\":[1.8,1796500000000],\"reading.font\":[\"iowan\",1796500000000]},\"own\":[\"reading.width\"],\"at\":1796500000001,\"devices\":{}}",
+  "rss-reader:sync:v1": "{\"key\":\"circular-litigate-spoken-vending-unclad-balmy\"}",
+  "rss-reader:theme:v1": "{\"theme\":\"cream\",\"scheme\":\"light\",\"fontSize\":16,\"darkerText\":false}"
+}

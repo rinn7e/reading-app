@@ -14,6 +14,7 @@ import {
   SettingsBoxCodec,
   canonicalSettings,
   mergeSettingsBox,
+  settingsPerKind,
 } from 'reader-ui/sync/settings'
 import {
   type SnapshotRead as SnapshotReadOf,
@@ -74,7 +75,7 @@ const FolderEntryCodec = t.type({
 type FolderEntry = t.TypeOf<typeof FolderEntryCodec>
 
 export const SnapshotCodec = t.type({
-  v: t.literal(4),
+  v: t.literal(5),
   feeds: t.record(t.string, FeedEntryCodec),
   // An article by its id: read (1) or unread (0), and when
   read: t.record(
@@ -85,14 +86,14 @@ export const SnapshotCodec = t.type({
   profile: t.union([ProfileEntryCodec, t.null]),
   // None in a box from before format 3
   folders: t.record(t.string, FolderEntryCodec),
-  // The settings of the account and of each device; none in a box from
-  // before format 4
+  // The settings of the account, of each kind of device (since format
+  // 5) and of each device; none in a box from before format 4
   settings: SettingsBoxCodec,
 })
 export type Snapshot = t.TypeOf<typeof SnapshotCodec>
 
 export const EMPTY_SNAPSHOT: Snapshot = {
-  v: 4,
+  v: 5,
   feeds: {},
   read: {},
   profile: null,
@@ -105,7 +106,7 @@ export const EMPTY_SNAPSHOT: Snapshot = {
 // `SNAPSHOT_STEPS`, and stops syncing on a newer one rather than write its
 // older format over it. Bump it with each step, and `v` of `SnapshotCodec`
 // with it; never edit a step that has shipped (`doc/storage-migration.md`)
-export const SNAPSHOT_VERSION = 4
+export const SNAPSHOT_VERSION = 5
 
 export { type SnapshotStep } from 'reader-ui/sync/snapshot'
 export type SnapshotRead = SnapshotReadOf<Snapshot>
@@ -142,8 +143,16 @@ export const SNAPSHOT_STEPS: SnapshotStep[] = [
   // Format 4: the settings of the account and of each device (none yet)
   {
     to: 4,
-    migrate: (snapshot) => ({ ...snapshot, settings: EMPTY_SETTINGS_BOX }),
+    // As it shipped: no settings of a kind of device yet
+    migrate: (snapshot) => ({
+      ...snapshot,
+      settings: { account: {}, devices: {} },
+    }),
   },
+  // Format 5: the reading settings of each kind of device, phones and
+  // computers; the one value of each in a box of the format before goes to
+  // both kinds (`settingsPerKind`)
+  { to: 5, migrate: settingsPerKind },
 ]
 
 export const readSnapshot = (
@@ -223,7 +232,7 @@ export const snapshotOf = (
       removedAt: folders[folder.id]?.removedAt ?? null,
     }
   }
-  return { v: 4, feeds: entries, read, profile, folders, settings }
+  return { v: 5, feeds: entries, read, profile, folders, settings }
 }
 
 const later = (a: number | null, b: number | null): number | null =>
@@ -332,7 +341,7 @@ export const mergeSnapshots = (
     }
   }
   return {
-    v: 4,
+    v: 5,
     feeds,
     read,
     profile: laterProfile(a.profile, b.profile),

@@ -22,7 +22,8 @@ import {
 
 // The backup file of the RSS reader (`reader-ui/sync/backup`): the
 // snapshot of its box (the feeds followed and removed, the folders, the
-// read marks, the profile and the account settings) and the settings of
+// read marks, the profile, the account settings and the reading settings
+// of the kind of this device) and the settings of
 // this device. The reader keeps nothing else on one device alone, so its
 // `local` is empty. The OPML export stays apart, to move feeds to and
 // from other readers
@@ -74,7 +75,7 @@ export const BACKUP_TEXTS: BackupTexts = {
   includes: [
     'Your feeds and folders, with the folder of each feed',
     'What you have read, and the feeds and folders you removed',
-    'The settings of the account: theme, font size and reader',
+    'The settings of the account: theme and font size, and the reader settings of this kind of device, phone or computer',
     'The settings of this device: its name, its layout, and the settings it keeps for itself',
     'Your profile, when you have a sync account',
   ],
