@@ -386,7 +386,7 @@ describe('a book of Google Drive in the web release', () => {
     const shownRow = rows[0]?.row
     expect(shownRow?.place).toEqual({ _tag: 'InApp' })
     expect(shownRow && bookDetailText(bookDetailOf(shownRow))).toBe(
-      'Opens in the desktop and iPhone apps',
+      'Opens in the desktop and iPhone apps, coming soon',
     )
   })
 })

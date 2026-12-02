@@ -217,7 +217,7 @@ export const bookDetailOf = (row: BookRow): BookDetail =>
 
 // Why a book of Drive does not open in the browser, in full (its tooltip)
 const IN_APP_TEXT =
-  'A book of your Google Drive: the browser does not reach your Drive, so open it in the desktop or iPhone app. Its place and chapters read sync here.'
+  'A book of your Google Drive: the browser does not reach your Drive, so it opens in the desktop and iPhone apps, coming soon. Its place and chapters read sync here.'
 
 // What a dead link means, in full: on the row of the book (its tooltip),
 // and in the Reader
@@ -231,7 +231,7 @@ export const bookDetailText = (detail: BookDetail): string => {
     case 'Unreadable':
       return 'Cannot be opened (locked to Apple Books?)'
     case 'InApp':
-      return 'Opens in the desktop and iPhone apps'
+      return 'Opens in the desktop and iPhone apps, coming soon'
     case 'Downloading':
       return progressText(detail.received, detail.total)
     case 'Failed':
@@ -812,7 +812,7 @@ const BooksPanelView = ({
           )}
           {emptyView(
             ON_WEB
-              ? 'In the browser your books are the EPUB books you add from their https address, as on Standard Ebooks or Project Gutenberg: each is downloaded into this browser when you add it, and a book added on another device the first time you open it here. Books of your library folders and of Google Drive are read in the desktop and iPhone apps.'
+              ? 'In the browser your books are the EPUB books you add from their https address, as on Standard Ebooks or Project Gutenberg: each is downloaded into this browser when you add it, and a book added on another device the first time you open it here. Books of your library folders and of Google Drive will be read in the desktop and iPhone apps, coming soon.'
               : ON_PHONE
                 ? `Your books are the EPUB files of the R7E Ebook Reader folder of the Files app, under ${PHONE_FOLDER}. Add books with the +, or put them in that folder.`
                 : 'Your books are the EPUB files in your library folders (Settings, Library). Add books with the +, drop them on the window, or add the folder of Apple Books.',

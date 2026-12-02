@@ -474,7 +474,8 @@ const browserLibraryView = ({ web: { count, browser } }: { web: WebShown }) =>
           In the browser the library is the books you add from a URL (
           {booksText(count)}). Each one is downloaded once into the storage of
           this browser, and read from there, offline too. Books of library
-          folders and of Google Drive are read in the desktop and iPhone apps.
+          folders and of Google Drive will be read in the desktop and iPhone
+          apps, coming soon.
         </p>
         <p className='text-theme-text-muted'>
           {browser === null
@@ -569,7 +570,7 @@ const cloudDriveView = ({
 
 // Google Drive in the web release, which reads only books added from a URL
 const DRIVE_IN_THE_APPS =
-  'The books of your Google Drive are read in the desktop and iPhone apps: in the browser the library holds only books added from a URL.'
+  'The books of your Google Drive will be read in the desktop and iPhone apps, coming soon: in the browser the library holds only books added from a URL.'
 
 // The Google Drive card while Drive takes no books: one line pointing to
 // the Profile tab, where it is connected, or saying this build has no
