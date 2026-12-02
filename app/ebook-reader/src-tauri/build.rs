@@ -46,6 +46,8 @@ fn main() {
             "book_entries",
             "book_entry",
             "search_book",
+            "book_original",
+            "keep_converted",
             "book_path",
             "trash_book",
             "drive_use",

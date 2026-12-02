@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the window of the reader may call: the commands of the library (its books read a file at a time and searched a chapter at a time, the path of a book only for Copy reference) and of Google Drive, the books added from a URL (downloaded by the app, never the window), the clearing of this device (Log out, Delete account), the backup file (saved and opened with the dialogs of the system, its library folders read by the app), and on the top bar, which is the title bar on macOS, moving and zooming the window; nothing else (web links reach the browser through on_new_window and on_navigation)",
+  "description": "What the window of the reader may call: the commands of the library (its books read a file at a time and searched a chapter at a time, a Kindle book read whole once to convert it and its EPUB copy kept, the path of a book only for Copy reference) and of Google Drive, the books added from a URL (downloaded by the app, never the window), the clearing of this device (Log out, Delete account), the backup file (saved and opened with the dialogs of the system, its library folders read by the app), and on the top bar, which is the title bar on macOS, moving and zooming the window; nothing else (web links reach the browser through on_new_window and on_navigation)",
   "windows": ["main"],
   "permissions": [
     "allow-library",
@@ -16,6 +16,8 @@
     "allow-book-entries",
     "allow-book-entry",
     "allow-search-book",
+    "allow-book-original",
+    "allow-keep-converted",
     "allow-book-path",
     "allow-trash-book",
     "allow-drive-use",

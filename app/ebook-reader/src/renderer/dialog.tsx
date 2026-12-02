@@ -357,8 +357,9 @@ const localLibraryView = ({
     children: (
       <>
         <p className='text-theme-text-muted text-xs'>
-          The EPUB files in these folders of this computer, and in their
-          subfolders, read where they are ({booksText(count)}).
+          The EPUB and Kindle (MOBI, AZW3) files in these folders of this
+          computer, and in their subfolders, read where they are (
+          {booksText(count)}).
         </p>
         {folders.length > 0 && (
           <ul className='border-theme-line divide-theme-line flex flex-col divide-y rounded-lg border'>
@@ -444,8 +445,8 @@ const phoneLibraryView = ({
     children: (
       <>
         <p className='text-theme-text-muted text-xs'>
-          The EPUB files of the R7E Ebook Reader folder of the Files app, under{' '}
-          {PHONE_FOLDER} (
+          The EPUB and Kindle files of the R7E Ebook Reader folder of the Files
+          app, under {PHONE_FOLDER} (
           {booksText(folders.reduce((sum, row) => sum + row.count, 0))}). Add
           books with the + of the Books panel, which copies the books you pick,
           or put them in that folder from the Files app.
@@ -553,7 +554,7 @@ const cloudDriveView = ({
         type='button'
         onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
         disabled={busy}
-        title='Pick EPUB books anywhere in your Google Drive: they join the library where they are, with no copy'
+        title='Pick EPUB and Kindle books anywhere in your Google Drive: they join the library where they are, with no copy'
         className={clsx(BUTTON, 'self-center disabled:opacity-50')}
       >
         <IconCloudDownload size='0.875rem' />
@@ -716,7 +717,7 @@ const driveView = ({
               type='button'
               onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
               disabled={busy}
-              title='Pick EPUB books anywhere in your Google Drive: they join the library where they are, with no copy'
+              title='Pick EPUB and Kindle books anywhere in your Google Drive: they join the library where they are, with no copy'
               className={clsx(BUTTON, 'disabled:opacity-50')}
             >
               <IconCloudDownload size='0.875rem' />
@@ -1026,7 +1027,7 @@ const addFromUrlDialogView = ({
   return dialogOnView(surface, {
     title: 'Add a book from a URL',
     description:
-      'The https address of an EPUB file, such as a book of Project Gutenberg or Standard Ebooks, or the share link of an EPUB file on Google Drive shared with Anyone with the link. Every device of your sync key gets the book, and downloads it when it is first opened.',
+      'The https address of an EPUB or Kindle (MOBI, AZW3) file, such as a book of Project Gutenberg or Standard Ebooks, or the share link of such a file on Google Drive shared with Anyone with the link. Every device of your sync key gets the book, and downloads it when it is first opened.',
     onClose: close,
     children: (
       <form
@@ -1045,8 +1046,8 @@ const addFromUrlDialogView = ({
           // The dialog opens to type in it
           autoFocus
           data-autofocus=''
-          aria-label='The address of an EPUB book'
-          placeholder='An EPUB address or a Drive share link'
+          aria-label='The address of an EPUB or Kindle book'
+          placeholder='An EPUB or Kindle address, or a Drive share link'
           value={url}
           // Read only while the app downloads it, not disabled, so the
           // focus stays in the field and its refusal can be typed over

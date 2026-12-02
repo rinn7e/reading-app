@@ -76,6 +76,12 @@ export interface DownloadProgress {
 // (`CANCELLED` of `src-tauri/src/download.rs`)
 export const DOWNLOAD_CANCELLED = 'The download was cancelled'
 
+// The start of why a Kindle book (MOBI, AZW3) cannot be read yet: it has
+// no EPUB copy of this converter here, which the window makes and gives the
+// app (`NOT_CONVERTED` of `src-tauri/src/kindle.rs`, `convertingReads` of
+// `src/renderer/kindle.ts`)
+export const NOT_CONVERTED = 'This Kindle book is not converted yet'
+
 // The start of why the download of a book of the web ended with no copy
 // when its link no longer gives the book: not found or gone, a page that is
 // not an EPUB, a redirect to an address refused (`DEAD_LINK` of
@@ -153,7 +159,7 @@ export interface MovedToDrive {
 // it
 export interface BooksApi {
   library: () => Promise<LibraryState>
-  // Asks for EPUB books with the dialog of the system and copies them into
+  // Asks for EPUB and Kindle books with the dialog of the system and copies them into
   // the folder for new books, or uploads them to Google Drive when it is
   // chosen and connected. From Apple Books, the dialog opens in its folder
   add: (from?: 'apple-books') => Promise<LibraryState>
@@ -178,7 +184,9 @@ export interface BooksApi {
   ) => Promise<void>
   cancelDownload: (id: string) => Promise<void>
   // The names of the files of a book, and one of its files: the window
-  // reads a book a file at a time, never whole
+  // reads a book a file at a time, never whole. A Kindle book is read from
+  // its EPUB copy, converted first when there is none (`convertingReads`);
+  // one with DRM rejects with `KINDLE_DRM` of `reader-ui/mobi/mobi`
   entries: (id: string) => Promise<string[]>
   entry: (id: string, name: string) => Promise<Uint8Array>
   // Searches the text of a book, read in the app a chapter at a time: of
@@ -195,8 +203,9 @@ export interface BooksApi {
   // Moves the file of a book to the Trash, or a book of Drive to the trash
   // of Drive; a book of the web leaves the library here, its copy deleted
   trash: (id: string) => Promise<LibraryState>
-  // Adds a book from the `https` address of an EPUB file: the app
-  // downloads it at once and keeps it only when it is an EPUB book;
+  // Adds a book from the `https` address of an EPUB or Kindle file: the
+  // app downloads it at once and keeps it only when it is an EPUB or a
+  // Kindle book;
   // rejects with why it is refused (not `https`, a host of this device or
   // its network, not an EPUB book). Tells how far the download is on
   // `onProgress`, as `download` does, and `cancelDownload` of the id of its

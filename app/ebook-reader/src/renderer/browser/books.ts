@@ -2,6 +2,8 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { CONVERTER_VERSION, mobiToEpub } from 'reader-ui/mobi/convert'
+import { isMobi } from 'reader-ui/mobi/mobi'
 import { PHONE_QUERY } from 'reader-ui/overlay/overlay'
 import {
   BACKUP_MAX_BYTES,
@@ -39,7 +41,9 @@ import { type Zip, openZip } from './zip'
 // takes them, and each is downloaded through the Worker the first time it
 // is opened (a page cannot read most EPUB files of other sites), kept in
 // the storage of the browser (`reader-ui/web/files`) and read one file at a
-// time (`openZip`). Library folders, Google Drive, the Trash and the path
+// time (`openZip`); a Kindle book is converted to EPUB the first time it is
+// read (`mobiToEpub`), its EPUB copy kept beside it (`convertedName`).
+// Library folders, Google Drive, the Trash and the path
 // of a book are of the apps: the window does not offer them here
 
 const TOO_BIG = `This book is too big (more than ${MAX_WEB_BOOK_BYTES / 1024 / 1024} MB)`
@@ -83,6 +87,16 @@ interface Download {
   stop: AbortController
   listeners: Set<(progress: BodyProgress) => void>
 }
+
+// The EPUB copy of a Kindle book, by the version of the converter that
+// made it: a later version converts again, and the copy of an earlier one
+// goes with the next list of the window
+const convertedName = (id: string) => `${id}#epub-${CONVERTER_VERSION}`
+
+// The names kept for the books of these ids: each book, and its EPUB copy
+// when it is a Kindle book
+const namesOf = (ids: Iterable<string>): string[] =>
+  [...ids].flatMap((id) => [id, convertedName(id)])
 
 export interface BrowserEnv {
   files: FileStore
@@ -224,15 +238,36 @@ export const browserBooks = (env: BrowserEnv): BooksApi => {
     if (known !== undefined) {
       return known
     }
-    const opened = env.files.read(id).then((blob) => {
+    const opened = env.files.read(id).then(async (blob) => {
       if (blob === null) {
         throw new Error('This book is not downloaded in this browser')
       }
-      return openZip(blob)
+      const head = new Uint8Array(await blob.slice(0, 68).arrayBuffer())
+      return openZip(isMobi(head) ? await convertedOf(id, blob) : blob)
     })
     zips.set(id, opened)
     opened.catch(() => zips.delete(id))
     return opened
+  }
+
+  // The EPUB copy of a Kindle book, made the first time it is read and kept
+  // in the store; a book with DRM is refused (`KindleDrmError`)
+  const convertedOf = async (id: string, kindle: Blob): Promise<Blob> => {
+    const name = convertedName(id)
+    const kept = await env.files.read(name)
+    if (kept !== null) {
+      return kept
+    }
+    const epub = await mobiToEpub(new Uint8Array(await kindle.arrayBuffer()))
+    const writer = env.files.write(name, 'application/epub+zip')
+    try {
+      await writer.append(epub)
+      await writer.finish()
+    } catch (error) {
+      await writer.abort().catch(() => undefined)
+      throw downloadError(error)
+    }
+    return (await env.files.read(name)) ?? new Blob([epub as BlobPart])
   }
 
   // The ids of addresses taken, as the app checks them (`check_url`)
@@ -335,11 +370,9 @@ export const browserBooks = (env: BrowserEnv): BooksApi => {
           zips.delete(id)
         }
       }
-      await env.files.keepOnly([
-        ...listed.map((book) => book.id),
-        ...windowAdding,
-        ...adding,
-      ])
+      await env.files.keepOnly(
+        namesOf([...listed.map((book) => book.id), ...windowAdding, ...adding]),
+      )
     },
     useDrive: () => Promise.resolve(),
     connectDrive: () => refused(ONLY_URLS),

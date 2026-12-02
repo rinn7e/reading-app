@@ -5,14 +5,14 @@
 import { zipSync } from 'fflate'
 
 import { type BooksApi, type LibraryState } from '../shared/api'
+import { isBookName } from './kindle'
 
 // Books dropped on the window, as files the app can copy in (`addFiles` of
 // `BooksApi`). The page gets entries, never paths: a book file is read as it
 // is, and a book kept as a folder (as Apple Books keeps them) is read file by
 // file and zipped into one EPUB, `mimetype` first, every file stored.
-// Anything not named `*.epub` is left out, as the + leaves it out
-
-const isEpub = (name: string) => /.\.epub$/i.test(name)
+// Anything not named as a book (`isBookName`: `*.epub`, and the Kindle
+// books, `*.mobi` and `*.azw3`) is left out, as the + leaves it out
 
 const fileOf = (entry: FileSystemFileEntry): Promise<File> =>
   new Promise((resolve, reject) => {
@@ -93,7 +93,11 @@ export const readDropped = async (
 ): Promise<{ files: File[]; failed: string[] }> => {
   const files: File[] = []
   const failed: string[] = []
-  for (const entry of entries.filter((e) => isEpub(e.name))) {
+  // A folder is a book only as an EPUB (as Apple Books keeps them); a
+  // Kindle book is a file
+  const isBook = (entry: FileSystemEntry) =>
+    isFolder(entry) ? /.\.epub$/i.test(entry.name) : isBookName(entry.name)
+  for (const entry of entries.filter(isBook)) {
     try {
       files.push(await bookOf(entry))
     } catch {

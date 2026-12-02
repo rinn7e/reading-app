@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! The library: folders the user picks, like the library folders of a game
-//! store, whose EPUB books are read where they are. One of them takes the
+//! store, whose EPUB books are read where they are, and their Kindle books
+//! (`kindle.rs`) from an EPUB copy. One of them takes the
 //! books added with the + (`add_to`), unless Google Drive takes them
 //! (`add_to_drive`). The folders are kept in `library.json`
 //! of the data folder of the app. A book is named by an id made from its
@@ -114,6 +115,11 @@ fn is_epub(name: &OsStr) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
 }
 
+/// The name of a book file: an EPUB, or a Kindle book (`.mobi`, `.azw3`)
+fn is_book_name(name: &OsStr) -> bool {
+    is_epub(name) || crate::kindle::is_kindle_name(name)
+}
+
 /// A path without `.` and `..`, as the Electron release made it (`resolve`
 /// of Node) before it took the id of a book
 fn normalize(path: &Path) -> PathBuf {
@@ -174,8 +180,8 @@ fn entries_of(folder: &Path) -> Vec<fs::DirEntry> {
 }
 
 /// Every book under a folder, files and folders named `*.epub` (as Apple
-/// Books keeps them), into its subfolders but not into a book. Hidden
-/// entries and links are left out
+/// Books keeps them) and Kindle files (`*.mobi`, `*.azw3`), into its
+/// subfolders but not into a book. Hidden entries and links are left out
 pub fn scan_folder(folder: &Path) -> Vec<PathBuf> {
     let mut books = Vec::new();
     for entry in entries_of(folder) {
@@ -187,7 +193,9 @@ pub fn scan_folder(folder: &Path) -> Vec<PathBuf> {
             continue;
         };
         let path = entry.path();
-        if is_epub(&name) && (kind.is_file() || kind.is_dir()) {
+        if (is_epub(&name) && (kind.is_file() || kind.is_dir()))
+            || (crate::kindle::is_kindle_name(&name) && kind.is_file())
+        {
             books.push(path);
         } else if kind.is_dir() {
             books.extend(scan_folder(&path));
@@ -367,18 +375,21 @@ fn read_capped(reader: impl Read, cap: u64, name: &str) -> io::Result<Vec<u8>> {
 }
 
 /// A new file in a folder, never over one there: `book.epub`, then
-/// `book 2.epub`. The file is made in the same step as the name is found, so
+/// `book 2.epub` (a Kindle book keeps its own extension). The file is made in the same step as the name is found, so
 /// another copy at the same time cannot take it
 fn create_free(folder: &Path, name: &OsStr) -> io::Result<(PathBuf, File)> {
     let stem = Path::new(name)
         .file_stem()
         .unwrap_or(name)
         .to_string_lossy();
+    let extension = Path::new(name)
+        .extension()
+        .map_or_else(|| "epub".into(), OsStr::to_string_lossy);
     for n in 1.. {
         let candidate = if n == 1 {
             folder.join(name)
         } else {
-            folder.join(format!("{stem} {n}.epub"))
+            folder.join(format!("{stem} {n}.{extension}"))
         };
         match OpenOptions::new()
             .write(true)
@@ -405,12 +416,13 @@ fn write_free(folder: &Path, name: &OsStr, bytes: &[u8]) -> io::Result<PathBuf> 
 }
 
 /// Copies books into a library folder, never over a file there; a book kept
-/// as a folder becomes one file. Only books (`*.epub`) are copied
+/// as a folder becomes one file. Only books (`*.epub`, and Kindle books) are
+/// copied
 pub fn copy_into(folder: &Path, paths: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     fs::create_dir_all(folder)?;
     let mut copied = Vec::new();
     for path in paths {
-        let Some(name) = path.file_name().filter(|name| is_epub(name)) else {
+        let Some(name) = path.file_name().filter(|name| is_book_name(name)) else {
             continue;
         };
         copied.push(write_free(folder, name, &read_book(path)?)?);
@@ -418,20 +430,20 @@ pub fn copy_into(folder: &Path, paths: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     Ok(copied)
 }
 
-pub fn is_epub_path(path: &Path) -> bool {
-    path.file_name().is_some_and(is_epub)
+pub fn is_book_path(path: &Path) -> bool {
+    path.file_name().is_some_and(is_book_name)
 }
 
 /// The name of a dropped book as a file name alone (never a path) of an
-/// EPUB book
+/// EPUB or a Kindle book
 pub fn check_book_name(name: &str) -> io::Result<&OsStr> {
     Path::new(name)
         .file_name()
-        .filter(|file_name| *file_name == OsStr::new(name) && is_epub(file_name))
+        .filter(|file_name| *file_name == OsStr::new(name) && is_book_name(file_name))
         .ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("{name} is not the name of an EPUB book"),
+                format!("{name} is not the name of an EPUB or Kindle book"),
             )
         })
 }

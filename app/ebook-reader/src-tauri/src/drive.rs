@@ -61,6 +61,15 @@ pub const BOOK_MARK: &str = "book";
 const FOLDER_TYPE: &str = "application/vnd.google-apps.folder";
 const EPUB_TYPE: &str = "application/epub+zip";
 
+/// The type a book is uploaded with: an EPUB, or a Kindle book by its name
+fn book_type(name: &str) -> &'static str {
+    if crate::kindle::is_kindle_name(std::ffi::OsStr::new(name)) {
+        crate::kindle::DRIVE_TYPES[0]
+    } else {
+        EPUB_TYPE
+    }
+}
+
 /// How long the list of the books of Drive is kept before the next scan
 /// asks Drive again
 pub const LIST_EVERY: Duration = Duration::from_secs(60);
@@ -400,15 +409,20 @@ fn script_value(value: &Value) -> String {
 /// The page of the Picker, served on the loopback for one import: it loads
 /// the Picker of Google with the access token of the app (the Picker then
 /// shows the Drive of the account the app is connected with), shows only
-/// EPUB files, sends the ids picked back to the loopback (`/picked`), none
+/// EPUB and Kindle files, sends the ids picked back to the loopback (`/picked`), none
 /// when the user cancels or closes the tab, and says what the import did
 pub fn picker_page(script: &str, keys: &PickerKeys, access: &str, state: &str) -> String {
+    let types = [EPUB_TYPE]
+        .into_iter()
+        .chain(crate::kindle::DRIVE_TYPES)
+        .collect::<Vec<_>>()
+        .join(",");
     let config = script_value(&json!({
         "token": access,
         "apiKey": keys.api_key,
         "appId": keys.app_id,
         "state": state,
-        "type": EPUB_TYPE,
+        "type": types,
     }));
     let script = script_value(&json!(script));
     format!(
@@ -1009,19 +1023,24 @@ fn file_in(value: &Value, folder: Option<&str>) -> Option<DriveFile> {
     })
 }
 
-fn is_epub_name(name: &str) -> bool {
+fn is_book_name(name: &str) -> bool {
     Path::new(name)
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
+        || crate::kindle::is_kindle_name(std::ffi::OsStr::new(name))
+}
+
+fn is_book_type(kind: &str) -> bool {
+    kind == EPUB_TYPE || crate::kindle::DRIVE_TYPES.contains(&kind)
 }
 
 /// A book as Drive answers it, `imported` when it is not in the folder of
-/// the books: an EPUB by its type (the Picker shows that type, whatever the
-/// name) or by its name
+/// the books: an EPUB or a Kindle book by its type (the Picker shows those
+/// types, whatever the name) or by its name
 fn book_in(value: &Value, folder: &str) -> Option<DriveFile> {
     let kind = value.get("mimeType").and_then(Value::as_str);
     let book = file_in(value, Some(folder))?;
-    (kind != Some(FOLDER_TYPE) && (kind == Some(EPUB_TYPE) || is_epub_name(&book.name)))
+    (kind != Some(FOLDER_TYPE) && (kind.is_some_and(is_book_type) || is_book_name(&book.name)))
         .then_some(book)
 }
 
@@ -1283,7 +1302,7 @@ impl Drive<'_> {
         )?);
         let name = file.get("name").and_then(Value::as_str).unwrap_or(file_id);
         if book_in(&file, folder).is_none() {
-            return Ok(Err(format!("{name} is not an EPUB book")));
+            return Ok(Err(format!("{name} is not an EPUB or Kindle book")));
         }
         // It would never be listed
         if file.get("trashed").and_then(Value::as_bool) == Some(true) {
@@ -1301,7 +1320,7 @@ impl Drive<'_> {
             // A book shared with the user to view only cannot be marked
             Err(error) => return Ok(Err(format!("{name}: {error}"))),
         };
-        Ok(book_in(&marked, folder).ok_or_else(|| format!("{name} is not an EPUB book")))
+        Ok(book_in(&marked, folder).ok_or_else(|| format!("{name} is not an EPUB or Kindle book")))
     }
 
     /// Takes the mark of a book picked elsewhere in Drive away: it leaves the
@@ -1344,9 +1363,10 @@ impl Drive<'_> {
             "ebook-reader-{}",
             URL_SAFE_NO_PAD.encode(random_bytes().map_err(|e| e.to_string())?)
         );
-        let metadata = json!({ "name": name, "parents": [folder], "mimeType": EPUB_TYPE });
+        let kind = book_type(name);
+        let metadata = json!({ "name": name, "parents": [folder], "mimeType": kind });
         let mut body = format!(
-            "--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n{metadata}\r\n--{boundary}\r\nContent-Type: {EPUB_TYPE}\r\n\r\n"
+            "--{boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n{metadata}\r\n--{boundary}\r\nContent-Type: {kind}\r\n\r\n"
         )
         .into_bytes();
         body.extend_from_slice(bytes);
@@ -2303,6 +2323,10 @@ pub mod fake {
                 FOLDER_TYPE
             } else if file.name.ends_with(".txt") {
                 "text/plain"
+            } else if file.name.ends_with(".mobi") {
+                crate::kindle::DRIVE_TYPES[0]
+            } else if file.name.ends_with(".azw3") {
+                "application/octet-stream"
             } else {
                 EPUB_TYPE
             },
@@ -2562,7 +2586,10 @@ pub mod fake {
                     // Found in the bytes, a book being no text
                     let body = &request.body;
                     let find = |what: &[u8]| body.windows(what.len()).position(|w| w == what);
-                    let marker = format!("Content-Type: {EPUB_TYPE}\r\n\r\n");
+                    let marker = format!(
+                        "Content-Type: {}\r\n\r\n",
+                        metadata["mimeType"].as_str().unwrap_or(EPUB_TYPE)
+                    );
                     let bytes_start = find(marker.as_bytes()).map_or(0, |at| at + marker.len());
                     let bytes_end = body
                         .windows(4)
@@ -4227,7 +4254,7 @@ mod tests {
             store.import(open).unwrap(),
             Imported {
                 count: 1,
-                failed: vec!["notes.txt is not an EPUB book".into()],
+                failed: vec!["notes.txt is not an EPUB or Kindle book".into()],
             }
         );
         let (stranger, page, answer) = seen(&browser);
@@ -4258,6 +4285,34 @@ mod tests {
         );
         assert!(!other.has(&left));
         assert_eq!(other.read(&picked).unwrap(), b"picked");
+    }
+
+    #[test]
+    fn kindle_books_are_listed_imported_and_uploaded_as_they_are() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let store = with_picker(&dir, &drive);
+        store.use_token(Some("r".into()));
+        store.files(Duration::ZERO);
+        let folder = drive.0.lock().unwrap().files[0].0.clone();
+        drive.add("Keeper.mobi", &folder, false, b"m");
+        // Drive may give an AZW3 no type of its own: taken by its name
+        drive.add("Keeper.azw3", &folder, false, b"k");
+        let picked = drive.add_of_user("Picked.azw3", "root", b"p");
+        let (open, _) = picking(&drive, vec![picked]);
+        assert_eq!(store.import(open).unwrap().count, 1);
+        let mut names: Vec<String> = store
+            .files(Duration::ZERO)
+            .into_iter()
+            .map(|file| file.name)
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Keeper.azw3", "Keeper.mobi", "Picked.azw3"]);
+        // Uploaded with the type of a Kindle book, its bytes as they are
+        let file = store.upload("New.mobi", b"\x00kindle bytes").unwrap();
+        assert_eq!(drive.file(&file.id).unwrap().bytes, b"\x00kindle bytes");
+        assert_eq!(book_type("New.mobi"), "application/x-mobipocket-ebook");
+        assert_eq!(book_type("New.epub"), EPUB_TYPE);
     }
 
     #[test]
