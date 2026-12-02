@@ -283,8 +283,13 @@ const ChapterView = ({
       }}
       style={{ minHeight: 0, flex: 1 }}
     >
+      {/* On a phone the end of the chapter leaves room for a toast
+          (`reader-ui/toast`), so Previous and Next stay clear of it */}
       <article
-        className={clsx('px-6 py-8', readingFontClass(reading.font))}
+        className={clsx(
+          'px-6 py-8 max-md:pb-24',
+          readingFontClass(reading.font),
+        )}
         style={{
           paddingTop: `calc(2rem + var(${BARS_HEIGHT}, 0px))`,
           '--reading-size': `${reading.fontSize}px`,

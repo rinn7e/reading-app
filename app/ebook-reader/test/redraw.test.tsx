@@ -6,6 +6,7 @@ import type * as React from 'react'
 import { act } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
 import { type SyncModel, readKey } from 'reader-ui/sync/sync'
+import { showToast } from 'reader-ui/toast/toast'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type Epub, type TocEntry } from '../src/renderer/epub/epub'
@@ -13,6 +14,7 @@ import { type Book, START } from '../src/renderer/library'
 import { type Model, type Msg } from '../src/renderer/type'
 import { modelWith, update } from '../src/renderer/update'
 import { appView } from '../src/renderer/view'
+import { EMPTY_WEB, copiedAbout, withWebBook } from '../src/renderer/web'
 import { type LibraryFile, type LibraryState } from '../src/shared/api'
 
 // Which memo components a message redraws: every `memo` of the window
@@ -227,6 +229,7 @@ describe('a message redraws only the views whose props it changes', () => {
       // closed: the view of the package draws twice as it mounts
       ActionsDrawerView: 1,
       DrawerComponent: 4,
+      ToastView: 1,
     })
   })
 
@@ -500,6 +503,81 @@ describe('a message redraws only the views whose props it changes', () => {
     ).toEqual({ ReaderPanelView: 1 })
     expect(container.textContent).toContain('5.0 of 10 MB')
     expect(run(reading(), [{ _tag: 'CopyShareLink', url }]).redrawn).toEqual({})
+  })
+
+  it('a share link copied checks its row and the Reader while its toast shows', () => {
+    const url = 'https://example.org/a.epub'
+    const open = reading()
+    const library = open.library
+    if (library === null) {
+      throw new Error('no library')
+    }
+    // The book open is a book of the web
+    const model: Model = {
+      ...open,
+      library: {
+        ...library,
+        files: library.files.map((file) =>
+          file.id === 'a' ? { ...file, source: 'web' as const } : file,
+        ),
+      },
+      web: withWebBook(EMPTY_WEB, { id: 'a', url, size: 1 }, 1),
+    }
+    show(model)
+    // The check of the share button of the Reader
+    const checked = () =>
+      container.querySelector(
+        '[aria-label="Copy share link"] [aria-label="Copied"]',
+      ) !== null
+    const shown = run(model, [
+      {
+        _tag: 'Toast',
+        msg: showToast(
+          'Share link copied',
+          'Done',
+          copiedAbout('ShareLink', url),
+        ),
+      },
+    ])
+    expect(shown.redrawn).toEqual({
+      ToastView: 1,
+      BooksPanelView: 1,
+      BookRowView: 1,
+      ReaderPanelView: 1,
+    })
+    expect(checked()).toBe(true)
+    // Its phases redraw the toast alone, until it goes with the checks
+    const still = run(shown.model, [
+      { _tag: 'Toast', msg: { _tag: 'Next', seq: shown.model.toast.seq } },
+      { _tag: 'Toast', msg: { _tag: 'Next', seq: shown.model.toast.seq } },
+    ])
+    expect(still.redrawn).toEqual({ ToastView: 2 })
+    const gone = run(still.model, [
+      { _tag: 'Toast', msg: { _tag: 'Next', seq: shown.model.toast.seq } },
+    ])
+    expect(gone.model.toast.toast).toBeNull()
+    expect(gone.redrawn).toEqual({
+      ToastView: 1,
+      BooksPanelView: 1,
+      BookRowView: 1,
+      ReaderPanelView: 1,
+    })
+    expect(checked()).toBe(false)
+  })
+
+  it('a toast redraws itself alone, and each of its phases', () => {
+    const shown = run(reading(), [
+      {
+        _tag: 'Toast',
+        msg: showToast('Link copied', 'Done', 'Link:https://e.org/b.epub'),
+      },
+    ])
+    expect(shown.redrawn).toEqual({ ToastView: 1 })
+    expect(
+      run(shown.model, [
+        { _tag: 'Toast', msg: { _tag: 'Next', seq: shown.model.toast.seq } },
+      ]).redrawn,
+    ).toEqual({ ToastView: 1 })
   })
 
   it('a scroll leaves the open settings alone', () => {

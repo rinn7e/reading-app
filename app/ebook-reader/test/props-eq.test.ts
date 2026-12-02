@@ -182,6 +182,7 @@ const book: ReaderBook = {
   author: null,
   copied: false,
   url: null,
+  shareCopied: false,
 }
 
 const status: DriveStatus = {
@@ -252,6 +253,7 @@ describe('the Eq of the props of each memoized view', () => {
       size: 1,
       url: 'https://example.org/a.epub',
       dead: false,
+      copied: null,
     }
     checkVariantsDiffer(BookPlaceEq, [
       { _tag: 'Local' },
@@ -270,6 +272,7 @@ describe('the Eq of the props of each memoized view', () => {
       size: [null, 2],
       url: ['https://example.org/b.epub'],
       dead: [true],
+      copied: ['ShareLink', 'Link'],
     })
     checkPropsEq<BookRowProps>(
       BookRowPropsEq,
@@ -474,6 +477,7 @@ describe('the Eq of the props of each memoized view', () => {
       author: ['Someone'],
       copied: [true],
       url: ['https://e.org/a.epub'],
+      shareCopied: [true],
     })
     checkPropsEq(ReaderChapterEq, chapter, {
       content: [{ ...content, html: '<p>Two.</p>' }],

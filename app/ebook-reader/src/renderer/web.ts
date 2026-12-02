@@ -6,6 +6,7 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { isPrivateHost } from 'reader-ui/html/address'
 import { type Store } from 'reader-ui/store'
+import { type ToastModel, isDoneAbout } from 'reader-ui/toast/toast'
 import {
   GOOGLE_DRIVE_FILE,
   isDriveFileLink,
@@ -92,6 +93,26 @@ export const urlOf = (web: WebLibrary, id: string): string | null =>
 // Whether the link of a book of the library no longer gives it
 export const isDeadLink = (web: WebLibrary, id: string): boolean =>
   isIn(web, id) && web.books[id]?.link.dead === true
+
+// What was copied of a book of the web: the toast of the copy names it
+// (`about`), so its button shows a check while the toast shows
+export type CopiedLink = 'ShareLink' | 'Link'
+
+export const copiedAbout = (copied: CopiedLink, url: string): string =>
+  `${copied}:${url}`
+
+// What of a book of the web the toast shown says was just copied
+export const copiedLinkOf = (
+  toast: ToastModel,
+  url: string | null,
+): CopiedLink | null =>
+  url === null
+    ? null
+    : isDoneAbout(toast, copiedAbout('ShareLink', url))
+      ? 'ShareLink'
+      : isDoneAbout(toast, copiedAbout('Link', url))
+        ? 'Link'
+        : null
 
 // Whether the error of a download says its link no longer gives the book
 export const isDeadLinkError = (error: string): boolean =>

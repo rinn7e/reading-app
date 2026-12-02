@@ -15,6 +15,7 @@ import { ASIDE_KEY, type ProfileModel } from 'reader-ui/profile/profile'
 import { profileEntryOf } from 'reader-ui/profile/sync'
 import { AccountDeletedError } from 'reader-ui/sync/remote'
 import { type SyncModel, readKey } from 'reader-ui/sync/sync'
+import { showToast } from 'reader-ui/toast/toast'
 import { Cmd } from 'tea-cup-fp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -63,6 +64,8 @@ import {
   EMPTY_WEB,
   type WebLibrary,
   bookIdOf,
+  copiedAbout,
+  copiedLinkOf,
   webBooksOf,
   withWebBook,
   withoutWebBook,
@@ -3584,6 +3587,7 @@ describe('the books added from a URL', () => {
       size: 10,
       url: ADDRESS,
       dead: false,
+      copied: null,
     })
     // Its copy is here: it is read for its title at once, as the book of
     // the folder found with it
@@ -4208,5 +4212,69 @@ describe('a share link of a book of the web', () => {
     ])
     // A link the window takes back
     expect(sharedUrlOf(new URL(copied[0] ?? '').search)).toBe(ADDRESS)
+  })
+
+  // The clipboard answers each write with `answer`
+  const clipboardAnswering = (answer: () => Promise<void>) =>
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText: answer },
+    })
+
+  it('answers a copy of a share link with a toast', async () => {
+    clipboardAnswering(() => Promise.resolve())
+    const done: Msg = {
+      _tag: 'Toast',
+      msg: showToast(
+        'Share link copied',
+        'Done',
+        copiedAbout('ShareLink', ADDRESS),
+      ),
+    }
+    expect(
+      await messagesOf(
+        update({ _tag: 'CopyShareLink', url: ADDRESS }, modelWith())[1],
+      ),
+    ).toEqual([done])
+    // Its toast marks the share link copied, so its buttons show a check
+    const shown = step(modelWith(), done)
+    expect(shown.toast.toast?.text).toBe('Share link copied')
+    expect(copiedLinkOf(shown.toast, ADDRESS)).toBe('ShareLink')
+  })
+
+  it('says why a copy failed, with no check', async () => {
+    clipboardAnswering(() =>
+      Promise.reject(new Error('Write permission denied')),
+    )
+    const [answer] = await messagesOf(
+      update({ _tag: 'CopyShareLink', url: ADDRESS }, modelWith())[1],
+    )
+    expect(answer).toEqual({
+      _tag: 'Toast',
+      msg: showToast(
+        'Could not copy the share link (Write permission denied)',
+        'Failed',
+        copiedAbout('ShareLink', ADDRESS),
+      ),
+    })
+    const shown = answer === undefined ? modelWith() : step(modelWith(), answer)
+    expect(shown.toast.toast?.tone).toBe('Failed')
+    expect(copiedLinkOf(shown.toast, ADDRESS)).toBeNull()
+    // Nothing goes to the notice: the toast tells it
+    expect(shown.notice).toBeNull()
+  })
+
+  it('answers a copy of the link of a book with its own toast', async () => {
+    clipboardAnswering(() => Promise.resolve())
+    expect(
+      await messagesOf(
+        update({ _tag: 'CopyBookUrl', url: ADDRESS }, modelWith())[1],
+      ),
+    ).toEqual([
+      {
+        _tag: 'Toast',
+        msg: showToast('Link copied', 'Done', copiedAbout('Link', ADDRESS)),
+      },
+    ])
   })
 })

@@ -99,6 +99,12 @@ import {
   syncUpdate,
 } from 'reader-ui/sync/sync'
 import { ThemeModelEq, loadTheme, themeUpdate } from 'reader-ui/theme/theme'
+import {
+  NO_TOAST,
+  type ToastMsg,
+  showToast,
+  toastUpdate,
+} from 'reader-ui/toast/toast'
 import { Cmd, type Dispatcher, Task, Time } from 'tea-cup-fp'
 
 import {
@@ -207,10 +213,12 @@ import {
 } from './url'
 import { deployedWorkerVersion } from './version'
 import {
+  type CopiedLink,
   EMPTY_WEB,
   type WebLibrary,
   bookIdOf,
   checkBookUrl,
+  copiedAbout,
   isDeadLinkError,
   isWebId,
   loadWeb,
@@ -270,6 +278,7 @@ export const modelWith = (
   scanSeq: 0,
   notice: null,
   copiedReference: null,
+  toast: NO_TOAST,
   positionSeq: 0,
   contentsSeq: 0,
   contentsJump: null,
@@ -612,11 +621,45 @@ const sharedBookFailed = (
 const isSharedUrl = (model: Model, url: string): boolean =>
   model.sharing?.url === url
 
-const copyUrlCmd = (url: string): Cmd<Msg> =>
-  Task.attempt(
-    Task.fromPromise(() => navigator.clipboard.writeText(url)),
-    doneOrFailed('Could not copy the link'),
+// The toast, given whether the system asks for less motion
+const toastStep = (model: Model, msg: ToastMsg): [Model, Cmd<Msg>] => {
+  const [toast, cmd] = toastUpdate(msg, model.toast, {
+    reducedMotion: screenOf(model.layout).reducedMotion,
+  })
+  return [
+    { ...model, toast },
+    cmd.map((sub): Msg => ({ _tag: 'Toast', msg: sub })),
+  ]
+}
+
+const COPIED_TEXT: Record<CopiedLink, [done: string, failed: string]> = {
+  ShareLink: ['Share link copied', 'Could not copy the share link'],
+  Link: ['Link copied', 'Could not copy the link'],
+}
+
+// The link of a book of the web (`url`), or its share link, copied: a toast
+// says it was, or why not, and names what it answers, for the check of the
+// button pressed
+const copyLinkCmd = (copied: CopiedLink, url: string): Cmd<Msg> => {
+  const [done, failedText] = COPIED_TEXT[copied]
+  const about = copiedAbout(copied, url)
+  const text = copied === 'ShareLink' ? shareLinkOf(SHARE_BASE, url) : url
+  return Task.attempt(
+    Task.fromPromise(() => navigator.clipboard.writeText(text)),
+    (result) =>
+      result.match<Msg>(
+        () => ({ _tag: 'Toast', msg: showToast(done, 'Done', about) }),
+        (error: unknown) => ({
+          _tag: 'Toast',
+          msg: showToast(
+            `${failedText} (${errorText(error)})`,
+            'Failed',
+            about,
+          ),
+        }),
+      ),
   )
+}
 
 // The addresses being added, without one whose add answered (once, as one
 // address may be added twice meanwhile)
@@ -1840,9 +1883,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     case 'ReferenceCopied':
       return [{ ...model, copiedReference: msg.key }, Cmd.none()]
     case 'CopyBookUrl':
-      return [model, copyUrlCmd(msg.url)]
+      return [model, copyLinkCmd('Link', msg.url)]
     case 'CopyShareLink':
-      return [model, copyUrlCmd(shareLinkOf(SHARE_BASE, msg.url))]
+      return [model, copyLinkCmd('ShareLink', msg.url)]
+    case 'Toast':
+      return toastStep(model, msg.msg)
     case 'SharedLinkRead':
       return sharedLinkRead(model, msg.url, msg.id)
     case 'OpenAddFromUrl':
@@ -2443,9 +2488,9 @@ const rowActionStep = (
         ? markChapter(model, action.chapter, action.read)
         : [model, Cmd.none()]
     case 'CopyBookUrl':
-      return [model, copyUrlCmd(action.url)]
+      return [model, copyLinkCmd('Link', action.url)]
     case 'CopyShareLink':
-      return [model, copyUrlCmd(shareLinkOf(SHARE_BASE, action.url))]
+      return [model, copyLinkCmd('ShareLink', action.url)]
   }
 }
 

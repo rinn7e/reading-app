@@ -54,7 +54,7 @@ import {
   type Target,
   TargetEq,
 } from '../type'
-import { urlOf } from '../web'
+import { copiedLinkOf, urlOf } from '../web'
 
 // The Reader panel: the chapter of the book open, with Copy reference,
 // Copy share link for a book of the web and the reading settings in its
@@ -69,6 +69,8 @@ export interface ReaderBook {
   // The URL of a book added from the web, whose share link the header
   // copies; none for another book
   url: string | null
+  // Its share link was just copied: a check while the toast says so
+  shareCopied: boolean
 }
 
 export const ReaderBookEq: EqClass.Eq<ReaderBook> = EqClass.struct<ReaderBook>({
@@ -76,6 +78,7 @@ export const ReaderBookEq: EqClass.Eq<ReaderBook> = EqClass.struct<ReaderBook>({
   author: NullableEq(S.Eq),
   copied: B.Eq,
   url: NullableEq(S.Eq),
+  shareCopied: B.Eq,
 })
 
 // The chapter on screen, once read: what `ChapterMemo` shows of it
@@ -229,7 +232,11 @@ const headerView = ({
         }}
         className='hover:bg-theme-hover rounded-md p-1.5'
       >
-        <IconShare size='0.875rem' />
+        {shown.book.shareCopied ? (
+          <IconCheck size='0.875rem' aria-label='Copied' />
+        ) : (
+          <IconShare size='0.875rem' />
+        )}
       </button>
     )}
     {/* The settings of the reader belong to it: a floating panel it
@@ -352,13 +359,15 @@ const readerShownOf = (model: Model): ReaderShown => {
       return { _tag: 'Opening', download: shownDownloadOf(model) }
     case 'Open': {
       const book = model.opening.book
+      const url = urlOf(model.web, book.id)
       return {
         _tag: 'Book',
         book: {
           title: book.epub.title,
           author: book.epub.author,
           copied: model.copiedReference === referenceKey(book),
-          url: urlOf(model.web, book.id),
+          url,
+          shareCopied: copiedLinkOf(model.toast, url) === 'ShareLink',
         },
         chapter:
           book.content === null
