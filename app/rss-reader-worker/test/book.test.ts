@@ -213,13 +213,64 @@ describe('the route of books', () => {
       const response = await handleBook(BOOK_URL, fetchFn)
       expect(response.status).toBe(status)
       expect(response.headers.get(DEAD_HEADER)).toBe('1')
+      expect(await response.text()).toBe(
+        `The server of books.example.org answered ${status}`,
+      )
     }
     for (const status of [403, 429, 503]) {
       const { fetchFn } = webOf({ [BOOK_URL]: { _tag: 'Status', status } })
       const response = await handleBook(BOOK_URL, fetchFn)
       expect(response.status).toBe(502)
       expect(response.headers.get(DEAD_HEADER)).toBeNull()
+      // Naming the site that refused
+      expect(await response.text()).toMatch(/^books\.example\.org /)
     }
+    // The site that answered, at the end of a redirect
+    const { fetchFn } = webOf({
+      [BOOK_URL]: { _tag: 'Redirect', to: 'https://cdn.example.org/m.epub' },
+      'https://cdn.example.org/m.epub': { _tag: 'Status', status: 403 },
+    })
+    // Saying the apps may still get it, as the download came through here
+    expect(await (await handleBook(BOOK_URL, fetchFn)).text()).toBe(
+      'cdn.example.org refused the download (403): some sites refuse downloads that come through a server, as the web release does; the desktop and iPhone apps download from your own connection',
+    )
+  })
+
+  it('downloads a book of Gutenberg from its mirror, and asks Standard Ebooks as its button does', async () => {
+    const gutenberg = 'https://www.gutenberg.org/ebooks/84.epub3.images'
+    const mirror =
+      'https://gutenberg.pglaf.org/cache/epub/84/pg84-images-3.epub'
+    const fromMirror = webOf({ [mirror]: bookPage(EPUB_START).page })
+    expect((await handleBook(gutenberg, fromMirror.fetchFn)).status).toBe(200)
+    expect(fromMirror.asked.map(({ url }) => url)).toEqual([mirror])
+    // A refusal names the mirror that gave it
+    const mirrorDown = webOf({ [mirror]: { _tag: 'Status', status: 503 } })
+    expect(await (await handleBook(gutenberg, mirrorDown.fetchFn)).text()).toBe(
+      'gutenberg.pglaf.org cannot give the book now (503); try again later',
+    )
+    // A miss of the mirror marks no dead link of the address given
+    const html = new TextEncoder().encode(`<html>${'x'.repeat(100)}</html>`)
+    for (const page of [
+      { _tag: 'Status', status: 404 } as const,
+      { _tag: 'Redirect', to: 'http://gutenberg.pglaf.org/x.epub' } as const,
+      bookPage(html).page,
+    ]) {
+      const missing = webOf({ [mirror]: page })
+      const response = await handleBook(gutenberg, missing.fetchFn)
+      expect(response.ok).toBe(false)
+      expect(response.headers.get(DEAD_HEADER)).toBeNull()
+    }
+
+    const standard =
+      'https://standardebooks.org/ebooks/mary-shelley/frankenstein/downloads/mary-shelley_frankenstein.epub'
+    const asked = `${standard}?source=download`
+    const fromButton = webOf({ [asked]: bookPage(EPUB_START).page })
+    expect((await handleBook(standard, fromButton.fetchFn)).status).toBe(200)
+    expect(fromButton.asked.map(({ url }) => url)).toEqual([asked])
+    // A query added asks the same file, whose 404 is a dead link
+    const withdrawn = webOf({ [asked]: { _tag: 'Status', status: 404 } })
+    const gone = await handleBook(standard, withdrawn.fetchFn)
+    expect(gone.headers.get(DEAD_HEADER)).toBe('1')
   })
 
   it('refuses a file that is not an EPUB before passing anything on', async () => {
