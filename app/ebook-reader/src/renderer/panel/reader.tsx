@@ -3,7 +3,12 @@
  * SPDX-License-Identifier: MIT
  */
 import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
-import { IconCheck, IconLink, IconTypography } from '@tabler/icons-react'
+import {
+  IconCheck,
+  IconLink,
+  IconShare,
+  IconTypography,
+} from '@tabler/icons-react'
 import clsx from 'clsx'
 import * as EqClass from 'fp-ts/Eq'
 import * as B from 'fp-ts/boolean'
@@ -49,9 +54,11 @@ import {
   type Target,
   TargetEq,
 } from '../type'
+import { urlOf } from '../web'
 
-// The Reader panel: the chapter of the book open, with Copy reference and
-// the reading settings in its header
+// The Reader panel: the chapter of the book open, with Copy reference,
+// Copy share link for a book of the web and the reading settings in its
+// header
 
 // The book open, as the reader shows it
 export interface ReaderBook {
@@ -59,12 +66,16 @@ export interface ReaderBook {
   author: string | null
   // Copy reference was used for the chapter on screen
   copied: boolean
+  // The URL of a book added from the web, whose share link the header
+  // copies; none for another book
+  url: string | null
 }
 
 export const ReaderBookEq: EqClass.Eq<ReaderBook> = EqClass.struct<ReaderBook>({
   title: S.Eq,
   author: NullableEq(S.Eq),
   copied: B.Eq,
+  url: NullableEq(S.Eq),
 })
 
 // The chapter on screen, once read: what `ChapterMemo` shows of it
@@ -173,7 +184,8 @@ const ReaderPanelView = (props: ReaderPanelProps) =>
     })
   )
 
-// The title of the book, Copy reference and the reading settings
+// The title of the book, Copy reference, Copy share link and the reading
+// settings
 const headerView = ({
   handle,
   shown,
@@ -201,6 +213,23 @@ const headerView = ({
         ) : (
           <IconLink size='0.875rem' />
         )}
+      </button>
+    )}
+    {shown._tag === 'Book' && shown.book.url !== null && (
+      // Copy share link: a link of the web release that adds this book of
+      // the web and opens it, for someone else
+      <button
+        type='button'
+        aria-label='Copy share link'
+        title='Copy a link of the web release that adds this book and opens it'
+        onClick={() => {
+          if (shown.book.url !== null) {
+            dispatch({ _tag: 'CopyShareLink', url: shown.book.url })
+          }
+        }}
+        className='hover:bg-theme-hover rounded-md p-1.5'
+      >
+        <IconShare size='0.875rem' />
       </button>
     )}
     {/* The settings of the reader belong to it: a floating panel it
@@ -329,6 +358,7 @@ const readerShownOf = (model: Model): ReaderShown => {
           title: book.epub.title,
           author: book.epub.author,
           copied: model.copiedReference === referenceKey(book),
+          url: urlOf(model.web, book.id),
         },
         chapter:
           book.content === null

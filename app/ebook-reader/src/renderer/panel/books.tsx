@@ -17,6 +17,7 @@ import {
   IconLoader2,
   IconPlus,
   IconRefresh,
+  IconShare,
   IconTrash,
   IconX,
 } from '@tabler/icons-react'
@@ -408,6 +409,25 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
           className:
             'absolute top-1 right-1 p-1.5 max-md:top-0.5 max-md:text-[1.375rem]',
         })}
+      {hoverable && url !== null && (
+        <button
+          type='button'
+          aria-label={`Copy the share link of ${name}`}
+          title='Copy a link of the web release that adds this book and opens it'
+          onClick={() => dispatch({ _tag: 'CopyShareLink', url })}
+          className={clsx(
+            ICON_BUTTON,
+            // Left of the copy of the link, 44pt each on a phone, and before it,
+            // so the focus goes from left to right
+            'text-theme-text-muted bg-theme-hover absolute top-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5',
+            failed
+              ? 'right-22 max-md:right-[calc(132px+0.75rem)]'
+              : 'right-15 max-md:right-[calc(88px+0.5rem)]',
+          )}
+        >
+          <IconShare size='0.875rem' />
+        </button>
+      )}
       {hoverable && url !== null && (
         <button
           type='button'

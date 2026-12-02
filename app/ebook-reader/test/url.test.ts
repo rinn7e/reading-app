@@ -20,9 +20,40 @@ import {
   historyOnLoad,
   keepLastOpen,
   lastOpenOf,
+  placeTextOf,
   readEntryState,
+  shareLinkOf,
+  sharedUrlOf,
   startUrlOf,
 } from '../src/renderer/url'
+
+describe('the share link of a book of the web', () => {
+  const BOOK = 'https://example.org/books/Le Rouge.epub?x=1&y=2#c'
+
+  it('spells the URL of the book at the address of the web release, and reads it back', () => {
+    const link = shareLinkOf('https://reader.rinn7e.com/ebook/', BOOK)
+    expect(link).toBe(
+      'https://reader.rinn7e.com/ebook/?url=https%3A%2F%2Fexample.org%2Fbooks%2FLe+Rouge.epub%3Fx%3D1%26y%3D2%23c',
+    )
+    const url = new URL(link)
+    expect(sharedUrlOf(`${url.search}${url.hash}`)).toBe(BOOK)
+  })
+
+  it('reads no share link from any other place', () => {
+    expect(sharedUrlOf('')).toBeNull()
+    expect(sharedUrlOf('?book=a&chapter=2')).toBeNull()
+    expect(sharedUrlOf('?url=')).toBeNull()
+    expect(sharedUrlOf('#url=https://example.org/a.epub')).toBeNull()
+  })
+
+  it('stays in the URL only while it is taken', () => {
+    const model = modelWith()
+    expect(placeTextOf(model)).toBe('')
+    expect(
+      placeTextOf({ ...model, sharing: { _tag: 'Naming', url: BOOK } }),
+    ).toBe(shareLinkOf('', BOOK))
+  })
+})
 
 describe('the URL of a place', () => {
   it('spells each place in the query string and fragment, and reads it back', () => {
@@ -344,6 +375,10 @@ describe('the book and the page left open', () => {
     keepLastOpen(store, '')
     expect(kept.get('last-open:v1')).toBe('null')
     expect(writes).toHaveLength(2)
+    // A share link being taken names no book yet: what was kept stays
+    keepLastOpen(store, '?book=b&chapter=0')
+    keepLastOpen(store, '?url=https%3A%2F%2Fexample.org%2Fa.epub')
+    expect(decodeLastOpen(kept.get('last-open:v1') ?? null)?.book).toBe('b')
   })
 
   it('opens a start with no place on what was kept, at the place reached', () => {

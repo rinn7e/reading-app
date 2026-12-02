@@ -251,6 +251,12 @@ export interface ContentsJump {
   seq: number
 }
 
+// A share link being taken: the URL of its book, checked as Add from URL
+// checks one, while its id is worked out (`bookIdOf`), then while its book
+// is added under that id
+export type Sharing =
+  { _tag: 'Naming'; url: string } | { _tag: 'Adding'; url: string; id: string }
+
 export interface Model {
   layout: LayoutModel<Panel>
   reading: Reading
@@ -317,6 +323,10 @@ export interface Model {
   // The addresses the app is downloading to add a book, given to the app
   // with each list of the books of the web, so it keeps their copies
   addingUrls: string[]
+  // A share link being taken (`?url=`): the URL of its book, then also the
+  // id of that book, while it downloads to be added. The window spells it
+  // in its URL meanwhile (`placeTextOf`)
+  sharing: Sharing | null
   // Google Drive is being connected in the browser, books are being picked
   // in the Google Picker, or a book moved to it
   driveBusy: boolean
@@ -476,6 +486,11 @@ export type Msg =
   | { _tag: 'AddFromUrlFailed'; url: string; error: string }
   // The URL of a book of the web, copied from its row
   | { _tag: 'CopyBookUrl'; url: string }
+  // The link of the web release that adds and opens a book of the web,
+  // copied from its row or from the Reader (`shareLinkOf`)
+  | { _tag: 'CopyShareLink'; url: string }
+  // The id of the book of the share link being taken, worked out
+  | { _tag: 'SharedLinkRead'; url: string; id: string }
   | { _tag: 'Failed'; error: string }
   | { _tag: 'CloseNotice' }
   // A backup file (`sync/backup.ts`): written and saved, picked and read,

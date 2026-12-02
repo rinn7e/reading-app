@@ -177,7 +177,12 @@ const chapter: ReaderChapter = {
   chapter: 0,
   chapters: 3,
 }
-const book: ReaderBook = { title: 'A', author: null, copied: false }
+const book: ReaderBook = {
+  title: 'A',
+  author: null,
+  copied: false,
+  url: null,
+}
 
 const status: DriveStatus = {
   available: true,
@@ -468,6 +473,7 @@ describe('the Eq of the props of each memoized view', () => {
       title: ['B'],
       author: ['Someone'],
       copied: [true],
+      url: ['https://e.org/a.epub'],
     })
     checkPropsEq(ReaderChapterEq, chapter, {
       content: [{ ...content, html: '<p>Two.</p>' }],

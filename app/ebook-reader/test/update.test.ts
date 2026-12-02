@@ -42,6 +42,7 @@ import {
   restoreBackup,
   runFailed,
   showPlace,
+  startShare,
   update,
   updateWrapper,
 } from '../src/renderer/update'
@@ -53,12 +54,15 @@ import {
   decodeAppUrl,
   encodeAppUrl,
   loadLastOpen,
+  placeTextOf,
+  sharedUrlOf,
   startUrlOf,
   urlWriteOf,
 } from '../src/renderer/url'
 import {
   EMPTY_WEB,
   type WebLibrary,
+  bookIdOf,
   webBooksOf,
   withWebBook,
   withoutWebBook,
@@ -2353,6 +2357,43 @@ describe('the pages of a phone', () => {
     )
   }
 
+  it('shows the download of a share link in the reader, and leaves the link on its way back', () => {
+    const url = 'https://example.org/s.epub'
+    const naming: Model = { ...library(), sharing: { _tag: 'Naming', url } }
+    const [adding, write] = go(naming, {
+      _tag: 'SharedLinkRead',
+      url,
+      id: 'url:s',
+    })
+    // The reader page, with the link still in the URL
+    expect(phonePanelOf(adding.layout, LAYOUT)).toBe('content')
+    // Drawn at once, as a start from the URL is, with no slide
+    expect(
+      adding.layout.pages.map((page) =>
+        page.overlay.shown._tag === 'Drawer'
+          ? page.overlay.shown.drawer.animate._tag
+          : null,
+      ),
+    ).toEqual(['Visible', 'Visible'])
+    expect(write).toBeNull()
+    // Back from the reader and the contents while it downloads
+    const contents = goTo(atRest(adding), {
+      _tag: 'Layout',
+      msg: { _tag: 'PhoneBack' },
+    })
+    const [back, backWrite] = go(atRest(contents), {
+      _tag: 'Layout',
+      msg: { _tag: 'PhoneBack' },
+    })
+    // The book closes once the contents slid away: the library then
+    // replaces the link, never going back past it
+    expect(backWrite).toBeNull()
+    expect(urlWriteOf({ _tag: 'NoOp' }, back, atRest(back))).toEqual({
+      _tag: 'ReplaceUrl',
+      place: '',
+    })
+  })
+
   it('slide the contents of a book picked in, then the reader of an entry, each an entry of the history', () => {
     const [contents, opened] = go(library(), { _tag: 'OpenBook', id: 'a' })
     expect(opened).toEqual({
@@ -3816,5 +3857,348 @@ describe('the books of the web given to the app', () => {
     })
     expect(dialogOf(added)?._tag).toBe('AddFromUrl')
     expect(webBooksOf(added.web)).toEqual([ref])
+  })
+})
+
+describe('a share link of a book of the web', () => {
+  const ADDRESS = 'https://example.org/a.epub'
+  const LINK = `?url=${encodeURIComponent(ADDRESS)}`
+  const ref = { id: 'url:0123456789abcdef', url: ADDRESS, size: 10 }
+  const webState: LibraryState = {
+    ...state([]),
+    files: [
+      {
+        id: ref.id,
+        fileName: 'a.epub',
+        folder: '',
+        subfolder: '',
+        modifiedAt: 0,
+        source: 'web',
+        cached: true,
+        imported: false,
+        size: 10,
+      },
+    ],
+  }
+  // The window opened on the link, and the place it writes to its URL
+  const opened = (search: string) => {
+    window.history.replaceState(null, '', `/${search}`)
+    try {
+      const model = initWrapper()[0]
+      return { model, url: placeTextOf(model) }
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
+  }
+  // The link being taken, its id not worked out yet
+  const naming = (model: Model): Model => ({
+    ...model,
+    sharing: { _tag: 'Naming', url: ADDRESS },
+  })
+  // The id of the book of the link worked out
+  const read = (model: Model) =>
+    step(model, { _tag: 'SharedLinkRead', url: ADDRESS, id: ref.id })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('works out the id of its book, its URL kept meanwhile', async () => {
+    const { model, url } = opened(LINK)
+    expect(model.sharing).toEqual({ _tag: 'Naming', url: ADDRESS })
+    expect(url).toBe(LINK)
+    const sent = await messagesOf(startShare(modelWith(), ADDRESS)[1])
+    expect(sent).toContainEqual({
+      _tag: 'SharedLinkRead',
+      url: ADDRESS,
+      id: await bookIdOf(ADDRESS),
+    })
+  })
+
+  it('refuses a link Add from URL refuses, with its reason, adding nothing', () => {
+    for (const refused of [
+      'http://example.org/a.epub',
+      'https://192.168.1.2/a.epub',
+      'not an address',
+    ]) {
+      const { model, url } = opened(`?url=${encodeURIComponent(refused)}`)
+      expect(model.sharing).toBeNull()
+      expect(model.notice).toMatch(/^Could not add the shared book \(/)
+      expect(model.addingUrls).toEqual([])
+      expect(webBooksOf(model.web)).toEqual([])
+      // The library, the link gone from the history
+      expect(model.opening).toEqual({ _tag: 'None' })
+      expect(url).toBe('')
+    }
+  })
+
+  it('opens a book of the library where it was left, with no second copy', () => {
+    const kept = {
+      ...modelWith([
+        { ...book(ref.id), position: { chapter: 2, progress: 0.5, at: 1 } },
+      ]),
+      web: withWebBook(EMPTY_WEB, ref, 1),
+    }
+    const shown = read(naming(kept))
+    expect(shown.sharing).toBeNull()
+    expect(shown.addingUrls).toEqual([])
+    // At the place kept, once the library is scanned
+    expect(shown.opening).toEqual({ _tag: 'Wanted', id: ref.id, at: null })
+    expect(appUrlOf(shown).book).toEqual({
+      id: ref.id,
+      at: { chapter: 2, target: { _tag: 'Progress', progress: 0.5 } },
+    })
+    // Its place replaces the link in the history
+    expect(
+      urlWriteOf(
+        { _tag: 'SharedLinkRead', url: ADDRESS, id: ref.id },
+        naming(kept),
+        shown,
+      ),
+    ).toEqual({
+      _tag: 'ReplaceUrl',
+      place: `?book=${encodeURIComponent(ref.id)}&chapter=2&at=0.5`,
+    })
+  })
+
+  it('downloads a new book with its progress, adds it, and opens it at its start', async () => {
+    const asked: string[] = []
+    vi.stubGlobal('books', {
+      addFromUrl: (url: string, onProgress: (p: DownloadProgress) => void) => {
+        asked.push(url)
+        onProgress({ received: 4, total: 10 })
+        return Promise.resolve(ref)
+      },
+      useWebBooks: () => Promise.resolve(),
+      library: () => Promise.resolve(webState),
+    })
+    const start = naming(modelWith())
+    const [adding, cmd] = update(
+      { _tag: 'SharedLinkRead', url: ADDRESS, id: ref.id },
+      start,
+    )
+    // Kept by the app while it is added, its download shown in the Reader
+    expect(adding.sharing).toEqual({
+      _tag: 'Adding',
+      url: ADDRESS,
+      id: ref.id,
+    })
+    expect(adding.addingUrls).toEqual([ADDRESS])
+    expect(adding.opening).toEqual({
+      _tag: 'Opening',
+      id: ref.id,
+      at: { chapter: 0, target: { _tag: 'Top' } },
+    })
+    // The link stays in the URL while it is taken
+    expect(urlWriteOf({ _tag: 'NoOp' }, start, adding)).toBeNull()
+    const sent = await messagesOf(cmd)
+    expect(asked).toEqual([ADDRESS])
+    const progressed = sent
+      .filter((msg) => msg._tag === 'DownloadProgressed')
+      .reduce(step, adding)
+    const reader = readerPanelProps(
+      progressed,
+      { draggable: true },
+      () => undefined,
+    ).shown
+    expect(reader).toEqual({
+      _tag: 'Opening',
+      download: {
+        id: ref.id,
+        title: 'a',
+        from: 'web',
+        download: { _tag: 'Downloading', received: 4, total: 10 },
+      },
+    })
+    const added = sent.find((msg) => msg._tag === 'AddedFromUrl')
+    expect(added).toBeDefined()
+    const done = step(progressed, added as Msg)
+    expect(done.sharing).toBeNull()
+    expect(done.addingUrls).toEqual([])
+    expect(webBooksOf(done.web)).toEqual([ref])
+    expect(done.downloads).toEqual({})
+    // Its place replaces the link, never as an entry of its own
+    expect(urlWriteOf(added as Msg, progressed, done)).toEqual({
+      _tag: 'ReplaceUrl',
+      place: `?book=${encodeURIComponent(ref.id)}&chapter=0`,
+    })
+    // Opened at its start once the library holds it
+    expect(done.opening).toEqual({
+      _tag: 'Wanted',
+      id: ref.id,
+      at: { chapter: 0, target: { _tag: 'Top' } },
+    })
+    const scanned = step(done, {
+      _tag: 'Scanned',
+      state: webState,
+      seq: done.scanSeq,
+    })
+    expect(scanned.opening).toMatchObject({ _tag: 'Opening', id: ref.id })
+  })
+
+  it('gives the URL to another book opened while it downloads, and still adds it', () => {
+    const library = step(naming(modelWith([book('a')])), {
+      _tag: 'Scanned',
+      state: state(['a']),
+      seq: 0,
+    })
+    const adding = read(library)
+    const moved = step(adding, { _tag: 'OpenBook', id: 'a' })
+    // The link leaves the history, replaced by the book opened
+    expect(placeTextOf(moved)).toBe('?book=a&chapter=0')
+    expect(urlWriteOf({ _tag: 'OpenBook', id: 'a' }, adding, moved)).toEqual({
+      _tag: 'ReplaceUrl',
+      place: '?book=a&chapter=0',
+    })
+    const added = step(moved, {
+      _tag: 'AddedFromUrl',
+      url: ADDRESS,
+      book: ref,
+      at: 100,
+    })
+    expect(webBooksOf(added.web)).toEqual([ref])
+    expect(added.sharing).toBeNull()
+    expect(added.opening).toMatchObject({ _tag: 'Opening', id: 'a' })
+  })
+
+  it('adds nothing for a book the app refuses, and tells why', () => {
+    const adding = read(naming(modelWith()))
+    const failed = step(adding, {
+      _tag: 'AddFromUrlFailed',
+      url: ADDRESS,
+      error: 'This address does not give an EPUB book',
+    })
+    expect(failed.sharing).toBeNull()
+    expect(failed.notice).toBe(
+      `Could not add the shared book of ${ADDRESS} (This address does not give an EPUB book)`,
+    )
+    expect(failed.addingUrls).toEqual([])
+    expect(failed.downloads).toEqual({})
+    expect(webBooksOf(failed.web)).toEqual([])
+    expect(failed.opening).toEqual({ _tag: 'None' })
+    expect(urlWriteOf({ _tag: 'NoOp' }, adding, failed)).toEqual({
+      _tag: 'ReplaceUrl',
+      place: '',
+    })
+  })
+
+  it('leaves the book opened meanwhile open when the add fails', () => {
+    const library = step(naming(modelWith([book('a')])), {
+      _tag: 'Scanned',
+      state: state(['a']),
+      seq: 0,
+    })
+    const moved = step(read(library), { _tag: 'OpenBook', id: 'a' })
+    for (const error of [
+      'This address does not give an EPUB book',
+      DOWNLOAD_CANCELLED,
+    ]) {
+      const failed = step(moved, {
+        _tag: 'AddFromUrlFailed',
+        url: ADDRESS,
+        error,
+      })
+      expect(failed.opening).toMatchObject({ _tag: 'Opening', id: 'a' })
+      expect(failed.sharing).toBeNull()
+      expect(failed.addingUrls).toEqual([])
+      expect(failed.downloads[ref.id]).toBeUndefined()
+      expect(webBooksOf(failed.web)).toEqual([])
+      expect(failed.notice === null).toBe(error === DOWNLOAD_CANCELLED)
+    }
+  })
+
+  it('adds nothing when the id of its book cannot be worked out', () => {
+    const failed = step(naming(modelWith()), {
+      _tag: 'AddFromUrlFailed',
+      url: ADDRESS,
+      error: 'No digest here',
+    })
+    expect(failed.sharing).toBeNull()
+    expect(failed.notice).toBe(
+      `Could not add the shared book of ${ADDRESS} (No digest here)`,
+    )
+    expect(failed.downloads).toEqual({})
+    expect(failed.opening).toEqual({ _tag: 'None' })
+    expect(placeTextOf(failed)).toBe('')
+  })
+
+  it('drops the id of a link it no longer takes', () => {
+    const naming: Model = {
+      ...modelWith(),
+      sharing: { _tag: 'Naming', url: 'https://example.org/b.epub' },
+    }
+    expect(read(naming)).toBe(naming)
+    expect(read(modelWith())).toEqual(modelWith())
+  })
+
+  it('gives the Reader the URL of a book of the web open, for its share button', () => {
+    const open = (web: WebLibrary): Model => ({
+      ...modelWith([book(ref.id)]),
+      web,
+      opening: {
+        _tag: 'Open',
+        book: {
+          id: ref.id,
+          epub: {
+            title: 'A',
+            author: null,
+            chapters: ['c0.xhtml'],
+            toc: [],
+            names: [],
+            mediaTypes: {},
+          },
+          images: [],
+          chapter: 0,
+          content: null,
+          failed: null,
+          target: { _tag: 'Top' },
+          moveTarget: { _tag: 'Top' },
+          moveSeq: 0,
+        },
+      },
+    })
+    const urlShown = (model: Model) => {
+      const shown = readerPanelProps(
+        model,
+        { draggable: true },
+        () => undefined,
+      ).shown
+      return shown._tag === 'Book' ? shown.book.url : 'none'
+    }
+    expect(urlShown(open(withWebBook(EMPTY_WEB, ref, 1)))).toBe(ADDRESS)
+    expect(urlShown(open(EMPTY_WEB))).toBeNull()
+  })
+
+  it('adds nothing and tells nothing once its download is cancelled', () => {
+    const adding = read(naming(modelWith()))
+    const cancelled = step(adding, {
+      _tag: 'AddFromUrlFailed',
+      url: ADDRESS,
+      error: DOWNLOAD_CANCELLED,
+    })
+    expect(cancelled.notice).toBeNull()
+    expect(cancelled.opening).toEqual({ _tag: 'None' })
+    expect(webBooksOf(cancelled.web)).toEqual([])
+  })
+
+  it('copies the link of the web release of a book of the web', async () => {
+    const copied: string[] = []
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: {
+        writeText: (text: string) => {
+          copied.push(text)
+          return Promise.resolve()
+        },
+      },
+    })
+    await messagesOf(
+      update({ _tag: 'CopyShareLink', url: ADDRESS }, modelWith())[1],
+    )
+    expect(copied).toEqual([
+      `https://reader.rinn7e.com/ebook/?url=${encodeURIComponent(ADDRESS)}`,
+    ])
+    // A link the window takes back
+    expect(sharedUrlOf(new URL(copied[0] ?? '').search)).toBe(ADDRESS)
   })
 })
