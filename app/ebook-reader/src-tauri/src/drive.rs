@@ -26,7 +26,7 @@ use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -35,6 +35,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use url::Url;
+
+use crate::download::{keep_only, part_path, pour, sweep_parts, Downloads, Steps, MAX_BOOK};
+pub use crate::download::{random_bytes, Progress, CANCELLED};
 
 /// What the app may do in the Drive of the user: the files it made or the
 /// user picked for it, and its hidden folder. Both are non-sensitive scopes,
@@ -212,12 +215,6 @@ pub fn pkce(random: &[u8; 32]) -> Pkce {
         verifier,
         challenge,
     }
-}
-
-pub fn random_bytes() -> io::Result<[u8; 32]> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
-    Ok(bytes)
 }
 
 /// The address the browser opens to ask the user for Drive
@@ -779,14 +776,11 @@ pub trait Http: Send + Sync {
     }
 }
 
-/// The size of the pieces a download is read in
-const CHUNK: usize = 64 * 1024;
-
 /// The network, through ureq
 pub struct Network(ureq::Agent);
 
 /// A book is at most this big
-const MAX_BODY: u64 = 512 * 1024 * 1024;
+const MAX_BODY: u64 = MAX_BOOK;
 
 /// Whether a book of `len` bytes can be downloaded again (`MAX_BODY`)
 fn fits_download(len: u64) -> Result<(), String> {
@@ -840,30 +834,6 @@ fn too_big() -> String {
     "The answer of Google Drive is too big".to_owned()
 }
 
-/// Hands what `reader` gives to `sink` in pieces of `CHUNK`, refusing more
-/// than `cap` bytes; how many came
-fn pour(
-    reader: &mut dyn Read,
-    cap: u64,
-    sink: &mut dyn FnMut(&[u8]) -> Result<(), String>,
-) -> Result<u64, String> {
-    let mut buffer = vec![0u8; CHUNK];
-    let mut received = 0u64;
-    loop {
-        let read = match reader.read(&mut buffer) {
-            Ok(0) => return Ok(received),
-            Ok(read) => read,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(format!("The download stopped ({error})")),
-        };
-        received += read as u64;
-        if received > cap {
-            return Err(too_big());
-        }
-        sink(&buffer[..read])?;
-    }
-}
-
 impl Http for Network {
     fn send(&self, request: Request) -> Result<Response, String> {
         let response = self.call(&request)?;
@@ -897,7 +867,7 @@ impl Http for Network {
                 .map_err(|e| e.to_string())?;
             return Ok(Response { status, body });
         }
-        pour(&mut response.into_reader(), MAX_BODY, sink)?;
+        pour(&mut response.into_reader(), MAX_BODY, &too_big(), sink)?;
         Ok(Response {
             status,
             body: Vec::new(),
@@ -1617,117 +1587,9 @@ pub struct DriveStore {
     state: Mutex<State>,
     /// Each book being fetched, shared by every fetch of it: one downloads,
     /// the others wait for it, hearing its progress, and take its copy
-    downloads: Mutex<HashMap<String, Arc<BookDownload>>>,
+    downloads: Downloads,
     /// Held while the folder of the books is found or made
     folder_lock: Mutex<()>,
-}
-
-/// The fetches of one book at a time (`DriveStore::fetch`): whether one of
-/// them downloads it now, how far it is, and the cancel that stops them all
-#[derive(Default)]
-struct BookDownload {
-    shared: Mutex<Running>,
-    changed: Condvar,
-    cancel: AtomicBool,
-}
-
-#[derive(Default)]
-struct Running {
-    running: bool,
-    last: Option<Progress>,
-}
-
-/// Ends the download of a book when dropped: no fetch of it runs any more,
-/// and the ones waiting for it go on
-struct Done<'a>(&'a BookDownload);
-
-impl Drop for Done<'_> {
-    fn drop(&mut self) {
-        let mut shared = match self.0.shared.lock() {
-            Ok(shared) => shared,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        shared.running = false;
-        drop(shared);
-        self.0.changed.notify_all();
-    }
-}
-
-/// Removes the copies left half written (`.part`) by downloads that never
-/// ended, the app quit or stopped on their way: they are not copies, and
-/// nothing else would ever take them away. Run on start, before any download
-fn sweep_parts(cache: &Path) {
-    let Ok(entries) = fs::read_dir(cache) else {
-        return;
-    };
-    for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
-        if path.extension().is_some_and(|ext| ext == "part") {
-            let _ = fs::remove_file(path);
-        }
-    }
-}
-
-/// Why a fetch ended with no copy: the user cancelled it
-pub const CANCELLED: &str = "The download was cancelled";
-
-/// How far the download of a book is: the bytes received, out of its size
-/// in Drive when known
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct Progress {
-    pub received: u64,
-    pub total: Option<u64>,
-}
-
-/// The steps a download tells: at the start, then each time about one
-/// hundredth more arrived (at least `MIN_STEP`), and at the end, so a book
-/// of any size tells at most about a hundred
-struct Steps {
-    total: Option<u64>,
-    step: u64,
-    received: u64,
-    told: u64,
-}
-
-/// The smallest step a download tells, a whole size of a piece
-const MIN_STEP: u64 = CHUNK as u64;
-
-impl Steps {
-    fn new(total: Option<u64>) -> Steps {
-        Steps {
-            total,
-            step: total.map_or(1024 * 1024, |total| total / 100).max(MIN_STEP),
-            received: 0,
-            told: 0,
-        }
-    }
-
-    fn progress(&self) -> Progress {
-        Progress {
-            received: self.received,
-            total: self.total,
-        }
-    }
-
-    fn start(&self) -> Progress {
-        self.progress()
-    }
-
-    fn add(&mut self, len: usize) -> Option<Progress> {
-        self.received += len as u64;
-        (self.received - self.told >= self.step).then(|| {
-            self.told = self.received;
-            self.progress()
-        })
-    }
-
-    /// The last step, unless it was told already
-    fn end(&mut self) -> Option<Progress> {
-        (self.told != self.received).then(|| {
-            self.told = self.received;
-            self.progress()
-        })
-    }
 }
 
 /// Why a phone neither connects Drive nor imports into it
@@ -1758,7 +1620,7 @@ impl DriveStore {
             picker: None,
             loopback: true,
             state: Mutex::new(State::default()),
-            downloads: Mutex::new(HashMap::new()),
+            downloads: Downloads::default(),
             folder_lock: Mutex::new(()),
         }
     }
@@ -1906,23 +1768,7 @@ impl DriveStore {
             let _ = fs::remove_file(self.cache_path(file_id));
         }
         if let Some(keep) = &effects.keep_only {
-            let Ok(entries) = fs::read_dir(self.cache()) else {
-                return;
-            };
-            for entry in entries.filter_map(Result::ok) {
-                let path = entry.path();
-                // A copy being written is not one yet
-                if path.extension().is_none_or(|ext| ext != "epub") {
-                    continue;
-                }
-                let kept = path
-                    .file_stem()
-                    .and_then(|stem| stem.to_str())
-                    .is_some_and(|stem| keep.iter().any(|id| id == stem));
-                if !kept {
-                    let _ = fs::remove_file(path);
-                }
-            }
+            keep_only(&self.cache(), keep);
         }
     }
 
@@ -2069,20 +1915,9 @@ impl DriveStore {
         if !self.has(file_id) {
             return Err(not_in_drive());
         }
-        let book = self
-            .downloads
-            .lock()
-            .unwrap()
-            .entry(file_id.to_owned())
-            .or_default()
-            .clone();
-        let fetched = self.fetch_with(file_id, &book, progress);
-        // The last fetch of the book takes its record away, and its cancel
-        let mut downloads = self.downloads.lock().unwrap();
-        if Arc::strong_count(&book) == 2 {
-            downloads.remove(file_id);
-        }
-        fetched
+        self.downloads.fetch(file_id, progress, |cancel, progress| {
+            self.fetch_alone(file_id, cancel, progress)
+        })
     }
 
     /// The bytes of a book of Drive, fetched first when needed
@@ -2095,47 +1930,7 @@ impl DriveStore {
     /// Stops the download of a book on its way, if any: every fetch of it,
     /// running or waiting, answers `CANCELLED`
     pub fn cancel(&self, file_id: &str) {
-        if let Some(book) = self.downloads.lock().unwrap().get(file_id) {
-            book.cancel.store(true, Ordering::SeqCst);
-        }
-    }
-
-    /// Waits while another fetch of the book downloads it, telling its
-    /// progress, then downloads it unless that fetch kept a copy
-    fn fetch_with(
-        &self,
-        file_id: &str,
-        book: &BookDownload,
-        progress: &mut dyn FnMut(Progress),
-    ) -> Result<(), String> {
-        {
-            let mut shared = book.shared.lock().unwrap();
-            let mut told = None;
-            while shared.running {
-                if shared.last != told {
-                    told = shared.last;
-                    if let Some(step) = told {
-                        progress(step);
-                    }
-                }
-                shared = book.changed.wait(shared).unwrap();
-            }
-            if let Some(step) = shared.last.filter(|step| Some(*step) != told) {
-                progress(step);
-            }
-            if book.cancel.load(Ordering::SeqCst) {
-                return Err(CANCELLED.to_owned());
-            }
-            shared.running = true;
-            shared.last = None;
-        }
-        // The waiters go on however this fetch ends, a panic included
-        let _done = Done(book);
-        self.fetch_alone(file_id, &book.cancel, &mut |step| {
-            progress(step);
-            book.shared.lock().unwrap().last = Some(step);
-            book.changed.notify_all();
-        })
+        self.downloads.cancel(file_id);
     }
 
     fn fetch_alone(
@@ -2221,9 +2016,7 @@ impl DriveStore {
     /// A new file in the folder of the copies, under a name of its own, for
     /// a copy being written
     fn part_path(&self, file_id: &str) -> io::Result<PathBuf> {
-        fs::create_dir_all(self.cache())?;
-        let suffix = URL_SAFE_NO_PAD.encode(random_bytes()?);
-        Ok(self.cache().join(format!("{file_id}.{suffix}.part")))
+        part_path(&self.cache(), file_id)
     }
 
     /// Writes the copy of a book whole, then moves it into place (`place`)
@@ -2457,6 +2250,7 @@ pub mod fake {
     //! does, for the tests
 
     use super::*;
+    use crate::download::CHUNK;
     use std::sync::Arc;
 
     #[derive(Clone)]
@@ -2854,6 +2648,7 @@ pub mod fake {
 mod tests {
     use super::fake::FakeDrive;
     use super::*;
+    use crate::download::CHUNK;
     use std::sync::Arc;
     use tempfile::TempDir;
 
@@ -3648,7 +3443,7 @@ mod tests {
         assert_eq!(downloads, 1);
         assert_eq!(fs::read(store.cache_path(&id)).unwrap(), bytes);
         // The lock of each book goes with its last reader
-        assert!(store.downloads.lock().unwrap().is_empty());
+        assert!(store.downloads.is_empty());
         // No copy left half written
         let parts = fs::read_dir(dir.path().join("drive"))
             .unwrap()
@@ -3773,7 +3568,7 @@ mod tests {
         assert_eq!(copies_ending(&dir, "part"), 0);
         // Not a problem of Drive
         assert_eq!(store.status().error, None);
-        assert!(store.downloads.lock().unwrap().is_empty());
+        assert!(store.downloads.is_empty());
         // Opened again, it starts again, whole
         assert_eq!(store.read(&id).unwrap(), bytes);
     }
@@ -3842,12 +3637,7 @@ mod tests {
         at_step: impl Fn(&DriveStore) + Send + 'static,
     ) -> (Result<(), String>, Result<(), String>, Vec<Progress>) {
         fn waiting(store: &DriveStore, id: &str) -> usize {
-            store
-                .downloads
-                .lock()
-                .unwrap()
-                .get(id)
-                .map_or(0, Arc::strong_count)
+            store.downloads.fetches(id)
         }
         let (first_store, first_id) = (store.clone(), id.to_owned());
         let (started, start) = std::sync::mpsc::channel();
@@ -3997,7 +3787,7 @@ mod tests {
         };
         let mut got = Vec::new();
         let mut pieces = 0;
-        let received = pour(&mut flaky(false), MAX_BODY, &mut |bytes| {
+        let received = pour(&mut flaky(false), MAX_BODY, &too_big(), &mut |bytes| {
             pieces += 1;
             got.extend_from_slice(bytes);
             Ok(())
@@ -4007,18 +3797,18 @@ mod tests {
         assert_eq!(got, body);
         assert!(pieces >= 200_000 / CHUNK);
         // A connection lost on its way says so
-        let lost = pour(&mut flaky(true), MAX_BODY, &mut |_| Ok(()));
+        let lost = pour(&mut flaky(true), MAX_BODY, &too_big(), &mut |_| Ok(()));
         assert!(lost.unwrap_err().starts_with("The download stopped"));
         // More than the cap is refused, before the sink takes it
         let mut taken = 0;
-        let capped = pour(&mut flaky(false), 100_000, &mut |bytes| {
+        let capped = pour(&mut flaky(false), 100_000, &too_big(), &mut |bytes| {
             taken += bytes.len();
             Ok(())
         });
         assert_eq!(capped, Err(too_big()));
         assert!(taken <= 100_000);
         // The sink stops it
-        let stopped = pour(&mut flaky(false), MAX_BODY, &mut |_| {
+        let stopped = pour(&mut flaky(false), MAX_BODY, &too_big(), &mut |_| {
             Err(CANCELLED.to_owned())
         });
         assert_eq!(stopped, Err(CANCELLED.to_owned()));
