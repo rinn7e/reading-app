@@ -83,6 +83,10 @@ Each refusal names the site that answered: the host of the address asked, or of 
 
 The sites above refuse automated clients from data centres on purpose: they pay for the traffic, and a browser user agent or browser headers sent by a server is the evasion their blocks are made for. The Worker and the apps say who they are, the name of the tool and the address of this repository, and take a refusal as an answer. A book a site gives only to people is read in the apps, from the connection of the user, or downloaded by the user and added as a file.
 
+## Kindle books
+
+A link of a Kindle book with no DRM (MOBI 6, KF8: `.mobi`, `.azw3`) is taken as an EPUB is, with the same limit of 100 MB: the apps keep the file when its first bytes are a Palm database of type `BOOKMOBI` (offset 60, `is_kindle_file` of `src-tauri/src/kindle.rs`), and the book route of the Worker passes it on for the same bytes (`bookStart` of `app/rss-reader-worker/src/book.ts`), with the type `application/x-mobipocket-ebook`. Each device converts it to EPUB the first time it is read (`mobiToEpub` of `package/reader-ui/src/mobi/convert.ts`) and keeps the copy; a book with DRM is kept as it is and shows as locked. Project Gutenberg also generates Kindle files (`pg<n>-images-kf8.azw3`, `pg<n>.mobi` on its mirror), but the rules of a link of Gutenberg ask for its EPUB, which reads with no conversion.
+
 ## Open questions
 
 1. Standard Ebooks refuses the Worker. Options: ask Standard Ebooks whether they would allow the book route (a named user agent, low volume, one book per user action); or, in the web release, say before the download that this site works in the apps only; or leave it to the refusal message above.

@@ -431,6 +431,10 @@ describe('the second line of a book row', () => {
     expect(text({ ...row, error: 'Locked' })).toBe(
       'Cannot be opened (locked to Apple Books?)',
     )
+    // A Kindle book with DRM says so, not Apple Books
+    expect(text({ ...row, error: 'Locked by Kindle DRM' })).toBe(
+      'Locked by Kindle DRM',
+    )
   })
 })
 

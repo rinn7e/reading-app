@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { CONVERTER_VERSION } from 'reader-ui/mobi/convert'
 
 import {
   type AppLibraryState,
@@ -16,6 +17,7 @@ import {
   type MovedToDrive,
   type WebBookRef,
 } from '../shared/api'
+import { convertingReads, isBookName } from './kindle'
 
 // `BooksApi` on the commands of the app (`src-tauri/src/lib.rs`), each
 // allowed to the window in `src-tauri/capabilities/default.json`
@@ -38,8 +40,6 @@ const library = async (
 const webLoad = crypto.randomUUID()
 let webSeq = 0
 
-const isEpub = (file: File) => /.\.epub$/i.test(file.name)
-
 // A book dropped on the window (read by `readDropped`, a book kept as a
 // folder zipped into one file) is sent as its bytes and the name of its
 // file: the window never names a path. Other files are left out, as the
@@ -49,7 +49,7 @@ const isEpub = (file: File) => /.\.epub$/i.test(file.name)
 const addFiles = async (files: File[]): Promise<LibraryState> => {
   // Each book written answers the library; with none, it is scanned once
   let state: LibraryState | null = null
-  for (const file of files.filter(isEpub)) {
+  for (const file of files.filter((each) => isBookName(each.name))) {
     const bytes = await file.arrayBuffer().catch(() => null)
     if (bytes !== null && bytes.byteLength > 0) {
       state = onDisk(
@@ -61,6 +61,30 @@ const addFiles = async (files: File[]): Promise<LibraryState> => {
   }
   return state ?? library('library')
 }
+
+// The reads of a book, a Kindle book converted first (`convertingReads`):
+// the app reads its file whole (`book_original`) and keeps the EPUB the
+// window gives back (`keep_converted`), with the version of the converter
+const reads = convertingReads(
+  {
+    entries: (id) => invoke<string[]>('book_entries', { id }),
+    entry: async (id, name) =>
+      new Uint8Array(await invoke<ArrayBuffer>('book_entry', { id, name })),
+    search: (id, chapters, words) =>
+      invoke<ChapterFound[]>('search_book', { id, chapters, words }),
+  },
+  {
+    original: async (id) =>
+      new Uint8Array(await invoke<ArrayBuffer>('book_original', { id })),
+    keep: (id, epub) =>
+      invoke<undefined>('keep_converted', epub, {
+        headers: {
+          'x-book-id': encodeURIComponent(id),
+          'x-converter': String(CONVERTER_VERSION),
+        },
+      }),
+  },
+)
 
 export const books: BooksApi = {
   library: () => library('library'),
@@ -76,11 +100,7 @@ export const books: BooksApi = {
     return invoke<undefined>('download_book', { id, onProgress: channel })
   },
   cancelDownload: (id) => invoke<undefined>('cancel_download', { id }),
-  entries: (id) => invoke<string[]>('book_entries', { id }),
-  entry: async (id, name) =>
-    new Uint8Array(await invoke<ArrayBuffer>('book_entry', { id, name })),
-  search: (id, chapters, words) =>
-    invoke<ChapterFound[]>('search_book', { id, chapters, words }),
+  ...reads,
   path: (id) => invoke<BookPath>('book_path', { id }),
   trash: (id) => library('trash_book', { id }),
   addFromUrl: (url, onProgress) => {

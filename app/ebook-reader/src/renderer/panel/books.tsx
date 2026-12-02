@@ -35,6 +35,7 @@ import {
   DragHandleEq,
   type PhoneBarProps,
 } from 'reader-ui/layout/view'
+import { KINDLE_DRM } from 'reader-ui/mobi/mobi'
 import { SCROLLBAR } from 'reader-ui/style'
 import { unreadCountView } from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
@@ -197,7 +198,9 @@ export const BookRowPropsEq: EqClass.Eq<BookRowProps> =
 // of the web no longer gives it, that a book of Drive or of the web is not
 // downloaded here and its size, its author, or that it is not known
 export type BookDetail =
-  | { _tag: 'Unreadable' }
+  // A Kindle book with DRM, or another book that cannot be read (bought
+  // in Apple Books)
+  | { _tag: 'Unreadable'; kindle: boolean }
   | { _tag: 'InApp' }
   | { _tag: 'Downloading'; received: number; total: number | null }
   | { _tag: 'Failed'; error: string }
@@ -207,7 +210,7 @@ export type BookDetail =
 
 export const bookDetailOf = (row: BookRow): BookDetail =>
   row.error !== null
-    ? { _tag: 'Unreadable' }
+    ? { _tag: 'Unreadable', kindle: row.error.startsWith(KINDLE_DRM) }
     : row.place._tag === 'InApp'
       ? { _tag: 'InApp' }
       : row.download?._tag === 'Downloading'
@@ -235,7 +238,9 @@ export const deadLinkText = (cached: boolean): string =>
 export const bookDetailText = (detail: BookDetail): string => {
   switch (detail._tag) {
     case 'Unreadable':
-      return 'Cannot be opened (locked to Apple Books?)'
+      return detail.kindle
+        ? KINDLE_DRM
+        : 'Cannot be opened (locked to Apple Books?)'
     case 'InApp':
       return 'Opens in the desktop and iPhone apps, coming soon'
     case 'Downloading':
@@ -718,8 +723,8 @@ const BooksPanelView = ({
           aria-label='Add books'
           title={
             takesBooks
-              ? 'Add EPUB books: uploaded to Google Drive'
-              : 'Add EPUB books: copied into the folder new books go to'
+              ? 'Add EPUB and Kindle books: uploaded to Google Drive'
+              : 'Add EPUB and Kindle books: copied into the folder new books go to'
           }
           onClick={() => dispatch({ _tag: 'AddBooks', from: 'file' })}
           className={ICON_BUTTON}
@@ -730,7 +735,7 @@ const BooksPanelView = ({
       <button
         type='button'
         aria-label='Add a book from a URL'
-        title='Add a book from the https address of an EPUB file: every device of your sync key gets it'
+        title='Add a book from the https address of an EPUB or Kindle file: every device of your sync key gets it'
         onClick={() => dispatch({ _tag: 'OpenAddFromUrl' })}
         className={ICON_BUTTON}
       >
@@ -740,7 +745,7 @@ const BooksPanelView = ({
         <button
           type='button'
           aria-label='Import from Google Drive'
-          title='Import from Google Drive: pick EPUB books anywhere in your Drive, read where they are'
+          title='Import from Google Drive: pick EPUB and Kindle books anywhere in your Drive, read where they are'
           onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
           disabled={driveBusy}
           className={clsx(ICON_BUTTON, 'disabled:opacity-50')}
@@ -846,10 +851,10 @@ const BooksPanelView = ({
           )}
           {emptyView(
             ON_WEB
-              ? 'In the browser your books are the EPUB books you add from their https address, as on Standard Ebooks or Project Gutenberg: each is downloaded into this browser when you add it, and a book added on another device the first time you open it here. Books of your library folders and of Google Drive will be read in the desktop and iPhone apps, coming soon.'
+              ? 'In the browser your books are the EPUB and Kindle books you add from their https address, as on Standard Ebooks or Project Gutenberg: each is downloaded into this browser when you add it, and a book added on another device the first time you open it here. Books of your library folders and of Google Drive will be read in the desktop and iPhone apps, coming soon.'
               : ON_PHONE
-                ? `Your books are the EPUB files of the R7E Ebook Reader folder of the Files app, under ${PHONE_FOLDER}. Add books with the +, or put them in that folder.`
-                : 'Your books are the EPUB files in your library folders (Settings, Library). Add books with the +, drop them on the window, or add the folder of Apple Books.',
+                ? `Your books are the EPUB and Kindle files of the R7E Ebook Reader folder of the Files app, under ${PHONE_FOLDER}. Add books with the +, or put them in that folder.`
+                : 'Your books are the EPUB and Kindle files in your library folders (Settings, Library). Add books with the +, drop them on the window, or add the folder of Apple Books.',
           )}
         </>
       ) : (

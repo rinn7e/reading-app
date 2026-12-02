@@ -102,8 +102,16 @@ describe('books dropped on the window', () => {
       fileEntry('Empty.epub', new Uint8Array()),
       treeOf('Broken.epub', { mimetype: text('application/epub+zip') }),
       treeOf('Photos', { 'a.epub': text('nested') }),
+      fileEntry('Keeper.mobi', text('kindle')),
+      fileEntry('Keeper.azw3', text('kf8')),
+      // A Kindle book is a file, never a folder
+      treeOf('Folder.mobi', { 'a.html': text('x') }),
     ])
-    expect(files.map((file) => file.name)).toEqual(['book.epub'])
+    expect(files.map((file) => file.name)).toEqual([
+      'book.epub',
+      'Keeper.mobi',
+      'Keeper.azw3',
+    ])
     expect(failed).toEqual(['Gone.epub', 'Empty.epub', 'Broken.epub'])
   })
 

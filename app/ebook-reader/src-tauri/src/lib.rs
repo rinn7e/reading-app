@@ -8,6 +8,7 @@
 
 mod download;
 mod drive;
+mod kindle;
 mod library;
 mod search;
 mod web;
@@ -59,6 +60,8 @@ struct App {
     /// The books added from a URL, with the list the window gave from the
     /// box of the sync key
     web: WebStore,
+    /// The EPUB copies of the Kindle books, converted by the window
+    converted: kindle::Converted,
     /// Held while `library.json` is read, changed and written
     settings_lock: Mutex<()>,
     /// The library of the backup file picked last (`open_backup`), which
@@ -127,26 +130,30 @@ impl App {
                 modified_at: file.modified_at,
                 source: Source::Drive,
             });
+        let files: Vec<LibraryFile> = found
+            .into_iter()
+            .map(|book| book.file)
+            .chain(in_drive)
+            .chain(self.web.files())
+            .collect();
+        // The copies of Kindle books that left the library, with their file
+        self.converted
+            .sweep(&files.iter().map(|file| file.id.clone()).collect());
         LibraryState {
             settings,
-            files: found
-                .into_iter()
-                .map(|book| book.file)
-                .chain(in_drive)
-                .chain(self.web.files())
-                .collect(),
+            files,
             drive: self.drive.status(),
         }
     }
 
-    /// Copies the books picked (EPUB files and folders) to the place chosen
+    /// Copies the books picked (EPUB files and folders, Kindle files) to the place chosen
     /// for new books: uploaded to Google Drive when it is chosen and takes
     /// books, else copied into the folder for new books
     fn add_picked(&self, picked: &[PathBuf]) -> Answer<LibraryState> {
         let settings = self.load_settings();
         match settings.new_books(self.drive.takes_books()) {
             NewBooks::Drive => {
-                for path in picked.iter().filter(|path| library::is_epub_path(path)) {
+                for path in picked.iter().filter(|path| library::is_book_path(path)) {
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
                     let bytes = library::read_book(path).map_err(failed)?;
                     self.drive.upload(&name, &bytes)?;
@@ -243,7 +250,8 @@ impl App {
 
     /// Clears what the app keeps for this device, for Log out and Delete
     /// account: the files of Google Drive here (`forget_files`) and the
-    /// copies of the books of the web, the library settings back to their
+    /// copies of the books of the web and the EPUB copies of Kindle books,
+    /// the library settings back to their
     /// default, as on a first start, then the connection
     /// (`forget_connection`, the token never revoked). The books of the
     /// library folders, the files in Drive and the files on the web stay
@@ -253,6 +261,7 @@ impl App {
         // stops: the copies of Drive, then the settings, then the connection
         self.drive.forget_files().map_err(failed)?;
         self.web.forget_files().map_err(failed)?;
+        self.converted.forget_all().map_err(failed)?;
         {
             let _lock = self.settings_lock.lock().unwrap();
             // A phone keeps only where new books go, and reads none as Drive
@@ -344,7 +353,7 @@ async fn add_books(
         } else {
             "Add books"
         })
-        .add_filter("EPUB books", &["epub"]);
+        .add_filter("Books", &["epub", "mobi", "azw3"]);
     // On a phone the document picker of the system, which copies the books
     // picked for the app
     #[cfg(desktop)]
@@ -531,9 +540,15 @@ async fn use_web_books(
 }
 
 impl App {
-    /// Where a book is read from: its file or folder, or the copy of a book
-    /// of Drive or of the web, once downloaded (`download_book`)
+    /// Where a book is read from: its file or folder, the copy of a book of
+    /// Drive or of the web once downloaded (`download_book`), or for a
+    /// Kindle book its EPUB copy once converted (`kindle::readable`)
     fn readable_path(&self, id: &str) -> Answer<PathBuf> {
+        kindle::readable(&self.converted, id, self.original_path(id)?)
+    }
+
+    /// The file of a book as it is kept: a Kindle book before its conversion
+    fn original_path(&self, id: &str) -> Answer<PathBuf> {
         match drive::file_id_of(id) {
             Some(file_id) if self.drive.has(file_id) && self.drive.is_cached(file_id) => {
                 Ok(self.drive.cache_path(file_id))
@@ -602,6 +617,56 @@ async fn search_book(
     .await?
 }
 
+/// The whole file of a Kindle book with no DRM, for the window to convert
+/// (`kindle::read_kindle`): its file, or its copy of Drive or of the web
+#[tauri::command]
+async fn book_original(handle: AppHandle, id: String) -> Answer<Response> {
+    blocking(move || {
+        let app = app_of(&handle);
+        let path = app.original_path(&id)?;
+        app.converted.read(&id, &path).map(Response::new)
+    })
+    .await?
+}
+
+/// Keeps the EPUB the window converted from a Kindle book, as the body,
+/// with the id of the book and the version of the converter in the
+/// `x-book-id` and `x-converter` headers: refused from another version of
+/// the converter, for a book that is not a Kindle book or has DRM, and for
+/// bytes that are not an EPUB book
+#[tauri::command]
+async fn keep_converted(handle: AppHandle, request: Request<'_>) -> Answer<()> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("not the bytes of a book".to_owned());
+    };
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| percent_decode_str(value).decode_utf8_lossy().into_owned())
+    };
+    let id = header("x-book-id").ok_or_else(|| "a book with no id".to_owned())?;
+    if header("x-converter").as_deref() != Some(&kindle::CONVERTER_VERSION.to_string()) {
+        return Err("This book was converted by another version of the app".to_owned());
+    }
+    let bytes = bytes.clone();
+    blocking(move || app_of(&handle).keep_converted(&id, &bytes)).await?
+}
+
+impl App {
+    fn keep_converted(&self, id: &str, epub: &[u8]) -> Answer<()> {
+        let original = self.original_path(id)?;
+        if !kindle::is_kindle_file(&original) {
+            return Err("This book is not a Kindle book".to_owned());
+        }
+        if kindle::has_drm(&original).map_err(failed)? {
+            return Err(kindle::KINDLE_DRM.to_owned());
+        }
+        self.converted.keep(id, epub)
+    }
+}
+
 /// The full path of a book, file or folder, for a reference to it that an
 /// agent with the files of this computer can follow (Copy reference). The
 /// window asks it only when the reader copies one; the window never names a
@@ -619,6 +684,8 @@ async fn book_path(handle: AppHandle, id: String) -> Answer<BookPath> {
             None if web::is_web_id(&id) => app.web_copy(&id)?,
             None => app.path_of(&id)?,
         };
+        // A Kindle book is read from its EPUB copy, which the reference names
+        let path = kindle::readable(&app.converted, &id, path)?;
         Ok(BookPath {
             is_folder: path.is_dir(),
             path: path.display().to_string(),
@@ -831,10 +898,8 @@ async fn move_to_drive(handle: AppHandle, id: String) -> Answer<MovedToDrive> {
     blocking(move || {
         let app = app_of(&handle);
         let path = app.path_of(&id)?;
-        let name = format!(
-            "{}.epub",
-            path.file_stem().unwrap_or_default().to_string_lossy()
-        );
+        // A Kindle book goes as it is, with its own extension
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
         let bytes = library::read_book(&path).map_err(failed)?;
         let file = app.drive.upload(&name, &bytes)?;
         let trash_error = remove_book(&path).err().map(failed);
@@ -1137,6 +1202,7 @@ pub fn run() {
             let state = App {
                 drive: drive_store(data.clone()),
                 web: WebStore::new(data.clone(), Box::new(web::Network::new())),
+                converted: kindle::Converted::new(&data),
                 data,
                 home: handle.path().home_dir()?,
                 documents,
@@ -1166,6 +1232,8 @@ pub fn run() {
             book_entries,
             book_entry,
             search_book,
+            book_original,
+            keep_converted,
             book_path,
             trash_book,
             drive_use,
@@ -1285,6 +1353,7 @@ mod tests {
                 dir.path().join("data"),
                 Box::new(web::fake::FakeWeb::default()),
             ),
+            converted: kindle::Converted::new(&dir.path().join("data")),
             documents: None,
             settings_lock: Mutex::new(()),
             backup: Mutex::new(None),
@@ -1360,6 +1429,129 @@ mod tests {
         }
         // Nothing else of the computer
         assert!(app.readable_path("not-a-book").is_err());
+    }
+
+    fn kindle_fixture(name: &str) -> Vec<u8> {
+        fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../package/reader-ui/test/fixture/kindle")
+                .join(name),
+        )
+        .unwrap()
+    }
+
+    /// An EPUB as the converter writes it: its stored `mimetype` first
+    fn converted_epub() -> Vec<u8> {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("mimetype", stored).unwrap();
+        zip.write_all(b"application/epub+zip").unwrap();
+        zip.start_file("OEBPS/text/part0000.xhtml", stored).unwrap();
+        zip.write_all(b"the keeper").unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_kindle_book_of_every_place_is_read_from_its_epub_copy() {
+        use web::fake::{FakeWeb, Page};
+        let dir = TempDir::new().unwrap();
+        let mobi = kindle_fixture("keeper-mobi6.mobi");
+        let azw3 = kindle_fixture("keeper-kf8.azw3");
+        let url = "https://books.example.org/keeper.mobi";
+        let drive = FakeDrive::with_token("r");
+        let mut app = app_with_drive(&dir, &drive);
+        app.web = WebStore::new(
+            dir.path().join("data"),
+            Box::new(FakeWeb::with(&[(url, Page::Body(mobi.clone()))])),
+        );
+        let books = dir.path().join("home/Books");
+        fs::create_dir_all(&books).unwrap();
+        fs::write(books.join("Keeper.mobi"), &mobi).unwrap();
+        let mut locked = azw3.clone();
+        let record0 = u32::from_be_bytes(locked[78..82].try_into().unwrap()) as usize;
+        locked[record0 + 12] = 0;
+        locked[record0 + 13] = 2;
+        fs::write(books.join("Locked.azw3"), &locked).unwrap();
+        fs::write(books.join("Plain.epub"), converted_epub()).unwrap();
+        // Uploaded to Drive as it is, Drive taking new books
+        app.add_named("Cloud.azw3", &azw3).unwrap();
+        let added = app.web.add(url, &mut |_| {}).unwrap();
+        app.web.use_books("load", 1, vec![added.clone()], vec![]);
+        let state = app.scan();
+        let id_of = |name: &str| {
+            state
+                .files
+                .iter()
+                .find(|file| file.file_name == name)
+                .map(|file| file.id.clone())
+                .unwrap()
+        };
+        let uploads = |drive: &FakeDrive| drive.0.lock().unwrap().files.len();
+        let in_drive = uploads(&drive);
+        for (id, original) in [
+            (id_of("Keeper.mobi"), &mobi),
+            (id_of("Cloud.azw3"), &azw3),
+            (added.id.clone(), &mobi),
+        ] {
+            assert_eq!(
+                app.readable_path(&id),
+                Err(kindle::NOT_CONVERTED.to_owned()),
+                "{id}"
+            );
+            // The window reads it whole, converts it, and gives the EPUB
+            let path = app.original_path(&id).unwrap();
+            assert_eq!(&app.converted.read(&id, &path).unwrap(), original);
+            app.keep_converted(&id, &converted_epub()).unwrap();
+            let copy = app.readable_path(&id).unwrap();
+            assert!(copy.starts_with(dir.path().join("data/converted")));
+            assert_eq!(
+                library::book_entry(&copy, "OEBPS/text/part0000.xhtml").unwrap(),
+                b"the keeper"
+            );
+        }
+        // Nothing written back to Drive, and the books stay as they are
+        assert_eq!(uploads(&drive), in_drive);
+        assert_eq!(fs::read(books.join("Keeper.mobi")).unwrap(), mobi);
+        // A book with DRM is never read nor kept converted
+        let locked_id = id_of("Locked.azw3");
+        assert_eq!(
+            app.readable_path(&locked_id),
+            Err(kindle::KINDLE_DRM.to_owned())
+        );
+        assert_eq!(
+            app.keep_converted(&locked_id, &converted_epub()),
+            Err(kindle::KINDLE_DRM.to_owned())
+        );
+        // An EPUB is no Kindle book to keep a copy of
+        assert!(app
+            .keep_converted(&id_of("Plain.epub"), &converted_epub())
+            .is_err());
+        // A book that left the library with its file leaves its copy with
+        // the next scan
+        let here = app.readable_path(&id_of("Keeper.mobi")).unwrap();
+        fs::remove_file(books.join("Keeper.mobi")).unwrap();
+        app.scan();
+        assert!(!here.exists());
+        // Log out deletes every copy
+        app.reset_device().unwrap();
+        assert!(!dir.path().join("data/converted").exists());
+    }
+
+    #[test]
+    fn a_kindle_book_dropped_or_moved_to_drive_keeps_its_extension() {
+        let dir = TempDir::new().unwrap();
+        let drive = FakeDrive::with_token("r");
+        let app = app_with_drive(&dir, &drive);
+        let books = dir.path().join("home/Books");
+        app.choose_folder(&books.to_string_lossy()).unwrap();
+        let mobi = kindle_fixture("keeper-mobi6.mobi");
+        app.add_named("Keeper.mobi", &mobi).unwrap();
+        app.add_named("Keeper.mobi", &mobi).unwrap();
+        assert_eq!(fs::read(books.join("Keeper 2.mobi")).unwrap(), mobi);
+        assert!(app.add_named("Keeper.txt", &mobi).is_err());
+        assert!(library::is_book_path(Path::new("/a/b.azw3")));
     }
 
     #[test]
@@ -1645,6 +1837,7 @@ mod tests {
                 dir.path().join("data"),
                 Box::new(web::fake::FakeWeb::default()),
             ),
+            converted: kindle::Converted::new(&dir.path().join("data")),
             settings_lock: Mutex::new(()),
             backup: Mutex::new(None),
         }

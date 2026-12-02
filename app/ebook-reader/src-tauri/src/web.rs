@@ -14,7 +14,9 @@
 //! be swapped by anyone on the network, and never one of the device or its
 //! network (`is_private_host`, the rules of `isPrivateHost` of
 //! `package/reader-ui/src/html/address.ts`), also at each redirect. A file
-//! is kept only when it is an EPUB book (a zip with the EPUB `mimetype`).
+//! is kept only when it is an EPUB book (a zip with the EPUB `mimetype`)
+//! or a Kindle book (`BOOKMOBI` at offset 60, read from an EPUB copy,
+//! `kindle.rs`).
 //! A link that no longer gives the book (not found or gone, a page that is
 //! not an EPUB, a redirect away to an address refused) fails with
 //! `DEAD_LINK`, which the window shows on the row and in the Reader.
@@ -864,7 +866,7 @@ impl WebStore {
                     if let Some(step) = steps.borrow_mut().end() {
                         (progress.borrow_mut())(step);
                     }
-                    if is_epub_file(part) {
+                    if is_epub_file(part) || crate::kindle::is_kindle_file(part) {
                         return Ok(());
                     }
                     // A page of Drive in place of the file says why
@@ -876,7 +878,7 @@ impl WebStore {
                         return Err(Problem::Other(why));
                     }
                     return Err(Problem::Dead(
-                        "this address does not give an EPUB book".to_owned(),
+                        "this address does not give an EPUB or Kindle book".to_owned(),
                     ));
                 }
                 Reply::Redirect(to) => {
@@ -1108,7 +1110,7 @@ mod tests {
         let store = store(&dir, &web);
         assert_eq!(
             store.add(page, &mut |_| {}).unwrap_err(),
-            "This address does not give an EPUB book"
+            "This address does not give an EPUB or Kindle book"
         );
         assert!(store.files().is_empty());
         // Nor a zip that is not a book
@@ -1653,7 +1655,7 @@ mod tests {
         let error = store(&TempDir::new().unwrap(), &web)
             .add(BOOK, &mut |_| {})
             .unwrap_err();
-        assert_eq!(error, "This address does not give an EPUB book");
+        assert_eq!(error, "This address does not give an EPUB or Kindle book");
         // Nor when a link of Drive names no file
         let home = "https://drive.google.com/drive/my-drive";
         let web = FakeWeb::with(&[
@@ -1663,7 +1665,7 @@ mod tests {
         let error = store(&TempDir::new().unwrap(), &web)
             .add(home, &mut |_| {})
             .unwrap_err();
-        assert_eq!(error, "This address does not give an EPUB book");
+        assert_eq!(error, "This address does not give an EPUB or Kindle book");
     }
 
     #[test]
