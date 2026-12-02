@@ -154,7 +154,7 @@ const tocLabelView = (runs: LabelRun[]) => (
 
 // The dot of an entry not read yet, on the first line of a long title and
 // said in words to a screen reader. Sized from the text of the contents,
-// the same on a heading (0.6 of the text) as on an entry (0.7); on a phone,
+// the same on a heading (0.65 of the text) as on an entry (0.75); on a phone,
 // where they are 15/18 and 17/18 of the text, a little smaller on a heading
 const tocDotView = (unread: boolean, size: string) => (
   <>
@@ -205,9 +205,9 @@ const TocRowView = ({
         // A heading that only groups the entries under it
         <span
           style={indent}
-          className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-[calc(1em*0.6)] font-semibold max-md:text-[calc(1em*15/18)]'
+          className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-[calc(1em*0.65)] font-semibold max-md:text-[calc(1em*15/18)]'
         >
-          {tocDotView(unread, `${(0.5 * 0.7) / 0.6}em`)}
+          {tocDotView(unread, `${(0.5 * 0.75) / 0.65}em`)}
           {number}
           {tocLabelView(runs)}
         </span>
