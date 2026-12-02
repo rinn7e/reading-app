@@ -14,6 +14,7 @@ import {
   SettingsBoxCodec,
   canonicalSettings,
   mergeSettingsBox,
+  settingsPerKind,
 } from 'reader-ui/sync/settings'
 import {
   type SnapshotFormat,
@@ -65,21 +66,21 @@ const BookEntryCodec = t.type({
 type BookEntry = t.TypeOf<typeof BookEntryCodec>
 
 export const SnapshotCodec = t.type({
-  v: t.literal(3),
+  v: t.literal(4),
   drive: DriveConnectionCodec,
   books: t.record(t.string, BookEntryCodec),
   // The name and picture of the reader, and when they were chosen
   // (`reader-ui/profile/sync`); none in a box from before format 2, until
   // a device of format 2 syncs
   profile: t.union([ProfileEntryCodec, t.null]),
-  // The settings of the account and of each device; none in a box from
-  // before format 3
+  // The settings of the account, of each kind of device (since format
+  // 4) and of each device; none in a box from before format 3
   settings: SettingsBoxCodec,
 })
 export type Snapshot = t.TypeOf<typeof SnapshotCodec>
 
 export const EMPTY_SNAPSHOT: Snapshot = {
-  v: 3,
+  v: 4,
   drive: NO_DRIVE,
   books: {},
   profile: null,
@@ -89,7 +90,7 @@ export const EMPTY_SNAPSHOT: Snapshot = {
 // The format of the snapshot, its `v`, apart from the one of the RSS
 // reader: bump it with each step, and `v` of `SnapshotCodec` with it;
 // never edit a step that has shipped
-export const SNAPSHOT_VERSION = 3
+export const SNAPSHOT_VERSION = 4
 
 // Every step, in order; the last goes to `SNAPSHOT_VERSION`
 export const SNAPSHOT_STEPS: SnapshotStep[] = [
@@ -98,8 +99,16 @@ export const SNAPSHOT_STEPS: SnapshotStep[] = [
   // Format 3: the settings of the account and of each device (none yet)
   {
     to: 3,
-    migrate: (snapshot) => ({ ...snapshot, settings: EMPTY_SETTINGS_BOX }),
+    // As it shipped: no settings of a kind of device yet
+    migrate: (snapshot) => ({
+      ...snapshot,
+      settings: { account: {}, devices: {} },
+    }),
   },
+  // Format 4: the reading settings of each kind of device, phones and
+  // computers; the one value of each in a box of the format before goes to
+  // both kinds (`settingsPerKind`)
+  { to: 4, migrate: settingsPerKind },
 ]
 
 export const SNAPSHOT_FORMAT: SnapshotFormat<Snapshot> = {
@@ -134,7 +143,7 @@ export const snapshotOf = (
   settings: SettingsBox = EMPTY_SETTINGS_BOX,
   isKept: (id: string) => boolean = isSyncedId,
 ): Snapshot => ({
-  v: 3,
+  v: 4,
   profile,
   settings,
   drive,
@@ -234,7 +243,7 @@ export const mergeSnapshots = (a: Snapshot, b: Snapshot): Snapshot => {
     }
   }
   return {
-    v: 3,
+    v: 4,
     drive: laterDrive(a.drive, b.drive),
     books,
     profile: laterProfile(a.profile, b.profile),

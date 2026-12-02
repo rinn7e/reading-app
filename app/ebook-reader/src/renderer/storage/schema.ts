@@ -8,7 +8,12 @@ import {
   type StoredData,
   currentVersion,
 } from 'reader-ui/storage/schema'
-import { profileOfAccount, readingFontByName } from 'reader-ui/storage/steps'
+import {
+  deviceKind,
+  profileOfAccount,
+  readingFontByName,
+} from 'reader-ui/storage/steps'
+import { thisDeviceKind } from 'reader-ui/sync/settings'
 
 // The app data format of the ebook reader: one number for everything it
 // keeps in localStorage (the layout, the reading settings, the theme, the
@@ -133,6 +138,10 @@ export const MIGRATION_STEPS: MigrationStep[] = [
   // with no stamp, never go back over the ones the sync account knows
   { to: 7, migrate: (stored) => stored },
   { to: 8, migrate: contentsScrolls },
+  // Format 9: the reading settings are shared by the devices of one kind,
+  // phones or computers: the device of the settings of the sync account
+  // gets its kind (`deviceKind`)
+  { to: 9, migrate: deviceKind(STORAGE_PREFIX, thisDeviceKind) },
 ]
 
 export const EBOOK_SCHEMA: Schema = {

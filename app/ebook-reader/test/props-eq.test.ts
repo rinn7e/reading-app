@@ -576,8 +576,15 @@ describe('the Eq of the props of each memoized view', () => {
       folders: [[], [{ ...folder, count: 1 }]],
       drive: [{ ...drive, busy: true }],
       devices: [
-        { devices: [{ id: 'mac', name: 'Mac', here: true }], own: [] },
+        {
+          devices: [{ id: 'mac', name: 'Mac', kind: 'computer', here: true }],
+          own: [],
+        },
         { devices: [], own: ['reading.font'] },
+        {
+          devices: [{ id: 'mac', name: 'Mac', kind: 'phone', here: true }],
+          own: [],
+        },
       ],
     })
     const remove: Shown<'RemoveBook'> = {

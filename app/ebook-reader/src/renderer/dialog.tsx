@@ -677,7 +677,8 @@ const profileTabView = ({
           <p className='text-theme-text-muted text-xs'>
             The sync key carries your account to all your devices: the profile,
             Google Drive, where you are in your books of Drive and the chapters
-            read, the settings of the account and the settings of each device.
+            read, the settings of the account, the reader settings of each kind
+            of device (phones and computers) and the settings of each device.
           </p>
           <div className='flex flex-col gap-3'>
             {syncKeyView({

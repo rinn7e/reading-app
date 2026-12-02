@@ -1,0 +1,55 @@
+{
+  "v": 3,
+  "drive": {
+    "token": null,
+    "at": 0
+  },
+  "books": {},
+  "profile": null,
+  "settings": {
+    "account": {
+      "theme": [
+        "cream",
+        1796500000000
+      ],
+      "reading.fontSize": [
+        17,
+        1796500000005
+      ],
+      "reading.lineHeight": [
+        1.8,
+        1796500000000
+      ],
+      "reading.width": [
+        "medium",
+        1796500000000
+      ],
+      "reading.font": [
+        "newyork",
+        1796500000005
+      ]
+    },
+    "devices": {
+      "16b4e384-711b-41f8-a0eb-9b7a86bd1f46": {
+        "name": "Mac",
+        "at": 1796500000001,
+        "layout": {
+          "order": [
+            "books",
+            "content",
+            "toc"
+          ]
+        },
+        "own": {
+          "reading.sentenceLines": false
+        }
+      },
+      "7c2e9a40-1b3d-4e5f-8a6b-9c0d1e2f3a4b": {
+        "name": "iPhone",
+        "at": 0,
+        "layout": null,
+        "own": {}
+      }
+    }
+  }
+}

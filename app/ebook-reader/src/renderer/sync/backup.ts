@@ -59,7 +59,7 @@ export const readEbookBackup = (
 export const BACKUP_TEXTS: BackupTexts = {
   includes: [
     'Where you are in every book and the chapters read, the books of Google Drive and of your library folders',
-    'The settings of the account: theme, font size and reader',
+    'The settings of the account: theme and font size, and the reader settings of this kind of device, phone or computer',
     'The settings of this device: its name, its layout, and the settings it keeps for itself',
     'How far the table of contents of each book was scrolled',
     'The library folders, and where new books go (a phone takes only where new books go)',

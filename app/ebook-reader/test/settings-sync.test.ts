@@ -44,7 +44,7 @@ afterEach(() => {
   localStorage.clear()
 })
 
-const MAC = { id: 'mac-id', name: 'Mac' }
+const MAC = { id: 'mac-id', name: 'Mac', kind: 'computer' as const }
 const KEY = (() => {
   const key = readKey('acid acorn abacus agent alarm album')
   if (typeof key !== 'string') {
@@ -129,7 +129,9 @@ describe('the settings of the sync account in the ebook reader', () => {
       msg: { _tag: 'ToggleLock' },
     })
     expect(locked.settingsSync.at).toBeGreaterThan(0)
-    const sent = await pushedOf(pull(locked, { account: {}, devices: {} })[1])
+    const sent = await pushedOf(
+      pull(locked, { account: {}, kinds: {}, devices: {} })[1],
+    )
     expect(sent?.settings.devices[MAC.id]?.layout).toMatchObject({
       locked: true,
     })
@@ -141,9 +143,13 @@ describe('the settings of the sync account in the ebook reader', () => {
       msg: { _tag: 'SetOwn', name: 'reading.width', own: true },
     })
     const [synced] = pull(kept, {
-      account: {
-        'reading.width': ['wide', 10],
-        'reading.fontSize': [20, 10],
+      account: {},
+      kinds: {
+        computer: {
+          'reading.width': ['wide', 10],
+          'reading.fontSize': [20, 10],
+        },
+        phone: { 'reading.fontSize': [17, 30] },
       },
       devices: {},
     })
@@ -156,6 +162,29 @@ describe('the settings of the sync account in the ebook reader', () => {
     expect(back.reading.width).toBe('wide')
   })
 
+  it('on the iPhone app, take the reading settings of the phones only', () => {
+    const iphone: Model = {
+      ...here(),
+      settingsSync: {
+        ...EMPTY_SETTINGS_SYNC,
+        device: { id: 'iphone-id', name: 'iPhone', kind: 'phone' },
+      },
+    }
+    const [synced] = pull(iphone, {
+      account: {},
+      kinds: {
+        computer: {
+          'reading.font': ['palatino', 40],
+          'reading.fontSize': [21, 40],
+        },
+        phone: { 'reading.fontSize': [17, 30] },
+      },
+      devices: {},
+    })
+    expect(synced.reading.fontSize).toBe(17)
+    expect(synced.reading.font).toBe(here().reading.font)
+  })
+
   it('set this device up like another, its layout included', async () => {
     const layout = {
       order: ['toc', 'content', 'books'],
@@ -165,8 +194,15 @@ describe('the settings of the sync account in the ebook reader', () => {
     }
     const [synced] = pull(here(), {
       account: {},
+      kinds: {},
       devices: {
-        phone: { name: 'Phone', at: 5, layout, own: { scheme: 'dark' } },
+        phone: {
+          name: 'Phone',
+          kind: 'phone',
+          at: 5,
+          layout,
+          own: { scheme: 'dark' },
+        },
       },
     })
     const setUp = await settle(synced, {
@@ -190,6 +226,7 @@ describe('the settings of the sync account in the ebook reader', () => {
     }
     const [joined, cmd] = pull(custom, {
       account: { theme: ['gray', 10] },
+      kinds: {},
       devices: {},
     })
     expect(joined.theme.theme).toBe('gray')
