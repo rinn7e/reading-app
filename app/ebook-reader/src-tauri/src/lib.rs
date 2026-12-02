@@ -6,6 +6,7 @@
 //! reaches it only through the commands below (`BooksApi` in
 //! `src/shared/api.ts`), allowed one by one in `capabilities/default.json`.
 
+mod download;
 mod drive;
 mod library;
 mod search;
