@@ -13,6 +13,7 @@ import {
   type ImportedFromDrive,
   type LibraryState,
   type MovedToDrive,
+  type WebBookRef,
 } from '../shared/api'
 
 // `BooksApi` on the commands of the app (`src-tauri/src/lib.rs`), each
@@ -20,6 +21,13 @@ import {
 
 const library = (command: string, args?: Record<string, unknown>) =>
   invoke<LibraryState>(command, args)
+
+// The lists of the books of the web sent to the app, numbered within this
+// load of the window so the app leaves a list older than the last one it
+// took (two commands are not answered in order); a list of another load (a
+// reload) starts the count of the app again
+const webLoad = crypto.randomUUID()
+let webSeq = 0
 
 const isEpub = (file: File) => /.\.epub$/i.test(file.name)
 
@@ -66,6 +74,16 @@ export const books: BooksApi = {
     invoke<ChapterFound[]>('search_book', { id, chapters, words }),
   path: (id) => invoke<BookPath>('book_path', { id }),
   trash: (id) => library('trash_book', { id }),
+  addFromUrl: (url) => invoke<WebBookRef>('add_url_book', { url }),
+  useWebBooks: (books, adding) => {
+    webSeq += 1
+    return invoke<undefined>('use_web_books', {
+      load: webLoad,
+      seq: webSeq,
+      books,
+      adding,
+    })
+  },
   useDrive: (token) => invoke<undefined>('drive_use', { token }),
   connectDrive: () => invoke<DriveConnected>('drive_connect'),
   importFromDrive: () => invoke<ImportedFromDrive>('drive_import'),

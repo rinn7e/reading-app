@@ -10,6 +10,7 @@ mod download;
 mod drive;
 mod library;
 mod search;
+mod web;
 
 use std::collections::HashMap;
 use std::fs;
@@ -30,9 +31,11 @@ use tauri_plugin_opener::OpenerExt;
 
 use drive::{DriveStatus, DriveStore};
 use library::{BackupLibrary, LibraryFile, LibrarySettings, NewBooks, Source};
+use web::{WebBook, WebStore};
 
 /// The library as the window sees it: the settings, the books of the library
-/// folders and of Google Drive, never a path of a book, and how Drive is
+/// folders, of Google Drive and of the web, never a path of a book, and how
+/// Drive is
 #[derive(Serialize)]
 struct LibraryState {
     settings: LibrarySettings,
@@ -53,6 +56,9 @@ struct App {
     /// Google Drive as storage for the books, with the token the window
     /// gave from the box of the sync key
     drive: DriveStore,
+    /// The books added from a URL, with the list the window gave from the
+    /// box of the sync key
+    web: WebStore,
     /// Held while `library.json` is read, changed and written
     settings_lock: Mutex<()>,
     /// The library of the backup file picked last (`open_backup`), which
@@ -127,6 +133,7 @@ impl App {
                 .into_iter()
                 .map(|book| book.file)
                 .chain(in_drive)
+                .chain(self.web.files())
                 .collect(),
             drive: self.drive.status(),
         }
@@ -235,15 +242,17 @@ impl App {
     }
 
     /// Clears what the app keeps for this device, for Log out and Delete
-    /// account: the files of Google Drive here (`forget_files`), the
-    /// library settings back to their default, as on a first start, then
-    /// the connection (`forget_connection`, the token never revoked). The books of the library folders and the files in
-    /// Drive stay
+    /// account: the files of Google Drive here (`forget_files`) and the
+    /// copies of the books of the web, the library settings back to their
+    /// default, as on a first start, then the connection
+    /// (`forget_connection`, the token never revoked). The books of the
+    /// library folders, the files in Drive and the files on the web stay
     fn reset_device(&self) -> Answer<()> {
         // What may fail first, so a failure leaves Drive in use and the
         // library as it was, as the window keeps its keys when the clearing
         // stops: the copies of Drive, then the settings, then the connection
         self.drive.forget_files().map_err(failed)?;
+        self.web.forget_files().map_err(failed)?;
         {
             let _lock = self.settings_lock.lock().unwrap();
             // A phone keeps only where new books go, and reads none as Drive
@@ -452,47 +461,85 @@ async fn set_add_to_drive(handle: AppHandle) -> Answer<LibraryState> {
     blocking(move || app_of(&handle).change_settings(library::with_add_to_drive)).await?
 }
 
-/// Downloads a book of Drive the first time it is read, and keeps it,
-/// telling the window how far it is (`drive::Progress`) on `on_progress`;
-/// a book already here, or of a library folder, needs nothing
+/// Downloads a book of Drive or of the web the first time it is read, and
+/// keeps it, telling the window how far it is (`download::Progress`) on
+/// `on_progress`; a book already here, or of a library folder, needs
+/// nothing
 #[tauri::command]
 async fn download_book(
     handle: AppHandle,
     id: String,
-    on_progress: Channel<drive::Progress>,
+    on_progress: Channel<download::Progress>,
 ) -> Answer<()> {
     blocking(move || {
         let app = app_of(&handle);
+        let mut progress = |progress| {
+            let _ = on_progress.send(progress);
+        };
         match drive::file_id_of(&id) {
-            Some(file_id) => app.drive.fetch(file_id, &mut |progress| {
-                let _ = on_progress.send(progress);
-            }),
+            Some(file_id) => app.drive.fetch(file_id, &mut progress),
+            None if web::is_web_id(&id) => app.web.fetch(&id, &mut progress),
             None => app.path_of(&id).map(drop),
         }
     })
     .await?
 }
 
-/// Stops the download of a book of Drive on its way: its `download_book`
-/// answers `drive::CANCELLED`, and no copy is left
+/// Stops the download of a book of Drive or of the web on its way: its
+/// `download_book` answers `download::CANCELLED`, and no copy is left
 #[tauri::command]
 fn cancel_download(handle: AppHandle, id: String) {
-    if let Some(file_id) = drive::file_id_of(&id) {
-        app_of(&handle).drive.cancel(file_id);
+    let app = app_of(&handle);
+    match drive::file_id_of(&id) {
+        Some(file_id) => app.drive.cancel(file_id),
+        None => app.web.cancel(&id),
     }
+}
+
+/// Adds a book from the `https` address of an EPUB file the user typed:
+/// downloaded at once, and kept only when it is an EPUB book. The book
+/// added, for the window to keep in the box of the sync key and give back
+/// with its next list, which makes it a book of the library here
+#[tauri::command]
+async fn add_url_book(handle: AppHandle, url: String) -> Answer<WebBook> {
+    blocking(move || app_of(&handle).web.add(&url)).await?
+}
+
+/// The URL books of the library, from the box of the sync key, and the
+/// addresses the window is adding, as the `seq`-th list of the load `load`
+/// of the window: the copies of the others are deleted, and a list of the
+/// same load older than the last one taken changes nothing
+#[tauri::command]
+async fn use_web_books(
+    handle: AppHandle,
+    load: String,
+    seq: u64,
+    books: Vec<WebBook>,
+    adding: Vec<String>,
+) -> Answer<()> {
+    blocking(move || app_of(&handle).web.use_books(&load, seq, books, adding)).await
 }
 
 impl App {
     /// Where a book is read from: its file or folder, or the copy of a book
-    /// of Drive, once downloaded (`download_book`)
+    /// of Drive or of the web, once downloaded (`download_book`)
     fn readable_path(&self, id: &str) -> Answer<PathBuf> {
         match drive::file_id_of(id) {
             Some(file_id) if self.drive.has(file_id) && self.drive.is_cached(file_id) => {
                 Ok(self.drive.cache_path(file_id))
             }
             Some(_) => Err("This book of Google Drive is not downloaded yet".to_owned()),
+            None if web::is_web_id(id) => self.web_copy(id),
             None => self.path_of(id),
         }
+    }
+
+    /// The copy of a URL book of the library, once downloaded
+    fn web_copy(&self, id: &str) -> Answer<PathBuf> {
+        self.web
+            .cache_path(id)
+            .filter(|path| self.web.has(id) && path.is_file())
+            .ok_or_else(|| "This book of the web is not downloaded yet".to_owned())
     }
 }
 
@@ -559,6 +606,7 @@ async fn book_path(handle: AppHandle, id: String) -> Answer<BookPath> {
             Some(_) => {
                 return Err("This book of Google Drive is not on this computer yet".to_owned())
             }
+            None if web::is_web_id(&id) => app.web_copy(&id)?,
             None => app.path_of(&id)?,
         };
         Ok(BookPath {
@@ -579,7 +627,8 @@ struct BookPath {
 }
 
 /// Moves the file of a book to the Trash, or a book of Drive to the trash
-/// of Drive, which removes it on every device
+/// of Drive, which removes it on every device. A URL book leaves the
+/// library through the list the window gives (`use_web_books`), never here
 #[tauri::command]
 async fn trash_book(handle: AppHandle, id: String) -> Answer<LibraryState> {
     blocking(move || {
@@ -1077,6 +1126,7 @@ pub fn run() {
             let documents = Some(handle.path().document_dir()?);
             let state = App {
                 drive: drive_store(data.clone()),
+                web: WebStore::new(data.clone(), Box::new(web::Network::new())),
                 data,
                 home: handle.path().home_dir()?,
                 documents,
@@ -1118,6 +1168,8 @@ pub fn run() {
             save_backup,
             open_backup,
             restore_library,
+            add_url_book,
+            use_web_books,
         ])
         .build(tauri::generate_context!())
         .expect("the ebook reader could not start")
@@ -1219,6 +1271,10 @@ mod tests {
             home: dir.path().join("home"),
             paths: Mutex::new(HashMap::new()),
             drive: store,
+            web: WebStore::new(
+                dir.path().join("data"),
+                Box::new(web::fake::FakeWeb::default()),
+            ),
             documents: None,
             settings_lock: Mutex::new(()),
             backup: Mutex::new(None),
@@ -1294,6 +1350,34 @@ mod tests {
         }
         // Nothing else of the computer
         assert!(app.readable_path("not-a-book").is_err());
+    }
+
+    #[test]
+    fn a_book_of_the_web_is_read_once_here_and_leaves_with_its_copy() {
+        use web::fake::{FakeWeb, Page};
+        let dir = TempDir::new().unwrap();
+        let url = "https://books.example.org/a.epub";
+        let book = zip_of(&[("mimetype", b"application/epub+zip"), ("c1.xhtml", b"one")]);
+        let fake = FakeWeb::with(&[(url, Page::Body(book))]);
+        let mut app = app_with_drive(&dir, &FakeDrive::with_token("r"));
+        app.web = WebStore::new(dir.path().join("data"), Box::new(fake));
+        let added = app.web.add(url).unwrap();
+        app.web.use_books("load", 1, vec![added.clone()], vec![]);
+        let state = app.scan();
+        let listed = state.files.iter().find(|file| file.id == added.id).unwrap();
+        assert_eq!(listed.source, Source::Web);
+        let path = app.readable_path(&added.id).unwrap();
+        assert_eq!(library::book_entry(&path, "c1.xhtml").unwrap(), b"one");
+        // Removed here: gone from the library, its copy deleted
+        app.web.use_books("load", 2, vec![], vec![]);
+        assert!(app.readable_path(&added.id).is_err());
+        assert!(!path.exists());
+        assert!(app.scan().files.iter().all(|file| file.id != added.id));
+        // Log out deletes every copy
+        app.web.add(url).unwrap();
+        app.reset_device().unwrap();
+        assert!(app.web.files().is_empty());
+        assert!(!path.exists());
     }
 
     #[test]
@@ -1547,6 +1631,10 @@ mod tests {
                 drive::OAuthClient::of(Some("client-id"), None),
             )
             .without_loopback(),
+            web: WebStore::new(
+                dir.path().join("data"),
+                Box::new(web::fake::FakeWeb::default()),
+            ),
             settings_lock: Mutex::new(()),
             backup: Mutex::new(None),
         }

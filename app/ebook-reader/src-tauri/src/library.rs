@@ -70,6 +70,8 @@ pub enum Source {
     Local,
     /// The folder of the books in Google Drive (`drive.rs`)
     Drive,
+    /// A URL of the web (`web.rs`)
+    Web,
 }
 
 /// A book found in a library folder, named by an id made from its path (the
