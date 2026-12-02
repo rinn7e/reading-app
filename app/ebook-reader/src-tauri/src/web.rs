@@ -309,6 +309,82 @@ fn sentence(why: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The official mirror of Project Gutenberg that keeps its generated EPUB
+/// files at the same paths (`MIRRORS.ALL`): the website of Gutenberg is for
+/// people, and sends programs to its mirrors (`doc/book-sources.md`)
+const GUTENBERG_MIRROR: &str = "gutenberg.pglaf.org";
+
+/// The address a book is downloaded from: the address taken, but for a book
+/// of Project Gutenberg, fetched from its mirror, and a file of Standard
+/// Ebooks, asked as its own download button asks it (`?source=download`,
+/// without which it gives a page). The book keeps the address the user gave
+/// (its id, and the address synced). The Worker runs the same rules
+/// (`downloadUrlOf` of `app/rss-reader-worker/src/source.ts`), both held to
+/// the cases of `app/rss-reader-worker/test/fixture/book-sources.json`
+fn download_url_of(url: &Url) -> Url {
+    let path = url.path();
+    match url.host_str() {
+        Some("www.gutenberg.org" | "gutenberg.org") => {
+            let file = path
+                .strip_prefix("/ebooks/")
+                .and_then(|rest| {
+                    let (n, kind) = rest.split_once('.')?;
+                    if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+                        return None;
+                    }
+                    let name = match kind {
+                        "epub3.images" => format!("pg{n}-images-3.epub"),
+                        "epub.images" => format!("pg{n}-images.epub"),
+                        "epub.noimages" => format!("pg{n}.epub"),
+                        _ => return None,
+                    };
+                    Some(format!("/cache/epub/{n}/{name}"))
+                })
+                .or_else(|| path.starts_with("/cache/epub/").then(|| path.to_owned()));
+            file.and_then(|file| Url::parse(&format!("https://{GUTENBERG_MIRROR}{file}")).ok())
+                .unwrap_or_else(|| url.clone())
+        }
+        Some("standardebooks.org")
+            if is_standard_ebooks_file(path)
+                && !url.query_pairs().any(|(key, _)| key == "source") =>
+        {
+            let mut asked = url.clone();
+            asked.query_pairs_mut().append_pair("source", "download");
+            asked
+        }
+        _ => url.clone(),
+    }
+}
+
+/// Whether two addresses ask the same file, whatever their query
+fn same_file(a: &Url, b: &Url) -> bool {
+    a.host_str() == b.host_str() && a.path() == b.path()
+}
+
+/// Whether a path of Standard Ebooks is a file of a book,
+/// `/ebooks/<...>/downloads/<file>`
+fn is_standard_ebooks_file(path: &str) -> bool {
+    path.strip_prefix("/ebooks/")
+        .and_then(|rest| rest.rsplit_once("/downloads/"))
+        .is_some_and(|(book, file)| !book.is_empty() && !file.is_empty() && !file.contains('/'))
+}
+
+/// What a refusal of the site of a book says, naming the site, for a status
+/// that is not a link gone (`is_gone_status`): a refusal of the download
+/// (401, 403), a site asking to slow down (429), or one that cannot answer
+/// now (`refusedBy` of the Worker, for a download from this device)
+fn refused_by(host: &str, status: u16) -> String {
+    match status {
+        401 | 403 => {
+            format!(
+                "{host} refused the download ({status}); try again later, or from another network"
+            )
+        }
+        429 => format!("{host} asks to slow down (429); try again later"),
+        _ => format!("{host} cannot give the book now ({status}); try again later"),
+    }
+}
+
 /// Whether an error status says the book is gone: not found, gone for
 /// good, or withheld for a legal reason. Any other status may be a server
 /// busy for a while, a wall for scripted clients or a block of one network
@@ -548,7 +624,18 @@ impl WebStore {
             .unwrap_or_default()
             .to_owned();
         let part = part_path(&self.cache(), &key).map_err(|e| Problem::Other(e.to_string()))?;
-        let downloaded = self.download_into(url, size, cancel, progress, &part);
+        let downloaded = self
+            .download_into(url, size, cancel, progress, &part)
+            .map_err(|problem| match problem {
+                // Only the address given says whether its link is dead: a
+                // miss of the mirror it is asked at says nothing of it (a
+                // query added, as for Standard Ebooks, still asks the same
+                // file)
+                Problem::Dead(why) if !same_file(&download_url_of(url), url) => {
+                    Problem::Other(sentence(&why))
+                }
+                problem => problem,
+            });
         if downloaded.is_err() {
             let _ = fs::remove_file(&part);
         }
@@ -564,7 +651,7 @@ impl WebStore {
         part: &Path,
     ) -> Result<(), Problem> {
         let other = |e: io::Error| Problem::Other(e.to_string());
-        let mut at = url.clone();
+        let mut at = download_url_of(url);
         for _ in 0..=MAX_REDIRECTS {
             let mut file = fs::File::create(part).map_err(other)?;
             let steps = RefCell::new(Steps::new(size));
@@ -629,11 +716,15 @@ impl WebStore {
                     }
                 }
                 Reply::Status(status) if is_gone_status(status) => {
-                    return Err(Problem::Dead(format!("the server answered {status}")));
+                    let host = at.host_str().unwrap_or_default();
+                    return Err(Problem::Dead(format!(
+                        "the server of {host} answered {status}"
+                    )));
                 }
                 Reply::Status(status) => {
-                    return Err(Problem::Other(format!(
-                        "The server could not give the book now ({status}); try again later"
+                    return Err(Problem::Other(refused_by(
+                        at.host_str().unwrap_or_default(),
+                        status,
                     )));
                 }
             }
@@ -1143,6 +1234,109 @@ mod tests {
         );
         assert_eq!(file_name_of("https://example.org/84/"), "84");
         assert_eq!(file_name_of("https://example.org/"), "example.org");
+    }
+
+    /// The cases the Worker holds too (`test/source.test.ts` of the Worker)
+    fn source_cases() -> serde_json::Value {
+        serde_json::from_str(include_str!(
+            "../../../rss-reader-worker/test/fixture/book-sources.json"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_book_of_gutenberg_comes_from_its_mirror_and_standard_ebooks_as_its_button_asks() {
+        for case in source_cases()["downloads"].as_array().unwrap() {
+            let (from, to) = (case["from"].as_str().unwrap(), case["to"].as_str().unwrap());
+            assert_eq!(
+                download_url_of(&Url::parse(from).unwrap()).as_str(),
+                to,
+                "{from}"
+            );
+        }
+        // Downloaded from there, the book keeping the address given
+        let dir = TempDir::new().unwrap();
+        let gutenberg = "https://www.gutenberg.org/ebooks/84.epub3.images";
+        let web = FakeWeb::with(&[(
+            "https://gutenberg.pglaf.org/cache/epub/84/pg84-images-3.epub",
+            Page::Body(epub()),
+        )]);
+        let book = store(&dir, &web).add(gutenberg).unwrap();
+        assert_eq!(book.url, gutenberg);
+        assert_eq!(book.id, book_id(gutenberg));
+        // A miss of the mirror marks no dead link of the address given
+        for missing in [
+            Page::Status(404),
+            Page::Body(b"<html></html>".to_vec()),
+            Page::Redirect("http://gutenberg.pglaf.org/x.epub".to_owned()),
+        ] {
+            let other = TempDir::new().unwrap();
+            let web = FakeWeb::with(&[(
+                "https://gutenberg.pglaf.org/cache/epub/84/pg84-images-3.epub",
+                missing,
+            )]);
+            let there = store(&other, &web);
+            list(&there, 1, vec![book.clone()]);
+            let error = there.fetch(&book.id, &mut |_| {}).unwrap_err();
+            assert!(!error.starts_with(DEAD_LINK), "{error}");
+        }
+        // A dead link names the server that answered
+        let web = FakeWeb::with(&[(BOOK, Page::Status(404))]);
+        let error = store(&TempDir::new().unwrap(), &web).add(BOOK).unwrap_err();
+        assert_eq!(error, "The server of books.example.org answered 404");
+        // A query added asks the same file, whose 404 is a dead link
+        let standard = "https://standardebooks.org/ebooks/a/b/downloads/a_b.epub";
+        let web = FakeWeb::with(&[(
+            "https://standardebooks.org/ebooks/a/b/downloads/a_b.epub?source=download",
+            Page::Status(404),
+        )]);
+        let here = store(&TempDir::new().unwrap(), &web);
+        list(
+            &here,
+            1,
+            vec![WebBook {
+                id: book_id(standard),
+                url: standard.to_owned(),
+                size: None,
+            }],
+        );
+        let error = here.fetch(&book_id(standard), &mut |_| {}).unwrap_err();
+        assert!(error.starts_with(DEAD_LINK), "{error}");
+    }
+
+    #[test]
+    fn a_refusal_names_the_site() {
+        for case in source_cases()["refusals"].as_array().unwrap() {
+            // The rows of a download through the Worker are its own
+            if case["server"].as_bool().unwrap() {
+                continue;
+            }
+            let status = u16::try_from(case["status"].as_u64().unwrap()).unwrap();
+            assert_eq!(
+                refused_by(case["host"].as_str().unwrap(), status),
+                case["text"].as_str().unwrap()
+            );
+        }
+        let dir = TempDir::new().unwrap();
+        let web = FakeWeb::with(&[(BOOK, Page::Status(403))]);
+        let error = store(&dir, &web).add(BOOK).unwrap_err();
+        assert!(
+            error.starts_with("books.example.org refused the download (403)"),
+            "{error}"
+        );
+        // The site that answered, at the end of a redirect
+        let web = FakeWeb::with(&[
+            (
+                BOOK,
+                Page::Redirect("https://cdn.example.org/m.epub".to_owned()),
+            ),
+            ("https://cdn.example.org/m.epub", Page::Status(403)),
+        ]);
+        let error = store(&dir, &web).add(BOOK).unwrap_err();
+        assert!(
+            error.starts_with("cdn.example.org refused the download (403)"),
+            "{error}"
+        );
     }
 
     #[test]
