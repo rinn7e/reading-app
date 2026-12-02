@@ -3290,6 +3290,84 @@ describe('where the reader left off', () => {
     )
   })
 
+  describe('the button that shows the current entry', () => {
+    // A cover first, which the contents do not name
+    const covered: Epub = {
+      ...epub,
+      chapters: ['cover.xhtml', ...epub.chapters],
+    }
+    const opened = (kept: ReturnType<typeof book>, shown: Epub): Model =>
+      step(
+        step(scanned(modelWith([kept]), [kept.id]), {
+          _tag: 'OpenBook',
+          id: kept.id,
+        }),
+        { _tag: 'BookOpened', id: kept.id, epub: shown },
+      )
+    const jumpOf = (model: Model) =>
+      tocPanelProps(model, handle, dispatch).contents
+
+    it('goes to the first entry of the chapter on screen', () => {
+      const open = opened(at('a', 3, 0.2, 5), epub)
+      expect(jumpOf(open)?.target).toEqual([1, 1])
+      expect(jumpOf(open)?.jump).toBeNull()
+      const pressed = step(open, { _tag: 'ShowCurrentEntry' })
+      expect(pressed.contentsJump).toEqual({ book: 'a', seq: 1 })
+      expect(jumpOf(pressed)?.jump).toBe(1)
+      // Each press is one more scroll
+      expect(
+        step(pressed, { _tag: 'ShowCurrentEntry' }).contentsJump?.seq,
+      ).toBe(2)
+    })
+
+    it('falls back to the Last read entry when no entry is on screen', () => {
+      // The second file of the second chapter, which the contents skip:
+      // no entry is current, and the place belongs to the entry before it
+      const split: Epub = {
+        ...epub,
+        chapters: ['c0.xhtml', 'c1.xhtml', 'c1b.xhtml', 'c2.xhtml', 'c3.xhtml'],
+      }
+      const open = opened(at('a', 2, 0.2, 5), split)
+      expect(openBookOf(open)?.chapter).toBe(2)
+      expect(jumpOf(open)?.target).toEqual([0, 1])
+      expect(step(open, { _tag: 'ShowCurrentEntry' }).contentsJump?.seq).toBe(1)
+    })
+
+    it('is disabled with neither, and a press changes nothing', () => {
+      // On the cover of a book the reader has not moved in
+      const open = opened(book('a'), covered)
+      expect(openBookOf(open)?.chapter).toBe(0)
+      expect(jumpOf(open)?.target).toBeNull()
+      expect(step(open, { _tag: 'ShowCurrentEntry' })).toBe(open)
+      // And with no book open
+      const library = scanned(modelWith([book('a')]), ['a'])
+      expect(step(library, { _tag: 'ShowCurrentEntry' })).toBe(library)
+    })
+
+    it('shows the bars of the contents on a phone', () => {
+      const open = phone(opened(at('a', 3, 0.2, 5), epub))
+      const hidden: Model = {
+        ...open,
+        bars: { ...open.bars, toc: { phase: 'Hidden', from: 300, seq: 1 } },
+      }
+      expect(step(hidden, { _tag: 'ShowCurrentEntry' }).bars.toc.phase).toBe(
+        'Showing',
+      )
+    })
+
+    it('belongs to the book it was pressed in', () => {
+      const pressed = step(opened(at('a', 3, 0.2, 5), epub), {
+        _tag: 'ShowCurrentEntry',
+      })
+      const other = step(
+        step(scanned(pressed, ['a', 'b']), { _tag: 'OpenBook', id: 'b' }),
+        { _tag: 'BookOpened', id: 'b', epub },
+      )
+      expect(jumpOf(other)?.book).toBe('b')
+      expect(jumpOf(other)?.jump).toBeNull()
+    })
+  })
+
   it('keeps the scroll of the contents of each book once it stops', () => {
     const open = step(
       step(scanned(modelWith([book('a')]), ['a']), {

@@ -90,6 +90,8 @@ const CONTENTS: TocContents = {
   canMarkRead: true,
   canMarkUnread: false,
   scroll: 0.5,
+  target: [0],
+  jump: null,
 }
 
 const toc = (phone: PagePhone | null): TocPanelProps => ({
@@ -189,6 +191,40 @@ describe('the bars of the contents on a phone', () => {
     // Restored half way: 400 px down, which is no scroll of the reader
     expect(sent).toEqual([
       { _tag: 'Bars', page: 'toc', msg: { _tag: 'Placed', top: 400 } },
+    ])
+  })
+
+  it('stay shown when the button of the header moves the contents to the current entry', () => {
+    act(() => root.render(<TocPanelMemo {...toc(CONTENTS_PAGE('Shown'))} />))
+    sent = []
+    const row = container.querySelector('[data-entry="0"]')?.firstElementChild
+    if (!(row instanceof HTMLElement)) {
+      throw new Error('no row')
+    }
+    // 500 px under the top of what shows, which is 400 px down
+    row.getBoundingClientRect = () => ({ top: 500 }) as DOMRect
+    // The bars and their gap cover the top 100 px of the contents (jsdom
+    // does not work out the `calc` of `underBars`)
+    const computed = window.getComputedStyle
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) =>
+      element.tagName === 'NAV'
+        ? ({ paddingTop: '100px' } as CSSStyleDeclaration)
+        : computed(element),
+    )
+    act(() =>
+      root.render(
+        <TocPanelMemo
+          {...toc(CONTENTS_PAGE('Shown'))}
+          contents={{ ...CONTENTS, jump: 1 }}
+        />,
+      ),
+    )
+    // The row, 900 px down, in the middle of the 100 px under the bars:
+    // 150 px down what shows. Placed first, so the scroll kept does not
+    // count as one that hides them
+    expect(sent).toEqual([
+      { _tag: 'Bars', page: 'toc', msg: { _tag: 'Placed', top: 750 } },
+      { _tag: 'ContentsScrolled', id: 'a', progress: 750 / 800, top: 750 },
     ])
   })
 

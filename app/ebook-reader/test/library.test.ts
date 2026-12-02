@@ -10,10 +10,12 @@ import {
   type Book,
   CONTENTS_TOP,
   START,
+  contentsTargetOf,
   countedChapters,
   entryOfPlace,
   hasPlace,
   isEntryUnread,
+  lastReadEntryOf,
   lastReadOf,
   loadLibrary,
   saveLibrary,
@@ -218,9 +220,47 @@ describe('what was read last', () => {
     expect(entryOfPlace(epub, [entry(null), entry('gone.xhtml')], 1)).toBeNull()
   })
 
+  it('is the entry of the place reached, none for a book not moved in or not kept', () => {
+    const shown = { ...epub, toc: [entry('one.xhtml'), entry('three.xhtml')] }
+    expect(lastReadEntryOf(shown, placed('a', 2, 5))).toEqual([1])
+    expect(lastReadEntryOf(shown, bookWith([]))).toBeNull()
+    expect(lastReadEntryOf(shown, undefined)).toBeNull()
+  })
+
   it('keeps the scroll of the contents with when it was made, the same scroll as it was', () => {
     const scrolled = withContentsScroll(bookWith([]), 0.4, 10)
     expect(scrolled.contentsScroll).toEqual({ progress: 0.4, at: 10 })
     expect(withContentsScroll(scrolled, 0.4, 20)).toBe(scrolled)
+  })
+})
+
+describe('the entry the contents scroll to', () => {
+  // The second chapter is named by a heading and by an entry under it
+  const toc = [
+    entry('one.xhtml'),
+    entry('two.xhtml', [entry('two.xhtml', [], 'a'), entry('three.xhtml')]),
+    entry('four.xhtml'),
+  ]
+  const shown = { ...epub, toc }
+
+  it('is the first entry of the chapter on screen, in reading order', () => {
+    expect(contentsTargetOf(shown, 1, null)).toEqual([1])
+    expect(contentsTargetOf(shown, 2, null)).toEqual([1, 1])
+  })
+
+  it('wins over the Last read entry when they differ', () => {
+    // A place reached elsewhere, before the place of the chapter on screen
+    // is saved, or synced from another device
+    expect(contentsTargetOf(shown, 3, [0])).toEqual([2])
+  })
+
+  it('falls back to the Last read entry when no entry is on screen', () => {
+    // A chapter the contents do not name, and no chapter shown yet
+    const skipped = { ...shown, chapters: [...shown.chapters, 'five.xhtml'] }
+    expect(contentsTargetOf(skipped, 4, [1, 1])).toEqual([1, 1])
+    expect(contentsTargetOf(shown, -1, [0])).toEqual([0])
+    // With neither, none
+    expect(contentsTargetOf(skipped, 4, null)).toBeNull()
+    expect(contentsTargetOf(shown, -1, null)).toBeNull()
   })
 })

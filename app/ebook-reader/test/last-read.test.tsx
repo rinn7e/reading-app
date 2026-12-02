@@ -55,6 +55,8 @@ const contents = (book: string, scroll: number): TocContents => ({
   canMarkRead: true,
   canMarkUnread: false,
   scroll,
+  target: [1],
+  jump: null,
 })
 
 let root: Root
@@ -208,6 +210,132 @@ describe('the scroll of the contents', () => {
     size.client = 200
     resized()
     expect(area().scrollTop).toBe(200)
+    expect(sent).toEqual([])
+  })
+})
+
+describe('the button that shows the current entry', () => {
+  const area = () => {
+    const nav = container.querySelector('nav')
+    if (nav === null) {
+      throw new Error('no contents')
+    }
+    return nav
+  }
+  const button = () => {
+    const found = container.querySelector(
+      'button[aria-label="Scroll to the current entry"]',
+    )
+    if (!(found instanceof HTMLButtonElement)) {
+      throw new Error('no button')
+    }
+    return found
+  }
+  // The row of the second entry, 500 px down the contents and 40 px tall
+  const laidOut = () => {
+    sized(area())
+    const row = container.querySelector('[data-entry="1"]')?.firstElementChild
+    if (!(row instanceof HTMLElement)) {
+      throw new Error('no row')
+    }
+    row.getBoundingClientRect = () => ({ top: 500 }) as DOMRect
+    Object.defineProperty(row, 'offsetHeight', { get: () => 40 })
+  }
+  const pressed = (jump: number | null): TocContents => ({
+    ...contents('a', 0),
+    jump,
+  })
+
+  it('asks for the entry, and is disabled with none', () => {
+    act(() => root.render(<TocPanelMemo {...panel(pressed(null))} />))
+    expect(button().disabled).toBe(false)
+    act(() => button().click())
+    expect(sent).toEqual([{ _tag: 'ShowCurrentEntry' }])
+    act(() =>
+      root.render(
+        <TocPanelMemo {...panel({ ...pressed(null), target: null })} />,
+      ),
+    )
+    expect(button().disabled).toBe(true)
+  })
+
+  it('centres the entry once per press, kept as a scroll', () => {
+    act(() => root.render(<TocPanelMemo {...panel(pressed(null))} />))
+    laidOut()
+    act(() => root.render(<TocPanelMemo {...panel(pressed(1))} />))
+    // Its middle, 520 px down, in the middle of the 200 px shown
+    expect(area().scrollTop).toBe(420)
+    // A keyboard goes on from the entry
+    expect(document.activeElement?.textContent).toContain('Two')
+    expect(sent).toEqual([
+      { _tag: 'ContentsScrolled', id: 'a', progress: 420 / 800, top: 420 },
+    ])
+    // The scroll event of the jump is not sent again
+    act(() => {
+      area().dispatchEvent(new Event('scroll'))
+    })
+    expect(sent).toHaveLength(1)
+    // Drawn again for the same press, it stays where the reader goes
+    act(() => {
+      area().scrollTop = 0
+    })
+    act(() =>
+      root.render(
+        <TocPanelMemo {...panel({ ...pressed(1), scroll: 420 / 800 })} />,
+      ),
+    )
+    expect(area().scrollTop).toBe(0)
+    // The next press goes there again
+    act(() => root.render(<TocPanelMemo {...panel(pressed(2))} />))
+    expect(area().scrollTop).toBe(420)
+  })
+
+  it('finds an entry under a heading by its path', () => {
+    const nested: TocContents = {
+      ...contents('a', 0),
+      nodes: [
+        { item: item('One', 0), children: [] },
+        {
+          item: item('Part', -1),
+          children: [{ item: item('Two', 1, true), children: [] }],
+        },
+      ],
+      target: [1, 0],
+      jump: null,
+    }
+    act(() => root.render(<TocPanelMemo {...panel(nested)} />))
+    sized(area())
+    const row = container.querySelector('[data-entry="1.0"]')?.firstElementChild
+    if (!(row instanceof HTMLElement)) {
+      throw new Error('no row')
+    }
+    row.getBoundingClientRect = () => ({ top: 500 }) as DOMRect
+    act(() => root.render(<TocPanelMemo {...panel({ ...nested, jump: 1 })} />))
+    expect(area().scrollTop).toBe(400)
+    expect(document.activeElement?.textContent).toContain('Two')
+  })
+
+  it('does not go to a press made in a book shown again', () => {
+    act(() => root.render(<TocPanelMemo {...panel(pressed(null))} />))
+    laidOut()
+    act(() => root.render(<TocPanelMemo {...panel(pressed(1))} />))
+    sent = []
+    // Another book, then the first one again, whose press is still the last
+    act(() => root.render(<TocPanelMemo {...panel(contents('b', 0))} />))
+    act(() => root.render(<TocPanelMemo {...panel(pressed(1))} />))
+    expect(area().scrollTop).toBe(0)
+    expect(sent).toEqual([])
+    // A new press there goes to its entry
+    act(() => root.render(<TocPanelMemo {...panel(pressed(2))} />))
+    expect(area().scrollTop).toBe(420)
+  })
+
+  it('does not go to a press made before it was drawn', () => {
+    act(() => root.render(<TocPanelMemo {...panel(pressed(3))} />))
+    sized(area())
+    resized()
+    // Restored where it was left, at the top
+    expect(area().scrollTop).toBe(0)
     expect(sent).toEqual([])
   })
 })

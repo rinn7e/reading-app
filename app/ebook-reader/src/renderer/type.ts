@@ -209,6 +209,13 @@ export const DIALOG_OVERLAY: OverlayConfig<Dialog> = {
 export const dialogOf = (model: Pick<Model, 'dialog'>): Dialog | null =>
   openItemOf(model.dialog)
 
+// A press of the button of the header of the contents: in which book, and
+// its count
+export interface ContentsJump {
+  book: string
+  seq: number
+}
+
 export interface Model {
   layout: LayoutModel<Panel>
   reading: Reading
@@ -252,6 +259,10 @@ export interface Model {
   // Counts the scrolls of the table of contents, so only the last of a
   // burst is kept
   contentsSeq: number
+  // The last press of the button that scrolls the contents to the current
+  // entry (`ShowCurrentEntry`), numbered, so the panel scrolls once per
+  // press, not when it is drawn again; none before the first press
+  contentsJump: ContentsJump | null
   // A newer release took over the stored data in another window: this one
   // saves nothing more and asks to be reloaded
   outdated: boolean
@@ -396,6 +407,9 @@ export type Msg =
   // Marks by hand, in the book open: a chapter, or every chapter
   | { _tag: 'MarkChapter'; chapter: number; read: boolean }
   | { _tag: 'MarkBook'; read: boolean }
+  // The button of the header of the contents: they scroll to the entry of
+  // the chapter on screen, or else to the one marked Last read
+  | { _tag: 'ShowCurrentEntry' }
   // Copy reference: the book file and the chapter in it, for an AI agent
   | { _tag: 'CopyReference' }
   | { _tag: 'ReferenceCopied'; key: string }

@@ -502,6 +502,15 @@ describe('a message redraws only the views whose props it changes', () => {
     ).toEqual({ TocPanelView: 2 })
   })
 
+  it('the button that shows the current entry redraws the contents panel alone, and no row', () => {
+    expect(
+      run(reading(), [
+        { _tag: 'ShowCurrentEntry' },
+        { _tag: 'ShowCurrentEntry' },
+      ]).redrawn,
+    ).toEqual({ TocPanelView: 2 })
+  })
+
   it('the reading settings redraw the reader and the contents, not the books', () => {
     const open = run(reading(), [
       { _tag: 'Layout', msg: { _tag: 'ToggleFloating', panel: 'reading' } },

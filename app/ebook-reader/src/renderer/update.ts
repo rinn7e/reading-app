@@ -143,8 +143,10 @@ import {
   type Position,
   READ_AT,
   START,
+  contentsTargetOf,
   countedChapters,
   isChapterRead,
+  lastReadEntryOf,
   loadLibrary,
   saveLibrary,
   withBookRead,
@@ -245,6 +247,7 @@ export const modelWith = (
   copiedReference: null,
   positionSeq: 0,
   contentsSeq: 0,
+  contentsJump: null,
   outdated: false,
   history: FIRST_ENTRY,
   sync,
@@ -1519,6 +1522,39 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         withBookRead(each, book.epub.chapters.length, msg.read, Date.now()),
       )
       return syncSoonFor(book.id, model, [marked, saveLibraryCmd(marked.books)])
+    }
+    case 'ShowCurrentEntry': {
+      const book = openBookOf(model)
+      const kept =
+        book === null
+          ? undefined
+          : model.books.find((each) => each.id === book.id)
+      if (
+        book === null ||
+        contentsTargetOf(
+          book.epub,
+          book.chapter,
+          lastReadEntryOf(book.epub, kept),
+        ) === null
+      ) {
+        return [model, Cmd.none()]
+      }
+      // The panel scrolls to the entry it shows as the target; on a phone
+      // the bars show, as for a tap
+      return withBars(
+        [
+          {
+            ...model,
+            contentsJump: {
+              book: book.id,
+              seq: (model.contentsJump?.seq ?? 0) + 1,
+            },
+          },
+          Cmd.none(),
+        ],
+        'toc',
+        { _tag: 'Show' },
+      )
     }
     case 'OpenDialog': {
       const [opened, openCmd] = openDialog(model, msg.dialog)

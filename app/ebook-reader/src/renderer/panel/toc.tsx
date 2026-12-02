@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
+import { IconCurrentLocation } from '@tabler/icons-react'
 import clsx from 'clsx'
 import * as A from 'fp-ts/Array'
 import * as EqClass from 'fp-ts/Eq'
@@ -47,7 +48,12 @@ import {
   type TocEntry,
   chapterOf,
 } from '../epub/epub'
-import { entryOfPlace, hasPlace, isEntryUnread, unreadCount } from '../library'
+import {
+  contentsTargetOf,
+  isEntryUnread,
+  lastReadEntryOf,
+  unreadCount,
+} from '../library'
 import { useLongPress } from '../long-press'
 import {
   ICON_BUTTON,
@@ -269,29 +275,37 @@ const TocRowView = ({
 
 export const TocRowMemo = memo(TocRowView, TocRowPropsEq.equals)
 
+// The path of an entry in the tree, as an attribute of its item, so the
+// button of the header finds the row to scroll to
+const entryKey = (path: number[]): string => path.join('.')
+
 const tocListView = ({
   book,
   nodes,
-  depth,
+  above,
   markable,
   touch,
   dispatch,
 }: {
   book: string
   nodes: TocNode[]
-  depth: number
+  // The path of the entry these are under, empty at the top
+  above: number[]
   markable: boolean
   touch: boolean
   dispatch: Dispatcher<Msg>
 }): React.ReactNode => (
   <ul className='flex flex-col gap-0.5'>
     {nodes.map(({ item, children }, index) => (
-      <li key={`${item.path ?? 'heading'}#${item.fragment ?? ''}-${index}`}>
+      <li
+        key={`${item.path ?? 'heading'}#${item.fragment ?? ''}-${index}`}
+        data-entry={entryKey([...above, index])}
+      >
         <TocRowMemo
           book={book}
           item={item}
           index={index}
-          depth={depth}
+          depth={above.length}
           markable={markable}
           touch={touch}
           dispatch={dispatch}
@@ -300,7 +314,7 @@ const tocListView = ({
           tocListView({
             book,
             nodes: children,
-            depth: depth + 1,
+            above: [...above, index],
             markable,
             touch,
             dispatch,
@@ -324,6 +338,12 @@ export interface TocContents {
   // How far down the contents were scrolled when this book showed them
   // last, where they open again
   scroll: number
+  // The entry the button of the header scrolls to (`contentsTargetOf`),
+  // none when there is none, which disables it
+  target: number[] | null
+  // The last press of that button in this book, by its count: the
+  // contents scroll to its entry once, when it changes
+  jump: number | null
 }
 
 export const TocContentsEq: EqClass.Eq<TocContents> =
@@ -334,6 +354,8 @@ export const TocContentsEq: EqClass.Eq<TocContents> =
     canMarkRead: B.Eq,
     canMarkUnread: B.Eq,
     scroll: N.Eq,
+    target: NullableEq(A.getEq(N.Eq)),
+    jump: NullableEq(N.Eq),
   })
 
 export interface TocPanelProps {
@@ -446,6 +468,67 @@ const TocPanelView = ({
     return () => observer.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book, drawn])
+  // The press of the button of the header the contents went to last, in
+  // the book they showed then: a press made before this panel was drawn (a
+  // page of a phone opened again), or in a book shown again since, is not
+  // one to go to
+  const jump = contents?.jump ?? null
+  const target = contents?.target ?? null
+  const jumped = useRef({ book, jump })
+  useLayoutEffect(() => {
+    const element = area.current
+    const before = jumped.current
+    jumped.current = { book, jump }
+    if (
+      before.book !== book ||
+      before.jump === jump ||
+      element === null ||
+      book === null ||
+      target === null
+    ) {
+      return
+    }
+    const row = element.querySelector(
+      `[data-entry="${entryKey(target)}"]`,
+    )?.firstElementChild
+    if (!(row instanceof HTMLElement)) {
+      return
+    }
+    // A keyboard or a screen reader goes on from the entry, and the next
+    // Tab does not scroll back to where the contents were
+    row.querySelector('button')?.focus({ preventScroll: true })
+    // In the middle of what shows of the contents: under the bars of a
+    // phone, which float over their top (`underBars`)
+    const shownTop = onPhone.current
+      ? parseFloat(getComputedStyle(element).paddingTop) || 0
+      : 0
+    const rowTop =
+      row.getBoundingClientRect().top -
+      element.getBoundingClientRect().top +
+      element.scrollTop
+    element.scrollTop =
+      rowTop +
+      row.offsetHeight / 2 -
+      (shownTop + (element.clientHeight - shownTop) / 2)
+    // Kept as a scroll of the reader is, but the bars, shown by the press,
+    // stay shown: the next scroll counts from here
+    restoredTo.current = element.scrollTop
+    const room = element.scrollHeight - element.clientHeight
+    if (room <= 0) {
+      return
+    }
+    const top = Math.min(Math.max(element.scrollTop, 0), room)
+    if (onPhone.current) {
+      dispatch({ _tag: 'Bars', page: 'toc', msg: { _tag: 'Placed', top } })
+    }
+    dispatch({
+      _tag: 'ContentsScrolled',
+      id: book,
+      progress: element.scrollTop / room,
+      top,
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book, jump])
   const onScroll = () => {
     const element = area.current
     if (element === null || book === null) {
@@ -470,6 +553,16 @@ const TocPanelView = ({
       <h2 className='flex-1 text-sm font-semibold'>Table of contents</h2>
       {contents !== null && (
         <>
+          <button
+            type='button'
+            aria-label='Scroll to the current entry'
+            title='Scroll to the current entry'
+            disabled={contents.target === null}
+            onClick={() => dispatch({ _tag: 'ShowCurrentEntry' })}
+            className={ICON_BUTTON}
+          >
+            <IconCurrentLocation size='0.875rem' />
+          </button>
           <button
             type='button'
             aria-label='Mark the book read'
@@ -526,7 +619,7 @@ const TocPanelView = ({
             : tocListView({
                 book: contents.book,
                 nodes: contents.nodes,
-                depth: 0,
+                above: [],
                 markable: contents.markable,
                 touch,
                 dispatch,
@@ -591,6 +684,8 @@ export const tocPanelProps = (
   // What is kept of the book open, none while its title is still being read
   const kept =
     book === null ? undefined : model.books.find((each) => each.id === book.id)
+  // A book the reader has not moved in has no place to mark
+  const lastRead = book === null ? null : lastReadEntryOf(book.epub, kept)
   return {
     handle,
     contents:
@@ -603,15 +698,17 @@ export const tocPanelProps = (
               book.epub.toc,
               book.chapter,
               kept?.read ?? [],
-              // A book the reader has not moved in has no place to mark
-              kept === undefined || !hasPlace(kept)
-                ? null
-                : entryOfPlace(book.epub, book.epub.toc, kept.position.chapter),
+              lastRead,
             ),
             markable: kept !== undefined,
             canMarkRead: kept !== undefined && unreadCount(kept) !== 0,
             canMarkUnread: kept !== undefined && kept.read.length > 0,
             scroll: kept?.contentsScroll.progress ?? 0,
+            target: contentsTargetOf(book.epub, book.chapter, lastRead),
+            jump:
+              model.contentsJump?.book === book.id
+                ? model.contentsJump.seq
+                : null,
           },
     download: screenOf(model.layout).phone ? shownDownloadOf(model) : null,
     fontSize: model.reading.fontSize,
