@@ -161,6 +161,8 @@ const contents: TocContents = {
   canMarkRead: true,
   canMarkUnread: false,
   scroll: 0,
+  target: [0],
+  jump: null,
 }
 
 const content: ChapterContent = {
@@ -340,6 +342,8 @@ describe('the Eq of the props of each memoized view', () => {
       canMarkRead: [false],
       canMarkUnread: [true],
       scroll: [0.5],
+      target: [null, [1], [0, 0]],
+      jump: [1],
     })
     checkPropsEq<TocPanelProps>(
       TocPanelPropsEq,

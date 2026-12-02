@@ -211,6 +211,45 @@ export const entryOfPlace = (
   return inLatest.find((each) => each.path.length === deepest)?.path ?? null
 }
 
+// The entry of the contents marked Last read (`entryOfPlace`): none for a
+// book the reader has not moved in, or whose title is still being read
+// (not kept yet)
+export const lastReadEntryOf = (
+  epub: Epub,
+  kept: Book | undefined,
+): number[] | null =>
+  kept === undefined || !hasPlace(kept)
+    ? null
+    : entryOfPlace(epub, epub.toc, kept.position.chapter)
+
+// The entry the contents scroll to from the button of their header: the
+// first in reading order of the chapter on screen (-1 for none yet), the
+// one marked current, or else the one marked Last read (`lastReadEntryOf`).
+// Its path in the tree, as there; none when the contents name neither
+export const contentsTargetOf = (
+  epub: Epub,
+  chapterOnScreen: number,
+  lastRead: number[] | null,
+): number[] | null => {
+  const onScreen = (level: TocEntry[], above: number[]): number[] | null => {
+    for (const [index, entry] of level.entries()) {
+      const path = [...above, index]
+      if (
+        entry.path !== null &&
+        chapterOf(epub, entry.path) === chapterOnScreen
+      ) {
+        return path
+      }
+      const under = onScreen(entry.children, path)
+      if (under !== null) {
+        return under
+      }
+    }
+    return null
+  }
+  return (chapterOnScreen >= 0 ? onScreen(epub.toc, []) : null) ?? lastRead
+}
+
 // The chapters the table of contents names, by their index in the spine,
 // in order; every chapter of a book whose contents name none
 export const countedChapters = (epub: Epub): number[] => {
