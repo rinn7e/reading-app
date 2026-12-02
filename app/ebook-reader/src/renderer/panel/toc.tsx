@@ -11,7 +11,11 @@ import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo, useLayoutEffect, useRef } from 'react'
 import { screenOf } from 'reader-ui/layout/layout'
-import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
+import {
+  type DragHandle,
+  DragHandleEq,
+  type PhoneBarProps,
+} from 'reader-ui/layout/view'
 import { type ReadingFont, readingFontClass } from 'reader-ui/reading/reading'
 import { SCROLLBAR } from 'reader-ui/style'
 import {
@@ -23,6 +27,13 @@ import {
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { actionsButtonView, openActionsMsg } from '../actions'
+import {
+  type PagePhone,
+  PagePhoneEq,
+  isBareTap,
+  pageBarsView,
+  underBars,
+} from '../bars'
 import {
   type ShownDownload,
   ShownDownloadEq,
@@ -338,6 +349,10 @@ export interface TocPanelProps {
   font: ReadingFont
   // The device has no hover (`TocRowProps`)
   touch: boolean
+  // On a page of a phone: its bar, drawn with the header as bars that
+  // float over the contents and hide while they scroll, and their phase;
+  // none in the layout, where the header stays above the contents
+  phone: PagePhone | null
   dispatch: Dispatcher<Msg>
 }
 
@@ -349,6 +364,7 @@ export const TocPanelPropsEq: EqClass.Eq<TocPanelProps> =
     fontSize: N.Eq,
     font: S.Eq,
     touch: B.Eq,
+    phone: NullableEq(PagePhoneEq),
     dispatch: EqAlways,
   })
 
@@ -359,6 +375,7 @@ const TocPanelView = ({
   fontSize,
   font,
   touch,
+  phone,
   dispatch,
 }: TocPanelProps) => {
   const area = useRef<HTMLElement>(null)
@@ -372,8 +389,11 @@ const TocPanelView = ({
   const kept = useRef(0)
   // A restore is due: a book shown, or the area shown again
   const due = useRef(false)
+  // On a page of a phone, whose bars are told where the restore put them
+  const onPhone = useRef(false)
   useLayoutEffect(() => {
     kept.current = contents?.scroll ?? 0
+    onPhone.current = phone !== null
   })
   // The contents go where they were left, once the area has room: a panel
   // hidden on a desktop (from the top bar, or floating in focus) stays drawn
@@ -393,6 +413,15 @@ const TocPanelView = ({
     element.scrollTop =
       kept.current * (element.scrollHeight - element.clientHeight)
     restoredTo.current = element.scrollTop
+    // Not a scroll of the reader: the bars stay shown, and the next scroll
+    // counts from here
+    if (onPhone.current) {
+      dispatch({
+        _tag: 'Bars',
+        page: 'toc',
+        msg: { _tag: 'Placed', top: Math.max(element.scrollTop, 0) },
+      })
+    }
   }
   // Once per book shown: a scroll of the reader moves the scroll kept and
   // changes nothing here
@@ -431,64 +460,86 @@ const TocPanelView = ({
       _tag: 'ContentsScrolled',
       id: book,
       progress: element.scrollTop / room,
+      // Within the contents, so the bounce of a touch screen past their
+      // end is no scroll
+      top: Math.min(Math.max(element.scrollTop, 0), room),
     })
   }
-  return (
+  const header = (
+    <header {...handle} className={PANEL_HEADER}>
+      <h2 className='flex-1 text-sm font-semibold'>Table of contents</h2>
+      {contents !== null && (
+        <>
+          <button
+            type='button'
+            aria-label='Mark the book read'
+            title='Mark every chapter of the book read'
+            disabled={!contents.canMarkRead}
+            onClick={() => dispatch({ _tag: 'MarkBook', read: true })}
+            className={ICON_BUTTON}
+          >
+            {markIconView(false)}
+          </button>
+          <button
+            type='button'
+            aria-label='Mark the book unread'
+            title='Mark every chapter of the book not read'
+            disabled={!contents.canMarkUnread}
+            onClick={() => dispatch({ _tag: 'MarkBook', read: false })}
+            className={ICON_BUTTON}
+          >
+            {markIconView(true)}
+          </button>
+        </>
+      )}
+    </header>
+  )
+  const body = (
+    <nav
+      ref={area}
+      onScroll={onScroll}
+      // A tap beside the entries shows the bars of a phone
+      onClick={
+        phone === null
+          ? undefined
+          : (event) => {
+              if (isBareTap(event.target)) {
+                dispatch({ _tag: 'Bars', page: 'toc', msg: { _tag: 'Show' } })
+              }
+            }
+      }
+      aria-label='Table of contents'
+      // Under the bars of a phone, which float over its top
+      style={{ fontSize: `${fontSize}px`, paddingTop: underBars('0.5rem') }}
+      className={clsx(
+        'reading-font flex min-h-0 flex-1 flex-col p-2',
+        readingFontClass(font),
+        SCROLLBAR,
+      )}
+    >
+      {contents === null && download !== null
+        ? downloadView({ ...download, dispatch })
+        : contents === null
+          ? emptyView('The table of contents of the book open shows here.')
+          : contents.nodes.length === 0
+            ? emptyView('This book has no table of contents.')
+            : tocListView({
+                book: contents.book,
+                nodes: contents.nodes,
+                depth: 0,
+                markable: contents.markable,
+                touch,
+                dispatch,
+              })}
+    </nav>
+  )
+  return phone === null ? (
     <>
-      <header {...handle} className={PANEL_HEADER}>
-        <h2 className='flex-1 text-sm font-semibold'>Table of contents</h2>
-        {contents !== null && (
-          <>
-            <button
-              type='button'
-              aria-label='Mark the book read'
-              title='Mark every chapter of the book read'
-              disabled={!contents.canMarkRead}
-              onClick={() => dispatch({ _tag: 'MarkBook', read: true })}
-              className={ICON_BUTTON}
-            >
-              {markIconView(false)}
-            </button>
-            <button
-              type='button'
-              aria-label='Mark the book unread'
-              title='Mark every chapter of the book not read'
-              disabled={!contents.canMarkUnread}
-              onClick={() => dispatch({ _tag: 'MarkBook', read: false })}
-              className={ICON_BUTTON}
-            >
-              {markIconView(true)}
-            </button>
-          </>
-        )}
-      </header>
-      <nav
-        ref={area}
-        onScroll={onScroll}
-        aria-label='Table of contents'
-        style={{ fontSize: `${fontSize}px` }}
-        className={clsx(
-          'reading-font flex min-h-0 flex-1 flex-col p-2',
-          readingFontClass(font),
-          SCROLLBAR,
-        )}
-      >
-        {contents === null && download !== null
-          ? downloadView({ ...download, dispatch })
-          : contents === null
-            ? emptyView('The table of contents of the book open shows here.')
-            : contents.nodes.length === 0
-              ? emptyView('This book has no table of contents.')
-              : tocListView({
-                  book: contents.book,
-                  nodes: contents.nodes,
-                  depth: 0,
-                  markable: contents.markable,
-                  touch,
-                  dispatch,
-                })}
-      </nav>
+      {header}
+      {body}
     </>
+  ) : (
+    pageBarsView({ phone, header, body })
   )
 }
 
@@ -527,11 +578,14 @@ const tocNodesOf = (
     }
   })
 
-// What the Table of contents panel shows of the model
+// What the Table of contents panel shows of the model: in the layout, or on
+// a page of a phone, under its bar (`phoneBar`), where the bars hide while
+// the contents scroll
 export const tocPanelProps = (
   model: Model,
   handle: DragHandle,
   dispatch: Dispatcher<Msg>,
+  phoneBar: PhoneBarProps | null = null,
 ): TocPanelProps => {
   const book = openBookOf(model)
   // What is kept of the book open, none while its title is still being read
@@ -563,6 +617,8 @@ export const tocPanelProps = (
     fontSize: model.reading.fontSize,
     font: model.reading.font,
     touch: model.touch,
+    phone:
+      phoneBar === null ? null : { bar: phoneBar, bars: model.bars.toc.phase },
     dispatch,
   }
 }

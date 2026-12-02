@@ -12,13 +12,13 @@ import {
   IconX,
 } from '@tabler/icons-react'
 import clsx from 'clsx'
-import * as EqClass from 'fp-ts/Eq'
 import { Fragment } from 'react'
 import {
   type FloatingPanel,
   type LayoutMsg,
   isFocused,
   pageTitleId,
+  screenOf,
   slidingFloatingOf,
   slidingPagesOf,
   topBarStateOf,
@@ -26,10 +26,8 @@ import {
 import {
   type DragHandle,
   type PanelLabel,
-  PhoneBarMemo,
   type PhoneBarMsg,
   type PhoneBarProps,
-  PhoneBarPropsEq,
   TopBarMemo,
   type TopBarMsg,
   dialogView,
@@ -61,12 +59,7 @@ import {
   ReaderPanelPropsEq,
   readerPanelProps,
 } from './panel/reader'
-import {
-  TocPanelMemo,
-  type TocPanelProps,
-  TocPanelPropsEq,
-  tocPanelProps,
-} from './panel/toc'
+import { TocPanelMemo, TocPanelPropsEq, tocPanelProps } from './panel/toc'
 import { BUTTON, ICON_BUTTON } from './style'
 import { type Dialog, DialogEq, type Model, type Msg, dialogOf } from './type'
 import { canGoBack, canGoForward } from './url'
@@ -97,30 +90,25 @@ const NO_DRAG: DragHandle = { draggable: false }
 
 const READING_TITLE = 'Reading settings'
 
-// What a page of a phone draws: its bar and its panel, each a memo
-// component with its own props
-interface PageShown<Props> {
-  bar: PhoneBarProps
-  panel: Props
-}
-
-const pageShownEq = <Props,>(
-  panelEq: EqClass.Eq<Props>,
-): EqClass.Eq<PageShown<Props>> =>
-  EqClass.struct<PageShown<Props>>({ bar: PhoneBarPropsEq, panel: panelEq })
-
-const TocPageEq = pageShownEq<TocPanelProps>(TocPanelPropsEq)
-
-// The pages that slide in on a phone over the library, each with a bar
-// that goes back and names it: the table of contents and the reader; and
-// the reading settings, a sheet from the bottom over the reader, as tall
-// as its controls, so the chapter shows each change as it is made
-const phonePagesView = (
+// The bar of a page of a phone, which its panel draws with its header as
+// bars that hide while it scrolls (`pageBarsView`): back, but on the
+// library, the first page, the name of the page, the search and the
+// settings, in the color of the page
+const phoneBarOf = (
   model: Model,
   dispatch: Dispatcher<Msg>,
   settings: SettingsButton,
-) => {
-  const barDispatch = (msg: PhoneBarMsg) => {
+  page: Panel | FloatingPanel,
+  title: string,
+  back: boolean,
+): PhoneBarProps => ({
+  page,
+  title,
+  back,
+  searchOpen: dialogOf(model)?._tag === 'Search',
+  settings,
+  onPage: true,
+  dispatch: (msg: PhoneBarMsg) => {
     switch (msg._tag) {
       case 'Back':
         return dispatch({ _tag: 'Layout', msg: { _tag: 'PhoneBack' } })
@@ -132,19 +120,20 @@ const phonePagesView = (
           dialog: { _tag: 'Settings', tab: 'profile' },
         })
     }
-  }
-  const barOf = (
-    page: Panel | FloatingPanel,
-    title: string,
-    onPage: boolean,
-  ): PhoneBarProps => ({
-    page,
-    title,
-    searchOpen: dialogOf(model)?._tag === 'Search',
-    settings,
-    onPage,
-    dispatch: barDispatch,
-  })
+  },
+})
+
+// The pages that slide in on a phone over the library, each with a bar
+// that goes back and names it: the table of contents and the reader; and
+// the reading settings, a sheet from the bottom over the reader, as tall
+// as its controls, so the chapter shows each change as it is made
+const phonePagesView = (
+  model: Model,
+  dispatch: Dispatcher<Msg>,
+  settings: SettingsButton,
+) => {
+  const barOf = (page: Panel | FloatingPanel, title: string) =>
+    phoneBarOf(model, dispatch, settings, page, title, true)
   const pageDispatch = (name: Panel) => (msg: OverlayMsg<Panel>) =>
     dispatch({ _tag: 'Layout', msg: { _tag: 'PageMsg', name, msg } })
   return (
@@ -160,17 +149,16 @@ const phonePagesView = (
                 {pageView({
                   page,
                   dispatch: pageDispatch(page.name),
-                  parent: {
-                    bar: barOf('toc', PANEL_LABELS.toc.label, false),
-                    panel: tocPanelProps(model, NO_DRAG, dispatch),
-                  },
-                  parentEq: TocPageEq,
-                  render: (shown) => (
-                    <>
-                      <PhoneBarMemo {...shown.bar} />
-                      <TocPanelMemo {...shown.panel} />
-                    </>
+                  // The contents draw their bar themselves, with their
+                  // header, as bars that hide while they scroll
+                  parent: tocPanelProps(
+                    model,
+                    NO_DRAG,
+                    dispatch,
+                    barOf('toc', PANEL_LABELS.toc.label),
                   ),
+                  parentEq: TocPanelPropsEq,
+                  render: (shown) => <TocPanelMemo {...shown} />,
                 })}
               </Fragment>
             )
@@ -186,7 +174,7 @@ const phonePagesView = (
                     model,
                     NO_DRAG,
                     dispatch,
-                    barOf('content', PANEL_LABELS.content.label, true),
+                    barOf('content', PANEL_LABELS.content.label),
                   ),
                   parentEq: ReaderPanelPropsEq,
                   render: (shown) => <ReaderPanelMemo {...shown} />,
@@ -262,27 +250,31 @@ export const appView = ({ model, dispatch }: Props) => {
     title: SETTINGS_TITLE,
     open: dialogOf(model)?._tag === 'Settings',
   }
+  // On a phone the library is the first page, which draws its own bar
+  const phone = screenOf(model.layout).phone
   return (
     <div className='flex h-full flex-col'>
-      <TopBarMemo
-        bar={topBarStateOf(model.layout, LAYOUT)}
-        config={LAYOUT}
-        labels={PANEL_LABELS}
-        logo={LOGO}
-        searchOpen={dialogOf(model)?._tag === 'Search'}
-        settings={settings}
-        // Back and forward through the history of the window, as Command [
-        // and ] and the side buttons of a mouse do, each disabled with no
-        // entry that way
-        navigation={{
-          canBack: canGoBack(model.history),
-          canForward: canGoForward(model.history),
-          backTitle: `Back (${HISTORY_KEY} [)`,
-          forwardTitle: `Forward (${HISTORY_KEY} ])`,
-        }}
-        titleBar={TITLE_BAR ?? null}
-        dispatch={topBarDispatch}
-      />
+      {!phone && (
+        <TopBarMemo
+          bar={topBarStateOf(model.layout, LAYOUT)}
+          config={LAYOUT}
+          labels={PANEL_LABELS}
+          logo={LOGO}
+          searchOpen={dialogOf(model)?._tag === 'Search'}
+          settings={settings}
+          // Back and forward through the history of the window, as Command [
+          // and ] and the side buttons of a mouse do, each disabled with no
+          // entry that way
+          navigation={{
+            canBack: canGoBack(model.history),
+            canForward: canGoForward(model.history),
+            backTitle: `Back (${HISTORY_KEY} [)`,
+            forwardTitle: `Forward (${HISTORY_KEY} ])`,
+          }}
+          titleBar={TITLE_BAR ?? null}
+          dispatch={topBarDispatch}
+        />
+      )}
       {model.notice !== null && (
         <div
           role='status'
@@ -334,9 +326,25 @@ export const appView = ({ model, dispatch }: Props) => {
           render: (panel, handle) => {
             switch (panel) {
               case 'books':
+                // On a phone the library draws its bar itself, with its
+                // header, as bars that hide while it scrolls
                 return (
                   <BooksPanelMemo
-                    {...booksPanelProps(model, handle, dispatch)}
+                    {...booksPanelProps(
+                      model,
+                      handle,
+                      dispatch,
+                      phone
+                        ? phoneBarOf(
+                            model,
+                            dispatch,
+                            settings,
+                            'books',
+                            PANEL_LABELS.books.label,
+                            false,
+                          )
+                        : null,
+                    )}
                   />
                 )
               case 'toc':

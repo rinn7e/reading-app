@@ -25,13 +25,24 @@ import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
 import { folderRowView } from 'reader-ui/folder'
-import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
+import {
+  type DragHandle,
+  DragHandleEq,
+  type PhoneBarProps,
+} from 'reader-ui/layout/view'
 import { SCROLLBAR } from 'reader-ui/style'
 import { unreadCountView } from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { actionsButtonView, openActionsMsg } from '../actions'
 import { ON_PHONE, PHONE_FOLDER } from '../app'
+import {
+  type PagePhone,
+  PagePhoneEq,
+  isBareTap,
+  pageBarsView,
+  underBars,
+} from '../bars'
 import {
   type Download,
   DownloadEq,
@@ -417,6 +428,10 @@ export interface BooksPanelProps {
   driveBusy: boolean
   // The device has no hover (`BookRowProps`)
   touch: boolean
+  // On a phone, where the library is the first page: its bar, drawn with
+  // the header as bars that float over the books and hide while they
+  // scroll, and their phase; none on a desktop, under the top bar
+  phone: PagePhone | null
   dispatch: Dispatcher<Msg>
 }
 
@@ -430,6 +445,7 @@ export const BooksPanelPropsEq: EqClass.Eq<BooksPanelProps> =
     canImport: B.Eq,
     driveBusy: B.Eq,
     touch: B.Eq,
+    phone: NullableEq(PagePhoneEq),
     dispatch: EqAlways,
   })
 
@@ -529,9 +545,10 @@ const BooksPanelView = ({
   canImport,
   driveBusy,
   touch,
+  phone,
   dispatch,
-}: BooksPanelProps) => (
-  <>
+}: BooksPanelProps) => {
+  const header = (
     <header {...handle} className={PANEL_HEADER}>
       <h2 className='flex-1 text-sm font-semibold'>Books</h2>
       {adding && (
@@ -587,7 +604,43 @@ const BooksPanelView = ({
         </button>
       )}
     </header>
-    <div className={clsx('flex min-h-0 flex-1 flex-col p-2', SCROLLBAR)}>
+  )
+  const body = (
+    <div
+      // Under the bars of a phone, which float over its top, and tell them
+      // how far down it scrolled, within the list, so the bounce of a touch
+      // screen past its end is no scroll
+      style={{ paddingTop: underBars('0.5rem') }}
+      onScroll={
+        phone === null
+          ? undefined
+          : (event) => {
+              const list = event.currentTarget
+              dispatch({
+                _tag: 'Bars',
+                page: 'books',
+                msg: {
+                  _tag: 'Scrolled',
+                  top: Math.min(
+                    Math.max(list.scrollTop, 0),
+                    list.scrollHeight - list.clientHeight,
+                  ),
+                },
+              })
+            }
+      }
+      // A tap beside the books shows them
+      onClick={
+        phone === null
+          ? undefined
+          : (event) => {
+              if (isBareTap(event.target)) {
+                dispatch({ _tag: 'Bars', page: 'books', msg: { _tag: 'Show' } })
+              }
+            }
+      }
+      className={clsx('flex min-h-0 flex-1 flex-col p-2', SCROLLBAR)}
+    >
       {groups === null ? (
         emptyView('Looking for your books…')
       ) : groups.every(
@@ -628,8 +681,16 @@ const BooksPanelView = ({
         </ul>
       )}
     </div>
-  </>
-)
+  )
+  return phone === null ? (
+    <>
+      {header}
+      {body}
+    </>
+  ) : (
+    pageBarsView({ phone, header, body })
+  )
+}
 
 export const BooksPanelMemo = memo(BooksPanelView, BooksPanelPropsEq.equals)
 
@@ -674,11 +735,14 @@ const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
   })
 }
 
-// What the Books panel shows of the model
+// What the Books panel shows of the model: under the top bar of a desktop,
+// or on a phone with its bar (`phoneBar`), where the bars hide while the
+// books scroll
 export const booksPanelProps = (
   model: Model,
   handle: DragHandle,
   dispatch: Dispatcher<Msg>,
+  phoneBar: PhoneBarProps | null = null,
 ): BooksPanelProps => {
   const takesBooks = driveTakesBooks(
     model.drive.token !== null,
@@ -701,6 +765,10 @@ export const booksPanelProps = (
       model.drive.token !== null && model.library?.drive.canImport === true,
     driveBusy: model.driveBusy,
     touch: model.touch,
+    phone:
+      phoneBar === null
+        ? null
+        : { bar: phoneBar, bars: model.bars.books.phase },
     dispatch,
   }
 }
