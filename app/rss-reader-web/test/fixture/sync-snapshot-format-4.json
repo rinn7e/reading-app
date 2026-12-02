@@ -1,0 +1,53 @@
+{
+  "v": 4,
+  "feeds": {},
+  "read": {},
+  "profile": null,
+  "folders": {},
+  "settings": {
+    "account": {
+      "theme": [
+        "cream",
+        1796500000000
+      ],
+      "scheme": [
+        "dark",
+        1796500000005
+      ],
+      "reading.fontSize": [
+        17,
+        1796500000005
+      ],
+      "reading.lineHeight": [
+        1.8,
+        1796500000000
+      ],
+      "reading.font": [
+        "iowan",
+        1796500000000
+      ]
+    },
+    "devices": {
+      "0b6f3c1e-5d2a-4f8e-9a71-2c4d6e8f0a13": {
+        "name": "Mac",
+        "at": 1796500000001,
+        "layout": {
+          "order": [
+            "feeds",
+            "articles",
+            "content"
+          ]
+        },
+        "own": {
+          "reading.width": "medium"
+        }
+      },
+      "7c2e9a40-1b3d-4e5f-8a6b-9c0d1e2f3a4b": {
+        "name": "iPhone",
+        "at": 0,
+        "layout": null,
+        "own": {}
+      }
+    }
+  }
+}

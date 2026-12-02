@@ -81,7 +81,7 @@ const fresh: Model = withLibrary(
     ...modelWith(layoutWith(null, LAYOUT)),
     settingsSync: {
       ...EMPTY_SETTINGS_SYNC,
-      device: { id: 'new-id', name: 'Mac' },
+      device: { id: 'new-id', name: 'Mac', kind: 'computer' },
     },
   },
   EMPTY,
@@ -98,7 +98,7 @@ const used: Model = withLibrary(
     theme: { ...fresh.theme, theme: 'cream' },
     settingsSync: {
       ...EMPTY_SETTINGS_SYNC,
-      device: { id: 'old-id', name: 'Old Mac' },
+      device: { id: 'old-id', name: 'Old Mac', kind: 'computer' },
       account: { theme: ['cream', NOW - 10] },
       at: NOW - 5,
     },
@@ -209,7 +209,13 @@ describe('the backup file of the RSS reader', () => {
       settingsSync: {
         ...used.settingsSync,
         devices: {
-          phone: { name: 'iPhone', at: 1, layout: null, own: {} },
+          phone: {
+            name: 'iPhone',
+            kind: 'phone',
+            at: 1,
+            layout: null,
+            own: {},
+          },
         },
       },
     }
@@ -218,7 +224,7 @@ describe('the backup file of the RSS reader', () => {
     expect(text).not.toContain('iPhone')
     expect(JSON.parse(text)).toMatchObject({
       backup: 'rss-reader',
-      format: 1,
+      format: 2,
       device: { name: 'Old Mac' },
     })
   })
@@ -300,7 +306,7 @@ describe('the backup file of the RSS reader', () => {
     const read = (changed: Record<string, unknown>) =>
       readRssBackup(JSON.stringify({ ...file, ...changed }))._tag
     expect(read({})).toBe('Read')
-    expect(read({ format: 2 })).toBe('Newer')
+    expect(read({ format: 3 })).toBe('Newer')
     expect(read({ snapshot: { ...snapshot, v: 99 } })).toBe('Newer')
     expect(read({ backup: 'ebook-reader' })).toBe('OtherApp')
     expect(read({ format: 0 })).toBe('Broken')

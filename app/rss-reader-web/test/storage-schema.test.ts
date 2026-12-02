@@ -8,7 +8,7 @@ import { decodeReading } from 'reader-ui/reading/reading'
 import { storeOf } from 'reader-ui/storage/schema'
 import { EMPTY_SETTINGS_SYNC, loadSettingsSync } from 'reader-ui/sync/settings'
 import { decodeTheme } from 'reader-ui/theme/theme'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LAYOUT } from '../src/app'
 import {
@@ -33,6 +33,7 @@ import format3 from './fixture/storage-format-3.json'
 import format4 from './fixture/storage-format-4.json'
 import format5 from './fixture/storage-format-5.json'
 import format6 from './fixture/storage-format-6.json'
+import format7 from './fixture/storage-format-7.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -73,6 +74,12 @@ const STEPS: MigrationStep[] = [
     },
   },
 ]
+
+// The step of the kinds asks the browser what this device is: here a
+// computer, as jsdom has no `matchMedia`
+beforeEach(() => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+})
 
 describe('the steps of the stored format', () => {
   it('show as f and the number', () => {
@@ -454,5 +461,54 @@ describe('the stored data of format 6', () => {
     // This release writes
     rssStore(storage).write('theme:v1', { theme: 'gray' })
     expect(storage.getItem('rss-reader:theme:v1')).toBe('{"theme":"gray"}')
+  })
+})
+
+const SETTINGS_SYNC = 'rss-reader:settings-sync:v1'
+
+// What a release of format 7 stored, before the reading settings were kept
+// per kind of device: kept as it was, its device given its kind (asked of
+// the browser by its step), and a tab of that release, left open, is
+// refused
+describe('the stored data of format 7', () => {
+  const stored = format7 as Record<string, string>
+
+  it('is kept whole, its device given its kind', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage)).toEqual({
+      _tag: 'Migrated',
+      from: 7,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== SCHEMA_KEY && key !== SETTINGS_SYNC) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+    const settingsSync = loadSettingsSync(rssStore(storage))
+    expect(settingsSync.device).toEqual({
+      id: '0b6f3c1e-5d2a-4f8e-9a71-2c4d6e8f0a13',
+      name: 'Mac',
+      kind: 'computer',
+    })
+    expect(settingsSync.devices).toEqual({})
+    // The reading values it knew stay, to go with its kind
+    expect(settingsSync.account['reading.font']).toEqual([
+      'iowan',
+      1796500000000,
+    ])
+    expect(settingsSync.own).toEqual(['reading.width'])
+  })
+
+  it('refuses the writes of a tab of the release before', () => {
+    const storage = storageWith(stored)
+    prepareStorage(storage)
+    const before = storeOf(
+      { ...RSS_SCHEMA, steps: MIGRATION_STEPS.filter((step) => step.to <= 7) },
+      storage,
+    )
+    expect(() => before.write('reading:v1', { fontSize: 12 })).toThrow(
+      OutdatedPageError,
+    )
   })
 })
