@@ -28,12 +28,14 @@ const step = (model: Model, msg: Msg): Model => update(msg, model)[0]
 const drawer = (model: Model, msg: ActionsMsg): Model =>
   step(model, { _tag: 'Actions', msg })
 
-const BOOK: RowActions = {
+const BOOK: Extract<RowActions, { _tag: 'Book' }> = {
   _tag: 'Book',
   id: 'a',
   title: 'A',
   inDrive: false,
   movable: true,
+  url: null,
+  note: null,
 }
 const ENTRY: RowActions = {
   _tag: 'Entry',
@@ -182,6 +184,20 @@ describe('the actions of a row', () => {
     ).toEqual([
       [
         'Move to the trash of Google Drive',
+        { _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id: 'a' } },
+      ],
+    ])
+    // A book of the web: its link copied, and it leaves the library
+    expect(
+      rowActionsOf({
+        ...BOOK,
+        movable: false,
+        url: 'https://e.org/a.epub',
+      }).map((action) => [action.label, action.msg]),
+    ).toEqual([
+      ['Copy link', { _tag: 'CopyBookUrl', url: 'https://e.org/a.epub' }],
+      [
+        'Remove from the library',
         { _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id: 'a' } },
       ],
     ])

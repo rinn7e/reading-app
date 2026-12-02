@@ -87,6 +87,7 @@ const settings = (
   systemDark: false,
   folders,
   drive,
+  web: { count: 0, dead: 0 },
   devices: null,
 })
 
@@ -155,7 +156,12 @@ describe('Google Drive on the iPhone', () => {
 
   it('offers no choice while Drive is not connected', () => {
     show(settings('library', NO_DRIVE))
-    expect(container.textContent).not.toContain('Cloud Library')
+    // The Cloud Library shows the books of the web, and points to a
+    // computer of the key for Drive
+    expect(container.textContent).toContain('Cloud Library')
+    expect(container.textContent).toContain(
+      'Google Drive comes with your sync key, from a computer',
+    )
     expect(buttonNamed('Use for new books')).toBeUndefined()
   })
 })

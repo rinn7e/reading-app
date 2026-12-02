@@ -25,8 +25,17 @@ import {
   sameSnapshot,
   snapshotOf,
 } from '../src/renderer/sync/snapshot'
+import {
+  EMPTY_WEB,
+  type WebLibrary,
+  webBooksOf,
+  withLink,
+  withWebBook,
+  withoutWebBook,
+} from '../src/renderer/web'
 import format2 from './fixture/sync-snapshot-format-2.json'
 import format3 from './fixture/sync-snapshot-format-3.json'
+import format4 from './fixture/sync-snapshot-format-4.json'
 
 const DRIVE = 'drive:1AbC-dEf_2'
 
@@ -71,9 +80,9 @@ describe('the snapshot of the ebook reader', () => {
       _tag: 'Read',
       snapshot,
     })
-    expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":5,"books":{}}')).toEqual({
+    expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":6,"books":{}}')).toEqual({
       _tag: 'Newer',
-      version: 5,
+      version: 6,
     })
     expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":1}')._tag).toBe('Broken')
   })
@@ -305,8 +314,9 @@ describe('the settings in the snapshot of the ebook reader', () => {
     const snapshot = read._tag === 'Read' ? read.snapshot : EMPTY_SNAPSHOT
     expect(snapshot).toEqual({
       ...format2,
-      v: 4,
+      v: 5,
       settings: EMPTY_SETTINGS_BOX,
+      web: EMPTY_WEB,
     })
   })
 
@@ -350,7 +360,7 @@ describe('the settings in the snapshot of the ebook reader', () => {
       version: 3,
       steps: SNAPSHOT_STEPS.slice(0, 2),
     }
-    expect(readSnapshotOf(before, JSON.stringify(EMPTY_SNAPSHOT))).toEqual({
+    expect(readSnapshotOf(before, JSON.stringify(format4))).toEqual({
       _tag: 'Newer',
       version: 4,
     })
@@ -386,5 +396,73 @@ describe('the settings in the snapshot of the ebook reader', () => {
       hidden: ['toc'],
     })
     expect(sameSnapshot(merged, mergeSnapshots(there, here))).toBe(true)
+  })
+})
+
+describe('the books of the web in the snapshot of the ebook reader', () => {
+  const URL_ID = 'url:0123456789abcdef'
+  const ref = { id: URL_ID, url: 'https://example.org/a.epub', size: 10 }
+  const added = withWebBook(EMPTY_WEB, ref, 100)
+  const withWeb = (web: WebLibrary) =>
+    snapshotOf([], undefined, null, undefined, isSyncedId, web)
+  const merged = (a: WebLibrary, b: WebLibrary) => {
+    const ab = mergeSnapshots(withWeb(a), withWeb(b))
+    // The same whichever device merges
+    expect(sameSnapshot(ab, mergeSnapshots(withWeb(b), withWeb(a)))).toBe(true)
+    return ab.web
+  }
+
+  it('come as none from a box of format 4, as a real release wrote it', () => {
+    const read = readSnapshotOf(SNAPSHOT_FORMAT, JSON.stringify(format4))
+    expect(read).toEqual({
+      _tag: 'Read',
+      snapshot: { ...format4, v: 5, web: EMPTY_WEB },
+    })
+  })
+
+  it('sync the place and the chapters read of a book of the web', () => {
+    expect(isSyncedId(URL_ID)).toBe(true)
+    const snapshot = snapshotOf([bookWith({ id: URL_ID, read: [0] })])
+    expect(Object.keys(snapshot.books)).toEqual([URL_ID])
+  })
+
+  it('reach another device, and a removal leaves every device', () => {
+    // Added on one device: the other gets it
+    expect(webBooksOf(merged(added, EMPTY_WEB))).toEqual([ref])
+    // Removed later on the other device: it leaves both
+    const removed = withoutWebBook(added, URL_ID, 200)
+    expect(webBooksOf(merged(added, removed))).toEqual([])
+    // Added again after its removal: it comes back
+    const again = withWebBook(removed, ref, 300)
+    expect(webBooksOf(merged(removed, again))).toEqual([ref])
+    expect(
+      webBooksOf(merged(again, withoutWebBook(again, URL_ID, 250))),
+    ).toEqual([ref])
+  })
+
+  it('take the later state of a link, dead on a tie', () => {
+    const dead = withLink(added, URL_ID, true, 200)
+    expect(merged(added, dead).books[URL_ID]?.link).toEqual({
+      dead: true,
+      at: 200,
+    })
+    // Working again later on another device
+    const working = withLink(dead, URL_ID, false, 300)
+    expect(merged(dead, working).books[URL_ID]?.link).toEqual({
+      dead: false,
+      at: 300,
+    })
+    const tie = withLink(added, URL_ID, true, 100)
+    expect(merged(added, tie).books[URL_ID]?.link.dead).toBe(true)
+    // A link found as it was changes nothing to sync
+    expect(withLink(added, URL_ID, false, 400)).toBe(added)
+  })
+
+  it('keep the books of the web of a backup file', () => {
+    const snapshot = withWeb(added)
+    expect(readSnapshotOf(SNAPSHOT_FORMAT, JSON.stringify(snapshot))).toEqual({
+      _tag: 'Read',
+      snapshot,
+    })
   })
 })

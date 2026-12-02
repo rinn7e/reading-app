@@ -102,6 +102,7 @@ import {
   DOWNLOAD_CANCELLED,
   type LibraryFile,
   type LibraryState,
+  type WebBookRef,
 } from '../shared/api'
 import {
   type ActionsMsg,
@@ -199,6 +200,20 @@ import {
   urlWriteOf,
 } from './url'
 import { deployedWorkerVersion } from './version'
+import {
+  EMPTY_WEB,
+  type WebLibrary,
+  checkBookUrl,
+  isDeadLinkError,
+  isWebId,
+  loadWeb,
+  sameWeb,
+  saveWeb,
+  webBooksOf,
+  withLink,
+  withWebBook,
+  withoutWebBook,
+} from './web'
 
 // The ebook reader: the library on the left, the book open in the middle,
 // its contents on the right. Side effects are `Cmd`s
@@ -228,6 +243,7 @@ export const modelWith = (
   sync: SyncModel = SYNC_OFF,
   drive: DriveConnection = NO_DRIVE,
   profile: ProfileState = null,
+  web: WebLibrary = EMPTY_WEB,
 ): Model => ({
   layout: initLayout(LAYOUT, STORE, readScreen()),
   reading: initReading(STORE),
@@ -253,6 +269,8 @@ export const modelWith = (
   sync,
   syncSeq: 0,
   drive,
+  web,
+  addingUrls: [],
   driveBusy: false,
   workerVersion: { _tag: 'Unknown' },
   touch: false,
@@ -271,6 +289,7 @@ const touchCheckCmd: Cmd<Msg> = Task.perform(
 // other devices made meanwhile
 export const init = (): [Model, Cmd<Msg>] => {
   const drive = loadDrive(STORE)
+  const web = loadWeb(STORE)
   const sync = initSync(SYNC_ENV)
   const settingsSync = loadSettingsSync(STORE)
   const [model, cmd] = toLibrary(
@@ -281,6 +300,7 @@ export const init = (): [Model, Cmd<Msg>] => {
         drive,
         // The profile of the sync account, none without one
         loadProfile(PROFILE_ENV, sync._tag === 'KeyOn'),
+        web,
       ),
       closedGroups: loadClosedGroups(STORE),
       settingsSync,
@@ -288,8 +308,12 @@ export const init = (): [Model, Cmd<Msg>] => {
       // sync key deleted on another device)
       notice: takeStartNotice(EBOOK_SCHEMA),
     },
-    // The app reaches Drive with the token of this device
-    () => withDrive(drive.token),
+    // The app reaches Drive with the token of this device, and lists the
+    // books of the web of the library
+    async () => {
+      await window.books.useWebBooks(webBooksOf(web), [])
+      return withDrive(drive.token)
+    },
   )
   const [synced, syncCmd] = startSync(model)
   return [
@@ -351,6 +375,106 @@ const saveDriveCmd = (drive: DriveConnection): Cmd<Msg> =>
     Task.fromLambda(() => saveDrive(STORE, drive)),
     doneOrFailed('Could not keep the connection of Google Drive'),
   )
+
+const saveWebCmd = (web: WebLibrary): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromLambda(() => saveWeb(STORE, web)),
+    doneOrFailed('Could not keep the books of the web'),
+  )
+
+// The books of the web as they are after a change (added, removed, its
+// link found working or not, a sync): kept, and when the library changed
+// the app lists it and deletes the copies of the books removed, so do the
+// other devices once it syncs (`changed`, a change of this device)
+const withWebLibrary = (
+  model: Model,
+  web: WebLibrary,
+  changed: boolean,
+): [Model, Cmd<Msg>] => {
+  if (sameWeb(web, model.web)) {
+    return [model, Cmd.none()]
+  }
+  const [asked, cmd] =
+    JSON.stringify(webBooksOf(web)) === JSON.stringify(webBooksOf(model.web))
+      ? [{ ...model, web }, Cmd.none<Msg>()]
+      : giveWebBooks({ ...model, web })
+  const step: [Model, Cmd<Msg>] = [asked, Cmd.batch([saveWebCmd(web), cmd])]
+  return changed ? syncSoon(step) : step
+}
+
+// The books of the web given to the app, the one owner of the list being
+// this window, with the addresses being added, then the library as it is
+const giveWebBooks = (model: Model): [Model, Cmd<Msg>] => {
+  const books = webBooksOf(model.web)
+  const adding = model.addingUrls
+  return toLibrary(model, async () => {
+    await window.books.useWebBooks(books, adding)
+    return window.books.library()
+  })
+}
+
+// Adds a book from a URL: the app downloads it and keeps it only when it
+// is an EPUB book
+const addFromUrlCmd = (url: string): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(async () => ({
+      book: await window.books.addFromUrl(url),
+      at: Date.now(),
+    })),
+    (result) =>
+      result.match<Msg>(
+        ({ book, at }) => ({ _tag: 'AddedFromUrl', url, book, at }),
+        (error) => ({ _tag: 'AddFromUrlFailed', url, error: errorText(error) }),
+      ),
+  )
+
+const copyUrlCmd = (url: string): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(() => navigator.clipboard.writeText(url)),
+    doneOrFailed('Could not copy the link'),
+  )
+
+// The addresses being added, without one whose add answered (once, as one
+// address may be added twice meanwhile)
+const withoutUrl = (urls: string[], url: string): string[] => {
+  const at = urls.indexOf(url)
+  return at < 0 ? urls : [...urls.slice(0, at), ...urls.slice(at + 1)]
+}
+
+// Whether the dialog open waits for the add of this address: an answer of
+// an add sent before the dialog was closed and opened again is not its own
+const isAddingUrl = (model: Model, url: string): boolean => {
+  const dialog = dialogOf(model)
+  return (
+    dialog?._tag === 'AddFromUrl' &&
+    dialog.adding._tag === 'Adding' &&
+    dialog.adding.url === url
+  )
+}
+
+// A book added from a URL: kept in the box of the sync key, and given to
+// the app with the next list, whose library then holds it, read for its
+// title (its copy is here)
+const addedFromUrl = (
+  model: Model,
+  url: string,
+  book: WebBookRef,
+  at: number,
+): [Model, Cmd<Msg>] => {
+  const [closed, closeCmd] = isAddingUrl(model, url)
+    ? closeDialog(model)
+    : [model, Cmd.none<Msg>()]
+  const web = withWebBook(closed.web, book, at)
+  const listed =
+    JSON.stringify(webBooksOf(web)) !== JSON.stringify(webBooksOf(closed.web))
+  const [webbed, webCmd] = withWebLibrary(closed, web, true)
+  // A book the library listed already (from another device) has its copy
+  // here now: the library is asked again, as no list goes out for it
+  const [asked, askCmd] = listed
+    ? [webbed, Cmd.none<Msg>()]
+    : toLibrary(webbed, () => window.books.library())
+  return [asked, Cmd.batch([closeCmd, webCmd, askCmd])]
+}
 
 const saveClosedGroupsCmd = (closed: string[]): Cmd<Msg> =>
   Task.attempt(
@@ -899,7 +1023,7 @@ const closeDialog = (model: Model): [Model, Cmd<Msg>] =>
 
 // The library as the app answered it: the books found that were never
 // read for their title are read, and the book the URL named on start opens
-const scanned = (
+const scannedStep = (
   model: Model,
   state: LibraryState,
   seq: number,
@@ -1141,7 +1265,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'DropAdded': {
       // The books added show; the ones that could not be are named
-      const [listed, cmd] = scanned(model, msg.state, msg.seq)
+      const [listed, cmd] = scannedStep(model, msg.state, msg.seq)
       return [
         msg.failed.length === 0
           ? listed
@@ -1165,7 +1289,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       // The library after the change, newer than any scan asked while the
       // dialog was open: it is taken as the last answer
       const seq = model.scanSeq + 1
-      return scanned({ ...model, scanSeq: seq }, msg.state, seq)
+      return scannedStep({ ...model, scanSeq: seq }, msg.state, seq)
     }
     case 'RemoveFolder':
       return toLibrary(model, () => window.books.removeFolder(msg.folder))
@@ -1180,7 +1304,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     case 'Rescan':
       return toLibrary(model, () => window.books.library())
     case 'Scanned':
-      return scanned(model, msg.state, msg.seq)
+      return scannedStep(model, msg.state, msg.seq)
     case 'BookRead': {
       // A book read again keeps when it was added, its place and the
       // chapters read in it
@@ -1257,11 +1381,17 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         library,
         downloads: withoutDownload(model.downloads, msg.id),
       }
+      // The link of a book of the web gives it again
+      const [linked, linkCmd] = withWebLibrary(
+        done,
+        withLink(done.web, msg.id, false, Date.now()),
+        true,
+      )
       // The book still being opened opens; another picked meanwhile
       // leaves this one downloaded for later
       return model.opening._tag === 'Opening' && model.opening.id === msg.id
-        ? [done, openBookCmd(msg.id)]
-        : [done, Cmd.none()]
+        ? [linked, Cmd.batch([linkCmd, openBookCmd(msg.id)])]
+        : [linked, linkCmd]
     }
     case 'DownloadStopped': {
       // A download given up meanwhile (its book removed) leaves nothing
@@ -1277,16 +1407,22 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         }
         return opening ? closeBook(cancelled) : [cancelled, Cmd.none()]
       }
-      return [
-        {
-          ...model,
-          downloads: {
-            ...model.downloads,
-            [msg.id]: { _tag: 'Failed', error: msg.error },
-          },
+      const stopped: Model = {
+        ...model,
+        downloads: {
+          ...model.downloads,
+          [msg.id]: { _tag: 'Failed', error: msg.error },
         },
-        Cmd.none(),
-      ]
+      }
+      // A book of the web whose link no longer gives it: every device of
+      // the sync key shows it, as none can download it any more
+      return isDeadLinkError(msg.error)
+        ? withWebLibrary(
+            stopped,
+            withLink(stopped.web, msg.id, true, Date.now()),
+            true,
+          )
+        : [stopped, Cmd.none()]
     }
     case 'CancelDownload':
       return [model, cancelDownloadCmd(msg.id)]
@@ -1514,6 +1650,79 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'ReferenceCopied':
       return [{ ...model, copiedReference: msg.key }, Cmd.none()]
+    case 'CopyBookUrl':
+      return [model, copyUrlCmd(msg.url)]
+    case 'OpenAddFromUrl':
+      return openDialog(model, {
+        _tag: 'AddFromUrl',
+        url: '',
+        adding: { _tag: 'Typing' },
+      })
+    case 'AddFromUrlChanged': {
+      const dialog = dialogOf(model)
+      return dialog?._tag === 'AddFromUrl' && dialog.adding._tag !== 'Adding'
+        ? openDialog(model, {
+            ...dialog,
+            url: msg.url,
+            adding: { _tag: 'Typing' },
+          })
+        : [model, Cmd.none()]
+    }
+    case 'AddFromUrlSubmitted': {
+      const dialog = dialogOf(model)
+      if (dialog?._tag !== 'AddFromUrl' || dialog.adding._tag === 'Adding') {
+        return [model, Cmd.none()]
+      }
+      // Told at once when the app would refuse it too
+      const checked = checkBookUrl(dialog.url)
+      return checked._tag === 'Refused'
+        ? openDialog(model, {
+            ...dialog,
+            adding: { _tag: 'Failed', error: checked.error },
+          })
+        : andThen(
+            andThen(
+              openDialog(model, {
+                ...dialog,
+                adding: { _tag: 'Adding', url: checked.url },
+              }),
+              // The app keeps its copy while it is being added
+              (opened) =>
+                giveWebBooks({
+                  ...opened,
+                  addingUrls: [...opened.addingUrls, checked.url],
+                }),
+            ),
+            (adding) => [adding, addFromUrlCmd(checked.url)],
+          )
+    }
+    case 'AddedFromUrl':
+      return addedFromUrl(
+        { ...model, addingUrls: withoutUrl(model.addingUrls, msg.url) },
+        msg.url,
+        msg.book,
+        msg.at,
+      )
+    case 'AddFromUrlFailed': {
+      // Told in the dialog that waits for it, else as a notice
+      const dialog = dialogOf(model)
+      const done = {
+        ...model,
+        addingUrls: withoutUrl(model.addingUrls, msg.url),
+      }
+      return dialog?._tag === 'AddFromUrl' && isAddingUrl(model, msg.url)
+        ? openDialog(done, {
+            ...dialog,
+            adding: { _tag: 'Failed', error: msg.error },
+          })
+        : [
+            {
+              ...done,
+              notice: `Could not add the book of ${msg.url} (${msg.error})`,
+            },
+            Cmd.none(),
+          ]
+    }
     case 'MarkBook': {
       const book = openBookOf(model)
       if (book === null) {
@@ -1601,25 +1810,30 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       const [closed, closeCmd] = closeDialog(model)
       // A download of it on its way stops, with nothing kept
       const downloading = model.downloads[msg.id]?._tag === 'Downloading'
-      const [asked, trashCmd] = toLibrary(
-        {
-          ...closed,
-          books,
-          // Gone from the library at once, so back to it shows the library
-          library:
-            model.library === null
-              ? null
-              : {
-                  ...model.library,
-                  files: model.library.files.filter(
-                    (file) => file.id !== msg.id,
-                  ),
-                },
-          opening: closing ? { _tag: 'None' } : model.opening,
-          downloads: withoutDownload(model.downloads, msg.id),
-        },
-        () => window.books.trash(msg.id),
-      )
+      const gone: Model = {
+        ...closed,
+        books,
+        // Gone from the library at once, so back to it shows the library
+        library:
+          model.library === null
+            ? null
+            : {
+                ...model.library,
+                files: model.library.files.filter((file) => file.id !== msg.id),
+              },
+        opening: closing ? { _tag: 'None' } : model.opening,
+        downloads: withoutDownload(model.downloads, msg.id),
+      }
+      // A book of the web leaves the library of every device of the key,
+      // here through the list given to the app, as every change of that
+      // list; any other book goes to the Trash
+      const [asked, askCmd] = isWebId(msg.id)
+        ? withWebLibrary(
+            gone,
+            withoutWebBook(model.web, msg.id, Date.now()),
+            true,
+          )
+        : toLibrary(gone, () => window.books.trash(msg.id))
       return [
         asked,
         Cmd.batch([
@@ -1627,7 +1841,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           downloading ? cancelDownloadCmd(msg.id) : Cmd.none(),
           closing ? freeImages(model) : Cmd.none(),
           saveLibraryCmd(books),
-          trashCmd,
+          askCmd,
         ]),
       ]
     }
@@ -1933,7 +2147,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
               }
             : model.opening,
       }
-      const [listed, cmd] = scanned(moved, msg.state, msg.seq)
+      const [listed, cmd] = scannedStep(moved, msg.state, msg.seq)
       const reading = rereadAfterMove(moved, msg.to)
       const reread =
         reading === null
@@ -2010,6 +2224,8 @@ const rowActionStep = (
       return openBookOf(model)?.id === action.book
         ? markChapter(model, action.chapter, action.read)
         : [model, Cmd.none()]
+    case 'CopyBookUrl':
+      return [model, copyUrlCmd(action.url)]
   }
 }
 
@@ -2119,6 +2335,8 @@ const syncPulled = (
           model.drive,
           profileEntryOf(model.profile),
           settingsBoxHere(model, false),
+          isSyncedId,
+          model.web,
         ),
     remote ?? EMPTY_SNAPSHOT,
   )
@@ -2131,6 +2349,9 @@ const syncPulled = (
   const [connected, driveCmd] = sameDrive(merged.drive, model.drive)
     ? [followed, Cmd.none<Msg>()]
     : withDriveConnection(followed, merged.drive)
+  // Books of the web added or removed on another device: the app lists
+  // them (sent back with the push below)
+  const [webbed, webCmd] = withWebLibrary(connected, merged.web, false)
   // The name and picture chosen last, on every device; an account with
   // none in its box (joined here) gets one, sent at the next sync
   const [profiled, profileCmd] = update(
@@ -2141,7 +2362,7 @@ const syncPulled = (
           ? { _tag: 'Make', joining }
           : syncedProfileMsg(merged.profile),
     },
-    connected,
+    webbed,
   )
   // The settings of the account, and the devices of the key
   const [applied, settingsCmd] = applySettings(
@@ -2152,6 +2373,7 @@ const syncPulled = (
   const saved = Cmd.batch([
     followCmd,
     driveCmd,
+    webCmd,
     profileCmd,
     settingsCmd,
     saveLibraryCmd(applied.books),
@@ -2178,6 +2400,7 @@ export const backupOf = (model: Model, at: number): EbookBackup => {
     profileEntryOf(model.profile),
     settingsBoxHere(model, false),
     everyBook,
+    model.web,
   )
   const { settings, device } = backupSettingsOf(
     snapshot.settings,
@@ -2250,6 +2473,7 @@ export const restoreBackup = (
         profileEntryOf(model.profile),
         settingsBoxHere(model, false),
         everyBook,
+        model.web,
       )
   const merged = mergeSnapshots(here, {
     ...backup.snapshot,
@@ -2260,7 +2484,9 @@ export const restoreBackup = (
     backup.local.contents,
     replace,
   )
-  const [followed, followCmd] = followOpenBook(model, { ...closed, books })
+  const [opened, followCmd] = followOpenBook(model, { ...closed, books })
+  // The books of the web of the file, listed by the app
+  const [followed, webCmd] = withWebLibrary(opened, merged.web, false)
   const profile = replace
     ? (backup.snapshot.profile ?? profileEntryOf(model.profile))
     : merged.profile
@@ -2291,6 +2517,7 @@ export const restoreBackup = (
     Cmd.batch([
       closeCmd,
       followCmd,
+      webCmd,
       profileCmd,
       settingsCmd,
       deviceCmd,

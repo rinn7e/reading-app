@@ -9,6 +9,7 @@ import {
   type BookGroup,
   DRIVE_GROUP,
   type Shelved,
+  WEB_GROUP,
   bookGroupsOf,
   decodeClosedGroups,
   loadClosedGroups,
@@ -139,6 +140,29 @@ describe('the groups of the Books panel', () => {
     expect(bookGroupsOf<string>([], ['/me/Books'], false).map(outline)).toEqual(
       [['Books', [], []]],
     )
+  })
+
+  it('has a flat From the web group while it holds a book', () => {
+    const onTheWeb = (title: string): Shelved<string> => ({
+      ...inDrive(title),
+      source: 'web',
+    })
+    const groups = bookGroupsOf(
+      [onTheWeb('Z'), onTheWeb('A'), inDrive('D')],
+      ['/me/Books'],
+      false,
+    )
+    expect(groups.map(outline)).toEqual([
+      ['Books', [], []],
+      ['Google Drive', ['D'], []],
+      ['From the web', ['A', 'Z'], []],
+    ])
+    expect(groups[2]).toMatchObject({ id: WEB_GROUP, kind: 'web' })
+    // None while it holds no book
+    expect(bookGroupsOf<string>([], ['/me/Books'], true).map(outline)).toEqual([
+      ['Books', [], []],
+      ['Google Drive', [], []],
+    ])
   })
 
   it('keeps a book of a folder the library no longer names, after the others', () => {

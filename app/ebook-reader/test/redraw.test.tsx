@@ -461,6 +461,27 @@ describe('a message redraws only the views whose props it changes', () => {
     })
   })
 
+  it('typing a URL of a book redraws its dialog alone', () => {
+    const opened = run(reading(), [
+      {
+        _tag: 'OpenDialog',
+        dialog: { _tag: 'AddFromUrl', url: '', adding: { _tag: 'Typing' } },
+      },
+    ])
+    expect(
+      run(opened.model, [
+        { _tag: 'AddFromUrlChanged', url: 'https://example.org/a.epub' },
+      ]).redrawn,
+    ).toEqual({ DialogView: 1 })
+    // An address refused is told in the dialog, nothing else
+    expect(
+      run(opened.model, [
+        { _tag: 'AddFromUrlChanged', url: 'http://example.org/a.epub' },
+        { _tag: 'AddFromUrlSubmitted' },
+      ]).redrawn,
+    ).toEqual({ DialogView: 2 })
+  })
+
   it('a scroll leaves the open settings alone', () => {
     const settings = run(reading(), [
       { _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'customize' } },

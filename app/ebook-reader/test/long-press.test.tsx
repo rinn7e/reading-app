@@ -98,6 +98,8 @@ const OPENED_BOOK: Msg = {
       title: 'A',
       inDrive: false,
       movable: true,
+      url: null,
+      note: null,
     },
   },
 }
@@ -313,6 +315,8 @@ describe('the actions button of a device with no hover', () => {
             title: 'a',
             inDrive: false,
             movable: true,
+            url: null,
+            note: null,
           },
         },
       },

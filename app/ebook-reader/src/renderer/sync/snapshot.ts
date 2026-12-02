@@ -29,20 +29,33 @@ import {
   laterDrive,
 } from '../drive'
 import { type Book, CONTENTS_TOP, type Position, START } from '../library'
+import {
+  EMPTY_WEB,
+  type WebLibrary,
+  WebLibraryCodec,
+  canonicalWeb,
+  isWebId,
+  mergeWeb,
+} from '../web'
 
 // What the devices of a sync key share in the ebook reader: the name and
 // picture of the reader, the connection of Google Drive, its refresh token
 // included (sealed in the box, so only the devices of the key read it),
-// and for each book named the same on every device (a book of Google Drive, `isSyncedId`), what was read from
-// it, the place reached in it and the chapters marked read or not read.
+// the books added from a URL and their removals (`web.ts`), and for each
+// book named the same on every device (a book of Google Drive or of the
+// web, `isSyncedId`), what was read from it, the place reached in it and
+// the chapters marked read or not read.
 // Books of a library folder have an id made from their path on this
 // computer, so they stay on it. Two snapshots merge with no conflict to
 // settle: the profile chosen later wins, the later connection, the later
-// place, for each chapter the later mark, and for each setting the later
-// change (`reader-ui/sync/settings`)
+// place, for each chapter the later mark, for each book of the web the
+// later adding or removal, and for each setting the later change
+// (`reader-ui/sync/settings`)
 
-// A book named by an id every device shares: its Google Drive file
-export const isSyncedId = (id: string): boolean => id.startsWith('drive:')
+// A book named by an id every device shares: its Google Drive file, or its
+// URL
+export const isSyncedId = (id: string): boolean =>
+  id.startsWith('drive:') || isWebId(id)
 
 const PositionEntryCodec = t.type({
   chapter: t.number,
@@ -66,7 +79,7 @@ const BookEntryCodec = t.type({
 type BookEntry = t.TypeOf<typeof BookEntryCodec>
 
 export const SnapshotCodec = t.type({
-  v: t.literal(4),
+  v: t.literal(5),
   drive: DriveConnectionCodec,
   books: t.record(t.string, BookEntryCodec),
   // The name and picture of the reader, and when they were chosen
@@ -76,21 +89,25 @@ export const SnapshotCodec = t.type({
   // The settings of the account, of each kind of device (since format
   // 4) and of each device; none in a box from before format 3
   settings: SettingsBoxCodec,
+  // The books added from a URL and their removals; none in a box from
+  // before format 5
+  web: WebLibraryCodec,
 })
 export type Snapshot = t.TypeOf<typeof SnapshotCodec>
 
 export const EMPTY_SNAPSHOT: Snapshot = {
-  v: 4,
+  v: 5,
   drive: NO_DRIVE,
   books: {},
   profile: null,
   settings: EMPTY_SETTINGS_BOX,
+  web: EMPTY_WEB,
 }
 
 // The format of the snapshot, its `v`, apart from the one of the RSS
 // reader: bump it with each step, and `v` of `SnapshotCodec` with it;
 // never edit a step that has shipped
-export const SNAPSHOT_VERSION = 4
+export const SNAPSHOT_VERSION = 5
 
 // Every step, in order; the last goes to `SNAPSHOT_VERSION`
 export const SNAPSHOT_STEPS: SnapshotStep[] = [
@@ -109,6 +126,8 @@ export const SNAPSHOT_STEPS: SnapshotStep[] = [
   // computers; the one value of each in a box of the format before goes to
   // both kinds (`settingsPerKind`)
   { to: 4, migrate: settingsPerKind },
+  // Format 5: the books added from a URL (none yet)
+  { to: 5, migrate: (snapshot) => ({ ...snapshot, web: EMPTY_WEB }) },
 ]
 
 export const SNAPSHOT_FORMAT: SnapshotFormat<Snapshot> = {
@@ -133,20 +152,23 @@ const readOf = (book: Book): BookEntry['read'] => {
 }
 
 // The snapshot of this device: its profile (none: this device sends none,
-// a join with Replace taking the synced one), its connection of Drive, and
-// its books named the same everywhere, or every book (`isKept`: a backup
-// file, which keeps the books of the library folders too)
+// a join with Replace taking the synced one), its connection of Drive, its
+// books of the web, and its books named the same everywhere, or every book
+// (`isKept`: a backup file, which keeps the books of the library folders
+// too)
 export const snapshotOf = (
   books: Book[],
   drive: DriveConnection = NO_DRIVE,
   profile: ProfileEntry | null = null,
   settings: SettingsBox = EMPTY_SETTINGS_BOX,
   isKept: (id: string) => boolean = isSyncedId,
+  web: WebLibrary = EMPTY_WEB,
 ): Snapshot => ({
-  v: 4,
+  v: 5,
   profile,
   settings,
   drive,
+  web,
   books: Object.fromEntries(
     books
       .filter((book) => isKept(book.id))
@@ -243,11 +265,12 @@ export const mergeSnapshots = (a: Snapshot, b: Snapshot): Snapshot => {
     }
   }
   return {
-    v: 4,
+    v: 5,
     drive: laterDrive(a.drive, b.drive),
     books,
     profile: laterProfile(a.profile, b.profile),
     settings: mergeSettingsBox(a.settings, b.settings),
+    web: mergeWeb(a.web, b.web),
   }
 }
 
@@ -271,6 +294,7 @@ const canonical = (snapshot: Snapshot): string =>
       sortedObject(entry.read),
     ]),
     canonicalSettings(snapshot.settings),
+    canonicalWeb(snapshot.web),
   ])
 
 // The same snapshot, whatever the order of its keys: whether a merge

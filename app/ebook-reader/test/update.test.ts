@@ -19,9 +19,10 @@ import { Cmd } from 'tea-cup-fp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { LAYOUT, STORE } from '../src/renderer/app'
+import { NO_DRIVE } from '../src/renderer/drive'
 import { type Epub } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
-import { booksPanelProps } from '../src/renderer/panel/books'
+import { bookDetailOf, booksPanelProps } from '../src/renderer/panel/books'
 import { readerPanelProps } from '../src/renderer/panel/reader'
 import { tocPanelProps } from '../src/renderer/panel/toc'
 import { CURRENT_SCHEMA_VERSION } from '../src/renderer/storage/schema'
@@ -33,10 +34,12 @@ import {
   openBookOf,
 } from '../src/renderer/type'
 import {
+  backupOf,
   init,
   initWrapper,
   modelWith,
   rereadAfterMove,
+  restoreBackup,
   runFailed,
   showPlace,
   update,
@@ -54,6 +57,14 @@ import {
   urlWriteOf,
 } from '../src/renderer/url'
 import {
+  EMPTY_WEB,
+  type WebLibrary,
+  webBooksOf,
+  withWebBook,
+  withoutWebBook,
+} from '../src/renderer/web'
+import {
+  DEAD_LINK,
   DOWNLOAD_CANCELLED,
   type DownloadProgress,
   type LibraryState,
@@ -3008,6 +3019,8 @@ describe('the pages of a phone', () => {
             title: 'A',
             inDrive: false,
             movable: false,
+            url: null,
+            note: null,
           },
         },
       },
@@ -3403,5 +3416,404 @@ describe('where the reader left off', () => {
         top: 0,
       }),
     ).toBe(open)
+  })
+})
+
+describe('the books added from a URL', () => {
+  const URL_ID = 'url:0123456789abcdef'
+  const ADDRESS = 'https://example.org/a.epub'
+  const ref = { id: URL_ID, url: ADDRESS, size: 10 }
+  const webState = (cached: boolean): LibraryState => ({
+    ...state(['local']),
+    files: [
+      ...state(['local']).files,
+      {
+        id: URL_ID,
+        fileName: 'a.epub',
+        folder: '',
+        subfolder: '',
+        modifiedAt: 0,
+        source: 'web',
+        cached,
+        imported: false,
+        size: 10,
+      },
+    ],
+  })
+  const typed = (url: string, model: Model = modelWith()): Model =>
+    step(step(model, { _tag: 'OpenAddFromUrl' }), {
+      _tag: 'AddFromUrlChanged',
+      url,
+    })
+  const adding = (model: Model) => {
+    const dialog = dialogOf(model)
+    return dialog?._tag === 'AddFromUrl' ? dialog.adding : null
+  }
+  const rowOf = (model: Model) =>
+    booksPanelProps(model, { draggable: true }, () => undefined)
+      .groups?.flatMap((group) => group.books)
+      .find((each) => each.id === URL_ID)
+  // Added: the app answers the book, then the library once the window
+  // gave it back with its list
+  const added = (): Model => {
+    const kept = step(step(typed(ADDRESS), { _tag: 'AddFromUrlSubmitted' }), {
+      _tag: 'AddedFromUrl',
+      url: ADDRESS,
+      book: ref,
+      at: 100,
+    })
+    return step(kept, {
+      _tag: 'Scanned',
+      state: webState(true),
+      seq: kept.scanSeq,
+    })
+  }
+
+  it('refuses an address that is not https, or of this device, at once', () => {
+    for (const refused of [
+      'http://example.org/a.epub',
+      'https://192.168.1.2/a.epub',
+    ]) {
+      const submitted = step(typed(refused), { _tag: 'AddFromUrlSubmitted' })
+      // Never sent to the app
+      expect(adding(submitted)?._tag).toBe('Failed')
+    }
+    // Typing again clears the refusal
+    expect(adding(typed('https://'))).toEqual({ _tag: 'Typing' })
+  })
+
+  it('asks the app for a book, and tells why the app refused it', async () => {
+    const [submitted, cmd] = update(
+      { _tag: 'AddFromUrlSubmitted' },
+      typed(ADDRESS),
+    )
+    expect(adding(submitted)).toEqual({ _tag: 'Adding', url: ADDRESS })
+    vi.stubGlobal('books', {
+      addFromUrl: () =>
+        Promise.reject(new Error('This address does not give an EPUB book')),
+    })
+    try {
+      const sent = await messagesOf(cmd)
+      const failedMsg = sent.find((msg) => msg._tag === 'AddFromUrlFailed')
+      expect(failedMsg).toEqual({
+        _tag: 'AddFromUrlFailed',
+        url: ADDRESS,
+        error: 'This address does not give an EPUB book',
+      })
+      const failed = step(submitted, failedMsg as Msg)
+      expect(adding(failed)).toEqual({
+        _tag: 'Failed',
+        error: 'This address does not give an EPUB book',
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('adds the book to the From the web group, kept to sync', () => {
+    const model = added()
+    expect(dialogOf(model)).toBeNull()
+    expect(model.web.books[URL_ID]).toEqual({
+      url: ADDRESS,
+      addedAt: 100,
+      size: 10,
+      link: { dead: false, at: 100 },
+    })
+    const groups = booksPanelProps(
+      model,
+      { draggable: true },
+      () => undefined,
+    ).groups
+    expect(groups?.map((group) => group.name)).toEqual([
+      'Books',
+      'From the web',
+    ])
+    expect(rowOf(model)?.place).toEqual({
+      _tag: 'Web',
+      cached: true,
+      size: 10,
+      url: ADDRESS,
+      dead: false,
+    })
+    // Its copy is here: it is read for its title at once, as the book of
+    // the folder found with it
+    expect(model.readingTitles).toBe(2)
+  })
+
+  it('shows a dead link on the row, and a working one again', () => {
+    const listed = step(added(), {
+      _tag: 'Scanned',
+      state: webState(false),
+      seq: added().scanSeq,
+    })
+    const opened = step(listed, { _tag: 'OpenBook', id: URL_ID })
+    expect(opened.downloads[URL_ID]?._tag).toBe('Downloading')
+    const dead = step(opened, {
+      _tag: 'DownloadStopped',
+      id: URL_ID,
+      error: `${DEAD_LINK} (the server answered 404)`,
+    })
+    expect(dead.web.books[URL_ID]?.link.dead).toBe(true)
+    const row = rowOf(dead)
+    expect(row === undefined ? null : bookDetailOf(row)).toEqual({
+      _tag: 'DeadLink',
+      cached: false,
+    })
+    // A failure that is not of the link (offline) leaves it as it was
+    const offline = step(opened, {
+      _tag: 'DownloadStopped',
+      id: URL_ID,
+      error: 'Cannot reach example.org',
+    })
+    expect(offline.web.books[URL_ID]?.link.dead).toBe(false)
+    // Retried once the link works again
+    const retried = step(dead, { _tag: 'RetryDownload', id: URL_ID })
+    const done = step(retried, { _tag: 'Downloaded', id: URL_ID })
+    expect(done.web.books[URL_ID]?.link.dead).toBe(false)
+  })
+
+  it('removes the book from every device of the key, nothing on the web', () => {
+    const model = added()
+    const removed = step(model, { _tag: 'RemoveBook', id: URL_ID })
+    expect(removed.web.removed[URL_ID]).toBeGreaterThan(0)
+    expect(rowOf(removed)).toBeUndefined()
+  })
+
+  it('takes the books of the web another device added', () => {
+    const there = snapshotOf(
+      [],
+      undefined,
+      null,
+      undefined,
+      undefined,
+      withWebBook(EMPTY_WEB, ref, 50),
+    )
+    const model = step(
+      modelWith([], {
+        _tag: 'KeyOn',
+        key: KEY,
+        showKey: false,
+        copied: false,
+        status: { _tag: 'Syncing', again: false },
+        replacing: false,
+        joining: false,
+        leaving: { _tag: 'None' },
+      }),
+      {
+        _tag: 'SyncPulled',
+        pulled: { snapshot: there, version: 3 },
+        at: 1000,
+      },
+    )
+    expect(webBooksOf(model.web)).toEqual([ref])
+  })
+})
+
+describe('the books of the web given to the app', () => {
+  const ID = 'url:0123456789abcdef'
+  const OTHER = 'url:fedcba9876543210'
+  const ref = { id: ID, url: 'https://example.org/a.epub', size: 10 }
+  const other = { id: OTHER, url: 'https://example.org/b.epub', size: 20 }
+  const keyOn: SyncModel = {
+    _tag: 'KeyOn',
+    key: KEY,
+    showKey: false,
+    copied: false,
+    status: { _tag: 'Syncing', again: false },
+    replacing: false,
+    joining: false,
+    leaving: { _tag: 'None' },
+  }
+  // The lists the commands of a step give the app
+  const listsOf = async (cmd: Cmd<Msg>): Promise<unknown[]> => {
+    const lists: unknown[] = []
+    vi.stubGlobal('books', {
+      useWebBooks: (books: unknown, adding: unknown) => {
+        lists.push([books, adding])
+        return Promise.resolve()
+      },
+      library: () => Promise.resolve(state([])),
+      restoreLibrary: () => Promise.resolve(state([])),
+    })
+    try {
+      await messagesOf(cmd)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    return lists
+  }
+  const box = (web: WebLibrary): Snapshot =>
+    snapshotOf([], undefined, null, undefined, undefined, web)
+  const pulledWith = (model: Model, there: Snapshot, replacing = false) =>
+    update(
+      {
+        _tag: 'SyncPulled',
+        pulled: { snapshot: there, version: 3 },
+        at: 1000,
+      },
+      { ...model, sync: { ...keyOn, replacing } },
+    )
+  const here = withWebBook(withWebBook(EMPTY_WEB, ref, 10), other, 10)
+
+  it('lists what another device removed, and sends nothing when nothing changed', async () => {
+    const model = modelWith([], keyOn, NO_DRIVE, null, here)
+    const removed = withoutWebBook(here, OTHER, 50)
+    const [taken, cmd] = pulledWith(model, box(removed))
+    expect(webBooksOf(taken.web)).toEqual([ref])
+    expect(await listsOf(cmd)).toEqual([[[ref], []]])
+    // The box as this device has it: no list
+    const [, same] = pulledWith(model, box(here))
+    expect(await listsOf(same)).toEqual([])
+  })
+
+  it('asks the library again when a book added was listed already', () => {
+    const model = modelWith([], undefined, NO_DRIVE, null, here)
+    const [added, cmd] = update(
+      { _tag: 'AddedFromUrl', url: ref.url, book: ref, at: 100 },
+      model,
+    )
+    // Its copy is here now: the next scan shows it downloaded
+    expect(added.scanSeq).toBe(model.scanSeq + 1)
+    expect(cmd).not.toEqual(Cmd.none())
+  })
+
+  it('removes a book through the list it gives, never through the Trash', async () => {
+    const model = modelWith([], undefined, NO_DRIVE, null, here)
+    const [removed, cmd] = update({ _tag: 'RemoveBook', id: OTHER }, model)
+    expect(webBooksOf(removed.web)).toEqual([ref])
+    const calls: unknown[] = []
+    vi.stubGlobal('books', {
+      useWebBooks: (books: unknown, adding: unknown) => {
+        calls.push(['useWebBooks', books, adding])
+        return Promise.resolve()
+      },
+      library: () => Promise.resolve(state([])),
+      trash: (id: string) => {
+        calls.push(['trash', id])
+        return Promise.resolve(state([]))
+      },
+    })
+    try {
+      await messagesOf(cmd)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(calls).toEqual([['useWebBooks', [ref], []]])
+  })
+
+  it('takes the books of the box alone with a join with Replace', async () => {
+    const model = modelWith([], keyOn, NO_DRIVE, null, here)
+    const [taken, cmd] = pulledWith(
+      model,
+      box(withWebBook(EMPTY_WEB, other, 5)),
+      true,
+    )
+    expect(webBooksOf(taken.web)).toEqual([other])
+    expect(await listsOf(cmd)).toEqual([[[other], []]])
+  })
+
+  it('takes the books of a backup file, with Merge or Replace', async () => {
+    const file = backupOf(
+      modelWith(
+        [],
+        undefined,
+        NO_DRIVE,
+        null,
+        withWebBook(EMPTY_WEB, other, 5),
+      ),
+      1,
+    )
+    const model = modelWith(
+      [],
+      undefined,
+      NO_DRIVE,
+      null,
+      withWebBook(EMPTY_WEB, ref, 10),
+    )
+    const [merged, mergeCmd] = restoreBackup(model, file, false)
+    expect(webBooksOf(merged.web)).toEqual([ref, other])
+    expect(await listsOf(mergeCmd)).toEqual([[[ref, other], []]])
+    const [replaced] = restoreBackup(model, file, true)
+    expect(webBooksOf(replaced.web)).toEqual([other])
+  })
+
+  it('gives the app the addresses being added, until each answers', async () => {
+    const model = modelWith([], undefined, NO_DRIVE, null, here)
+    const typed = step(step(model, { _tag: 'OpenAddFromUrl' }), {
+      _tag: 'AddFromUrlChanged',
+      url: 'https://example.org/c.epub',
+    })
+    const [adding, addCmd] = update({ _tag: 'AddFromUrlSubmitted' }, typed)
+    expect(adding.addingUrls).toEqual(['https://example.org/c.epub'])
+    // The app keeps its copy while it is added: its list says so
+    const lists: unknown[] = []
+    vi.stubGlobal('books', {
+      useWebBooks: (books: unknown, urls: unknown) => {
+        lists.push([books, urls])
+        return Promise.resolve()
+      },
+      library: () => Promise.resolve(state([])),
+      addFromUrl: () => new Promise(() => undefined),
+    })
+    try {
+      await messagesOf(addCmd)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+    expect(lists).toEqual([[[ref, other], ['https://example.org/c.epub']]])
+    // Added: a book of the list, no longer being added
+    const third = {
+      id: 'url:1111111111111111',
+      url: 'https://example.org/c.epub',
+      size: 1,
+    }
+    const [added, addedCmd] = update(
+      {
+        _tag: 'AddedFromUrl',
+        url: third.url,
+        book: third,
+        at: 100,
+      },
+      adding,
+    )
+    expect(added.addingUrls).toEqual([])
+    expect(await listsOf(addedCmd)).toEqual([[[ref, third, other], []]])
+    // Refused: no longer being added either
+    const failed = step(adding, {
+      _tag: 'AddFromUrlFailed',
+      url: third.url,
+      error: 'Gone',
+    })
+    expect(failed.addingUrls).toEqual([])
+  })
+
+  it('leaves a newer dialog alone when an earlier add answers', () => {
+    const open = (model: Model) => step(model, { _tag: 'OpenAddFromUrl' })
+    const submit = (model: Model, url: string) =>
+      step(step(model, { _tag: 'AddFromUrlChanged', url }), {
+        _tag: 'AddFromUrlSubmitted',
+      })
+    // A sent, its dialog closed, then B sent in a new one
+    const first = submit(open(modelWith()), ref.url)
+    const second = submit(open(step(first, { _tag: 'CloseDialog' })), other.url)
+    const failed = step(second, {
+      _tag: 'AddFromUrlFailed',
+      url: ref.url,
+      error: 'Gone',
+    })
+    const dialog = dialogOf(failed)
+    expect(dialog?._tag === 'AddFromUrl' && dialog.adding).toEqual({
+      _tag: 'Adding',
+      url: other.url,
+    })
+    expect(failed.notice).toContain('Gone')
+    const added = step(second, {
+      _tag: 'AddedFromUrl',
+      url: ref.url,
+      book: ref,
+      at: 100,
+    })
+    expect(dialogOf(added)?._tag).toBe('AddFromUrl')
+    expect(webBooksOf(added.web)).toEqual([ref])
   })
 })

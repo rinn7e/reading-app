@@ -1,0 +1,56 @@
+{
+  "v": 4,
+  "drive": {
+    "token": null,
+    "at": 0
+  },
+  "books": {},
+  "profile": null,
+  "settings": {
+    "account": {
+      "theme": [
+        "cream",
+        1796500000000
+      ]
+    },
+    "devices": {},
+    "kinds": {
+      "computer": {
+        "reading.fontSize": [
+          17,
+          1796500000005
+        ],
+        "reading.lineHeight": [
+          1.8,
+          1796500000000
+        ],
+        "reading.width": [
+          "medium",
+          1796500000000
+        ],
+        "reading.font": [
+          "newyork",
+          1796500000005
+        ]
+      },
+      "phone": {
+        "reading.fontSize": [
+          17,
+          1796500000005
+        ],
+        "reading.lineHeight": [
+          1.8,
+          1796500000000
+        ],
+        "reading.width": [
+          "medium",
+          1796500000000
+        ],
+        "reading.font": [
+          "newyork",
+          1796500000005
+        ]
+      }
+    }
+  }
+}

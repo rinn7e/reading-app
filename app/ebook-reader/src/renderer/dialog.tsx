@@ -9,6 +9,8 @@ import {
   IconCloudDownload,
   IconCloudUpload,
   IconFolderPlus,
+  IconLink,
+  IconLinkOff,
   IconTrash,
   IconX,
 } from '@tabler/icons-react'
@@ -67,6 +69,8 @@ import { BACKUP_TEXTS, backupSummary } from './sync/backup'
 import { SNAPSHOT_VERSION } from './sync/snapshot'
 import { SYNC_TEXTS } from './sync/sync'
 import {
+  type AddingFromUrl,
+  AddingFromUrlEq,
   type Dialog,
   type Model,
   type Msg,
@@ -76,6 +80,7 @@ import {
   type SettingsTab,
 } from './type'
 import { APP_COMMIT, APP_VERSION, BUILD_DATE } from './version'
+import { isDeadLink, webBooksOf } from './web'
 
 // The dialog open over the window, as a memo component: typing in it
 // redraws it alone, and a scroll of the reader leaves it alone
@@ -128,6 +133,18 @@ export const DriveShownEq: EqClass.Eq<DriveShown> = EqClass.struct<DriveShown>({
   busy: B.Eq,
 })
 
+// The books added from a URL, as the Cloud Library shows them: how many,
+// and how many of their links no longer give the book
+export interface WebShown {
+  count: number
+  dead: number
+}
+
+export const WebShownEq: EqClass.Eq<WebShown> = EqClass.struct<WebShown>({
+  count: N.Eq,
+  dead: N.Eq,
+})
+
 // What the open dialog shows: its case of `Dialog`, with what it reads of
 // the rest of the model (the name of the book it asks about, the models of
 // the settings)
@@ -144,6 +161,7 @@ export type DialogShown =
       systemDark: boolean
       folders: FolderRow[]
       drive: DriveShown
+      web: WebShown
       // The devices of the sync key and the settings this one keeps for
       // itself, none while sync is off
       devices: DevicesShown | null
@@ -157,6 +175,8 @@ export type DialogShown =
       inDrive: boolean
       // Picked elsewhere in Drive: it leaves the library, not Drive
       imported: boolean
+      // Added from a URL: it leaves the library, nothing on the web changes
+      inWeb: boolean
     }
   | {
       _tag: 'MoveToDrive'
@@ -169,8 +189,11 @@ export type DialogShown =
       id: string
       at: Place | null
       title: string | null
-      // Its size in Drive, in bytes
+      // Its size in Drive, or as the device that added it from the web
+      // found it, in bytes
       size: number | null
+      // A book of the web, not of Drive
+      fromWeb: boolean
     }
   | {
       _tag: 'Search'
@@ -180,6 +203,7 @@ export type DialogShown =
     }
   // A backup file read: what it holds, and Merge or Replace
   | ({ _tag: 'ImportBackup' } & ImportShown)
+  | { _tag: 'AddFromUrl'; url: string; adding: AddingFromUrl }
 
 type SettingsShown = Extract<DialogShown, { _tag: 'Settings' }>
 type RemoveBookShown = Extract<DialogShown, { _tag: 'RemoveBook' }>
@@ -193,6 +217,14 @@ const SearchShownEq: EqClass.Eq<SearchShown> = EqClass.struct<SearchShown>({
 })
 type MoveToDriveShown = Extract<DialogShown, { _tag: 'MoveToDrive' }>
 type BigDownloadShown = Extract<DialogShown, { _tag: 'BigDownload' }>
+type AddFromUrlShown = Extract<DialogShown, { _tag: 'AddFromUrl' }>
+
+const AddFromUrlShownEq: EqClass.Eq<AddFromUrlShown> =
+  EqClass.struct<AddFromUrlShown>({
+    _tag: S.Eq,
+    url: S.Eq,
+    adding: AddingFromUrlEq,
+  })
 
 const SettingsShownEq: EqClass.Eq<SettingsShown> =
   EqClass.struct<SettingsShown>({
@@ -205,6 +237,7 @@ const SettingsShownEq: EqClass.Eq<SettingsShown> =
     systemDark: B.Eq,
     folders: A.getEq(FolderRowEq),
     drive: DriveShownEq,
+    web: WebShownEq,
     devices: NullableEq(DevicesShownEq),
   })
 
@@ -216,6 +249,7 @@ const RemoveBookShownEq: EqClass.Eq<RemoveBookShown> =
     inAppleBooks: B.Eq,
     inDrive: B.Eq,
     imported: B.Eq,
+    inWeb: B.Eq,
   })
 
 const MoveToDriveShownEq: EqClass.Eq<MoveToDriveShown> =
@@ -233,6 +267,7 @@ const BigDownloadShownEq: EqClass.Eq<BigDownloadShown> =
     at: NullableEq(PlaceEq),
     title: NullableEq(S.Eq),
     size: NullableEq(N.Eq),
+    fromWeb: B.Eq,
   })
 
 export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
@@ -250,6 +285,8 @@ export const DialogShownEq: EqClass.Eq<DialogShown> = EqClass.fromEquals(
         return y._tag === 'Search' && SearchShownEq.equals(x, y)
       case 'ImportBackup':
         return y._tag === 'ImportBackup' && ImportShownEq.equals(x, y)
+      case 'AddFromUrl':
+        return y._tag === 'AddFromUrl' && AddFromUrlShownEq.equals(x, y)
     }
   },
 )
@@ -282,8 +319,9 @@ type OnSurface = Send & { surface: Surface }
 
 const booksText = (count: number) => (count === 1 ? '1 book' : `${count} books`)
 
-// The Cloud Library is there while Google Drive takes the books added
-const cloudLibraryOn = ({ connected, status }: DriveShown) =>
+// Google Drive shows in full in the Cloud Library while it takes the books
+// added
+const driveCardOn = ({ connected, status }: DriveShown) =>
   driveTakesBooks(connected, status)
 
 // The mark of the place chosen for new books, or the button that chooses
@@ -440,80 +478,147 @@ const cloudRowView = (
   </li>
 )
 
-// The Cloud Library: the books of Google Drive, while it is connected.
-// Connecting and disconnecting stay in the Profile tab, with the sync key
-// that carries the connection to the other devices
-const cloudLibraryView = ({
+// The Google Drive card of the Cloud Library while Drive takes books: its
+// folder and the books imported. Connecting and disconnecting stay in the
+// Profile tab, with the sync key that carries the connection to the other
+// devices
+const cloudDriveView = ({
   dispatch,
   drive: { status, email, count, imported, addTo, busy },
-}: Send & { drive: DriveShown }) =>
+}: Send & { drive: DriveShown }) => (
+  <div className={CARD}>
+    {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
+    <p className='text-xs'>
+      {email === null ? (
+        'Connected'
+      ) : (
+        <>
+          Connected as <span className='font-semibold'>{email}</span>
+        </>
+      )}
+    </p>
+    <ul className='border-theme-line divide-theme-line flex flex-col divide-y rounded-lg border'>
+      {cloudRowView(
+        'R7E Ebook Reader folder',
+        'In your Google Drive',
+        count,
+        newBooksView(addTo, () => dispatch({ _tag: 'SetAddToDrive' })),
+      )}
+      {cloudRowView(
+        'Imported from elsewhere in your Drive',
+        'Left where they are in your Drive, not copied into the folder',
+        imported,
+      )}
+    </ul>
+    {status?.error != null && (
+      <p className='text-theme-danger text-xs'>{status.error}</p>
+    )}
+    {status?.canImport === true && (
+      <button
+        type='button'
+        onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
+        disabled={busy}
+        title='Pick EPUB books anywhere in your Google Drive: they join the library where they are, with no copy'
+        className={clsx(BUTTON, 'self-center disabled:opacity-50')}
+      >
+        <IconCloudDownload size='0.875rem' />
+        Import from Google Drive
+      </button>
+    )}
+    <p className='text-theme-text-muted text-xs'>
+      {ON_PHONE
+        ? 'Google Drive comes with your sync key, from a computer, where you connect it and import books from your Drive. Disconnect it in the Profile tab.'
+        : 'Connect and disconnect Google Drive in the Profile tab, next to your sync key, which carries it to your other devices.'}
+    </p>
+  </div>
+)
+
+// The Google Drive card while Drive takes no books: one line pointing to
+// the Profile tab, where it is connected, or saying this build has no
+// Google client to use it with
+const driveOffView = ({ status }: DriveShown) => (
+  <div className={CARD}>
+    {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
+    <p className='text-theme-text-muted text-xs'>
+      {status !== null && !status.available
+        ? 'This build of the app cannot use Google Drive (it has no Google client to connect with).'
+        : ON_PHONE
+          ? 'Not connected: Google Drive comes with your sync key, from a computer where you connect it in the Profile tab.'
+          : 'Not connected: connect it in the Profile tab, next to your sync key.'}
+    </p>
+  </div>
+)
+
+// The books added from a URL: how many, how many links no longer give the
+// book, and the button that adds one, as the link button of the Books panel
+const webLinksView = ({
+  dispatch,
+  web: { count, dead },
+  keyOn,
+}: Send & { web: WebShown; keyOn: boolean }) => (
+  <div className={CARD}>
+    {cardTitleView(<IconLink size='1rem' />, 'Web links')}
+    <p className='text-xs'>
+      {booksText(count)} · downloaded from their address on each device
+    </p>
+    {dead > 0 && (
+      <p className='text-theme-danger flex items-center gap-1 text-xs'>
+        <IconLinkOff size='0.875rem' aria-hidden className='shrink-0' />
+        {dead === 1 ? '1 link no longer works' : `${dead} links no longer work`}
+      </p>
+    )}
+    <button
+      type='button'
+      onClick={() => dispatch({ _tag: 'OpenAddFromUrl' })}
+      className={clsx(BUTTON, 'self-center')}
+    >
+      <IconLink size='0.875rem' />
+      Add from URL
+    </button>
+    <p className='text-theme-text-muted text-xs'>
+      {keyOn
+        ? 'Synced by their address through your sync key: the file itself is never uploaded.'
+        : 'Create a sync account to get them on your other devices: they sync by their address, and the file itself is never uploaded.'}
+    </p>
+  </div>
+)
+
+// The Cloud Library: Google Drive, in full while it takes books, and the
+// books added from a URL
+const cloudLibraryView = ({
+  dispatch,
+  drive,
+  web,
+}: Send & { drive: DriveShown; web: WebShown }) =>
   settingsSectionView({
     title: 'Cloud Library',
     children: (
-      <div className={CARD}>
-        {cardTitleView(<IconBrandGoogleDrive size='1rem' />, 'Google Drive')}
-        <p className='text-xs'>
-          {email === null ? (
-            'Connected'
-          ) : (
-            <>
-              Connected as <span className='font-semibold'>{email}</span>
-            </>
-          )}
-        </p>
-        <ul className='border-theme-line divide-theme-line flex flex-col divide-y rounded-lg border'>
-          {cloudRowView(
-            'R7E Ebook Reader folder',
-            'In your Google Drive',
-            count,
-            newBooksView(addTo, () => dispatch({ _tag: 'SetAddToDrive' })),
-          )}
-          {cloudRowView(
-            'Imported from elsewhere in your Drive',
-            'Left where they are in your Drive, not copied into the folder',
-            imported,
-          )}
-        </ul>
-        {status?.error != null && (
-          <p className='text-theme-danger text-xs'>{status.error}</p>
-        )}
-        {status?.canImport === true && (
-          <button
-            type='button'
-            onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
-            disabled={busy}
-            title='Pick EPUB books anywhere in your Google Drive: they join the library where they are, with no copy'
-            className={clsx(BUTTON, 'self-center disabled:opacity-50')}
-          >
-            <IconCloudDownload size='0.875rem' />
-            Import from Google Drive
-          </button>
-        )}
-        <p className='text-theme-text-muted text-xs'>
-          {ON_PHONE
-            ? 'Google Drive comes with your sync key, from a computer, where you connect it and import books from your Drive. Disconnect it in the Profile tab.'
-            : 'Connect and disconnect Google Drive in the Profile tab, next to your sync key, which carries it to your other devices.'}
-        </p>
-      </div>
+      <>
+        {driveCardOn(drive)
+          ? cloudDriveView({ dispatch, drive })
+          : driveOffView(drive)}
+        {webLinksView({ dispatch, web, keyOn: drive.keyOn })}
+      </>
     ),
   })
 
 // Where the books of the library come from: the folders of this computer,
-// and Google Drive while it is connected
+// and the Cloud Library, Google Drive and the web
 const libraryTabView = ({
   dispatch,
   shown,
-}: Send & { shown: SettingsShown }) => {
-  const cloud = cloudLibraryOn(shown.drive)
-  return (
-    <div className='divide-theme-line flex flex-col divide-y'>
-      {ON_PHONE
-        ? phoneLibraryView({ dispatch, folders: shown.folders, cloud })
-        : localLibraryView({ dispatch, folders: shown.folders })}
-      {cloud && cloudLibraryView({ dispatch, drive: shown.drive })}
-    </div>
-  )
-}
+}: Send & { shown: SettingsShown }) => (
+  <div className='divide-theme-line flex flex-col divide-y'>
+    {ON_PHONE
+      ? phoneLibraryView({
+          dispatch,
+          folders: shown.folders,
+          cloud: driveCardOn(shown.drive),
+        })
+      : localLibraryView({ dispatch, folders: shown.folders })}
+    {cloudLibraryView({ dispatch, drive: shown.drive, web: shown.web })}
+  </div>
+)
 
 // Google Drive, storage for the books and never an account: connected once,
 // its token kept in the box of the sync key, so the other devices of the
@@ -751,24 +856,28 @@ const settingsDialogView = ({
 const removeBookDialogView = ({
   dispatch,
   surface,
-  shown: { id, title, inAppleBooks: apple, inDrive, imported },
+  shown: { id, title, inAppleBooks: apple, inDrive, imported, inWeb },
 }: OnSurface & { shown: RemoveBookShown }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
+  // A book of the web leaves the library as one picked in Drive does
+  const leaves = imported || inWeb
   return dialogOnView(surface, {
-    title: imported
+    title: leaves
       ? 'Remove this book from the library?'
       : inDrive
         ? 'Move this book to the trash of Google Drive?'
         : ON_PHONE
           ? 'Delete this book?'
           : 'Move this book to the Trash?',
-    description: imported
-      ? `${title ?? 'This book'} leaves the library of every device of your sync key, and stays where it is in your Google Drive. Import it again to read it here.`
-      : inDrive
-        ? `${title ?? 'This book'} goes to the trash of your Google Drive, where you can take it back from, and leaves every device of your sync key.`
-        : ON_PHONE
-          ? `${title ?? 'This book'} is deleted from this iPhone, and from the Files app.`
-          : `${title ?? 'This book'} goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
+    description: inWeb
+      ? `${title ?? 'This book'} leaves the library of every device of your sync key, and the copies they downloaded are deleted. Nothing changes on the web: add it again from its link to read it here.`
+      : imported
+        ? `${title ?? 'This book'} leaves the library of every device of your sync key, and stays where it is in your Google Drive. Import it again to read it here.`
+        : inDrive
+          ? `${title ?? 'This book'} goes to the trash of your Google Drive, where you can take it back from, and leaves every device of your sync key.`
+          : ON_PHONE
+            ? `${title ?? 'This book'} is deleted from this iPhone, and from the Files app.`
+            : `${title ?? 'This book'} goes to the Trash, where you can take it back from.${apple ? ' It is in the folder of Apple Books, so it leaves Apple Books too.' : ''}`,
     onClose: close,
     actions: (
       <>
@@ -784,7 +893,7 @@ const removeBookDialogView = ({
           className={clsx(BUTTON, 'text-theme-danger')}
         >
           <IconTrash size='0.875rem' />
-          {imported
+          {leaves
             ? 'Remove from the library'
             : ON_PHONE
               ? 'Delete'
@@ -832,12 +941,12 @@ const moveToDriveDialogView = ({
 const bigDownloadDialogView = ({
   dispatch,
   surface,
-  shown: { id, at, title, size },
+  shown: { id, at, title, size, fromWeb },
 }: OnSurface & { shown: BigDownloadShown }) => {
   const close = () => dispatch({ _tag: 'CloseDialog' })
   return dialogOnView(surface, {
     title: 'Download this book now?',
-    description: `${title ?? 'This book'} is ${size === null ? 'large' : `${megabytes(size)} MB`}. It is downloaded from Google Drive once and kept on this iPhone, to read offline after. A large download takes a while, longer on a cellular connection.`,
+    description: `${title ?? 'This book'} is ${size === null ? 'large' : `${megabytes(size)} MB`}. It is downloaded from ${fromWeb ? 'the web' : 'Google Drive'} once and kept on this iPhone, to read offline after. A large download takes a while, longer on a cellular connection.`,
     onClose: close,
     actions: (
       <>
@@ -859,13 +968,85 @@ const bigDownloadDialogView = ({
   })
 }
 
+// A book added from the `https` address of an EPUB file, which the app
+// downloads at once: refused with why (not `https`, a host of this device
+// or its network, not an EPUB book)
+const addFromUrlDialogView = ({
+  dispatch,
+  surface,
+  shown: { url, adding },
+}: OnSurface & { shown: AddFromUrlShown }) => {
+  const close = () => dispatch({ _tag: 'CloseDialog' })
+  const busy = adding._tag === 'Adding'
+  return dialogOnView(surface, {
+    title: 'Add a book from a URL',
+    description:
+      'The https address of an EPUB file, such as a book of Project Gutenberg or Standard Ebooks. Every device of your sync key gets the book, and downloads it when it is first opened.',
+    onClose: close,
+    children: (
+      <form
+        className='flex flex-col gap-3'
+        onSubmit={(event) => {
+          event.preventDefault()
+          dispatch({ _tag: 'AddFromUrlSubmitted' })
+        }}
+      >
+        <input
+          type='text'
+          inputMode='url'
+          autoComplete='off'
+          autoCapitalize='off'
+          spellCheck={false}
+          // The dialog opens to type in it
+          autoFocus
+          data-autofocus=''
+          aria-label='The address of an EPUB book'
+          placeholder='https://example.org/book.epub'
+          value={url}
+          // Read only while the app downloads it, not disabled, so the
+          // focus stays in the field and its refusal can be typed over
+          readOnly={busy}
+          aria-busy={busy}
+          onChange={(event) =>
+            dispatch({ _tag: 'AddFromUrlChanged', url: event.target.value })
+          }
+          className={clsx(
+            'border-theme-line focus:border-theme-text-muted rounded-md border bg-transparent px-3 py-2 text-sm outline-none',
+            busy && 'opacity-60',
+          )}
+        />
+        {adding._tag === 'Failed' && (
+          <p role='alert' className='text-theme-danger text-center text-xs'>
+            {adding.error}
+          </p>
+        )}
+        <div className='flex justify-center gap-2'>
+          {/* The download goes on once the dialog is closed, and the book
+              is added when it ends */}
+          <button type='button' onClick={close} className={BUTTON}>
+            {busy ? 'Close' : 'Cancel'}
+          </button>
+          <button
+            type='submit'
+            disabled={busy || url.trim() === ''}
+            className={clsx(BUTTON, 'disabled:opacity-50')}
+          >
+            <IconLink size='0.875rem' />
+            {busy ? 'Downloading…' : 'Add'}
+          </button>
+        </div>
+      </form>
+    ),
+  })
+}
+
 // What a search counts and leaves out
 const SEARCH_TEXTS: SearchTexts = {
   everything: 'Every book',
   sourceOne: 'book',
   sourceMany: 'books',
-  // A book of Google Drive not downloaded here, or a file that cannot be
-  // read since the last scan
+  // A book of Google Drive or of the web not downloaded here, or a file
+  // that cannot be read since the last scan
   skippedOne: 'book searched by its title only',
   skippedMany: 'books searched by their title only',
 }
@@ -901,6 +1082,8 @@ const DialogView = ({ dialog, surface, dispatch }: DialogProps) => {
       return searchDialogView({ dispatch, surface, shown: dialog })
     case 'ImportBackup':
       return importBackupDialogView({ dispatch, surface, shown: dialog })
+    case 'AddFromUrl':
+      return addFromUrlDialogView({ dispatch, surface, shown: dialog })
   }
 }
 
@@ -918,6 +1101,7 @@ const bookAskedOf = (model: Model, id: string) => {
     inAppleBooks: file !== undefined && inAppleBooks(file.folder),
     inDrive: file?.source === 'drive',
     imported: file?.imported === true,
+    inWeb: file?.source === 'web',
   }
 }
 
@@ -961,6 +1145,12 @@ export const dialogShown = (model: Model): DialogShown | null => {
           keyOn: model.sync._tag === 'KeyOn',
           busy: model.driveBusy,
         },
+        web: {
+          count: webBooksOf(model.web).length,
+          dead: webBooksOf(model.web).filter((book) =>
+            isDeadLink(model.web, book.id),
+          ).length,
+        },
         devices: devicesShownOf(
           model.settingsSync,
           model.sync._tag === 'KeyOn',
@@ -982,6 +1172,9 @@ export const dialogShown = (model: Model): DialogShown | null => {
         size:
           model.library?.files.find((file) => file.id === dialog.id)?.size ??
           null,
+        fromWeb:
+          model.library?.files.find((file) => file.id === dialog.id)?.source ===
+          'web',
       }
     case 'Search':
       return { ...dialog, sources: searchSources(model) }
@@ -993,5 +1186,7 @@ export const dialogShown = (model: Model): DialogShown | null => {
         confirm: dialog.confirm,
         synced: model.sync._tag === 'KeyOn',
       }
+    case 'AddFromUrl':
+      return dialog
   }
 }

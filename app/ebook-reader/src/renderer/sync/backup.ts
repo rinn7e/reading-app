@@ -62,6 +62,7 @@ export const BACKUP_TEXTS: BackupTexts = {
     'The settings of the account: theme and font size, and the reader settings of this kind of device, phone or computer',
     'The settings of this device: its name, its layout, and the settings it keeps for itself',
     'How far the table of contents of each book was scrolled',
+    'The books added from a URL, with their links',
     'The library folders, and where new books go (a phone takes only where new books go)',
     'Your profile, when you have a sync account',
   ],

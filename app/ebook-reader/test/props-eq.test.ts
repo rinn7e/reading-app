@@ -212,6 +212,7 @@ const settings: Shown<'Settings'> = {
   systemDark: false,
   folders: [folder],
   drive,
+  web: { count: 0, dead: 0 },
   devices: null,
 }
 
@@ -240,11 +241,25 @@ describe('the Eq of the props of each memoized view', () => {
       lastRead: [true],
     })
     const inDrive: BookPlace = { _tag: 'Drive', cached: false, size: 1 }
-    checkVariantsDiffer(BookPlaceEq, [{ _tag: 'Local' }, inDrive])
+    const onTheWeb: BookPlace = {
+      _tag: 'Web',
+      cached: false,
+      size: 1,
+      url: 'https://example.org/a.epub',
+      dead: false,
+    }
+    checkVariantsDiffer(BookPlaceEq, [{ _tag: 'Local' }, inDrive, onTheWeb])
     checkPropsEq(BookPlaceEq, inDrive, {
       _tag: [],
       cached: [true],
       size: [null, 2],
+    })
+    checkPropsEq<Extract<BookPlace, { _tag: 'Web' }>>(BookPlaceEq, onTheWeb, {
+      _tag: [],
+      cached: [true],
+      size: [null, 2],
+      url: ['https://example.org/b.epub'],
+      dead: [true],
     })
     checkPropsEq<BookRowProps>(
       BookRowPropsEq,
@@ -364,6 +379,7 @@ describe('the Eq of the props of each memoized view', () => {
           {
             id: 'drive:a',
             title: 'A',
+            from: 'drive',
             download: { _tag: 'Downloading', received: 1, total: 10 },
           },
         ],
@@ -382,6 +398,8 @@ describe('the Eq of the props of each memoized view', () => {
       title: 'A',
       inDrive: false,
       movable: true,
+      url: null,
+      note: null,
     }
     const entryActions: Extract<RowActions, { _tag: 'Entry' }> = {
       _tag: 'Entry',
@@ -397,6 +415,8 @@ describe('the Eq of the props of each memoized view', () => {
       title: ['B'],
       inDrive: [true],
       movable: [false],
+      url: ['https://example.org/a.epub'],
+      note: ['The link no longer gives the book'],
     })
     checkPropsEq(RowActionsEq, entryActions, {
       _tag: [],
@@ -466,11 +486,13 @@ describe('the Eq of the props of each memoized view', () => {
     const downloading: ReaderDownload = {
       id: 'drive:a',
       title: 'A',
+      from: 'drive',
       download: { _tag: 'Downloading', received: 1, total: 10 },
     }
     checkPropsEq(ReaderDownloadEq, downloading, {
       id: ['drive:b'],
       title: ['B'],
+      from: ['web'],
       download: [
         { _tag: 'Downloading', received: 2, total: 10 },
         { _tag: 'Downloading', received: 1, total: null },
@@ -575,6 +597,10 @@ describe('the Eq of the props of each memoized view', () => {
       systemDark: [true],
       folders: [[], [{ ...folder, count: 1 }]],
       drive: [{ ...drive, busy: true }],
+      web: [
+        { count: 1, dead: 0 },
+        { count: 0, dead: 1 },
+      ],
       devices: [
         {
           devices: [{ id: 'mac', name: 'Mac', kind: 'computer', here: true }],
@@ -594,6 +620,7 @@ describe('the Eq of the props of each memoized view', () => {
       inAppleBooks: false,
       inDrive: false,
       imported: false,
+      inWeb: false,
     }
     checkPropsEq<Shown<'RemoveBook'>>(DialogShownEq, remove, {
       _tag: [],
@@ -602,6 +629,7 @@ describe('the Eq of the props of each memoized view', () => {
       inAppleBooks: [true],
       inDrive: [true],
       imported: [true],
+      inWeb: [true],
     })
     const move: Shown<'MoveToDrive'> = {
       _tag: 'MoveToDrive',
@@ -622,6 +650,7 @@ describe('the Eq of the props of each memoized view', () => {
       at: null,
       title: 'A',
       size: 329_000_000,
+      fromWeb: false,
     }
     checkPropsEq<Shown<'BigDownload'>>(DialogShownEq, big, {
       _tag: [],
@@ -629,6 +658,7 @@ describe('the Eq of the props of each memoized view', () => {
       at: [{ chapter: 2, target: { _tag: 'Top' } }],
       title: [null, 'B'],
       size: [null, 1],
+      fromWeb: [true],
     })
     const REQUEST = { words: ['perfect'], scope: null, field: 'both' as const }
     const searchModel: Extract<Dialog, { _tag: 'Search' }>['search'] = {
@@ -715,6 +745,24 @@ describe('the Eq of the props of each memoized view', () => {
       confirm: [true],
       synced: [true],
     })
+    const fromUrl: Shown<'AddFromUrl'> = {
+      _tag: 'AddFromUrl',
+      url: 'https://example.org/a.epub',
+      adding: { _tag: 'Typing' },
+    }
+    checkPropsEq<Shown<'AddFromUrl'>>(DialogShownEq, fromUrl, {
+      _tag: [],
+      url: ['https://example.org/b.epub'],
+      adding: [
+        { _tag: 'Adding', url: 'https://example.org/a.epub' },
+        { _tag: 'Failed', error: 'Not an EPUB book' },
+      ],
+    })
+    checkPropsEq<Shown<'AddFromUrl'>>(
+      DialogShownEq,
+      { ...fromUrl, adding: { _tag: 'Failed', error: 'Not an EPUB book' } },
+      { _tag: [], url: [], adding: [{ _tag: 'Failed', error: 'Gone' }] },
+    )
     checkVariantsDiffer<DialogShown>(DialogShownEq, [
       settings,
       remove,
@@ -722,6 +770,7 @@ describe('the Eq of the props of each memoized view', () => {
       big,
       search,
       importBackup,
+      fromUrl,
     ])
     // A backup file read, told apart by when it was made
     const backup: EbookBackup = {
@@ -739,7 +788,20 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'BigDownload', id: 'a', at: null },
       { _tag: 'Search', search: searchModel },
       { _tag: 'ImportBackup', backup, confirm: false },
+      { _tag: 'AddFromUrl', url: '', adding: { _tag: 'Typing' } },
     ])
+    checkPropsEq<Extract<Dialog, { _tag: 'AddFromUrl' }>>(
+      DialogEq,
+      { _tag: 'AddFromUrl', url: '', adding: { _tag: 'Typing' } },
+      {
+        _tag: [],
+        url: ['https://example.org/a.epub'],
+        adding: [
+          { _tag: 'Adding', url: 'https://example.org/a.epub' },
+          { _tag: 'Failed', error: 'Gone' },
+        ],
+      },
+    )
     checkPropsEq<Extract<Dialog, { _tag: 'ImportBackup' }>>(
       DialogEq,
       { _tag: 'ImportBackup', backup, confirm: false },

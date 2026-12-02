@@ -5,7 +5,12 @@
 import * as Drawer from '@rinn7e/tea-cup-drawer'
 import { DrawerMemo, drawerHandleView } from '@rinn7e/tea-cup-drawer/component'
 import { EqAlways } from '@rinn7e/tea-cup-prelude'
-import { IconCloudUpload, IconDots, IconTrash } from '@tabler/icons-react'
+import {
+  IconCloudUpload,
+  IconDots,
+  IconLink,
+  IconTrash,
+} from '@tabler/icons-react'
 import clsx from 'clsx'
 import * as EqClass from 'fp-ts/Eq'
 import * as O from 'fp-ts/Option'
@@ -44,6 +49,11 @@ export type RowActions =
       inDrive: boolean
       // It can move to Google Drive
       movable: boolean
+      // The URL of a book added from the web, none for another book
+      url: string | null
+      // What the drawer tells under the title: what a dead link of a book
+      // of the web means, which a touch screen has no hover to show
+      note: string | null
     }
   // An entry of the contents of the book `book`, open when it opened
   | {
@@ -63,7 +73,9 @@ export const RowActionsEq: EqClass.Eq<RowActions> = EqClass.fromEquals(
           S.Eq.equals(x.id, y.id) &&
           S.Eq.equals(x.title, y.title) &&
           B.Eq.equals(x.inDrive, y.inDrive) &&
-          B.Eq.equals(x.movable, y.movable)
+          B.Eq.equals(x.movable, y.movable) &&
+          x.url === y.url &&
+          x.note === y.note
         )
       case 'Entry':
         return (
@@ -78,13 +90,15 @@ export const RowActionsEq: EqClass.Eq<RowActions> = EqClass.fromEquals(
 )
 
 // What an action of the drawer does, the same as the hover button of its
-// row: open the dialog that asks to move or remove a book, or mark a
-// chapter. Only these: the drawer runs nothing else (`actionsUpdate`)
+// row: open the dialog that asks to move or remove a book, copy the URL of
+// a book of the web, or mark a chapter. Only these: the drawer runs nothing
+// else (`actionsUpdate`)
 export type RowActionMsg =
   | {
       _tag: 'OpenDialog'
       dialog: Extract<Dialog, { _tag: 'MoveToDrive' | 'RemoveBook' }>
     }
+  | { _tag: 'CopyBookUrl'; url: string }
   // A chapter of `book`, marked only while that book is open
   | { _tag: 'MarkChapter'; book: string; chapter: number; read: boolean }
 
@@ -115,13 +129,26 @@ export const rowActionsOf = (row: RowActions): RowAction[] => {
               } satisfies RowAction,
             ]
           : []),
+        ...(row.url !== null
+          ? [
+              {
+                label: 'Copy link',
+                icon: <IconLink size='1.125rem' />,
+                msg: { _tag: 'CopyBookUrl', url: row.url },
+                danger: false,
+              } satisfies RowAction,
+            ]
+          : []),
         {
-          // An iPhone has no Trash: the file is gone
+          // An iPhone has no Trash: the file is gone; a book of the web
+          // leaves the library, nothing on the web changes
           label: row.inDrive
             ? 'Move to the trash of Google Drive'
-            : ON_PHONE
-              ? 'Delete'
-              : 'Remove',
+            : row.url !== null
+              ? 'Remove from the library'
+              : ON_PHONE
+                ? 'Delete'
+                : 'Remove',
           icon: <IconTrash size='1.125rem' />,
           msg: {
             _tag: 'OpenDialog',
@@ -270,6 +297,11 @@ const contentOf = (
     >
       {titleOf(row)}
     </h2>
+    {row._tag === 'Book' && row.note !== null && (
+      <p className='text-theme-danger px-5 pb-2 text-center text-sm'>
+        {row.note}
+      </p>
+    )}
     <ul className='flex flex-col gap-1 px-3'>
       {rowActionsOf(row).map((action) => (
         <li key={action.label}>
