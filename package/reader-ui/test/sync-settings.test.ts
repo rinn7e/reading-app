@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest'
 
 import { memoryStore } from '../src/store'
 import {
-  DEFAULT_SETTINGS,
   type Device,
   EMPTY_SETTINGS_BOX,
   EMPTY_SETTINGS_SYNC,
@@ -22,13 +21,18 @@ import {
   freshSettingsSync,
   guessDeviceKind,
   guessDeviceName,
+  kindHere,
+  makeDeviceCmd,
   mergeSettingsBox,
+  newSettingsOf,
   readingDefaultsOf,
   settingsBoxOf,
   settingsPerKind,
   settingsSyncUpdate,
 } from '../src/sync/settings'
 import { type ToastMsg, showToast, toastRequests } from '../src/toast/toast'
+
+const COMPUTER_SETTINGS = newSettingsOf('computer')
 
 const LAPTOP: Device = { id: 'laptop-id', name: 'MacBook', kind: 'computer' }
 const PHONE: Device = { id: 'phone-id', name: 'Phone', kind: 'phone' }
@@ -40,15 +44,15 @@ const deviceModel = (
 ): SettingsSyncModel => ({ ...EMPTY_SETTINGS_SYNC, device, ...rest })
 
 const withTheme = (patch: Partial<Settings['theme']>): Settings => ({
-  ...DEFAULT_SETTINGS,
-  theme: { ...DEFAULT_SETTINGS.theme, ...patch },
+  ...COMPUTER_SETTINGS,
+  theme: { ...COMPUTER_SETTINGS.theme, ...patch },
 })
 
 // The steps of a message, stamped at `at` where it asks for the time
 const run = (
   msgs: SettingsSyncMsg[],
   model: SettingsSyncModel,
-  settings: Settings = DEFAULT_SETTINGS,
+  settings: Settings = COMPUTER_SETTINGS,
 ) =>
   msgs.reduce(
     (state, msg) => {
@@ -125,7 +129,7 @@ describe('the account settings in the box', () => {
       kinds: {},
       devices: {},
     }
-    const applied = applySettingsBox(deviceModel(), DEFAULT_SETTINGS, box)
+    const applied = applySettingsBox(deviceModel(), COMPUTER_SETTINGS, box)
     expect(applied.settings.theme.theme).toBe('plain')
     // Within the limits of the font size of the app
     expect(applied.settings.theme.fontSize).toBe(20)
@@ -149,8 +153,8 @@ describe('the account settings in the box', () => {
 
   it('go from a device by the defaults of its kind', () => {
     const phoneDefaults: Settings = {
-      ...DEFAULT_SETTINGS,
-      reading: readingDefaultsOf(deviceModel(PHONE)),
+      ...COMPUTER_SETTINGS,
+      reading: readingDefaultsOf(deviceModel(PHONE), 'computer'),
     }
     // The defaults of a phone are not sent from a phone
     expect(
@@ -158,10 +162,10 @@ describe('the account settings in the box', () => {
     ).toEqual({ phone: {} })
     // The default text size of a computer, on a phone, is a choice
     expect(
-      settingsBoxOf(deviceModel(PHONE), DEFAULT_SETTINGS, null).kinds.phone?.[
+      settingsBoxOf(deviceModel(PHONE), COMPUTER_SETTINGS, null).kinds.phone?.[
         'reading.fontSize'
       ],
-    ).toEqual([DEFAULT_SETTINGS.reading.fontSize, 0])
+    ).toEqual([COMPUTER_SETTINGS.reading.fontSize, 0])
   })
 
   it('are not sent by a join with Replace, which takes the ones of the key', () => {
@@ -174,7 +178,7 @@ describe('the account settings in the box', () => {
 
 describe('a change of a setting on this device', () => {
   it('is stamped and sent to the account', () => {
-    const before = DEFAULT_SETTINGS
+    const before = COMPUTER_SETTINGS
     const after = withTheme({ theme: 'cream' })
     const names = changedSettings(before, after)
     expect(names).toEqual(['theme'])
@@ -252,12 +256,12 @@ describe('the devices of the key', () => {
   it('each keep their own entry, the later one winning', () => {
     const laptop = settingsBoxOf(
       deviceModel(LAPTOP, { at: 10 }),
-      DEFAULT_SETTINGS,
+      COMPUTER_SETTINGS,
       { order: ['a', 'b'], hidden: [] },
     )
     const phone = settingsBoxOf(
       deviceModel(PHONE, { at: 20 }),
-      DEFAULT_SETTINGS,
+      COMPUTER_SETTINGS,
       null,
     )
     const merged = mergeSettingsBox(laptop, phone)
@@ -310,7 +314,7 @@ describe('the devices of the key', () => {
       [{ _tag: 'RenamedAt', name: 'Kitchen tablet', at: 50 }],
       deviceModel(),
     )
-    const box = settingsBoxOf(state.model, DEFAULT_SETTINGS, null)
+    const box = settingsBoxOf(state.model, COMPUTER_SETTINGS, null)
     expect(box.devices[LAPTOP.id]).toMatchObject({
       name: 'Kitchen tablet',
       at: 50,
@@ -357,7 +361,7 @@ describe('the devices of the key', () => {
     const step = settingsSyncUpdate(
       { _tag: 'SetUpLikeAt', id: LAPTOP.id, at: 60 },
       desktop,
-      DEFAULT_SETTINGS,
+      COMPUTER_SETTINGS,
       memoryStore(),
     )
     const asked: ToastMsg[] = []
@@ -404,7 +408,7 @@ describe('what this device sends back after a sync', () => {
       kinds: {},
       devices: {},
     }
-    const applied = applySettingsBox(deviceModel(), DEFAULT_SETTINGS, box)
+    const applied = applySettingsBox(deviceModel(), COMPUTER_SETTINGS, box)
     const sent = settingsBoxOf(applied.model, applied.settings, null)
     expect(sent.account).toEqual(box.account)
     expect(mergeSettingsBox(sent, box).account).toEqual(box.account)
@@ -464,7 +468,7 @@ describe('two tabs of one browser', () => {
     const step = settingsSyncUpdate(
       { _tag: 'DeviceMade', device: LAPTOP },
       EMPTY_SETTINGS_SYNC,
-      DEFAULT_SETTINGS,
+      COMPUTER_SETTINGS,
       store,
     )
     expect(step.model.device).toEqual(PHONE)
@@ -482,7 +486,7 @@ describe('the guards of the steps', () => {
       settingsSyncUpdate(
         { _tag: 'Rename', name },
         deviceModel(),
-        DEFAULT_SETTINGS,
+        COMPUTER_SETTINGS,
         memoryStore(),
       ).changed
     expect(at('   ')).toBe(false)
@@ -528,7 +532,7 @@ describe('the guards of the steps', () => {
   })
 
   it('drop names this release does not know', () => {
-    const applied = applySettingsBox(deviceModel(), DEFAULT_SETTINGS, {
+    const applied = applySettingsBox(deviceModel(), COMPUTER_SETTINGS, {
       account: { later: [1, 1] },
       kinds: {},
       devices: {},
@@ -597,7 +601,7 @@ describe('the account settings stored by another tab', () => {
 
   it('stay known after a pull whose box had not seen them yet', () => {
     const model = deviceModel(LAPTOP, { account: { theme: ['cream', 20] } })
-    const applied = applySettingsBox(model, DEFAULT_SETTINGS, {
+    const applied = applySettingsBox(model, COMPUTER_SETTINGS, {
       account: { scheme: ['dark', 3] },
       kinds: {},
       devices: {},
@@ -625,8 +629,8 @@ describe('another key', () => {
 })
 
 const withReading = (patch: Partial<Settings['reading']>): Settings => ({
-  ...DEFAULT_SETTINGS,
-  reading: { ...DEFAULT_SETTINGS.reading, ...patch },
+  ...COMPUTER_SETTINGS,
+  reading: { ...COMPUTER_SETTINGS.reading, ...patch },
 })
 
 describe('the reading settings of each kind of device', () => {
@@ -668,7 +672,7 @@ describe('the reading settings of each kind of device', () => {
     // A second computer of the key follows the laptop
     const onDesktop = applySettingsBox(
       deviceModel(DESKTOP),
-      DEFAULT_SETTINGS,
+      COMPUTER_SETTINGS,
       box,
     )
     expect(onDesktop.settings.reading.font).toBe('palatino')
@@ -744,7 +748,7 @@ describe('the reading settings of each kind of device', () => {
     for (const device of [LAPTOP, PHONE]) {
       const applied = applySettingsBox(
         deviceModel(device),
-        DEFAULT_SETTINGS,
+        COMPUTER_SETTINGS,
         after.settings,
       )
       expect(applied.settings.reading.fontSize).toBe(20)
@@ -880,5 +884,87 @@ describe('the reading settings of each kind of device', () => {
       'computer',
       'phone',
     ])
+  })
+})
+
+describe('the default reading settings of each kind of device', () => {
+  const PHONE_SETTINGS = newSettingsOf('phone')
+
+  it('are the defaults of the kind kept, or of the kind decided on start before the device has its id', () => {
+    expect(kindHere(deviceModel(PHONE), 'computer')).toBe('phone')
+    expect(kindHere(EMPTY_SETTINGS_SYNC, 'phone')).toBe('phone')
+    expect(readingDefaultsOf(EMPTY_SETTINGS_SYNC, 'phone')).toEqual(
+      PHONE_SETTINGS.reading,
+    )
+    expect(readingDefaultsOf(deviceModel(LAPTOP), 'phone')).toEqual(
+      COMPUTER_SETTINGS.reading,
+    )
+  })
+
+  it('come back after a join with Replace whose key has none', () => {
+    const applied = applySettingsBox(
+      deviceModel(PHONE),
+      COMPUTER_SETTINGS,
+      EMPTY_SETTINGS_BOX,
+      true,
+    )
+    expect(applied.settings.reading).toEqual(PHONE_SETTINGS.reading)
+  })
+
+  it('come back when a setting kept on a phone goes back to an account with none', () => {
+    const state = run(
+      [{ _tag: 'OwnAt', name: 'reading.fontSize', own: false, at: 9 }],
+      deviceModel(PHONE, { own: ['reading.fontSize'] }),
+      {
+        ...PHONE_SETTINGS,
+        reading: { ...PHONE_SETTINGS.reading, fontSize: 25 },
+      },
+    )
+    expect(state.settings.reading.fontSize).toBe(16)
+    expect(settingsBoxOf(state.model, state.settings, null).kinds).toEqual({
+      phone: {},
+    })
+  })
+
+  it('come back when a phone is set up like a phone that keeps none', () => {
+    const state = run(
+      [{ _tag: 'SetUpLikeAt', id: 'other-phone', at: 9 }],
+      deviceModel(PHONE, {
+        own: ['reading.position'],
+        devices: {
+          'other-phone': {
+            name: 'Other phone',
+            kind: 'phone',
+            at: 1,
+            layout: null,
+            own: {},
+          },
+        },
+      }),
+      {
+        ...PHONE_SETTINGS,
+        reading: { ...PHONE_SETTINGS.reading, position: 0.1 },
+      },
+    )
+    expect(state.settings.reading.position).toBe(0.5)
+  })
+
+  it('leave a reading setting as it is before the device has its kind', () => {
+    const state = run(
+      [{ _tag: 'OwnAt', name: 'reading.fontSize', own: false, at: 9 }],
+      { ...EMPTY_SETTINGS_SYNC, own: ['reading.fontSize'] },
+      withReading({ fontSize: 25 }),
+    )
+    expect(state.settings.reading.fontSize).toBe(25)
+  })
+
+  it('make the id of this device with the kind decided on start', async () => {
+    const made: SettingsSyncMsg[] = []
+    makeDeviceCmd('phone').execute((msg) => made.push(msg))
+    await new Promise((done) => setTimeout(done, 0))
+    expect(made[0]).toMatchObject({
+      _tag: 'DeviceMade',
+      device: { kind: 'phone' },
+    })
   })
 })

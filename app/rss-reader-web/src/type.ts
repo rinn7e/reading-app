@@ -27,6 +27,7 @@ import {
   type WorkerVersion,
 } from 'reader-ui/settings/version'
 import {
+  type DeviceKind,
   type SettingsSyncModel,
   type SettingsSyncMsg,
 } from 'reader-ui/sync/settings'
@@ -312,6 +313,11 @@ export interface Model {
   // This device and the settings of the sync account as it knows them:
   // which it keeps for itself, and the devices of the key
   settingsSync: SettingsSyncModel
+  // The kind of this device decided on start: the one it keeps with its id,
+  // or the one its id is then made with (`startKindOf` and `kindHere` of
+  // `reader-ui/sync/settings`), whose reading settings a new reader starts
+  // from
+  startKind: DeviceKind
   load: Load
   selection: Selection
   selectedArticle: SelectedArticle | null

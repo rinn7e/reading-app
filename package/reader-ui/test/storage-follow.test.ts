@@ -5,15 +5,23 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { layoutUpdate, layoutWith, storedLayoutOf } from '../src/layout/layout'
-import { DEFAULT_READING, readingUpdate } from '../src/reading/reading'
+import {
+  READING_DEFAULTS,
+  type Reading,
+  readingUpdate,
+} from '../src/reading/reading'
 import { followedSetting } from '../src/storage/follow'
 import { memoryStore } from '../src/store'
 import {
-  DEFAULT_SETTINGS,
   EMPTY_SETTINGS_SYNC,
+  newSettingsOf,
   settingsSyncUpdate,
 } from '../src/sync/settings'
 import { DEFAULT_THEME, themeUpdate } from '../src/theme/theme'
+
+const COMPUTER_READING = READING_DEFAULTS.computer
+
+const COMPUTER_SETTINGS = newSettingsOf('computer')
 
 const LAYOUT = {
   panels: ['a', 'b'] as const,
@@ -26,8 +34,12 @@ const LAYOUT = {
   phoneFloating: 'InPlace' as const,
 }
 
-const follow = (key: string | null, value: string | null) =>
-  followedSetting('app:', LAYOUT.storageKey, key, value)
+// Followed on a computer, whose new reader takes the defaults of computers
+const follow = (
+  key: string | null,
+  value: string | null,
+  readingDefaults: Reading = COMPUTER_READING,
+) => followedSetting('app:', LAYOUT.storageKey, readingDefaults, key, value)
 
 // A store that counts its writes, to show a followed step writes nothing
 const countingStore = () => {
@@ -52,11 +64,11 @@ describe('what another tab stored', () => {
     expect(
       follow(
         'app:reading:v1',
-        JSON.stringify({ ...DEFAULT_READING, fontSize: 20 }),
+        JSON.stringify({ ...COMPUTER_READING, fontSize: 24 }),
       ),
     ).toEqual({
       _tag: 'Reading',
-      reading: { ...DEFAULT_READING, fontSize: 20 },
+      reading: { ...COMPUTER_READING, fontSize: 24 },
     })
     expect(
       follow(
@@ -72,6 +84,17 @@ describe('what another tab stored', () => {
     ).toEqual({
       _tag: 'SettingsSync',
       model: { ...EMPTY_SETTINGS_SYNC, own: ['scheme'] },
+    })
+  })
+
+  it('is the defaults of the kind of this device for reading settings that cannot be read', () => {
+    expect(follow('app:reading:v1', '{', READING_DEFAULTS.phone)).toEqual({
+      _tag: 'Reading',
+      reading: READING_DEFAULTS.phone,
+    })
+    expect(follow('app:reading:v1', '{')).toEqual({
+      _tag: 'Reading',
+      reading: COMPUTER_READING,
     })
   })
 
@@ -107,11 +130,12 @@ describe('a setting followed from another tab', () => {
 
   it('is taken by the reading settings, which write nothing', async () => {
     const { store, write } = countingStore()
-    const reading = { ...DEFAULT_READING, font: 'sans' as const }
+    const reading = { ...COMPUTER_READING, font: 'sans' as const }
     const [next, cmd] = readingUpdate(
       { _tag: 'Followed', reading },
-      DEFAULT_READING,
+      COMPUTER_READING,
       store,
+      COMPUTER_READING,
     )
     expect(next).toEqual(reading)
     await run(cmd)
@@ -138,7 +162,7 @@ describe('a setting followed from another tab', () => {
     const step = settingsSyncUpdate(
       { _tag: 'Followed', model },
       EMPTY_SETTINGS_SYNC,
-      DEFAULT_SETTINGS,
+      COMPUTER_SETTINGS,
       store,
     )
     expect(step.model).toEqual(model)

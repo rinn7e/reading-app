@@ -8,7 +8,6 @@ import { Cmd, Task } from 'tea-cup-fp'
 
 import { PHONE_QUERY } from '../overlay/overlay'
 import {
-  DEFAULT_READING,
   READING_DEFAULTS,
   type Reading,
   ReadingFontCodec,
@@ -54,11 +53,6 @@ import { showToastCmd } from '../toast/toast'
 export interface Settings {
   theme: ThemeModel
   reading: Reading
-}
-
-export const DEFAULT_SETTINGS: Settings = {
-  theme: DEFAULT_THEME,
-  reading: DEFAULT_READING,
 }
 
 // The name of each account setting in the box
@@ -439,15 +433,20 @@ export const isOwn = (model: SettingsSyncModel, name: SettingName): boolean =>
 export const kindOf = (model: SettingsSyncModel): DeviceKind | null =>
   model.device?.kind ?? null
 
-// The defaults of this device: the reading settings of its kind (a
-// computer before it knows it)
-export const readingDefaultsOf = (model: SettingsSyncModel): Reading =>
-  READING_DEFAULTS[kindOf(model) ?? 'computer']
+// The kind of this device: the one it keeps with its id, or before it has
+// one the kind decided on start (`startKindOf`, which also makes its id
+// with that kind, `makeDeviceCmd`), so the two never differ
+export const kindHere = (
+  model: SettingsSyncModel,
+  startKind: DeviceKind,
+): DeviceKind => kindOf(model) ?? startKind
 
-export const defaultSettingsOf = (model: SettingsSyncModel): Settings => ({
-  theme: DEFAULT_THEME,
-  reading: readingDefaultsOf(model),
-})
+// The reading settings of a new reader of the kind of this device, which
+// a device with none kept starts from and Reset goes back to
+export const readingDefaultsOf = (
+  model: SettingsSyncModel,
+  startKind: DeviceKind,
+): Reading => READING_DEFAULTS[kindHere(model, startKind)]
 
 // Whether this device shares a setting with the box: every account
 // setting, and the reading settings once it has its id and kind (made on
@@ -455,15 +454,34 @@ export const defaultSettingsOf = (model: SettingsSyncModel): Settings => ({
 const shares = (model: SettingsSyncModel, name: string): boolean =>
   !isPerKind(name) || kindOf(model) !== null
 
+// The settings a new device of a kind starts from: the theme of every
+// device, and the reading settings of its kind
+export const newSettingsOf = (kind: DeviceKind): Settings => ({
+  theme: DEFAULT_THEME,
+  reading: READING_DEFAULTS[kind],
+})
+
+// The default of a shared setting on this device: the one of every device
+// for an account setting (the same for both kinds), the one of its kind for
+// a reading setting. None for a reading setting before the device has its
+// kind, as it shares none then (`shares`), so a step that goes back to it
+// leaves the value shown
+const defaultHere = (model: SettingsSyncModel, name: SettingName): unknown => {
+  const kind = kindOf(model)
+  return isPerKind(name) && kind === null
+    ? undefined
+    : settingValue(newSettingsOf(kind ?? 'computer'), name)
+}
+
 // The settings of this device in the box. With `replace` (a join with
 // Replace) it sends no shared setting, and takes the ones of the key.
 // A shared setting known goes as it is known, also one this release
 // cannot show (a theme of a newer release) or shows within its own limits,
 // so it never writes over the choice of another device. One never changed
-// since settings synced goes with the time 0 when it is not the default,
-// so a box with none takes it and any change made since wins over it. The
-// reading settings go under the kind of this device, none before it has
-// its id and kind
+// since settings synced goes with the time 0 when it is not the default
+// (of the kind of this device, for a reading setting), so a box with none
+// takes it and any change made since wins over it. The reading settings go
+// under the kind of this device, none before it has its id and kind
 export const settingsBoxOf = (
   model: SettingsSyncModel,
   settings: Settings,
@@ -481,10 +499,7 @@ export const settingsBoxOf = (
       const target = isPerKind(name) ? perKind : account
       if (known !== undefined) {
         target[name] = known
-      } else if (
-        !isOwn(model, name) &&
-        value !== settingValue(defaultSettingsOf(model), name)
-      ) {
+      } else if (!isOwn(model, name) && value !== defaultHere(model, name)) {
         target[name] = [value, 0]
       }
     }
@@ -520,9 +535,11 @@ const withAccount = (model: SettingsSyncModel, settings: Settings): Settings =>
       : withSetting(shown, name, entry[0])
   }, settings)
 
-// The settings with some back to the shared value, the default when the
-// box has none (no device changed it), so the value this device had never
-// reaches the others
+// The settings with some back to the shared value, the default (of the
+// kind of this device, for a reading setting) when the box has none (no
+// device changed it), so the value this device had never reaches the
+// others; a reading setting with neither, before the device has its kind,
+// stays as it is
 const backToAccount = (
   model: SettingsSyncModel,
   settings: Settings,
@@ -533,8 +550,7 @@ const backToAccount = (
       withSetting(
         shown,
         name,
-        model.account[name]?.[0] ??
-          settingValue(defaultSettingsOf(model), name),
+        model.account[name]?.[0] ?? defaultHere(model, name),
       ),
     settings,
   )
@@ -567,8 +583,9 @@ const knownAccount = (
 // A merged box made true on this device: the shared settings it does not
 // keep for itself, and the devices to list. The entry of this device is
 // its own, written only here. After a join with Replace (`replace`) a
-// shared setting the key has none of goes back to the default, so the
-// settings this device had never reach the others
+// shared setting the key has none of goes back to the default (of the kind
+// of this device, for a reading setting), so the settings this device had
+// never reach the others
 export const applySettingsBox = (
   model: SettingsSyncModel,
   settings: Settings,
@@ -673,7 +690,7 @@ export const DEVICE_NAME_MAX = 40
 
 export type SettingsSyncMsg =
   // This device gets its random id, a name and its kind, once
-  | { _tag: 'MakeDevice' }
+  | { _tag: 'MakeDevice'; kind: DeviceKind }
   | { _tag: 'DeviceMade'; device: Device }
   // Shared settings changed here (the theme, of the account, or the
   // reading settings, of the kind of this device), stamped in a `Cmd`
@@ -740,18 +757,20 @@ export const thisDeviceKind = (): DeviceKind =>
       window.matchMedia(PHONE_SCREEN_QUERY).matches,
   )
 
-// The defaults of this device on start, before any step: the kind it
-// keeps, or the one the browser says before it has its id (read once, out
-// of `update`)
-export const startReadingDefaults = (model: SettingsSyncModel): Reading =>
-  READING_DEFAULTS[kindOf(model) ?? thisDeviceKind()]
+// The kind of this device on start, before any step: the kind it keeps,
+// or the one the browser says before it has its id. Read once by the app,
+// in its `init`, never in a step
+export const startKindOf = (model: SettingsSyncModel): DeviceKind =>
+  kindOf(model) ?? thisDeviceKind()
 
-export const makeDeviceCmd = (): Cmd<SettingsSyncMsg> =>
+// The id of this device, made with the kind decided on start, so the kind
+// it keeps is the one its reading settings started from
+export const makeDeviceCmd = (kind: DeviceKind): Cmd<SettingsSyncMsg> =>
   Task.perform(
     Task.succeed(null).map((): Device => ({
       id: crypto.randomUUID(),
       name: guessDeviceName(navigator.userAgent),
-      kind: thisDeviceKind(),
+      kind,
     })),
     (device): SettingsSyncMsg => ({ _tag: 'DeviceMade', device }),
   )
@@ -811,7 +830,7 @@ export const settingsSyncUpdate = (
   }
   switch (msg._tag) {
     case 'MakeDevice':
-      return model.device === null ? stamp(makeDeviceCmd()) : none
+      return model.device === null ? stamp(makeDeviceCmd(msg.kind)) : none
     case 'DeviceMade':
       return model.device === null
         ? saved({ ...model, device: msg.device })

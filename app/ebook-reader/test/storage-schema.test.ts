@@ -4,7 +4,7 @@
  */
 import { decodeLayout } from 'reader-ui/layout/layout'
 import { decodeProfile, loadProfile } from 'reader-ui/profile/profile'
-import { decodeReading } from 'reader-ui/reading/reading'
+import { READING_DEFAULTS, decodeReading } from 'reader-ui/reading/reading'
 import {
   OutdatedPageError,
   type StorageLike,
@@ -155,7 +155,10 @@ describe('the stored data of format 1', () => {
       decodeLayout(storage.getItem('ebook-reader:layout:v1'), LAYOUT)?.order,
     ).toEqual(['books', 'content', 'toc'])
     expect(
-      decodeReading(storage.getItem('ebook-reader:reading:v1')),
+      decodeReading(
+        storage.getItem('ebook-reader:reading:v1'),
+        READING_DEFAULTS.computer,
+      ),
     ).toMatchObject({ font: 'iowan', fontSize: 18 })
   })
 
@@ -211,7 +214,9 @@ describe('the stored data of format 2', () => {
       }
     }
     // The serif kept then is Iowan, the rest of the settings as they were
-    expect(decodeReading(storage.getItem(READING_KEY))).toEqual({
+    expect(
+      decodeReading(storage.getItem(READING_KEY), READING_DEFAULTS.computer),
+    ).toEqual({
       fontSize: 18,
       lineHeight: 1.7,
       width: 'medium',
@@ -279,7 +284,9 @@ describe('the stored data of format 3', () => {
       },
       { id: '9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e' },
     ])
-    expect(decodeReading(storage.getItem(READING_KEY))).toEqual({
+    expect(
+      decodeReading(storage.getItem(READING_KEY), READING_DEFAULTS.computer),
+    ).toEqual({
       fontSize: 18,
       lineHeight: 1.7,
       width: 'medium',
@@ -317,7 +324,9 @@ describe('the stored data of format 4', () => {
       from: 4,
       to: CURRENT_SCHEMA_VERSION,
     })
-    expect(decodeReading(storage.getItem(READING_KEY))).toEqual({
+    expect(
+      decodeReading(storage.getItem(READING_KEY), READING_DEFAULTS.computer),
+    ).toEqual({
       fontSize: 16,
       lineHeight: 1.7,
       width: 'narrow',

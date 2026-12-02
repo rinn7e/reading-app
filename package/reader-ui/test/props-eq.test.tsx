@@ -21,7 +21,7 @@ import {
 } from '../src/layout/view'
 import { DEFAULT_PROFILE, type ProfileModel } from '../src/profile/profile'
 import { ProfileContentPropsEq } from '../src/profile/view'
-import { DEFAULT_READING } from '../src/reading/reading'
+import { READING_DEFAULTS } from '../src/reading/reading'
 import { type WorkerVersion, WorkerVersionEq } from '../src/settings/version'
 import {
   ReadingSettingsPropsEq,
@@ -41,6 +41,8 @@ import { DEFAULT_THEME } from '../src/theme/theme'
 import { type Toast, ToastEq } from '../src/toast/toast'
 import { type ToastProps, ToastPropsEq } from '../src/toast/view'
 import { checkPropsEq, checkVariantsDiffer } from './check-props-eq'
+
+const COMPUTER_READING = READING_DEFAULTS.computer
 
 const dispatch = () => undefined
 
@@ -227,7 +229,7 @@ describe('the shared views redraw on every change they show', () => {
   })
 
   it('the reading settings', () => {
-    const reading = DEFAULT_READING
+    const reading = COMPUTER_READING
     checkPropsEq(
       ReadingSettingsPropsEq,
       { reading, focused: false, dispatch },

@@ -3,8 +3,12 @@
  * SPDX-License-Identifier: MIT
  */
 import { layoutWith } from 'reader-ui/layout/layout'
-import { DEFAULT_READING } from 'reader-ui/reading/reading'
-import { EMPTY_SETTINGS_SYNC, type SettingsBox } from 'reader-ui/sync/settings'
+import { READING_DEFAULTS } from 'reader-ui/reading/reading'
+import {
+  EMPTY_SETTINGS_SYNC,
+  type SettingsBox,
+  readingDefaultsOf,
+} from 'reader-ui/sync/settings'
 import { type Cmd } from 'tea-cup-fp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -17,8 +21,10 @@ import {
 import { storageMsg } from '../src/subscription'
 import { EMPTY_SNAPSHOT, type Snapshot } from '../src/sync/snapshot'
 import { type Model, type Msg } from '../src/type'
-import { modelWith, update } from '../src/update'
+import { init, modelWith, update } from '../src/update'
 import { keyOf } from './sync-key'
+
+const COMPUTER_READING = READING_DEFAULTS.computer
 
 // What the page sends to the sync server, read here instead of sent
 const { pushSnapshot } = vi.hoisted(() => ({
@@ -131,7 +137,7 @@ describe('the settings of the sync account in the RSS reader', () => {
       msg: { _tag: 'FontSizeBy', step: 1 },
     })
     expect(changed.settingsSync.account['reading.fontSize']?.[0]).toBe(
-      DEFAULT_READING.fontSize + 1,
+      COMPUTER_READING.fontSize + 1,
     )
   })
 
@@ -342,7 +348,14 @@ describe('two tabs of the RSS reader', () => {
 
   // What the browser tells the other tab after a write of this one
   const told = (tab: Model, key: string) =>
-    update(storageMsg(key, localStorage.getItem(key)), tab)
+    update(
+      storageMsg(
+        readingDefaultsOf(tab.settingsSync, tab.startKind),
+        key,
+        localStorage.getItem(key),
+      ),
+      tab,
+    )
 
   it('follow a setting changed in the other, writing nothing back', async () => {
     const changed = await settle(keyOn, {
@@ -384,14 +397,107 @@ describe('two tabs of the RSS reader', () => {
   })
 
   it('learn that a newer release took over, or that this device was cleared', () => {
-    expect(storageMsg(SCHEMA_KEY, String(CURRENT_SCHEMA_VERSION + 1))).toEqual({
+    expect(
+      storageMsg(
+        READING_DEFAULTS.computer,
+        SCHEMA_KEY,
+        String(CURRENT_SCHEMA_VERSION + 1),
+      ),
+    ).toEqual({
       _tag: 'PageOutdated',
     })
     // Log out or Delete account in the other tab removes the format
-    expect(storageMsg(SCHEMA_KEY, null)).toEqual({ _tag: 'PageOutdated' })
+    expect(storageMsg(READING_DEFAULTS.computer, SCHEMA_KEY, null)).toEqual({
+      _tag: 'PageOutdated',
+    })
     // and the settings it removes are not followed
-    expect(storageMsg(`${STORAGE_PREFIX}theme:v1`, null)).toEqual({
+    expect(
+      storageMsg(READING_DEFAULTS.computer, `${STORAGE_PREFIX}theme:v1`, null),
+    ).toEqual({
       _tag: 'NoOp',
     })
+  })
+})
+
+describe('the reading settings of a new reader in the RSS reader', () => {
+  const IPHONE = { id: 'iphone-id', name: 'iPhone', kind: 'phone' as const }
+  const { computer, phone } = READING_DEFAULTS
+  const onPhone: Model = {
+    ...keyOn,
+    reading: phone,
+    startKind: 'phone',
+    settingsSync: { ...EMPTY_SETTINGS_SYNC, device: IPHONE },
+  }
+  // A browser on a phone sized touch screen, or on a computer
+  const screen = (isPhone: boolean) =>
+    vi.stubGlobal('matchMedia', () => ({ matches: isPhone }))
+  const reset = (model: Model) =>
+    update({ _tag: 'Reading', msg: { _tag: 'Reset' } }, model)[0].reading
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('start from the defaults of the kind of this device', () => {
+    screen(false)
+    expect(init()[0].reading).toEqual(computer)
+    screen(true)
+    expect(init()[0].reading).toEqual(phone)
+    // The kind kept with the id of this device wins over the screen
+    localStorage.setItem(
+      `${STORAGE_PREFIX}settings-sync:v1`,
+      JSON.stringify({ ...EMPTY_SETTINGS_SYNC, device: IPHONE }),
+    )
+    screen(false)
+    expect(init()[0].reading).toEqual(phone)
+  })
+
+  it('reset to the defaults of the kind of this device', () => {
+    const bigger = update(
+      { _tag: 'Reading', msg: { _tag: 'FontSizeBy', step: 1 } },
+      onPhone,
+    )[0]
+    expect(reset(bigger)).toEqual(phone)
+    // The kind kept wins over the one decided on start
+    expect(reset({ ...bigger, startKind: 'computer' })).toEqual(phone)
+    // Before it has its id, the kind decided on start
+    expect(reset({ ...bigger, settingsSync: EMPTY_SETTINGS_SYNC })).toEqual(
+      phone,
+    )
+  })
+
+  it('take the defaults of the kind for reading settings of another tab that cannot be read', () => {
+    const key = `${STORAGE_PREFIX}reading:v1`
+    const followed = update(
+      storageMsg(
+        readingDefaultsOf(onPhone.settingsSync, onPhone.startKind),
+        key,
+        '{',
+      ),
+      { ...onPhone, reading: computer },
+    )[0]
+    expect(followed.reading).toEqual(phone)
+  })
+
+  it('are not sent by a new phone, and come back with Replace from a key with none', async () => {
+    const [, cmd] = update(
+      { _tag: 'SyncPulled', at: 20, pulled: { version: 1, snapshot: null } },
+      onPhone,
+    )
+    const sent = (await pushedSnapshotsOf(cmd))[0]
+    expect(sent?.settings.kinds).toEqual({ phone: {} })
+    const [joined] = update(
+      {
+        _tag: 'SyncPulled',
+        at: 60,
+        pulled: { version: 1, snapshot: EMPTY_SNAPSHOT },
+      },
+      {
+        ...onPhone,
+        reading: computer,
+        sync: { ...keyOn.sync, replacing: true } as Model['sync'],
+      },
+    )
+    expect(joined.reading).toEqual(phone)
   })
 })

@@ -4,7 +4,7 @@
  */
 import * as Drawer from '@rinn7e/tea-cup-drawer'
 import { DEFAULT_PROFILE } from 'reader-ui/profile/profile'
-import { DEFAULT_READING } from 'reader-ui/reading/reading'
+import { READING_DEFAULTS } from 'reader-ui/reading/reading'
 import {
   checkPropsEq,
   checkVariantsDiffer,
@@ -82,6 +82,8 @@ import {
   TargetEq,
 } from '../src/renderer/type'
 import { type DriveStatus, DriveStatusEq } from '../src/shared/api'
+
+const COMPUTER_READING = READING_DEFAULTS.computer
 
 // Each table names a change for every field of the props of a memoized
 // view (`checkPropsEq`), and of what they hold: a field its `Eq` leaves out
@@ -529,7 +531,7 @@ describe('the Eq of the props of each memoized view', () => {
       {
         handle,
         shown: open,
-        reading: DEFAULT_READING,
+        reading: COMPUTER_READING,
         readingShown: 'closed',
         focused: false,
         phone: null,
@@ -538,7 +540,7 @@ describe('the Eq of the props of each memoized view', () => {
       {
         handle: otherHandles,
         shown: [{ _tag: 'None' }, { ...open, chapter: null }],
-        reading: [{ ...DEFAULT_READING, fontSize: 24 }],
+        reading: [{ ...COMPUTER_READING, fontSize: 24 }],
         readingShown: ['card', 'page'],
         focused: [true],
         phone: [phone],
@@ -548,7 +550,7 @@ describe('the Eq of the props of each memoized view', () => {
       ChapterPropsEq,
       {
         ...chapter,
-        reading: DEFAULT_READING,
+        reading: COMPUTER_READING,
         focused: false,
         title: 'A',
         author: null,
@@ -558,7 +560,7 @@ describe('the Eq of the props of each memoized view', () => {
         content: [{ ...content, base: 'https://book.invalid/c2.xhtml' }],
         moveTarget: [{ _tag: 'Progress', progress: 0.5 }],
         moveSeq: [2],
-        reading: [{ ...DEFAULT_READING, sentenceLines: true }],
+        reading: [{ ...COMPUTER_READING, sentenceLines: true }],
         focused: [true],
         title: ['B'],
         author: ['Someone'],

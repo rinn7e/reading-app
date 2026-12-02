@@ -4,10 +4,10 @@
  */
 import * as t from 'io-ts'
 import {
-  DEFAULT_SETTINGS,
   EMPTY_SETTINGS_BOX,
   EMPTY_SETTINGS_SYNC,
   applySettingsBox,
+  newSettingsOf,
   settingsBoxOf,
 } from 'reader-ui/sync/settings'
 import { readSnapshotOf } from 'reader-ui/sync/snapshot'
@@ -36,6 +36,8 @@ import {
 import format2 from './fixture/sync-snapshot-format-2.json'
 import format3 from './fixture/sync-snapshot-format-3.json'
 import format4 from './fixture/sync-snapshot-format-4.json'
+
+const COMPUTER_SETTINGS = newSettingsOf('computer')
 
 const DRIVE = 'drive:1AbC-dEf_2'
 
@@ -344,7 +346,7 @@ describe('the settings in the snapshot of the ebook reader', () => {
     ]) {
       const applied = applySettingsBox(
         { ...EMPTY_SETTINGS_SYNC, device },
-        DEFAULT_SETTINGS,
+        COMPUTER_SETTINGS,
         snapshot.settings,
       )
       expect(applied.settings.reading.fontSize).toBe(17)
@@ -374,8 +376,8 @@ describe('the settings in the snapshot of the ebook reader', () => {
       settingsBoxOf(
         { ...EMPTY_SETTINGS_SYNC, device: mac, at: 5 },
         {
-          ...DEFAULT_SETTINGS,
-          reading: { ...DEFAULT_SETTINGS.reading, font: 'palatino' },
+          ...COMPUTER_SETTINGS,
+          reading: { ...COMPUTER_SETTINGS.reading, font: 'palatino' },
         },
         { order: ['books', 'content', 'toc'], hidden: ['toc'] },
       ),
