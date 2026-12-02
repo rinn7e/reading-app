@@ -41,10 +41,11 @@ export type BarsMsg =
   // they start again on the screen they are drawn on
   | { _tag: 'Reset' }
 
-// How far the text scrolls down before they hide, so a small move of the
-// finger does not; scrolling up shows them sooner, as a little is enough
-export const HIDE_AFTER_PX = 24
-export const SHOW_AFTER_PX = 8
+// How far the text scrolls down before they hide, and up before they show
+// again, so the small moves of a finger while reading do neither (a tap on
+// the text shows them at once)
+export const HIDE_AFTER_PX = 40
+export const SHOW_AFTER_PX = 20
 
 // The slide, as long as the transition of `barsClass`
 export const BARS_MS = 200
