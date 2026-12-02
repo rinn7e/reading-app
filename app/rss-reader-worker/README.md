@@ -1,7 +1,7 @@
 <h1 align="center">R7E RSS Reader Worker</h1>
 
 <p align="center">
-  The feed proxy of the <a href="../rss-reader-web/">R7E RSS Reader</a> and the sync server of the R7E RSS Reader and the <a href="../ebook-reader/">R7E Ebook Reader</a>, a Cloudflare Worker.
+  The feed proxy of the <a href="../rss-reader-web/">R7E RSS Reader</a>, the book route of the web release of the <a href="../ebook-reader/">R7E Ebook Reader</a>, and the sync server of both, a Cloudflare Worker.
 </p>
 
 A web page may read a feed of another site only when that site allows it (CORS), and most feeds do not. So the reader fetches each feed directly first, and through this small proxy when the browser blocks it. The same Worker is the sync server, which keeps one sealed box per sync key and app that it cannot open. It runs on the free plan of Cloudflare, enough for a small community.
@@ -9,6 +9,7 @@ A web page may read a feed of another site only when that site allows it (CORS),
 ## Features
 
 - **Feed Proxy**: Answers only the sites in `ALLOWED_ORIGINS`, fetches only public http and https addresses, passes back only feeds, and caches each feed 10 minutes. It sees which feed addresses are fetched, nothing else.
+- **Book Route**: `GET /book?url=<address>` streams an EPUB book to the web release of the R7E Ebook Reader, which a page cannot read from most sites (CORS). It answers only the sites in `ALLOWED_ORIGINS`, fetches only public `https` addresses on the usual port, also at each redirect, refuses a book over 100 MB before any byte when its server says its size and cuts it off past 100 MB when it does not, and checks its first bytes (a zip whose first entry is the stored `mimetype`, `application/epub+zip`) before it passes anything on. Nothing is kept: the body is streamed through, never read whole, never cached (`Cache-Control: no-store`, and its own fetch with `cache: 'no-store'`) and never written to D1. A refusal that means the link no longer gives the book (404, 410, 451, not an EPUB, a redirect to an address refused) is marked `X-Book-Dead`, and the size of the book is `X-Book-Size`, as the client of the routes reads them (`reader-ui/web/worker`).
 - **Version**: `/version` answers the release and commit deployed (`VERSION` and `COMMIT`, set by `pnpm run deploy`), shown in the About section of the settings of the reader.
 - **Sync Server**: Under `/sync/<id>`, keeps one sealed box per sync key and app in Cloudflare D1 (each app derives the address with a salt of its own), stored by version so a write that lost a race is refused and merged again. Delete account deletes the box and keeps its address as deleted (`deleted_boxes`, no data), answered with 410 Gone, so no device of the key makes the account again: each one that gets it logs out and clears itself. The id is the SHA-256 of the write token of the key, so the server checks writers without keeping anything secret. See [how sync works](../rss-reader-web/README.md#how-sync-works).
 
@@ -16,12 +17,12 @@ A web page may read a feed of another site only when that site allows it (CORS),
 
 ## Development
 
-While developing, the dev servers of the R7E RSS Reader and the R7E Ebook Reader run the same sync handler (`src/sync.ts`) with its boxes in memory, and the one of the R7E RSS Reader plays the proxy too, so there is nothing to deploy to try it.
+While developing, the dev servers of the R7E RSS Reader and the R7E Ebook Reader run the same sync handler (`src/sync.ts`) with its boxes in memory, the one of the R7E RSS Reader plays the proxy too, and the one of the web release of the R7E Ebook Reader runs the book route (`src/book.ts`), so there is nothing to deploy to try it. To try the Worker itself, `pnpm exec wrangler dev --local` runs it on this computer with a local D1 (create its tables once with `pnpm exec wrangler d1 execute rss-reader-sync --local --file schema.sql`).
 
-| Command           | Output                                            |
-| :---------------- | :------------------------------------------------ |
-| `pnpm test`       | The tests of the proxy guard and the sync server. |
-| `pnpm run deploy` | Deploys the Worker (`wrangler deploy`).           |
+| Command           | Output                                                            |
+| :---------------- | :---------------------------------------------------------------- |
+| `pnpm test`       | The tests of the proxy guard, the book route and the sync server. |
+| `pnpm run deploy` | Deploys the Worker (`wrangler deploy`).                           |
 
 ### Deploy
 

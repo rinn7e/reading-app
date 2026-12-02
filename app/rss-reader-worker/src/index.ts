@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { DEAD_HEADER, SIZE_HEADER, handleBook, noStoreFetch } from './book'
 import { allowedOrigins, isFeedLike, targetOf } from './guard'
 import { type D1Like, d1Store, handleSync } from './sync'
 
@@ -11,8 +12,9 @@ import { type D1Like, d1Store, handleSync } from './sync'
 // addresses, passes back only feeds, and keeps each one 10 minutes in the
 // cache, so a popular feed costs one fetch for everyone. It is also the
 // sync server, under `/sync/<id>` (`worker/sync.ts`), its sealed boxes kept
-// in D1 (the `SYNC_DB` binding), and says which release it runs under
-// `/version`. Deploy: see the README
+// in D1 (the `SYNC_DB` binding), streams EPUB books to the web release of
+// the ebook reader under `/book?url=` (`worker/book.ts`), keeping none, and
+// says which release it runs under `/version`. Deploy: see the README
 
 interface Env {
   // The sites of the reader, comma separated, e.g.
@@ -169,6 +171,20 @@ export default {
     }
     if (request.method !== 'GET') {
       return answer(405, 'Only GET', origin)
+    }
+    if (path === '/book') {
+      const book = withOrigin(
+        await handleBook(
+          new URL(request.url).searchParams.get('url'),
+          noStoreFetch,
+        ),
+        origin,
+      )
+      book.headers.set(
+        'Access-Control-Expose-Headers',
+        `${SIZE_HEADER}, ${DEAD_HEADER}`,
+      )
+      return book
     }
     const target = targetOf(new URL(request.url).searchParams.get('url'))
     if (typeof target === 'string') {
