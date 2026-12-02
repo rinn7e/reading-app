@@ -1,0 +1,8 @@
+{
+  "ebook-reader:profile:v1": "{\"name\":\"Happy Squirrel\",\"seed\":3256838277,\"changedAt\":0}",
+  "ebook-reader:reading:v1": "{\"fontSize\":19,\"lineHeight\":1.8,\"width\":\"medium\",\"font\":\"iowan\",\"sentenceLines\":false,\"position\":0.5,\"focusPosition\":0.5}",
+  "ebook-reader:schema": "8",
+  "ebook-reader:settings-sync:v1": "{\"device\":{\"id\":\"16b4e384-711b-41f8-a0eb-9b7a86bd1f46\",\"name\":\"Mac\"},\"account\":{\"theme\":[\"cream\",1796500000000],\"reading.fontSize\":[19,1796500000000],\"reading.lineHeight\":[1.8,1796500000000],\"reading.font\":[\"iowan\",1796500000000],\"reading.width\":[\"medium\",1796500000000]},\"own\":[\"reading.sentenceLines\"],\"at\":1796500000001,\"devices\":{}}",
+  "ebook-reader:sync:v1": "{\"key\":\"circular-litigate-spoken-vending-unclad-balmy\"}",
+  "ebook-reader:theme:v1": "{\"theme\":\"cream\",\"scheme\":\"auto\",\"fontSize\":16,\"darkerText\":false}"
+}
