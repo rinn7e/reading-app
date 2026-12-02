@@ -38,6 +38,8 @@ import {
   readKey,
 } from '../src/sync/sync'
 import { DEFAULT_THEME } from '../src/theme/theme'
+import { type Toast, ToastEq } from '../src/toast/toast'
+import { type ToastProps, ToastPropsEq } from '../src/toast/view'
 import { checkPropsEq, checkVariantsDiffer } from './check-props-eq'
 
 const dispatch = () => undefined
@@ -294,6 +296,32 @@ describe('the shared views redraw on every change they show', () => {
         { book: true, allowLocal: true },
       ],
       marks: [undefined, [], ['two'], ['one', 'two']],
+    })
+  })
+})
+
+describe('the toast tells every change apart', () => {
+  const toast: Toast = {
+    text: 'Share link copied',
+    tone: 'Done',
+    about: 'share:a',
+    phase: 'Shown',
+  }
+
+  it('the toast shown', () => {
+    checkPropsEq(ToastEq, toast, {
+      text: ['Link copied'],
+      tone: ['Failed'],
+      about: [null, 'share:b'],
+      phase: ['Entering', 'Leaving'],
+    })
+  })
+
+  it('the props of its view', () => {
+    const base: ToastProps = { toast, seq: 1 }
+    checkPropsEq(ToastPropsEq, base, {
+      toast: [null, { ...toast, phase: 'Leaving' }],
+      seq: [2],
     })
   })
 })

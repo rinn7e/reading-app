@@ -177,6 +177,10 @@ case 'Sync': {
 }
 ```
 
+### A toast from any component: the toast port
+
+A component that does not hold the toast (`reader-ui/toast`) raises one with `showToastCmd`, a command that sends through a port the page subscribes to (`toastRequests`), and the page shows it with its own `Toast` message. It is the one exception to the rule that a child talks only to its parent: a toast says what a press did, wherever the press was, and threading a message for it up through every parent (the sync key, the settings of the sync account) would make each of them handle a message that is not theirs. Keep it to toasts: anything else a child must cause at the page goes through the case of its wrapper, as above. The page itself, which holds the toast, sends its `Toast` message instead of the command.
+
 ### No `update` wrapper, with one exception: the URL
 
 Nothing wraps `update` to run a step after every message: put the step in the case of the messages that change its state. A wrapper hides the step from whoever reads the case.

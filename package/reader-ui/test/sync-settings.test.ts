@@ -28,6 +28,7 @@ import {
   settingsPerKind,
   settingsSyncUpdate,
 } from '../src/sync/settings'
+import { type ToastMsg, showToast, toastRequests } from '../src/toast/toast'
 
 const LAPTOP: Device = { id: 'laptop-id', name: 'MacBook', kind: 'computer' }
 const PHONE: Device = { id: 'phone-id', name: 'Phone', kind: 'phone' }
@@ -339,6 +340,32 @@ describe('the devices of the key', () => {
     // Kept here before, not by the other device: back to the account
     expect(state.settings.reading.width).toBe('medium')
     expect(state.model.at).toBe(60)
+  })
+
+  it('say it was done in a toast, as the settings change behind the dialog', () => {
+    const desktop = deviceModel(DESKTOP, {
+      devices: {
+        [LAPTOP.id]: {
+          name: 'MacBook',
+          at: 1,
+          layout: null,
+          kind: 'computer',
+          own: {},
+        },
+      },
+    })
+    const step = settingsSyncUpdate(
+      { _tag: 'SetUpLikeAt', id: LAPTOP.id, at: 60 },
+      desktop,
+      DEFAULT_SETTINGS,
+      memoryStore(),
+    )
+    const asked: ToastMsg[] = []
+    const sub = toastRequests()
+    sub.init((msg) => asked.push(msg))
+    step.cmd.execute(() => undefined)
+    sub.release()
+    expect(asked).toEqual([showToast('Set up like MacBook', 'Done')])
   })
 })
 

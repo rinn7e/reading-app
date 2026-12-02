@@ -23,6 +23,7 @@ import {
   type ThemeModel,
   clampFontSize,
 } from '../theme/theme'
+import { showToastCmd } from '../toast/toast'
 
 // The settings in the box of a sync key, whatever the app, so the key
 // carries the whole account (`doc/account-model.md`):
@@ -893,9 +894,19 @@ export const settingsSyncUpdate = (
         : stamp(stampCmd((at) => ({ _tag: 'SetUpLikeAt', id: msg.id, at })))
     case 'SetUpLikeAt': {
       const other = model.devices[msg.id]
-      return other === undefined || msg.id === model.device?.id
-        ? none
-        : setUpLike(other, msg.at)
+      if (other === undefined || msg.id === model.device?.id) {
+        return none
+      }
+      // What changes is mostly behind the settings, which a phone shows as
+      // a sheet over everything: a toast says it was done
+      const step = setUpLike(other, msg.at)
+      return {
+        ...step,
+        cmd: Cmd.batch([
+          step.cmd,
+          showToastCmd(`Set up like ${other.name}`, 'Done'),
+        ]),
+      }
     }
     case 'TakeDevice':
       return stamp(

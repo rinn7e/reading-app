@@ -34,6 +34,8 @@
     "./storage/steps": "./src/storage/steps.ts",
     "./storage/follow": "./src/storage/follow.ts",
     "./unread": "./src/unread.tsx",
+    "./toast/toast": "./src/toast/toast.ts",
+    "./toast/view": "./src/toast/view.tsx",
     "./search/match": "./src/search/match.ts",
     "./search/search": "./src/search/search.ts",
     "./search/view": "./src/search/view.tsx",
