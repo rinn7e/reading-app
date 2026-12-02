@@ -56,6 +56,12 @@ export interface WebBookRef {
   size: number | null
 }
 
+// A book added from a URL is at most this big, in the apps and in the
+// browser alike (`MAX_WEB_BOOK` of `src-tauri/src/web.rs`, and the Worker
+// that streams a book to the web release passes on no more,
+// `MAX_BOOK_BYTES` of `app/rss-reader-worker/src/book.ts`)
+export const MAX_WEB_BOOK_BYTES = 100 * 1024 * 1024
+
 // How far the download of a book of Drive or of the web is: the bytes
 // received, out of its size when known
 export interface DownloadProgress {
