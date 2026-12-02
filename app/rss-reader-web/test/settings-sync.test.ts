@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { layoutWith } from 'reader-ui/layout/layout'
+import { DEFAULT_READING } from 'reader-ui/reading/reading'
 import { EMPTY_SETTINGS_SYNC, type SettingsBox } from 'reader-ui/sync/settings'
 import { type Cmd } from 'tea-cup-fp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -129,7 +130,9 @@ describe('the settings of the sync account in the RSS reader', () => {
       _tag: 'Reading',
       msg: { _tag: 'FontSizeBy', step: 1 },
     })
-    expect(changed.settingsSync.account['reading.fontSize']?.[0]).toBe(17)
+    expect(changed.settingsSync.account['reading.fontSize']?.[0]).toBe(
+      DEFAULT_READING.fontSize + 1,
+    )
   })
 
   it('stamp the layout of this device once changed', async () => {

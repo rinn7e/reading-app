@@ -29,7 +29,7 @@ const step = (model: Reading, msg: ReadingMsg) =>
 describe('the settings of the reader', () => {
   it('make the text bigger and smaller by steps, within limits', () => {
     const bigger = step(DEFAULT_READING, { _tag: 'FontSizeBy', step: 1 })
-    expect(bigger.fontSize).toBe(17)
+    expect(bigger.fontSize).toBe(DEFAULT_READING.fontSize + 1)
     let model = DEFAULT_READING
     for (let i = 0; i < 40; i++) {
       model = step(model, { _tag: 'FontSizeBy', step: 1 })
@@ -63,18 +63,18 @@ describe('the settings of the reader', () => {
     expect(step(chosen, { _tag: 'Reset' })).toEqual(DEFAULT_READING)
   })
 
-  it('move the column between the edges, in the middle by default', () => {
-    expect(DEFAULT_READING.position).toBe(0.5)
-    const left = step(DEFAULT_READING, {
+  it('move the column between the edges, a little left by default', () => {
+    expect(DEFAULT_READING.position).toBe(0.2)
+    const right = step(DEFAULT_READING, {
       _tag: 'SetPosition',
-      position: 0.2,
+      position: 0.8,
       focus: false,
     })
-    expect(left.position).toBe(0.2)
+    expect(right.position).toBe(0.8)
     expect(
-      step(left, { _tag: 'SetPosition', position: 3, focus: false }).position,
+      step(right, { _tag: 'SetPosition', position: 3, focus: false }).position,
     ).toBe(1)
-    expect(step(left, { _tag: 'Reset' }).position).toBe(0.5)
+    expect(step(right, { _tag: 'Reset' }).position).toBe(0.2)
   })
 
   it('keep the position of focus mode apart from the other', () => {

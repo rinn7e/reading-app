@@ -101,15 +101,17 @@ export const ReadingEq: EqClass.Eq<Reading> = EqClass.struct<Reading>({
   focusPosition: N.Eq,
 })
 
+// The settings of a new reader, as the maintainer reads
 export const DEFAULT_READING: Reading = {
-  fontSize: 16,
+  fontSize: 18,
   lineHeight: 1.7,
   width: 'medium',
   // A serif for a new reader, made for long reading
   font: 'iowan',
   // Flowing text for a new reader; one sentence per line is a choice
   sentenceLines: false,
-  position: 0.5,
+  // The column a little left of the middle of the room it has
+  position: 0.2,
   focusPosition: 0.5,
 }
 
@@ -148,9 +150,9 @@ export const decodeReading = (raw: string | null): Reading => {
           font: decoded.right.font === 'serif' ? 'iowan' : decoded.right.font,
           // Kept before the choice existed: on, as they had it then
           sentenceLines: decoded.right.sentenceLines ?? true,
-          position: decoded.right.position ?? DEFAULT_READING.position,
-          focusPosition:
-            decoded.right.focusPosition ?? DEFAULT_READING.focusPosition,
+          // Kept before the position existed: in the middle, as they had it
+          position: decoded.right.position ?? 0.5,
+          focusPosition: decoded.right.focusPosition ?? 0.5,
         })
       : DEFAULT_READING
   } catch {
