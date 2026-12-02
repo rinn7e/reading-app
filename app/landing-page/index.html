@@ -95,6 +95,14 @@
         background: var(--panel);
         text-align: center;
       }
+      /* The logo of an app, as its top bar draws it (the variant its
+         LOGO_VARIANT picks), served with the app; an app with no logo yet
+         keeps the same room empty, so the cards stay aligned */
+      .app .logo {
+        width: 3.5rem;
+        height: 3.5rem;
+        margin-bottom: 0.5rem;
+      }
       .app h2 {
         margin: 0;
         font-size: 1.05rem;
@@ -148,11 +156,13 @@
     </header>
     <main>
       <section class="app">
+        <img class="logo" src="rss/logo/variant-2.svg" alt="" />
         <h2>R7E RSS Reader</h2>
         <p>Follow your feeds and read them in the browser.</p>
         <a href="rss/">Open</a>
       </section>
       <section class="app">
+        <img class="logo" src="ebook/logo/variant-2.svg" alt="" />
         <h2>R7E Ebook Reader</h2>
         <p>
           Read EPUB books added from their web address in the browser. The
@@ -161,6 +171,7 @@
         <a href="ebook/">Open</a>
       </section>
       <section class="app">
+        <div class="logo" aria-hidden="true"></div>
         <h2>R7E Reading Extension</h2>
         <p>Open any web page in the reader, from your browser.</p>
         <span>Coming soon</span>
