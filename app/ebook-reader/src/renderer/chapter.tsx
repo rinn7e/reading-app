@@ -22,6 +22,7 @@ import { firstMatchOf } from 'reader-ui/search/match'
 import { SCROLLBAR } from 'reader-ui/style'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import { BARS_HEIGHT } from './bars'
 import { BOOK_ORIGIN, resolvePath } from './epub/epub'
 import { BUTTON } from './style'
 import {
@@ -31,10 +32,6 @@ import {
   type Target,
   TargetEq,
 } from './type'
-
-// The height of the bars that float over the top of the chapter on a phone,
-// a CSS variable the Reader panel sets on an element around it
-export const BARS_HEIGHT = '--bars-height'
 
 const barsHeightOf = (element: Element): number =>
   parseFloat(getComputedStyle(element).getPropertyValue(BARS_HEIGHT)) || 0
@@ -160,6 +157,7 @@ const ChapterView = ({
       jumpedTo.current = element.scrollTop
       dispatch({
         _tag: 'Bars',
+        page: 'content',
         msg: { _tag: 'Placed', top: Math.max(element.scrollTop, 0) },
       })
     }
@@ -280,7 +278,7 @@ const ChapterView = ({
           // A word selected is not a tap
           (window.getSelection()?.isCollapsed ?? true)
         ) {
-          dispatch({ _tag: 'Bars', msg: { _tag: 'Show' } })
+          dispatch({ _tag: 'Bars', page: 'content', msg: { _tag: 'Show' } })
         }
       }}
       style={{ minHeight: 0, flex: 1 }}

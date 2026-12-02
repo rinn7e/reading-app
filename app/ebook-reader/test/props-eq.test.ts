@@ -19,6 +19,7 @@ import {
   RowActionsEq,
   initActions,
 } from '../src/renderer/actions'
+import { type PagePhone, PagePhoneEq } from '../src/renderer/bars'
 import { type ChapterProps, ChapterPropsEq } from '../src/renderer/chapter'
 import {
   type DialogProps,
@@ -53,8 +54,6 @@ import {
   ReaderDownloadEq,
   type ReaderPanelProps,
   ReaderPanelPropsEq,
-  type ReaderPhone,
-  ReaderPhoneEq,
   type ReaderShown,
   ReaderShownEq,
 } from '../src/renderer/panel/reader'
@@ -89,6 +88,25 @@ import { type DriveStatus, DriveStatusEq } from '../src/shared/api'
 type Shown<T extends DialogShown['_tag']> = Extract<DialogShown, { _tag: T }>
 
 const dispatch = () => undefined
+
+// The bar of a page of a phone and the phase of its bars
+const phone: PagePhone = {
+  bar: {
+    page: 'content',
+    title: 'Reader',
+    back: true,
+    searchOpen: false,
+    settings: {
+      profile: DEFAULT_PROFILE,
+      appName: 'App',
+      title: 'Settings',
+      open: false,
+    },
+    onPage: true,
+    dispatch,
+  },
+  bars: 'Shown',
+}
 const handle = { draggable: true, title: 'Drag to move this panel' }
 const otherHandles = [{ draggable: false }]
 
@@ -247,6 +265,7 @@ describe('the Eq of the props of each memoized view', () => {
         canImport: false,
         driveBusy: false,
         touch: false,
+        phone: null,
         dispatch,
       },
       {
@@ -258,6 +277,7 @@ describe('the Eq of the props of each memoized view', () => {
         canImport: [true],
         driveBusy: [true],
         touch: [true],
+        phone: [phone],
       },
     )
   })
@@ -328,6 +348,7 @@ describe('the Eq of the props of each memoized view', () => {
         fontSize: 16,
         font: 'iowan',
         touch: false,
+        phone: null,
         dispatch,
       },
       {
@@ -343,6 +364,7 @@ describe('the Eq of the props of each memoized view', () => {
         fontSize: [18],
         font: ['sans', 'palatino'],
         touch: [true],
+        phone: [phone],
       },
     )
   })
@@ -455,23 +477,7 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'Opening', download: downloading },
       open,
     ])
-    const phone: ReaderPhone = {
-      bar: {
-        page: 'content',
-        title: 'Reader',
-        searchOpen: false,
-        settings: {
-          profile: DEFAULT_PROFILE,
-          appName: 'App',
-          title: 'Settings',
-          open: false,
-        },
-        onPage: true,
-        dispatch,
-      },
-      bars: 'Shown',
-    }
-    checkPropsEq<ReaderPhone>(ReaderPhoneEq, phone, {
+    checkPropsEq<PagePhone>(PagePhoneEq, phone, {
       bar: [{ ...phone.bar, searchOpen: true }],
       bars: ['Hiding', 'Hidden', 'Showing'],
     })

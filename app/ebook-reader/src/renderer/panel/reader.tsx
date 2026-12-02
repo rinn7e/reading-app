@@ -10,7 +10,6 @@ import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
-import { type BarsPhase, barsClass, isBarsHidden } from 'reader-ui/layout/bars'
 import {
   floatingSurfaceOf,
   isFloatingOpen,
@@ -19,16 +18,21 @@ import {
 import {
   type DragHandle,
   DragHandleEq,
-  PhoneBarMemo,
   type PhoneBarProps,
-  PhoneBarPropsEq,
 } from 'reader-ui/layout/view'
 import { type Reading, ReadingEq } from 'reader-ui/reading/reading'
 import { ReadingSettingsMemo } from 'reader-ui/settings/view'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { ON_PHONE } from '../app'
-import { BARS_HEIGHT, ChapterMemo } from '../chapter'
+import {
+  BARS_HEIGHT,
+  type PagePhone,
+  PagePhoneEq,
+  isBareTap,
+  pageBarsView,
+} from '../bars'
+import { ChapterMemo } from '../chapter'
 import {
   type ShownDownload,
   ShownDownloadEq,
@@ -129,19 +133,6 @@ export const ReaderShownEq: EqClass.Eq<ReaderShown> = EqClass.fromEquals(
 // desktop), or a page of their own over it (a phone)
 export type ReadingShown = 'closed' | 'card' | 'page'
 
-// The reader on a page of a phone: the bar of the page and the phase of
-// the bars
-export interface ReaderPhone {
-  bar: PhoneBarProps
-  bars: BarsPhase
-}
-
-export const ReaderPhoneEq: EqClass.Eq<ReaderPhone> =
-  EqClass.struct<ReaderPhone>({
-    bar: PhoneBarPropsEq,
-    bars: S.Eq,
-  })
-
 export interface ReaderPanelProps {
   handle: DragHandle
   shown: ReaderShown
@@ -151,7 +142,7 @@ export interface ReaderPanelProps {
   // On a page of a phone: its bar, drawn with the header of the reader as
   // bars that float over the chapter, and their phase, as they hide while
   // reading; none in the layout, where the header stays above the chapter
-  phone: ReaderPhone | null
+  phone: PagePhone | null
   dispatch: Dispatcher<Msg>
 }
 
@@ -162,26 +153,9 @@ export const ReaderPanelPropsEq: EqClass.Eq<ReaderPanelProps> =
     reading: ReadingEq,
     readingShown: S.Eq,
     focused: B.Eq,
-    phone: NullableEq(ReaderPhoneEq),
+    phone: NullableEq(PagePhoneEq),
     dispatch: EqAlways,
   })
-
-// Sets the height of the bars on the element around them, for the chapter
-// under them (`BARS_HEIGHT`), and follows it (a larger text of the system).
-// Made once, so the ref is not set again on each render; set before the
-// chapter, drawn after the bars, goes to its place
-const followBarsHeight = (bars: HTMLDivElement | null) => {
-  const around = bars?.parentElement ?? null
-  if (bars === null || around === null) {
-    return
-  }
-  const measure = () =>
-    around.style.setProperty(BARS_HEIGHT, `${bars.offsetHeight}px`)
-  measure()
-  const observer = new ResizeObserver(measure)
-  observer.observe(bars)
-  return () => observer.disconnect()
-}
 
 const ReaderPanelView = (props: ReaderPanelProps) =>
   props.phone === null ? (
@@ -191,25 +165,12 @@ const ReaderPanelView = (props: ReaderPanelProps) =>
     </>
   ) : (
     // The bars float over the chapter, which takes the whole page and
-    // starts under them; they slide up out of the page, not over the
-    // safe area above it. Both have the color of the page, as the safe
-    // area has (`onPage` of the bar of the page), so they slide with no
-    // change of color, and the line under the header is all that parts
-    // them from the text
-    <div className='relative flex min-h-0 flex-1 flex-col overflow-hidden'>
-      <div
-        ref={followBarsHeight}
-        inert={isBarsHidden(props.phone.bars)}
-        className={clsx(
-          'bg-theme-bg absolute inset-x-0 top-0 z-10',
-          barsClass(props.phone.bars),
-        )}
-      >
-        <PhoneBarMemo {...props.phone.bar} />
-        {headerView(props)}
-      </div>
-      {bodyView(props)}
-    </div>
+    // starts under them (`pageBarsView`)
+    pageBarsView({
+      phone: props.phone,
+      header: headerView(props),
+      body: bodyView(props),
+    })
   )
 
 // The title of the book, Copy reference and the reading settings
@@ -311,11 +272,8 @@ const bodyView = ({
         className='flex min-h-0 flex-1 flex-col'
         style={{ paddingTop: `var(${BARS_HEIGHT}, 0px)` }}
         onClick={(event) => {
-          if (
-            !(event.target instanceof Element) ||
-            event.target.closest('button') === null
-          ) {
-            dispatch({ _tag: 'Bars', msg: { _tag: 'Show' } })
+          if (isBareTap(event.target)) {
+            dispatch({ _tag: 'Bars', page: 'content', msg: { _tag: 'Show' } })
           }
         }}
       >
@@ -407,7 +365,10 @@ export const readerPanelProps = (
         ? 'card'
         : 'page',
     focused: isFocused(model.layout),
-    phone: phoneBar === null ? null : { bar: phoneBar, bars: model.bars.phase },
+    phone:
+      phoneBar === null
+        ? null
+        : { bar: phoneBar, bars: model.bars.content.phase },
     dispatch,
   }
 }

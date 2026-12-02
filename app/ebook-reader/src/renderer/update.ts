@@ -3,7 +3,12 @@
  * SPDX-License-Identifier: MIT
  */
 import * as Drawer from '@rinn7e/tea-cup-drawer'
-import { BARS_SHOWN, type BarsMsg, barsUpdate } from 'reader-ui/layout/bars'
+import {
+  BARS_SHOWN,
+  type BarsModel,
+  type BarsMsg,
+  barsUpdate,
+} from 'reader-ui/layout/bars'
 import {
   type LayoutMsg,
   initLayout,
@@ -193,6 +198,13 @@ const SYNC_OFF: SyncModel = {
   leaving: { _tag: 'None' },
 }
 
+// The bars of every page of a phone, shown
+const ALL_BARS_SHOWN: Record<Panel, BarsModel> = {
+  books: BARS_SHOWN,
+  toc: BARS_SHOWN,
+  content: BARS_SHOWN,
+}
+
 export const modelWith = (
   books: Book[] = [],
   sync: SyncModel = SYNC_OFF,
@@ -226,7 +238,7 @@ export const modelWith = (
   workerVersion: { _tag: 'Unknown' },
   touch: false,
   actions: initActions(),
-  bars: BARS_SHOWN,
+  bars: ALL_BARS_SHOWN,
 })
 
 // Whether the device has no hover, asked once: a phone or a tablet stays
@@ -576,7 +588,7 @@ const startOpening = (
   at: Place | null,
   asked = false,
 ): [Model, Cmd<Msg>] =>
-  withBars(startOpeningOf(model, id, at, asked), { _tag: 'Show' })
+  withBars(startOpeningOf(model, id, at, asked), 'content', { _tag: 'Show' })
 
 const startOpeningOf = (
   model: Model,
@@ -762,7 +774,7 @@ const layoutStepOf = (
   // The window crossed the breakpoint, or asked for another motion: the
   // dialog moves with the pages, the reader, drawn in another place when
   // the breakpoint was crossed, goes back to the place it had reached, and
-  // its bars start shown
+  // the bars of every page start shown
   const screened = ScreenEq.equals(before, after)
     ? step
     : andThen(step, (moved) =>
@@ -772,18 +784,21 @@ const layoutStepOf = (
             : {
                 ...placedAgain(moved),
                 // On either screen: a desktop takes no message of the bars
-                bars: barsUpdate({ _tag: 'Reset' }, moved.bars, {
-                  reducedMotion: after.reducedMotion,
-                  kept: false,
-                })[0],
+                bars: {
+                  books: resetBars(moved.bars.books, after.reducedMotion),
+                  toc: resetBars(moved.bars.toc, after.reducedMotion),
+                  content: resetBars(moved.bars.content, after.reducedMotion),
+                },
               },
           { _tag: 'ScreenChanged', screen: after },
         ),
       )
-  // The reader page slid in on a phone shows its bars, so its Back is there
+  // A page that comes on top of a phone, slid in or left on top by the one
+  // over it, shows its bars, so its Back and its header are there
+  const top = phonePanelOf(layout, LAYOUT)
   const paged =
-    !isPageShown(model.layout, 'content') && isPageShown(layout, 'content')
-      ? withBars(screened, { _tag: 'Show' })
+    phonePanelOf(model.layout, LAYOUT) !== top
+      ? withBars(screened, top, { _tag: 'Show' })
       : screened
   // A phone gone back to the library (back, a swipe) leaves the book once
   // its contents have slid away, so they show the book while they slide,
@@ -850,12 +865,14 @@ const dialogStep = (
 
 // Opens a dialog, or shows another tab of the one open
 const openDialog = (model: Model, dialog: Dialog): [Model, Cmd<Msg>] =>
-  dialogStep(model, {
-    _tag: 'Open',
-    item: dialog,
-    screen: screenOf(model.layout),
-    skipAnimation: false,
-  })
+  withTopBarsShown(
+    dialogStep(model, {
+      _tag: 'Open',
+      item: dialog,
+      screen: screenOf(model.layout),
+      skipAnimation: false,
+    }),
+  )
 
 const closeDialog = (model: Model): [Model, Cmd<Msg>] =>
   dialogStep(model, { _tag: 'Close' })
@@ -914,30 +931,42 @@ const isStaleSyncAnswer = (msg: Msg, model: Model): boolean =>
     msg._tag === 'SyncPushed' ||
     (msg._tag === 'Sync' && msg.msg._tag === 'AccountDeleted'))
 
-// --- The bars of the reader on a phone (`reader-ui/layout/bars`)
+// --- The bars of the pages of a phone (`reader-ui/layout/bars`)
 
-// A message of the bars, taken on a phone only: a desktop keeps its header
-// above the chapter, and a window made narrow starts with them shown
+const resetBars = (bars: BarsModel, reducedMotion: boolean): BarsModel =>
+  barsUpdate({ _tag: 'Reset' }, bars, { reducedMotion, kept: false })[0]
+
+// A message of the bars of a page, taken on a phone only: a desktop keeps
+// the headers above the panels, and a window made narrow starts with them
+// shown. Each page has bars of its own: the library, the table of contents
+// and the reader
 const withBars = (
   [model, cmd]: [Model, Cmd<Msg>],
+  page: Panel,
   msg: BarsMsg,
 ): [Model, Cmd<Msg>] => {
   const screen = screenOf(model.layout)
   if (!screen.phone) {
     return [model, cmd]
   }
-  const [bars, barsCmd] = barsUpdate(msg, model.bars, {
+  const [bars, barsCmd] = barsUpdate(msg, model.bars[page], {
     reducedMotion: screen.reducedMotion,
     kept: barsKeptShown(model),
   })
   return [
-    { ...model, bars },
+    { ...model, bars: { ...model.bars, [page]: bars } },
     Cmd.batch([
       cmd,
-      barsCmd.map((barsMsg): Msg => ({ _tag: 'Bars', msg: barsMsg })),
+      barsCmd.map((barsMsg): Msg => ({ _tag: 'Bars', page, msg: barsMsg })),
     ]),
   ]
 }
+
+// Something opened over the page on top (a dialog, a sheet, the actions of
+// a row) shows its bars, as it keeps them shown (`barsKeptShown`): the
+// actions of a row open from the list, where the bars may be hidden
+const withTopBarsShown = (step: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] =>
+  withBars(step, phonePanelOf(step[0].layout, LAYOUT), { _tag: 'Show' })
 
 // What the bars lead to, open over the reader: a dialog or a sheet (the
 // search, the settings), the reading settings, or the actions of a row. It
@@ -1255,7 +1284,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'OpenBook':
       // A book opened starts with its bars shown
-      return withBars(openBook(model, msg.id), { _tag: 'Show' })
+      return withBars(openBook(model, msg.id), 'content', { _tag: 'Show' })
     case 'BookOpened': {
       // Another book was picked meanwhile
       if (model.opening._tag !== 'Opening' || model.opening.id !== msg.id) {
@@ -1378,14 +1407,14 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     }
     case 'Bars':
-      return withBars([model, Cmd.none()], msg.msg)
+      return withBars([model, Cmd.none()], msg.page, msg.msg)
     case 'Scrolled':
     case 'Placed': {
       const book = openBookOf(model)
       if (book === null) {
         return [model, Cmd.none()]
       }
-      return withBars(scrolledStep(model, msg, book), {
+      return withBars(scrolledStep(model, msg, book), 'content', {
         _tag: msg._tag,
         top: msg.top,
       })
@@ -1400,22 +1429,28 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         : [model, Cmd.none()]
     }
     case 'ContentsScrolled': {
+      const bars = { _tag: 'Scrolled', top: msg.top } as const
+      // A book whose title is still being read has no scroll to keep
       if (!model.books.some((book) => book.id === msg.id)) {
-        return [model, Cmd.none()]
+        return withBars([model, Cmd.none()], 'toc', bars)
       }
       const seq = model.contentsSeq + 1
-      return [
-        {
-          ...withBook(model, msg.id, (book) =>
-            withContentsScroll(book, msg.progress, Date.now()),
-          ),
-          contentsSeq: seq,
-        },
-        Task.perform(Time.in(POSITION_DELAY_MS), (): Msg => ({
-          _tag: 'ContentsScrollDue',
-          seq,
-        })),
-      ]
+      return withBars(
+        [
+          {
+            ...withBook(model, msg.id, (book) =>
+              withContentsScroll(book, msg.progress, Date.now()),
+            ),
+            contentsSeq: seq,
+          },
+          Task.perform(Time.in(POSITION_DELAY_MS), (): Msg => ({
+            _tag: 'ContentsScrollDue',
+            seq,
+          })),
+        ],
+        'toc',
+        bars,
+      )
     }
     case 'ContentsScrollDue':
       return msg.seq === model.contentsSeq
@@ -1559,6 +1594,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           },
           Cmd.none(),
         ],
+        'content',
         { _tag: 'Show' },
       )
     }
@@ -1861,7 +1897,9 @@ const actionsUpdate = (msg: ActionsMsg, model: Model): [Model, Cmd<Msg>] => {
     ]
   }
   if (msg._tag !== 'ContentMsg') {
-    return drawerStep(msg, model)
+    return msg._tag === 'Open'
+      ? withTopBarsShown(drawerStep(msg, model))
+      : drawerStep(msg, model)
   }
   if (
     !Drawer.isOpen(model.actions.animate) ||

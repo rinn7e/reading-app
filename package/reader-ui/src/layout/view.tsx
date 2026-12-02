@@ -365,12 +365,16 @@ export type PhoneBarMsg =
   { _tag: 'Back' } | { _tag: 'OpenSearch' } | { _tag: 'OpenSettings' }
 
 // The bar at the top of a page that slides in on a phone, as the top bar
-// heads the page under it: back, which the page always has, the name of the
-// page, which names it, and the settings
+// heads the page under it: back, which a page that slides in always has,
+// the name of the page, which names it, and the settings
 export interface PhoneBarProps {
   // The page: a panel or a floating panel
   page: string
   title: string
+  // Back, to the page under it: none on the first page, which an app may
+  // draw with this bar too (the library of the ebook reader, whose bars
+  // hide while it scrolls)
+  back: boolean
   // Whether the search dialog is open
   searchOpen: boolean
   settings: SettingsButton
@@ -385,6 +389,7 @@ export const PhoneBarPropsEq: EqClass.Eq<PhoneBarProps> =
   EqClass.struct<PhoneBarProps>({
     page: S.Eq,
     title: S.Eq,
+    back: B.Eq,
     searchOpen: B.Eq,
     settings: SettingsButtonEq,
     onPage: B.Eq,
@@ -394,6 +399,7 @@ export const PhoneBarPropsEq: EqClass.Eq<PhoneBarProps> =
 const PhoneBarView = ({
   page,
   title,
+  back,
   searchOpen,
   settings,
   onPage,
@@ -408,7 +414,7 @@ const PhoneBarView = ({
     {phoneBarView({
       title,
       titleId: pageTitleId(page),
-      onBack: () => dispatch({ _tag: 'Back' }),
+      onBack: back ? () => dispatch({ _tag: 'Back' }) : undefined,
       actions: barActionsView({
         searchOpen,
         settings,

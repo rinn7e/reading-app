@@ -270,7 +270,7 @@ describe('a message redraws only the views whose props it changes', () => {
     // At the top, where the chapter jumped to when it opened, which it told
     // the bars of a phone as it jumped
     expect(sent).toEqual([
-      { _tag: 'Bars', msg: { _tag: 'Placed', top: 0 } },
+      { _tag: 'Bars', page: 'content', msg: { _tag: 'Placed', top: 0 } },
       { _tag: 'Placed', progress: 0, top: 0 },
     ])
     expect(
@@ -301,18 +301,16 @@ describe('a message redraws only the views whose props it changes', () => {
     expect(hiding.redrawn).toEqual({ DrawerComponent: 1, ReaderPanelView: 1 })
     const bars = document.querySelector('[inert]')
     expect(bars).not.toBeNull()
-    // The bar of the reader page has the color of the page and no line,
-    // under the header, whose line parts them from the text; the bar of
-    // the contents keeps the color of the panels and its line
+    // The bars of the pages have the color of the page and no line, over
+    // the header, whose line parts them from the text
     const barOfPage = (title: string) =>
       Array.from(document.querySelectorAll('header')).find(
         (header) => header.querySelector(`[id$="${title}"]`) !== null,
       )?.className
     expect(barOfPage('content')).toContain('bg-theme-bg')
     expect(barOfPage('content')).not.toContain('border-b')
-    expect(barOfPage('toc')).toContain(
-      'bg-theme-panel border-theme-line border-b',
-    )
+    expect(barOfPage('toc')).toContain('bg-theme-bg')
+    expect(barOfPage('toc')).not.toContain('border-b')
     // Their height is set around them, for the room above the chapter
     expect(
       (bars?.parentElement as HTMLElement | null)?.style.getPropertyValue(
@@ -336,7 +334,7 @@ describe('a message redraws only the views whose props it changes', () => {
       },
       { _tag: 'Scrolled', progress: 0.5, top: 500 },
     ]).model
-    expect(phone.bars.phase).toBe('Hidden')
+    expect(phone.bars.content.phase).toBe('Hidden')
     sent = []
     // Next, under the chapter: the next one mounts at its top, where its
     // area already is, so no scroll event comes
@@ -347,7 +345,11 @@ describe('a message redraws only the views whose props it changes', () => {
       each.textContent?.startsWith('Reading the chapter'),
     )
     act(() => view?.click())
-    expect(sent).toContainEqual({ _tag: 'Bars', msg: { _tag: 'Show' } })
+    expect(sent).toContainEqual({
+      _tag: 'Bars',
+      page: 'content',
+      msg: { _tag: 'Show' },
+    })
     sent = []
     const next = run(loading, [
       {
@@ -360,7 +362,7 @@ describe('a message redraws only the views whose props it changes', () => {
     ]).model
     // What the chapter told the page, as tea-cup would deliver it
     const told = sent.reduce(step, next)
-    expect(told.bars.phase).toBe('Shown')
+    expect(told.bars.content.phase).toBe('Shown')
   })
 
   it('a step of a download redraws its row and the Reader', () => {
@@ -494,8 +496,8 @@ describe('a message redraws only the views whose props it changes', () => {
   it('a scroll of the contents redraws the contents panel alone, and no row', () => {
     expect(
       run(reading(), [
-        { _tag: 'ContentsScrolled', id: 'a', progress: 0.3 },
-        { _tag: 'ContentsScrolled', id: 'a', progress: 0.6 },
+        { _tag: 'ContentsScrolled', id: 'a', progress: 0.3, top: 0 },
+        { _tag: 'ContentsScrolled', id: 'a', progress: 0.6, top: 0 },
       ]).redrawn,
     ).toEqual({ TocPanelView: 2 })
   })

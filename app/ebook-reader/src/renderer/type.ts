@@ -264,9 +264,9 @@ export interface Model {
   touch: boolean
   // The drawer of the actions of one row (`actions.tsx`), with its phases
   actions: ActionsModel
-  // The bars of the reader on a phone, which hide while reading
-  // (`reader-ui/layout/bars`)
-  bars: BarsModel
+  // The bars of each page of a phone, which hide while its text or list
+  // scrolls (`reader-ui/layout/bars`): each page has its own
+  bars: Record<Panel, BarsModel>
 }
 
 export const openBookOf = (model: Model): OpenBook | null =>
@@ -365,12 +365,15 @@ export type Msg =
   // reached is kept, the target stays (a place of the contents is still
   // the place of a link until the reader scrolls)
   | { _tag: 'Placed'; progress: number; top: number }
-  // The bars of the reader on a phone: the chapter tells them where each
-  // move put it, and a tap on its text that is not a link shows them
-  | { _tag: 'Bars'; msg: BarsMsg }
+  // The bars of a page of a phone: the chapter tells them where each move
+  // put it, the restore of the contents where it put them, and a tap on a
+  // page that is not on a link or a button shows them; the library tells
+  // them how far down it scrolled
+  | { _tag: 'Bars'; page: Panel; msg: BarsMsg }
   | { _tag: 'PositionDue'; seq: number }
-  // The table of contents of a book scrolled, kept once the scrolling stops
-  | { _tag: 'ContentsScrolled'; id: string; progress: number }
+  // The table of contents of a book scrolled, kept once the scrolling
+  // stops; `top` is how far down it is, for the bars of its page
+  | { _tag: 'ContentsScrolled'; id: string; progress: number; top: number }
   | { _tag: 'ContentsScrollDue'; seq: number }
   // The entry of the contents marked Last read: the book open goes on at
   // the place reached in it, not at the top of the chapter of the entry

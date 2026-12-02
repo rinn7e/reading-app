@@ -72,6 +72,7 @@ const panel = (shown: TocContents | null): TocPanelProps => ({
   fontSize: 16,
   font: 'iowan',
   touch: false,
+  phone: null,
   dispatch,
 })
 
@@ -170,7 +171,7 @@ describe('the scroll of the contents', () => {
       area().dispatchEvent(new Event('scroll'))
     })
     expect(sent).toEqual([
-      { _tag: 'ContentsScrolled', id: 'a', progress: 0.75 },
+      { _tag: 'ContentsScrolled', id: 'a', progress: 0.75, top: 600 },
     ])
   })
 
