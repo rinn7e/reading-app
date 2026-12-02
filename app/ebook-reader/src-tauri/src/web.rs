@@ -522,10 +522,11 @@ impl WebStore {
     }
 
     /// Adds a book from the address the user typed: downloaded at once (or
-    /// its copy here taken), kept only when it is an EPUB book. The book
-    /// added, with its size, for the window to keep and give back with its
-    /// next list, which makes it a book of the library here
-    pub fn add(&self, text: &str) -> Result<WebBook, String> {
+    /// its copy here taken), telling `progress` how far it is, kept only
+    /// when it is an EPUB book. The book added, with its size, for the
+    /// window to keep and give back with its next list, which makes it a
+    /// book of the library here
+    pub fn add(&self, text: &str, progress: &mut dyn FnMut(Progress)) -> Result<WebBook, String> {
         let url = check_url(text)?;
         let id = book_id(url.as_str());
         let key = key_of(&id).unwrap_or_default().to_owned();
@@ -534,23 +535,22 @@ impl WebStore {
             url: url.to_string(),
             size: None,
         };
-        self.downloads
-            .fetch(&key, &mut |_| {}, |cancel, progress| {
-                // Its copy is here already (read here, or a download of it that
-                // this add waited for)
-                if let Some(path) = self.cache_path(&id).filter(|path| path.is_file()) {
-                    book.size = fs::metadata(&path).ok().map(|meta| meta.len());
-                    return Ok(());
-                }
-                let part = self
-                    .download(&url, None, cancel, progress)
+        self.downloads.fetch(&key, progress, |cancel, progress| {
+            // Its copy is here already (read here, or a download of it that
+            // this add waited for)
+            if let Some(path) = self.cache_path(&id).filter(|path| path.is_file()) {
+                book.size = fs::metadata(&path).ok().map(|meta| meta.len());
+                return Ok(());
+            }
+            let part =
+                self.download(&url, None, cancel, progress)
                     .map_err(|problem| match problem {
                         Problem::Dead(why) => sentence(&why),
                         Problem::Other(why) => why,
                     })?;
-                book.size = fs::metadata(&part).ok().map(|meta| meta.len());
-                self.place_book(&book, &part, true)
-            })?;
+            book.size = fs::metadata(&part).ok().map(|meta| meta.len());
+            self.place_book(&book, &part, true)
+        })?;
         Ok(book)
     }
 
@@ -889,8 +889,19 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let web = FakeWeb::with(&[(BOOK, Page::Body(epub()))]);
         let store = store(&dir, &web);
-        let book = store.add(BOOK).unwrap();
+        let mut steps = Vec::new();
+        let book = store.add(BOOK, &mut |step| steps.push(step)).unwrap();
         assert_eq!(book.id, book_id(BOOK));
+        // Its download told how far it was, to its end
+        let total = Some(epub().len() as u64);
+        assert_eq!(steps.first(), Some(&Progress { received: 0, total }));
+        assert_eq!(
+            steps.last(),
+            Some(&Progress {
+                received: epub().len() as u64,
+                total
+            })
+        );
         assert_eq!(book.size, Some(epub().len() as u64));
         // The window keeps it and gives it back
         list(&store, 1, vec![book.clone()]);
@@ -901,7 +912,7 @@ mod tests {
         assert!(files[0].cached);
         // Added again: its copy here is taken, with no download
         web.remove(BOOK);
-        assert_eq!(store.add(BOOK).unwrap(), book);
+        assert_eq!(store.add(BOOK, &mut |_| {}).unwrap(), book);
         // Read offline after
         store.fetch(&book.id, &mut |_| {}).unwrap();
         let entries = crate::library::book_entries(&store.cache_path(&book.id).unwrap()).unwrap();
@@ -915,7 +926,7 @@ mod tests {
         let web = FakeWeb::with(&[(page, Page::Body(b"<html>".to_vec()))]);
         let store = store(&dir, &web);
         assert_eq!(
-            store.add(page).unwrap_err(),
+            store.add(page, &mut |_| {}).unwrap_err(),
             "This address does not give an EPUB book"
         );
         assert!(store.files().is_empty());
@@ -927,7 +938,7 @@ mod tests {
             zip.finish().unwrap().into_inner()
         };
         web.set(page, Page::Body(zip));
-        assert!(store.add(page).is_err());
+        assert!(store.add(page, &mut |_| {}).is_err());
         assert_eq!(fs::read_dir(dir.path().join("web")).unwrap().count(), 0);
     }
 
@@ -936,7 +947,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let web = FakeWeb::with(&[(BOOK, Page::Short(Vec::new(), MAX_WEB_BOOK + 1))]);
         let store = store(&dir, &web);
-        assert!(store.add(BOOK).unwrap_err().contains("100 MB"));
+        assert!(store.add(BOOK, &mut |_| {}).unwrap_err().contains("100 MB"));
         assert!(store.files().is_empty());
         assert_eq!(fs::read_dir(dir.path().join("web")).unwrap().count(), 0);
     }
@@ -973,12 +984,14 @@ mod tests {
             ),
         ]);
         let store = store(&dir, &web);
-        let book = store.add("https://books.example.org/84").unwrap();
+        let book = store
+            .add("https://books.example.org/84", &mut |_| {})
+            .unwrap();
         // The book is the address added, not the one it went to
         assert_eq!(book.url, "https://books.example.org/84");
         for refused in ["plain", "inside", "loop"] {
             let url = format!("https://books.example.org/{refused}");
-            assert!(store.add(&url).is_err(), "{refused} was taken");
+            assert!(store.add(&url, &mut |_| {}).is_err(), "{refused} was taken");
         }
     }
 
@@ -987,7 +1000,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let web = FakeWeb::with(&[(BOOK, Page::Body(epub()))]);
         let here = store(&dir, &web);
-        let book = here.add(BOOK).unwrap();
+        let book = here.add(BOOK, &mut |_| {}).unwrap();
         list(&here, 1, vec![book.clone()]);
         // Another device of the sync key, with no copy
         let other_dir = TempDir::new().unwrap();
@@ -1079,8 +1092,8 @@ mod tests {
         let other = "https://books.example.org/other.epub";
         let web = FakeWeb::with(&[(BOOK, Page::Body(epub())), (other, Page::Body(epub()))]);
         let store = store(&dir, &web);
-        let kept = store.add(BOOK).unwrap();
-        let gone = store.add(other).unwrap();
+        let kept = store.add(BOOK, &mut |_| {}).unwrap();
+        let gone = store.add(other, &mut |_| {}).unwrap();
         list(&store, 1, vec![kept.clone(), gone.clone()]);
         // Removed on another device: its copy here is deleted
         list(
@@ -1118,7 +1131,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let web = FakeWeb::with(&[(BOOK, Page::Body(epub()))]);
         let store = store(&dir, &web);
-        let book = store.add(BOOK).unwrap();
+        let book = store.add(BOOK, &mut |_| {}).unwrap();
         store.forget_files().unwrap();
         assert!(store.files().is_empty());
         assert!(!store.is_cached(&book.id));
@@ -1132,11 +1145,11 @@ mod tests {
         let other = "https://books.example.org/other.epub";
         let web = FakeWeb::with(&[(BOOK, Page::Body(epub())), (other, Page::Body(epub()))]);
         let store = store(&dir, &web);
-        let kept = store.add(other).unwrap();
+        let kept = store.add(other, &mut |_| {}).unwrap();
         list(&store, 5, vec![kept.clone()]);
         // A book added is not in the library until the window gives it,
         // and its copy stays while the window says it is adding it
-        let added = store.add(BOOK).unwrap();
+        let added = store.add(BOOK, &mut |_| {}).unwrap();
         assert_eq!(store.files().len(), 1);
         store.use_books("load", 6, vec![kept.clone()], vec![BOOK.into()]);
         assert!(store.is_cached(&added.id));
@@ -1166,7 +1179,7 @@ mod tests {
         // knowing nothing of it, then the add ends
         store.use_books("load", 10, vec![], vec![BOOK.into()]);
         store.use_books("reload", 1, vec![], vec![]);
-        let added = store.add(BOOK).unwrap();
+        let added = store.add(BOOK, &mut |_| {}).unwrap();
         // The book shows nowhere, and its copy goes with the next list
         assert!(store.files().is_empty());
         assert!(!store.has(&added.id));
@@ -1182,7 +1195,7 @@ mod tests {
         store.use_books("load", 10, vec![], vec![BOOK.into()]);
         // Log out clears this device, then the add in flight ends
         store.forget_files().unwrap();
-        let added = store.add(BOOK).unwrap();
+        let added = store.add(BOOK, &mut |_| {}).unwrap();
         assert!(store.files().is_empty());
         // The window starts again as new: its first list holds no book
         store.use_books("reload", 1, vec![], vec![]);
@@ -1261,7 +1274,7 @@ mod tests {
             "https://gutenberg.pglaf.org/cache/epub/84/pg84-images-3.epub",
             Page::Body(epub()),
         )]);
-        let book = store(&dir, &web).add(gutenberg).unwrap();
+        let book = store(&dir, &web).add(gutenberg, &mut |_| {}).unwrap();
         assert_eq!(book.url, gutenberg);
         assert_eq!(book.id, book_id(gutenberg));
         // A miss of the mirror marks no dead link of the address given
@@ -1282,7 +1295,9 @@ mod tests {
         }
         // A dead link names the server that answered
         let web = FakeWeb::with(&[(BOOK, Page::Status(404))]);
-        let error = store(&TempDir::new().unwrap(), &web).add(BOOK).unwrap_err();
+        let error = store(&TempDir::new().unwrap(), &web)
+            .add(BOOK, &mut |_| {})
+            .unwrap_err();
         assert_eq!(error, "The server of books.example.org answered 404");
         // A query added asks the same file, whose 404 is a dead link
         let standard = "https://standardebooks.org/ebooks/a/b/downloads/a_b.epub";
@@ -1319,7 +1334,7 @@ mod tests {
         }
         let dir = TempDir::new().unwrap();
         let web = FakeWeb::with(&[(BOOK, Page::Status(403))]);
-        let error = store(&dir, &web).add(BOOK).unwrap_err();
+        let error = store(&dir, &web).add(BOOK, &mut |_| {}).unwrap_err();
         assert!(
             error.starts_with("books.example.org refused the download (403)"),
             "{error}"
@@ -1332,7 +1347,7 @@ mod tests {
             ),
             ("https://cdn.example.org/m.epub", Page::Status(403)),
         ]);
-        let error = store(&dir, &web).add(BOOK).unwrap_err();
+        let error = store(&dir, &web).add(BOOK, &mut |_| {}).unwrap_err();
         assert!(
             error.starts_with("cdn.example.org refused the download (403)"),
             "{error}"

@@ -232,3 +232,36 @@ export const checkBookUrl = (
   }
   return { _tag: 'Url', url: url.href }
 }
+
+// The id of the book of a URL, as the app makes it (`book_id` of
+// `web.rs`): `url:` and the first 8 bytes of the SHA-256 of the URL, in hex
+export const bookIdOf = async (url: string): Promise<string> => {
+  const hash = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url)),
+  )
+  return `url:${[...hash.subarray(0, 8)]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')}`
+}
+
+// The name of the file of a URL: its last part, or its host (`file_name_of`
+// of `web.rs`)
+export const fileNameOf = (url: string): string => {
+  try {
+    const parsed = new URL(url)
+    const last = parsed.pathname
+      .split('/')
+      .filter((part) => part !== '')
+      .at(-1)
+    if (last === undefined) {
+      return parsed.hostname
+    }
+    try {
+      return decodeURIComponent(last)
+    } catch {
+      return last
+    }
+  } catch {
+    return url
+  }
+}

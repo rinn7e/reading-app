@@ -6,8 +6,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   EMPTY_WEB,
+  bookIdOf,
   checkBookUrl,
   decodeWeb,
+  fileNameOf,
   isDeadLink,
   isDeadLinkError,
   urlOf,
@@ -72,5 +74,22 @@ describe('a book of the web', () => {
     expect(decodeWeb(null)).toEqual(EMPTY_WEB)
     expect(decodeWeb('{')).toEqual(EMPTY_WEB)
     expect(decodeWeb('{"books":1}')).toEqual(EMPTY_WEB)
+  })
+})
+
+describe('the name of a book of the web', () => {
+  const URL = 'https://books.example.org/frankenstein.epub'
+
+  it('is its id from its URL, as the app makes it', async () => {
+    // `book_id` of `web.rs` gives this id to this URL
+    expect(await bookIdOf(URL)).toBe('url:fe7767be77afd8d4')
+  })
+
+  it('is the file name of its URL, or its host', () => {
+    expect(fileNameOf(URL)).toBe('frankenstein.epub')
+    expect(fileNameOf('https://example.org/books/Le%20Rouge.epub?x=1')).toBe(
+      'Le Rouge.epub',
+    )
+    expect(fileNameOf('https://example.org/')).toBe('example.org')
   })
 })

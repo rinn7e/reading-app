@@ -497,12 +497,22 @@ fn cancel_download(handle: AppHandle, id: String) {
 }
 
 /// Adds a book from the `https` address of an EPUB file the user typed:
-/// downloaded at once, and kept only when it is an EPUB book. The book
-/// added, for the window to keep in the box of the sync key and give back
-/// with its next list, which makes it a book of the library here
+/// downloaded at once, telling the window how far it is on `on_progress`,
+/// and kept only when it is an EPUB book. The book added, for the window to
+/// keep in the box of the sync key and give back with its next list, which
+/// makes it a book of the library here
 #[tauri::command]
-async fn add_url_book(handle: AppHandle, url: String) -> Answer<WebBook> {
-    blocking(move || app_of(&handle).web.add(&url)).await?
+async fn add_url_book(
+    handle: AppHandle,
+    url: String,
+    on_progress: Channel<download::Progress>,
+) -> Answer<WebBook> {
+    blocking(move || {
+        app_of(&handle).web.add(&url, &mut |progress| {
+            let _ = on_progress.send(progress);
+        })
+    })
+    .await?
 }
 
 /// The URL books of the library, from the box of the sync key, and the
@@ -1361,7 +1371,7 @@ mod tests {
         let fake = FakeWeb::with(&[(url, Page::Body(book))]);
         let mut app = app_with_drive(&dir, &FakeDrive::with_token("r"));
         app.web = WebStore::new(dir.path().join("data"), Box::new(fake));
-        let added = app.web.add(url).unwrap();
+        let added = app.web.add(url, &mut |_| {}).unwrap();
         app.web.use_books("load", 1, vec![added.clone()], vec![]);
         let state = app.scan();
         let listed = state.files.iter().find(|file| file.id == added.id).unwrap();
@@ -1374,7 +1384,7 @@ mod tests {
         assert!(!path.exists());
         assert!(app.scan().files.iter().all(|file| file.id != added.id));
         // Log out deletes every copy
-        app.web.add(url).unwrap();
+        app.web.add(url, &mut |_| {}).unwrap();
         app.reset_device().unwrap();
         assert!(app.web.files().is_empty());
         assert!(!path.exists());

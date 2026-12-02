@@ -10,12 +10,9 @@ import { DEAD_HEADER, SIZE_HEADER } from 'reader-ui/web/worker'
 import { MAX_BOOK_BYTES } from 'rss-reader-worker/book'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import {
-  bookIdOf,
-  browserBooks,
-  fileNameOf,
-} from '../src/renderer/browser/books'
+import { browserBooks } from '../src/renderer/browser/books'
 import { openZip } from '../src/renderer/browser/zip'
+import { bookIdOf } from '../src/renderer/web'
 import {
   DEAD_LINK,
   DOWNLOAD_CANCELLED,
@@ -199,16 +196,6 @@ const setUp = (answers: Record<string, Answer>, full = false) => {
 const book = (bytes = epub()): Answer => ({ _tag: 'Book', bytes, told: true })
 
 describe('the books of the web release', () => {
-  it('names a book by its URL as the app does', async () => {
-    // `book_id` of `web.rs` gives this id to this URL
-    expect(await bookIdOf(BOOK)).toBe('url:fe7767be77afd8d4')
-    expect(fileNameOf(BOOK)).toBe('frankenstein.epub')
-    expect(fileNameOf('https://example.org/books/Le%20Rouge.epub?x=1')).toBe(
-      'Le Rouge.epub',
-    )
-    expect(fileNameOf('https://example.org/')).toBe('example.org')
-  })
-
   it('takes books of the same size as the apps and the Worker', () => {
     expect(MAX_WEB_BOOK_BYTES).toBe(100 * 1024 * 1024)
     expect(MAX_WEB_BOOK_BYTES).toBe(MAX_BOOK_BYTES)
@@ -217,7 +204,15 @@ describe('the books of the web release', () => {
   it('adds a book through the Worker, keeps it, and reads it one file at a time', async () => {
     const bytes = epub()
     const { api, asked, persisted } = setUp({ [BOOK]: book(bytes) })
-    const added = await api.addFromUrl(`  ${BOOK} `)
+    const steps: DownloadProgress[] = []
+    const added = await api.addFromUrl(`  ${BOOK} `, (step) => {
+      steps.push(step)
+    })
+    // Its download told how far it was, to its end
+    expect(steps.at(-1)).toEqual({
+      received: bytes.length,
+      total: bytes.length,
+    })
     expect(added).toEqual({
       id: 'url:fe7767be77afd8d4',
       url: BOOK,
@@ -257,11 +252,11 @@ describe('the books of the web release', () => {
   it('refuses http and private hosts before asking the Worker', async () => {
     const { api, asked } = setUp({})
     await expect(
-      api.addFromUrl('http://books.example.org/a.epub'),
+      api.addFromUrl('http://books.example.org/a.epub', () => undefined),
     ).rejects.toThrow('Only https addresses')
-    await expect(api.addFromUrl('https://nas.local/a.epub')).rejects.toThrow(
-      'of this device or its network',
-    )
+    await expect(
+      api.addFromUrl('https://nas.local/a.epub', () => undefined),
+    ).rejects.toThrow('of this device or its network')
     expect(asked).toEqual([])
   })
 
@@ -274,7 +269,7 @@ describe('the books of the web release', () => {
         dead: true,
       },
     })
-    await expect(api.addFromUrl(BOOK)).rejects.toThrow(
+    await expect(api.addFromUrl(BOOK, () => undefined)).rejects.toThrow(
       'This address does not give an EPUB book',
     )
     expect(files.names()).toEqual([])
@@ -349,11 +344,24 @@ describe('the books of the web release', () => {
     expect(files.names()).toEqual([])
   })
 
+  it('cancels an add by the id of its URL, keeping nothing', async () => {
+    const { api, files } = setUp({ [BOOK]: { _tag: 'Endless' } })
+    const steps: DownloadProgress[] = []
+    const adding = api.addFromUrl(BOOK, (step) => {
+      steps.push(step)
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(steps.length).toBeGreaterThan(0)
+    await api.cancelDownload(await bookIdOf(BOOK))
+    await expect(adding).rejects.toThrow(DOWNLOAD_CANCELLED)
+    expect(files.names()).toEqual([])
+  })
+
   it('deletes the copy of a book no longer given, and every copy on a reset', async () => {
     const other = 'https://books.example.org/other.epub'
     const { api, files } = setUp({ [BOOK]: book(), [other]: book() })
-    const a = await api.addFromUrl(BOOK)
-    const b = await api.addFromUrl(other)
+    const a = await api.addFromUrl(BOOK, () => undefined)
+    const b = await api.addFromUrl(other, () => undefined)
     await api.useWebBooks([a, b], [])
     await api.useWebBooks([b], [])
     expect(files.names()).toEqual([b.id])
@@ -365,7 +373,7 @@ describe('the books of the web release', () => {
 
   it('keeps a copy being added while the window lists the books', async () => {
     const { api, files } = setUp({ [BOOK]: book() })
-    const added = await api.addFromUrl(BOOK)
+    const added = await api.addFromUrl(BOOK, () => undefined)
     // A list sent before the add answered, with the address being added
     await api.useWebBooks([], [BOOK])
     expect(files.names()).toEqual([added.id])
@@ -422,7 +430,7 @@ describe('the books of the web release', () => {
         }),
       },
     })
-    const adding = api.addFromUrl(BOOK)
+    const adding = api.addFromUrl(BOOK, () => undefined)
     await new Promise((resolve) => setTimeout(resolve, 10))
     // The window lists before the add answered, without its address
     await api.useWebBooks([], [])
@@ -449,14 +457,16 @@ describe('the books of the web release', () => {
 
   it('says the storage of the browser is full', async () => {
     const { api } = setUp({ [BOOK]: book() }, true)
-    await expect(api.addFromUrl(BOOK)).rejects.toThrow(
+    await expect(api.addFromUrl(BOOK, () => undefined)).rejects.toThrow(
       'The storage of this browser is full',
     )
   })
 
   it('says a book over 100 MB is too big, its size told or not', async () => {
     const { api, files } = setUp({ [BOOK]: { _tag: 'Huge' } })
-    await expect(api.addFromUrl(BOOK)).rejects.toThrow('too big')
+    await expect(api.addFromUrl(BOOK, () => undefined)).rejects.toThrow(
+      'too big',
+    )
     expect(files.names()).toEqual([])
   })
 
