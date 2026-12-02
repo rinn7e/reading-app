@@ -5,6 +5,7 @@
 import { DEAD_HEADER, SIZE_HEADER } from 'reader-ui/web/worker'
 
 import { targetOf } from './guard'
+import { downloadUrlOf, refusedBy } from './source'
 
 // The route of EPUB books, `GET /book?url=<https address of an EPUB>`: a
 // page cannot read most EPUB files of other sites (CORS), so the web release
@@ -121,12 +122,13 @@ const isGoneStatus = (status: number): boolean =>
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>
 
-// Follows redirects itself, each one only to an address taken
+// Follows redirects itself, each one only to an address taken; the answer
+// with the address that gave it
 const fetchBook = async (
   start: URL,
   fetchFn: Fetch,
   signal: AbortSignal,
-): Promise<Response | string> => {
+): Promise<{ response: Response; at: URL } | string> => {
   let url = start
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const response = await fetchFn(url.href, {
@@ -140,7 +142,7 @@ const fetchBook = async (
     })
     const location = response.headers.get('location')
     if (response.status < 300 || response.status >= 400 || location === null) {
-      return response
+      return { response, at: url }
     }
     await response.body?.cancel()
     const next = bookTargetOf(new URL(location, url).href)
@@ -240,25 +242,29 @@ export const handleBook = async (
   const timer = setTimeout(() => controller.abort(), ANSWER_TIMEOUT_MS)
   const stopTimer = () => clearTimeout(timer)
   try {
-    const upstream = await fetchBook(target, fetchFn, controller.signal)
-    if (typeof upstream === 'string') {
+    const asked = downloadUrlOf(target)
+    // Only the address given says whether its link is dead: a miss of the
+    // mirror it is asked at says nothing of it (a query added, as for
+    // Standard Ebooks, still asks the same file)
+    const dead =
+      asked.hostname === target.hostname && asked.pathname === target.pathname
+    const fetched = await fetchBook(asked, fetchFn, controller.signal)
+    if (typeof fetched === 'string') {
       stopTimer()
-      return refused(422, upstream, true)
+      return refused(422, fetched, dead)
     }
+    // The site that answered: a mirror, or the end of a redirect
+    const { response: upstream, at } = fetched
     if (!upstream.ok) {
       stopTimer()
       await upstream.body?.cancel()
       return isGoneStatus(upstream.status)
         ? refused(
             upstream.status,
-            `The server answered ${upstream.status}`,
-            true,
+            `The server of ${at.hostname} answered ${upstream.status}`,
+            dead,
           )
-        : refused(
-            502,
-            `The server could not give the book now (${upstream.status}); try again later`,
-            false,
-          )
+        : refused(502, refusedBy(at.hostname, upstream.status, true), false)
     }
     const length = Number(upstream.headers.get('Content-Length') ?? NaN)
     if (length > MAX_BOOK_BYTES) {
@@ -269,7 +275,7 @@ export const handleBook = async (
     const reader = upstream.body?.getReader()
     if (reader === undefined) {
       stopTimer()
-      return refused(422, 'This address does not give an EPUB book', true)
+      return refused(422, 'This address does not give an EPUB book', dead)
     }
     const { head, epub } = await readHead(reader)
     // The first bytes came: the rest of a large book on a slow line takes
@@ -286,7 +292,7 @@ export const handleBook = async (
             'This zip file does not look like an EPUB book as the standard writes one (its first entry is not the stored mimetype), so the web release cannot read it; if it is a book, open it in the desktop and iPhone apps',
             false,
           )
-        : refused(422, 'This address does not give an EPUB book', true)
+        : refused(422, 'This address does not give an EPUB book', dead)
     }
     return new Response(passedOn(head, reader), {
       headers: {
