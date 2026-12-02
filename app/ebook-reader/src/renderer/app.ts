@@ -22,7 +22,9 @@ export const LAYOUT: LayoutConfig<Panel> = {
   panels: ['books', 'toc', 'content'],
   content: 'content',
   defaultOrder: ['books', 'content', 'toc'],
-  defaultWidths: { books: 20, content: 40, toc: 22 },
+  // The two side panels as wide as each other, so the reader between them
+  // sits on the middle of the window
+  defaultWidths: { books: 22, content: 40, toc: 22 },
   growing: ['content', 'books', 'toc'],
   storageKey: 'layout:v1',
   // On a phone each page slides in over the one before, and a swipe from
