@@ -58,6 +58,10 @@ import {
   ReaderShownEq,
 } from '../src/renderer/panel/reader'
 import {
+  type BookmarkItem,
+  BookmarkItemEq,
+  type BookmarkRowProps,
+  BookmarkRowPropsEq,
   type TocContents,
   TocContentsEq,
   type TocItem,
@@ -69,6 +73,10 @@ import {
   type TocRowProps,
   TocRowPropsEq,
 } from '../src/renderer/panel/toc'
+import {
+  type ChapterProgressProps,
+  ChapterProgressPropsEq,
+} from '../src/renderer/progress'
 import { type Found, type FoundAt, FoundAtEq } from '../src/renderer/search'
 import { type EbookBackup } from '../src/renderer/sync/backup'
 import { EMPTY_SNAPSHOT } from '../src/renderer/sync/snapshot'
@@ -165,6 +173,15 @@ const contents: TocContents = {
   scroll: 0,
   target: [0],
   jump: null,
+  bookmarks: [],
+}
+const bookmarkItem: BookmarkItem = {
+  id: 'b1',
+  title: 'It was a dark and stormy night',
+  named: false,
+  entry: 'One',
+  percent: 40,
+  current: false,
 }
 
 const content: ChapterContent = {
@@ -185,6 +202,7 @@ const book: ReaderBook = {
   copied: false,
   url: null,
   shareCopied: false,
+  bookmark: 'Absent',
 }
 
 const status: DriveStatus = {
@@ -374,11 +392,30 @@ describe('the Eq of the props of each memoized view', () => {
       scroll: [0.5],
       target: [null, [1], [0, 0]],
       jump: [1],
+      bookmarks: [[bookmarkItem], [bookmarkItem, bookmarkItem]],
     })
+    checkPropsEq(BookmarkItemEq, bookmarkItem, {
+      id: ['b2'],
+      title: ['The storm'],
+      named: [true],
+      entry: ['Chapter 3'],
+      percent: [41],
+      current: [true],
+    })
+    checkPropsEq<BookmarkRowProps>(
+      BookmarkRowPropsEq,
+      { book: 'a', item: bookmarkItem, touch: false, dispatch },
+      {
+        book: ['b'],
+        item: [{ ...bookmarkItem, current: true }],
+        touch: [true],
+      },
+    )
     checkPropsEq<TocPanelProps>(
       TocPanelPropsEq,
       {
         handle,
+        tab: 'contents',
         contents,
         download: null,
         fontSize: 16,
@@ -389,6 +426,7 @@ describe('the Eq of the props of each memoized view', () => {
       },
       {
         handle: otherHandles,
+        tab: ['bookmarks'],
         contents: [null, { ...contents, canMarkRead: false }],
         download: [
           {
@@ -423,7 +461,23 @@ describe('the Eq of the props of each memoized view', () => {
       label: 'One',
       read: false,
     }
-    checkVariantsDiffer(RowActionsEq, [bookActions, entryActions])
+    const bookmarkActions: Extract<RowActions, { _tag: 'Bookmark' }> = {
+      _tag: 'Bookmark',
+      book: 'a',
+      id: 'b1',
+      title: 'The storm',
+    }
+    checkVariantsDiffer(RowActionsEq, [
+      bookActions,
+      entryActions,
+      bookmarkActions,
+    ])
+    checkPropsEq(RowActionsEq, bookmarkActions, {
+      _tag: [],
+      book: ['b'],
+      id: ['b2'],
+      title: ['The flood'],
+    })
     checkPropsEq(RowActionsEq, bookActions, {
       _tag: [],
       id: ['b'],
@@ -473,6 +527,9 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'Fragment', id: 'b' },
       { _tag: 'Match', words: ['a'] },
       { _tag: 'Match', words: ['a', 'b'] },
+      { _tag: 'Text', progress: 0.5, words: 'a b' },
+      { _tag: 'Text', progress: 0.6, words: 'a b' },
+      { _tag: 'Text', progress: 0.5, words: 'a c' },
     ])
     checkPropsEq(ReaderBookEq, book, {
       title: ['B'],
@@ -480,7 +537,13 @@ describe('the Eq of the props of each memoized view', () => {
       copied: [true],
       url: ['https://e.org/a.epub'],
       shareCopied: [true],
+      bookmark: ['Present', 'Unavailable'],
     })
+    checkPropsEq<ChapterProgressProps>(
+      ChapterProgressPropsEq,
+      { shown: 0.5, minutes: 8, bars: null },
+      { shown: [0.505], minutes: [7, 0], bars: ['Shown', 'Hidden'] },
+    )
     checkPropsEq(ReaderChapterEq, chapter, {
       content: [{ ...content, html: '<p>Two.</p>' }],
       moveTarget: [{ _tag: 'Fragment', id: 'note' }],
@@ -763,6 +826,16 @@ describe('the Eq of the props of each memoized view', () => {
       confirm: [true],
       synced: [true],
     })
+    const rename: Shown<'RenameBookmark'> = {
+      _tag: 'RenameBookmark',
+      name: '',
+      words: 'It was a dark and stormy night',
+    }
+    checkPropsEq<Shown<'RenameBookmark'>>(DialogShownEq, rename, {
+      _tag: [],
+      name: ['The storm'],
+      words: ['The flood came'],
+    })
     const fromUrl: Shown<'AddFromUrl'> = {
       _tag: 'AddFromUrl',
       url: 'https://example.org/a.epub',
@@ -789,6 +862,7 @@ describe('the Eq of the props of each memoized view', () => {
       search,
       importBackup,
       fromUrl,
+      rename,
     ])
     // A backup file read, told apart by when it was made
     const backup: EbookBackup = {
@@ -807,7 +881,13 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'Search', search: searchModel },
       { _tag: 'ImportBackup', backup, confirm: false },
       { _tag: 'AddFromUrl', url: '', adding: { _tag: 'Typing' } },
+      { _tag: 'RenameBookmark', book: 'a', id: 'b1', name: '' },
     ])
+    checkPropsEq<Extract<Dialog, { _tag: 'RenameBookmark' }>>(
+      DialogEq,
+      { _tag: 'RenameBookmark', book: 'a', id: 'b1', name: '' },
+      { _tag: [], book: ['b'], id: ['b2'], name: ['The storm'] },
+    )
     checkPropsEq<Extract<Dialog, { _tag: 'AddFromUrl' }>>(
       DialogEq,
       { _tag: 'AddFromUrl', url: '', adding: { _tag: 'Typing' } },

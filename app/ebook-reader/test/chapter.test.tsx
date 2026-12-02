@@ -193,8 +193,8 @@ describe('a scroll of the chapter', () => {
     // The bounce of a touch screen past the end
     scrolledTo(container, 1500)
     expect(sent.filter((msg) => msg._tag === 'Scrolled')).toEqual([
-      { _tag: 'Scrolled', progress: 0.5, top: 700 },
-      { _tag: 'Scrolled', progress: 1500 / 1400, top: 1400 },
+      { _tag: 'Scrolled', progress: 0.5, top: 700, span: 0.3 },
+      { _tag: 'Scrolled', progress: 1500 / 1400, top: 1400, span: 0.3 },
     ])
   })
 
@@ -254,6 +254,59 @@ describe('a jump to a place of the contents', () => {
     rule.remove()
     // jsdom lays out nothing: the place is at the top of the area
     expect(jumps).toEqual([0, -96])
+  })
+})
+
+describe('a jump to a bookmark', () => {
+  const jumpsOf = () => {
+    const jumps: number[] = []
+    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(
+      (top: number) => {
+        jumps.push(top)
+      },
+    )
+    return jumps
+  }
+
+  it('goes to its words under the bars, or to its progress without them', () => {
+    // jsdom lays out nothing: each word 300 px down the window
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => new DOMRect(0, 300, 10, 20),
+    })
+    try {
+      size.client = 600
+      size.scroll = 2600
+      const jumps = jumpsOf()
+      const html = '<p>Before.</p><p>It was a dark and stormy night.</p>'
+      shown(html, { _tag: 'Text', progress: 0.25, words: 'a dark and stormy' })
+      // Not found: at its progress of the room the chapter scrolls
+      shown(html, { _tag: 'Text', progress: 0.25, words: 'a bright morning' })
+      expect(jumps).toEqual([300, 500])
+    } finally {
+      Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect')
+    }
+  })
+
+  it('tells where the screen is once shown, and again only when it moves', () => {
+    size.client = 600
+    size.scroll = 2400
+    size.top = 900
+    const { sent } = shown('<p>Long.</p>')
+    const measured = () => sent.filter((msg) => msg._tag === 'Measured')
+    expect(measured()).toEqual([
+      { _tag: 'Measured', progress: 0.5, span: 0.25 },
+    ])
+    resized()
+    expect(measured()).toHaveLength(1)
+    // A bigger text makes the chapter longer
+    size.scroll = 3600
+    resized()
+    expect(measured().at(-1)).toEqual({
+      _tag: 'Measured',
+      progress: 0.3,
+      span: 600 / 3600,
+    })
   })
 })
 

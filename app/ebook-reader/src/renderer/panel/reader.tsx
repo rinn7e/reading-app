@@ -4,6 +4,8 @@
  */
 import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
 import {
+  IconBookmark,
+  IconBookmarkFilled,
   IconCheck,
   IconLink,
   IconShare,
@@ -37,6 +39,7 @@ import {
   isBareTap,
   pageBarsView,
 } from '../bars'
+import { bookmarkOnScreen } from '../bookmark'
 import { ChapterMemo } from '../chapter'
 import {
   type ShownDownload,
@@ -51,8 +54,10 @@ import {
   ChapterContentEq,
   type Model,
   type Msg,
+  type OpenBook,
   type Target,
   TargetEq,
+  wentToOf,
 } from '../type'
 import { copiedLinkOf, urlOf } from '../web'
 
@@ -71,7 +76,12 @@ export interface ReaderBook {
   url: string | null
   // Its share link was just copied: a check while the toast says so
   shareCopied: boolean
+  // The bookmark button: the place on screen has a bookmark, or not; or
+  // the chapter is not measured yet, which disables it
+  bookmark: BookmarkButton
 }
+
+export type BookmarkButton = 'Present' | 'Absent' | 'Unavailable'
 
 export const ReaderBookEq: EqClass.Eq<ReaderBook> = EqClass.struct<ReaderBook>({
   title: S.Eq,
@@ -79,6 +89,7 @@ export const ReaderBookEq: EqClass.Eq<ReaderBook> = EqClass.struct<ReaderBook>({
   copied: B.Eq,
   url: NullableEq(S.Eq),
   shareCopied: B.Eq,
+  bookmark: S.Eq,
 })
 
 // The chapter on screen, once read: what `ChapterMemo` shows of it
@@ -239,6 +250,28 @@ const headerView = ({
         )}
       </button>
     )}
+    {shown._tag === 'Book' && (
+      // A bookmark at the place on screen, or the one there taken away
+      <button
+        type='button'
+        aria-label='Bookmark'
+        title={
+          shown.book.bookmark === 'Present'
+            ? 'Remove the bookmark of this place'
+            : 'Add a bookmark at this place'
+        }
+        aria-pressed={shown.book.bookmark === 'Present'}
+        disabled={shown.book.bookmark === 'Unavailable'}
+        onClick={() => dispatch({ _tag: 'ToggleBookmark' })}
+        className='enabled:hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-40'
+      >
+        {shown.book.bookmark === 'Present' ? (
+          <IconBookmarkFilled size='0.875rem' />
+        ) : (
+          <IconBookmark size='0.875rem' />
+        )}
+      </button>
+    )}
     {/* The settings of the reader belong to it: a floating panel it
           opens itself, closed like the others */}
     <button
@@ -349,6 +382,20 @@ const notReadView = (shown: ReaderShown, dispatch: Dispatcher<Msg>) =>
 
 export const ReaderPanelMemo = memo(ReaderPanelView, ReaderPanelPropsEq.equals)
 
+const bookmarkButtonOf = (model: Model, book: OpenBook): BookmarkButton => {
+  const kept = model.books.find((each) => each.id === book.id)
+  return kept === undefined || book.screen === null || book.content === null
+    ? 'Unavailable'
+    : bookmarkOnScreen(
+          kept.bookmarks,
+          book.chapter,
+          book.screen,
+          wentToOf(book),
+        ) === null
+      ? 'Absent'
+      : 'Present'
+}
+
 const readerShownOf = (model: Model): ReaderShown => {
   switch (model.opening._tag) {
     case 'None':
@@ -368,6 +415,7 @@ const readerShownOf = (model: Model): ReaderShown => {
           copied: model.copiedReference === referenceKey(book),
           url,
           shareCopied: copiedLinkOf(model.toast, url) === 'ShareLink',
+          bookmark: bookmarkButtonOf(model, book),
         },
         chapter:
           book.content === null
