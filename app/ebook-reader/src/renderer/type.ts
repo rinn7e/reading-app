@@ -397,6 +397,16 @@ export type Msg =
   // The library looked at again: on start, when the window comes back, and
   // after every change
   | { _tag: 'Rescan' }
+  // The refresh button of the Books panel: the library asked again, and a
+  // toast says how many books it found that were not there
+  | { _tag: 'LookForBooks' }
+  | {
+      _tag: 'LookedForBooks'
+      state: LibraryState
+      seq: number
+      // The books listed at the press
+      before: string[]
+    }
   | { _tag: 'Scanned'; state: LibraryState; seq: number }
   // The answer of a dialog of the system (books or a folder added), the
   // library once the change is made
@@ -501,7 +511,7 @@ export type Msg =
   // A backup file (`sync/backup.ts`): written and saved, picked and read,
   // then taken with Merge or Replace
   | { _tag: 'ExportBackup' }
-  | { _tag: 'BackupExported' }
+  | { _tag: 'BackupExported'; saved: boolean }
   | { _tag: 'ImportBackup' }
   | { _tag: 'BackupRead'; text: string | null }
   | { _tag: 'ReplaceBackupAsked' }
