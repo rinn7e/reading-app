@@ -29,9 +29,10 @@ export const BOOK_ICON_PHONE = 'max-md:size-[1.4rem]'
 export const BOOK_TEXT_START = 'max-md:left-[3.15rem]'
 // The rows of the table of contents follow the size of the text of the
 // book, smaller (`em` of the panel, set from the reading settings: 0.75
-// of it, 15px for the 20px of a new reader on a computer). On a phone a little larger, 17/18 of
-// it, so 17pt for a book read at 18px, 44pt tall at least (`reader.css`),
-// with the room of a list of iOS around its text
+// of it, 15px for the 20px of a new reader on a computer; the room of a
+// row for its mark control counts on it, `panel/toc.tsx`). On a phone a
+// little larger, 17/18 of it, so 17pt for a book read at 18px, 44pt tall
+// at least (`reader.css`), with the room of a list of iOS around its text
 export const TOC_ROW =
   'flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-[calc(1em*0.75)] hover:bg-theme-hover max-md:py-[0.75em] max-md:text-[calc(1em*17/18)]'
 // A row a long press opens the actions of, on a device with no hover: the
