@@ -1,0 +1,315 @@
+{
+  "about": "The address each book link is downloaded from (and whether a miss there says the link given is dead), why a link names no book, why Google Drive did not give a file, the name of a link, and what a refusal of its site says, held by the rules of reader-ui (test/web-source.test.ts, which the book route of the Worker and the window import), by the ebook reader app (web.rs), and for the links and names by the window (app/ebook-reader/test/web.test.ts)",
+  "downloads": [
+    {
+      "from": "https://www.gutenberg.org/cache/epub/84/pg84-images-3.epub",
+      "to": "https://gutenberg.pglaf.org/cache/epub/84/pg84-images-3.epub",
+      "linkItself": false
+    },
+    {
+      "from": "https://gutenberg.org/cache/epub/84/pg84.epub",
+      "to": "https://gutenberg.pglaf.org/cache/epub/84/pg84.epub",
+      "linkItself": false
+    },
+    {
+      "from": "https://www.gutenberg.org/ebooks/84.epub3.images",
+      "to": "https://gutenberg.pglaf.org/cache/epub/84/pg84-images-3.epub",
+      "linkItself": false
+    },
+    {
+      "from": "https://www.gutenberg.org/ebooks/1342.epub.images",
+      "to": "https://gutenberg.pglaf.org/cache/epub/1342/pg1342-images.epub",
+      "linkItself": false
+    },
+    {
+      "from": "https://www.gutenberg.org/ebooks/1342.epub.noimages",
+      "to": "https://gutenberg.pglaf.org/cache/epub/1342/pg1342.epub",
+      "linkItself": false
+    },
+    {
+      "from": "https://www.gutenberg.org/ebooks/84",
+      "to": "https://www.gutenberg.org/ebooks/84",
+      "linkItself": true
+    },
+    {
+      "from": "https://www.gutenberg.org/ebooks/84.kf8.images",
+      "to": "https://www.gutenberg.org/ebooks/84.kf8.images",
+      "linkItself": true
+    },
+    {
+      "from": "https://standardebooks.org/ebooks/mary-shelley/frankenstein/downloads/mary-shelley_frankenstein.epub",
+      "to": "https://standardebooks.org/ebooks/mary-shelley/frankenstein/downloads/mary-shelley_frankenstein.epub?source=download",
+      "linkItself": true
+    },
+    {
+      "from": "https://standardebooks.org/ebooks/mary-shelley/frankenstein/downloads/mary-shelley_frankenstein.epub?source=download",
+      "to": "https://standardebooks.org/ebooks/mary-shelley/frankenstein/downloads/mary-shelley_frankenstein.epub?source=download",
+      "linkItself": true
+    },
+    {
+      "from": "https://standardebooks.org/ebooks/mary-shelley/frankenstein",
+      "to": "https://standardebooks.org/ebooks/mary-shelley/frankenstein",
+      "linkItself": true
+    },
+    {
+      "from": "https://archive.org/download/whattheblackbird29111gut/pg29111.epub",
+      "to": "https://archive.org/download/whattheblackbird29111gut/pg29111.epub",
+      "linkItself": true
+    },
+    {
+      "from": "https://standardebooks.org/ebooks/mary-shelley/frankenstein/downloads/mary-shelley_frankenstein.epub?x&y=a%20b~",
+      "to": "https://standardebooks.org/ebooks/mary-shelley/frankenstein/downloads/mary-shelley_frankenstein.epub?x&y=a%20b~&source=download",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/file/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/view?usp=sharing",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/file/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/view?usp=drive_link",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/file/d/1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/file/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/file/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/edit",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/file/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/preview",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/file/u/1/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/view?usp=sharing",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/open?id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/uc?id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/uc?id=1FaKeDr1veF1le1dForTheTests0000_x-Y&export=download",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/file/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/view?usp=sharing&resourcekey=0-FaKeKey_1",
+      "to": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y&resourcekey=0-FaKeKey_1",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/drive/folders/1FaKeF0lderId",
+      "to": "https://drive.google.com/drive/folders/1FaKeF0lderId",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/file/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/copy",
+      "to": "https://drive.google.com/file/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/copy",
+      "linkItself": true
+    },
+    {
+      "from": "https://drive.google.com/open?id=not%20an%20id",
+      "to": "https://drive.google.com/open?id=not%20an%20id",
+      "linkItself": true
+    },
+    {
+      "from": "https://docs.google.com/document/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/edit",
+      "to": "https://docs.google.com/document/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/edit",
+      "linkItself": true
+    }
+  ],
+  "links": [
+    {
+      "url": "https://drive.google.com/drive/folders/1FaKeF0lderId?usp=sharing",
+      "refusal": "This is a link to a Google Drive folder, and a folder is not a book: open the folder and copy the link of the EPUB file in it"
+    },
+    {
+      "url": "https://drive.google.com/drive/u/0/folders/1FaKeF0lderId",
+      "refusal": "This is a link to a Google Drive folder, and a folder is not a book: open the folder and copy the link of the EPUB file in it"
+    },
+    {
+      "url": "https://drive.google.com/drive/mobile/folders/1FaKeF0lderId",
+      "refusal": "This is a link to a Google Drive folder, and a folder is not a book: open the folder and copy the link of the EPUB file in it"
+    },
+    {
+      "url": "https://drive.google.com/folderview?id=1FaKeF0lderId",
+      "refusal": "This is a link to a Google Drive folder, and a folder is not a book: open the folder and copy the link of the EPUB file in it"
+    },
+    {
+      "url": "https://drive.google.com/embeddedfolderview?id=1FaKeF0lderId",
+      "refusal": "This is a link to a Google Drive folder, and a folder is not a book: open the folder and copy the link of the EPUB file in it"
+    },
+    {
+      "url": "https://drive.google.com/drive//folders/1FaKeF0lderId",
+      "refusal": "This is a link to a Google Drive folder, and a folder is not a book: open the folder and copy the link of the EPUB file in it"
+    },
+    {
+      "url": "https://drive.google.com/file/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/view?usp=sharing",
+      "refusal": null
+    },
+    {
+      "url": "https://books.example.org/drive/folders/a.epub",
+      "refusal": null
+    }
+  ],
+  "drive": [
+    {
+      "at": "https://accounts.google.com/ServiceLogin?service=wise&continue=https://drive.usercontent.google.com/download",
+      "status": 302,
+      "page": "",
+      "refusal": "This Google Drive file is not shared publicly: share it as Anyone with the link, or ask its owner to"
+    },
+    {
+      "at": "https://drive.usercontent.google.com/download?id=1FaKeDr1veF1le1dForTheTests0000_x-Y&export=download",
+      "status": 403,
+      "page": "",
+      "refusal": "Google Drive refused the file (403): it may not be shared publicly (share it as Anyone with the link), or Drive limits its downloads for now; try again later"
+    },
+    {
+      "at": "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "status": 401,
+      "page": "",
+      "refusal": "Google Drive refused the file (401): it may not be shared publicly (share it as Anyone with the link), or Drive limits its downloads for now; try again later"
+    },
+    {
+      "at": "https://drive.usercontent.google.com/download?id=1FaKeDr1veF1le1dForTheTests0000_x-Y&export=download",
+      "status": 200,
+      "page": "<!DOCTYPE html><html><head><title>Google Drive - Virus scan warning</title></head><body><p>Google Drive can't scan this file for viruses.</p></body></html>",
+      "refusal": "Google Drive gave its page \"cannot scan this file for viruses\" instead of the file, as it does for a file over about 100 MB; the reader takes books of at most 100 MB"
+    },
+    {
+      "at": "https://drive.usercontent.google.com/download?id=1FaKeDr1veF1le1dForTheTests0000_x-Y&export=download",
+      "status": 200,
+      "page": "<html><body>Google Drive can't scan this file for viruses.</body></html>",
+      "refusal": "Google Drive gave its page \"cannot scan this file for viruses\" instead of the file, as it does for a file over about 100 MB; the reader takes books of at most 100 MB"
+    },
+    {
+      "at": "https://drive.usercontent.google.com/download?id=1FaKeDr1veF1le1dForTheTests0000_x-Y&export=download",
+      "status": 200,
+      "page": "<!DOCTYPE html><html><head><title>Google Drive - Quota exceeded</title></head><body>Too many users have viewed or downloaded this file recently.</body></html>",
+      "refusal": "Google Drive gave a page instead of the file, as it does while a file is downloaded too often; try again later, and check that the file is an EPUB book"
+    },
+    {
+      "at": "https://drive.usercontent.google.com/download?id=1FaKeDr1veF1le1dForTheTests0000_x-Y&export=download",
+      "status": 200,
+      "page": "<html><body>A book about a virus</body></html>",
+      "refusal": "Google Drive gave a page instead of the file, as it does while a file is downloaded too often; try again later, and check that the file is an EPUB book"
+    },
+    {
+      "at": "https://drive.usercontent.google.com/download?id=1FaKeDr1veF1le1dForTheTests0000_x-Y&export=download",
+      "status": 200,
+      "page": "%PDF-1.7 not a page",
+      "refusal": null
+    },
+    {
+      "at": "https://drive.usercontent.google.com/download?id=1FaKeDr1veF1le1dForTheTests0000_x-Y&export=download",
+      "status": 404,
+      "page": "",
+      "refusal": null
+    },
+    {
+      "at": "https://accounts.google.com/v3/signin/identifier",
+      "status": 200,
+      "page": "<html></html>",
+      "refusal": "This Google Drive file is not shared publicly: share it as Anyone with the link, or ask its owner to"
+    },
+    {
+      "at": "https://books.example.org/virus.epub",
+      "status": 200,
+      "page": "<html>Virus scan warning</html>",
+      "refusal": null
+    },
+    {
+      "at": "https://books.example.org/private.epub",
+      "status": 403,
+      "page": "",
+      "refusal": null
+    }
+  ],
+  "names": [
+    {
+      "url": "https://books.example.org/books/Le%20Rouge.epub?x=1",
+      "name": "Le Rouge.epub"
+    },
+    {
+      "url": "https://example.org/",
+      "name": "example.org"
+    },
+    {
+      "url": "https://drive.google.com/file/d/1FaKeDr1veF1le1dForTheTests0000_x-Y/view?usp=sharing",
+      "name": "Google Drive file"
+    },
+    {
+      "url": "https://drive.google.com/open?id=1FaKeDr1veF1le1dForTheTests0000_x-Y",
+      "name": "Google Drive file"
+    }
+  ],
+  "refusals": [
+    {
+      "host": "standardebooks.org",
+      "status": 403,
+      "server": true,
+      "text": "standardebooks.org refused the download (403): some sites refuse downloads that come through a server, as the web release does; the desktop and iPhone apps download from your own connection"
+    },
+    {
+      "host": "standardebooks.org",
+      "status": 403,
+      "server": false,
+      "text": "standardebooks.org refused the download (403); try again later, or from another network"
+    },
+    {
+      "host": "books.example.org",
+      "status": 401,
+      "server": false,
+      "text": "books.example.org refused the download (401); try again later, or from another network"
+    },
+    {
+      "host": "archive.org",
+      "status": 429,
+      "server": true,
+      "text": "archive.org asks to slow down (429); try again later"
+    },
+    {
+      "host": "archive.org",
+      "status": 429,
+      "server": false,
+      "text": "archive.org asks to slow down (429); try again later"
+    },
+    {
+      "host": "www.gutenberg.org",
+      "status": 503,
+      "server": false,
+      "text": "www.gutenberg.org cannot give the book now (503); try again later"
+    },
+    {
+      "host": "archive.org",
+      "status": 503,
+      "server": true,
+      "text": "archive.org cannot give the book now (503); try again later"
+    }
+  ]
+}

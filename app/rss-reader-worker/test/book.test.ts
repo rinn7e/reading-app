@@ -273,6 +273,163 @@ describe('the route of books', () => {
     expect(gone.headers.get(DEAD_HEADER)).toBe('1')
   })
 
+  it('downloads a file of Google Drive from its share link, and says why Drive did not give one', async () => {
+    const id = '1FaKeDr1veF1le1d'
+    const share = `https://drive.google.com/file/d/${id}/view?usp=drive_link`
+    const asked = `https://drive.google.com/uc?export=download&id=${id}`
+    const usercontent = `https://drive.usercontent.google.com/download?id=${id}&export=download`
+    const driveWith = (page: Page) =>
+      webOf({
+        [asked]: { _tag: 'Redirect', to: usercontent },
+        [usercontent]: page,
+      })
+    const shared = driveWith(bookPage(EPUB_START).page)
+    expect((await handleBook(share, shared.fetchFn)).status).toBe(200)
+    expect(shared.asked.map(({ url }) => url)).toEqual([asked, usercontent])
+    // A file gone is a dead link, as Drive asks the same file
+    const gone = await handleBook(
+      share,
+      driveWith({ _tag: 'Status', status: 404 }).fetchFn,
+    )
+    expect(gone.headers.get(DEAD_HEADER)).toBe('1')
+    // A file not shared with everyone: the sign in page, never fetched
+    const signIn = driveWith({
+      _tag: 'Redirect',
+      to: 'https://accounts.google.com/ServiceLogin?service=wise',
+    })
+    const notShared = await handleBook(share, signIn.fetchFn)
+    expect(notShared.headers.get(DEAD_HEADER)).toBeNull()
+    expect(await notShared.text()).toBe(
+      'This Google Drive file is not shared publicly: share it as Anyone with the link, or ask its owner to',
+    )
+    expect(signIn.asked).toHaveLength(2)
+    // A file too big to scan: its warning page, read past its first bytes
+    const warning = new TextEncoder().encode(
+      `<!DOCTYPE html><html><head>${' '.repeat(5000)}<title>Google Drive - Virus scan warning</title></head></html>`,
+    )
+    const { stream, seen } = bodyOf(function* () {
+      yield warning.subarray(0, 100)
+      yield warning.subarray(100)
+    })
+    const tooBigToScan = await handleBook(
+      share,
+      driveWith({ _tag: 'Body', body: stream }).fetchFn,
+    )
+    expect(tooBigToScan.status).toBe(422)
+    expect(tooBigToScan.headers.get(DEAD_HEADER)).toBeNull()
+    expect(await tooBigToScan.text()).toContain(
+      'cannot scan this file for viruses',
+    )
+    expect(seen.pulled).toBe(warning.length)
+    // A folder is no book, refused before any request
+    const folder = webOf({})
+    const refusedFolder = await handleBook(
+      'https://drive.google.com/drive/folders/1FaKeF0lder?usp=sharing',
+      folder.fetchFn,
+    )
+    expect(refusedFolder.status).toBe(400)
+    expect(await refusedFolder.text()).toContain('a folder is not a book')
+    expect(folder.asked).toEqual([])
+    // A refusal of Drive itself names both of its reasons
+    const refusedByDrive = await handleBook(
+      share,
+      driveWith({ _tag: 'Status', status: 403 }).fetchFn,
+    )
+    expect(refusedByDrive.status).toBe(403)
+    expect(refusedByDrive.headers.get(DEAD_HEADER)).toBeNull()
+    expect(await refusedByDrive.text()).toMatch(
+      /^Google Drive refused the file \(403\): it may not be shared publicly/,
+    )
+    // Another page of Drive (a file downloaded too often) is no dead link,
+    // and only its start is read
+    const piece = new TextEncoder().encode(
+      `<!DOCTYPE html><html>${'x'.repeat(16 * 1024)}`,
+    )
+    const quota = bodyOf(function* () {
+      for (let n = 0; n < 16; n++) {
+        yield piece
+      }
+    })
+    const quotaPage = await handleBook(
+      share,
+      driveWith({ _tag: 'Body', body: quota.stream }).fetchFn,
+    )
+    expect(quotaPage.headers.get(DEAD_HEADER)).toBeNull()
+    expect(await quotaPage.text()).toMatch(/^Google Drive gave a page/)
+    expect(quota.seen.pulled).toBeLessThanOrEqual(64 * 1024 + piece.length)
+    expect(quota.seen.cancelled).toBe(true)
+    // A file of Drive that is no page and no EPUB is a dead link
+    const pdf = await handleBook(
+      share,
+      driveWith(bookPage(new TextEncoder().encode('%PDF-1.7 a document')).page)
+        .fetchFn,
+    )
+    expect(pdf.headers.get(DEAD_HEADER)).toBe('1')
+  })
+
+  it('gives up on a page of Drive that stalls, in the time of the answer', async () => {
+    vi.useFakeTimers()
+    try {
+      const share = 'https://drive.google.com/file/d/1FaKeDr1veF1le1d/view'
+      const asked =
+        'https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1d'
+      const usercontent =
+        'https://drive.usercontent.google.com/download?id=1FaKeDr1veF1le1d'
+      const fetchFn = (url: string, init: RequestInit): Promise<Response> => {
+        if (url === asked) {
+          return Promise.resolve(
+            new Response(null, {
+              status: 303,
+              headers: { Location: usercontent },
+            }),
+          )
+        }
+        // The start of a page, then nothing until the answer is given up
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('<!DOCTYPE html>'))
+            init.signal?.addEventListener('abort', () =>
+              controller.error(new DOMException('aborted', 'AbortError')),
+            )
+          },
+        })
+        return Promise.resolve(new Response(body))
+      }
+      const answer = handleBook(share, fetchFn)
+      await vi.advanceTimersByTimeAsync(15_000)
+      const response = await answer
+      expect(response.status).toBe(502)
+      expect(response.headers.get(DEAD_HEADER)).toBeNull()
+      expect(await response.text()).toBe(
+        'The server of the book did not answer in time',
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('takes a sign in page as a refusal of Drive only when Drive sent there', async () => {
+    const signIn = 'https://accounts.google.com/ServiceLogin'
+    const html = new TextEncoder().encode(`<html>${'x'.repeat(100)}</html>`)
+    const { fetchFn } = webOf({
+      [BOOK_URL]: { _tag: 'Redirect', to: signIn },
+      [signIn]: bookPage(html).page,
+    })
+    const response = await handleBook(BOOK_URL, fetchFn)
+    expect(await response.text()).toBe(
+      'This address does not give an EPUB book',
+    )
+    // Nor when a link of Drive names no file
+    const home = 'https://drive.google.com/drive/my-drive'
+    const fromHome = webOf({
+      [home]: { _tag: 'Redirect', to: signIn },
+      [signIn]: bookPage(html).page,
+    })
+    expect(await (await handleBook(home, fromHome.fetchFn)).text()).toBe(
+      'This address does not give an EPUB book',
+    )
+  })
+
   it('refuses a file that is not an EPUB before passing anything on', async () => {
     const html = new TextEncoder().encode(
       `<!doctype html><html>${'x'.repeat(100)}</html>`,

@@ -2,10 +2,18 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import {
+  asksTheLinkItself,
+  downloadUrlOf,
+  driveRefusalOf,
+  isDriveFileLink,
+  isDriveHost,
+  linkRefusalOf,
+  refusedBy,
+} from 'reader-ui/web/source'
 import { DEAD_HEADER, SIZE_HEADER } from 'reader-ui/web/worker'
 
 import { targetOf } from './guard'
-import { downloadUrlOf, refusedBy } from './source'
 
 // The route of EPUB books, `GET /book?url=<https address of an EPUB>`: a
 // page cannot read most EPUB files of other sites (CORS), so the web release
@@ -92,7 +100,9 @@ export const bookTargetOf = (raw: string | null): URL | string => {
   if (typeof target === 'string') {
     return target
   }
-  return target.protocol === 'https:' ? target : 'Only https addresses'
+  return target.protocol !== 'https:'
+    ? 'Only https addresses'
+    : (linkRefusalOf(target) ?? target)
 }
 
 // A refusal of the route, in words, marked when the link no longer gives
@@ -122,13 +132,23 @@ const isGoneStatus = (status: number): boolean =>
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>
 
-// Follows redirects itself, each one only to an address taken; the answer
-// with the address that gave it
+// What fetching a book gave: an answer with the address that gave it, a
+// redirect refused, or a refusal of Google Drive, which says nothing of
+// whether the link is dead
+type Fetched =
+  | { _tag: 'Answer'; response: Response; at: URL }
+  | { _tag: 'Refused'; why: string }
+  | { _tag: 'Drive'; why: string }
+
+// Follows redirects itself, each one only to an address taken; `driveFile`
+// says the link given is of a file of Google Drive, whose answers say why
+// Drive did not give it
 const fetchBook = async (
   start: URL,
+  driveFile: boolean,
   fetchFn: Fetch,
   signal: AbortSignal,
-): Promise<{ response: Response; at: URL } | string> => {
+): Promise<Fetched> => {
   let url = start
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const response = await fetchFn(url.href, {
@@ -142,16 +162,48 @@ const fetchBook = async (
     })
     const location = response.headers.get('location')
     if (response.status < 300 || response.status >= 400 || location === null) {
-      return { response, at: url }
+      return { _tag: 'Answer', response, at: url }
     }
     await response.body?.cancel()
-    const next = bookTargetOf(new URL(location, url).href)
+    const to = new URL(location, url)
+    // Drive sends a file not shared with everyone to its sign in page
+    const drive =
+      driveFile && isDriveHost(url.hostname)
+        ? driveRefusalOf(to, response.status, '')
+        : null
+    if (drive !== null) {
+      return { _tag: 'Drive', why: drive }
+    }
+    const next = bookTargetOf(to.href)
     if (typeof next === 'string') {
-      return `A redirect elsewhere: ${next}`
+      return { _tag: 'Refused', why: `A redirect elsewhere: ${next}` }
     }
     url = next
   }
-  return 'Too many redirects'
+  return { _tag: 'Refused', why: 'Too many redirects' }
+}
+
+// How much of a page of Drive is read to tell why it is not the file
+const DRIVE_PAGE_BYTES = 64 * 1024
+
+// The start of the text of a page, its first bytes and then as much as
+// `DRIVE_PAGE_BYTES`, the rest left
+const pageText = async (
+  head: Uint8Array,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): Promise<string> => {
+  const pieces = [head]
+  let length = head.byteLength
+  while (length < DRIVE_PAGE_BYTES) {
+    const { done, value } = await reader.read()
+    if (done) {
+      break
+    }
+    pieces.push(value)
+    length += value.byteLength
+  }
+  const text = new TextDecoder()
+  return pieces.map((piece) => text.decode(piece, { stream: true })).join('')
 }
 
 // The first bytes of a body, as many as the EPUB check needs, and whether
@@ -245,26 +297,42 @@ export const handleBook = async (
     const asked = downloadUrlOf(target)
     // Only the address given says whether its link is dead: a miss of the
     // mirror it is asked at says nothing of it (a query added, as for
-    // Standard Ebooks, still asks the same file)
-    const dead =
-      asked.hostname === target.hostname && asked.pathname === target.pathname
-    const fetched = await fetchBook(asked, fetchFn, controller.signal)
-    if (typeof fetched === 'string') {
+    // Standard Ebooks, or the direct download of a file of Drive still
+    // asks the same file)
+    const dead = asksTheLinkItself(target)
+    // Only a link of a file of Drive is told why Drive did not give it:
+    // another page of Drive (its home, a shared list) names no book
+    const driveFile = isDriveFileLink(target)
+    const fetched = await fetchBook(
+      asked,
+      driveFile,
+      fetchFn,
+      controller.signal,
+    )
+    if (fetched._tag !== 'Answer') {
       stopTimer()
-      return refused(422, fetched, dead)
+      return fetched._tag === 'Drive'
+        ? refused(403, fetched.why, false)
+        : refused(422, fetched.why, dead)
     }
     // The site that answered: a mirror, or the end of a redirect
     const { response: upstream, at } = fetched
     if (!upstream.ok) {
       stopTimer()
       await upstream.body?.cancel()
-      return isGoneStatus(upstream.status)
-        ? refused(
-            upstream.status,
-            `The server of ${at.hostname} answered ${upstream.status}`,
-            dead,
-          )
-        : refused(502, refusedBy(at.hostname, upstream.status, true), false)
+      const drive =
+        driveFile && isDriveHost(at.hostname)
+          ? driveRefusalOf(at, upstream.status, '')
+          : null
+      return drive !== null
+        ? refused(403, drive, false)
+        : isGoneStatus(upstream.status)
+          ? refused(
+              upstream.status,
+              `The server of ${at.hostname} answered ${upstream.status}`,
+              dead,
+            )
+          : refused(502, refusedBy(at.hostname, upstream.status, true), false)
     }
     const length = Number(upstream.headers.get('Content-Length') ?? NaN)
     if (length > MAX_BOOK_BYTES) {
@@ -278,11 +346,18 @@ export const handleBook = async (
       return refused(422, 'This address does not give an EPUB book', dead)
     }
     const { head, epub } = await readHead(reader)
-    // The first bytes came: the rest of a large book on a slow line takes
-    // longer than the answer may
-    stopTimer()
     if (!epub) {
+      // A page of Drive in place of the file says why, read in the time of
+      // the answer
+      const drive =
+        driveFile && isDriveHost(at.hostname) && !isZip(head)
+          ? driveRefusalOf(at, upstream.status, await pageText(head, reader))
+          : null
+      stopTimer()
       await reader.cancel()
+      if (drive !== null) {
+        return refused(422, drive, false)
+      }
       // A zip that only breaks the rule of the first entry may be a book
       // the apps read (they look for the mimetype anywhere): no dead link
       // for every device of the key
@@ -294,6 +369,9 @@ export const handleBook = async (
           )
         : refused(422, 'This address does not give an EPUB book', dead)
     }
+    // The first bytes came: the rest of a large book on a slow line takes
+    // longer than the answer may
+    stopTimer()
     return new Response(passedOn(head, reader), {
       headers: {
         'Content-Type': EPUB_MIMETYPE,

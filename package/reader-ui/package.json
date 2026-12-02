@@ -50,6 +50,7 @@
     "./sync/backup-view": "./src/sync/backup-view.tsx",
     "./web/files": "./src/web/files.ts",
     "./web/shell": "./src/web/shell.ts",
+    "./web/source": "./src/web/source.ts",
     "./web/worker": "./src/web/worker.ts",
     "./test/check-props-eq": "./test/check-props-eq.ts"
   },
