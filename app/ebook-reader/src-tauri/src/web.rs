@@ -35,7 +35,7 @@ use sha2::{Digest, Sha256};
 use url::{Host, Url};
 
 use crate::download::{
-    keep_only, part_path, pour, sweep_parts, Downloads, Progress, Steps, CANCELLED, MAX_BOOK,
+    keep_only, part_path, pour, sweep_parts, Downloads, Progress, Steps, CANCELLED,
 };
 use crate::library::{LibraryFile, Source};
 
@@ -48,6 +48,12 @@ pub const DEAD_LINK: &str = "The link no longer gives the book";
 
 /// How many redirects a download follows
 const MAX_REDIRECTS: usize = 5;
+
+/// A URL book is at most this big, as in the web release, whose Worker
+/// passes on no more (`MAX_WEB_BOOK_BYTES` of `src/shared/api.ts`,
+/// `MAX_BOOK_BYTES` of `app/rss-reader-worker/src/book.ts`), so the apps
+/// and the browser take the same books
+pub const MAX_WEB_BOOK: u64 = 100 * 1024 * 1024;
 
 /// The mimetype of an EPUB book, in its file `mimetype`
 const EPUB_MIMETYPE: &str = "application/epub+zip";
@@ -231,7 +237,7 @@ impl Network {
 fn too_big() -> String {
     format!(
         "This book is too big (more than {} MB)",
-        MAX_BOOK / 1024 / 1024
+        MAX_WEB_BOOK / 1024 / 1024
     )
 }
 
@@ -266,7 +272,7 @@ impl WebHttp for Network {
                 .header("content-length")
                 .and_then(|len| len.parse().ok()),
         )?;
-        pour(&mut response.into_reader(), MAX_BOOK, &too_big(), sink)?;
+        pour(&mut response.into_reader(), MAX_WEB_BOOK, &too_big(), sink)?;
         Ok(Reply::Body)
     }
 }
@@ -571,7 +577,7 @@ impl WebStore {
                     &at,
                     &mut |length| {
                         if let Some(length) = length {
-                            if length > MAX_BOOK {
+                            if length > MAX_WEB_BOOK {
                                 return Err(too_big());
                             }
                         }
@@ -740,7 +746,8 @@ mod tests {
     #[test]
     fn the_id_of_a_book_is_its_url_the_same_everywhere() {
         let id = book_id(BOOK);
-        assert_eq!(id, book_id(BOOK));
+        // The web release makes the same id (`bookIdOf` of the window)
+        assert_eq!(id, "url:fe7767be77afd8d4");
         assert_ne!(id, book_id("https://books.example.org/other.epub"));
         assert!(is_web_id(&id));
         assert!(!is_web_id("drive:abc"));
@@ -831,6 +838,25 @@ mod tests {
         web.set(page, Page::Body(zip));
         assert!(store.add(page).is_err());
         assert_eq!(fs::read_dir(dir.path().join("web")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_book_over_100_mb_is_refused_before_any_byte() {
+        let dir = TempDir::new().unwrap();
+        let web = FakeWeb::with(&[(BOOK, Page::Short(Vec::new(), MAX_WEB_BOOK + 1))]);
+        let store = store(&dir, &web);
+        assert!(store.add(BOOK).unwrap_err().contains("100 MB"));
+        assert!(store.files().is_empty());
+        assert_eq!(fs::read_dir(dir.path().join("web")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn the_limit_of_a_book_is_the_one_of_the_web_release() {
+        let api = include_str!("../../src/shared/api.ts");
+        assert_eq!(MAX_WEB_BOOK, 100 * 1024 * 1024);
+        assert!(api.contains("MAX_WEB_BOOK_BYTES = 100 * 1024 * 1024"));
+        let worker = include_str!("../../../rss-reader-worker/src/book.ts");
+        assert!(worker.contains("MAX_BOOK_BYTES = 100 * 1024 * 1024"));
     }
 
     #[test]
