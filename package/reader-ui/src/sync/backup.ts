@@ -25,9 +25,40 @@ import { type SnapshotFormat, readSnapshotValue } from './snapshot'
 //
 // The file has a format of its own (`format`), apart from the format of
 // the snapshot inside it (`v`), which goes through the steps of the
-// snapshot of the app: a file of a newer format of either is refused
+// snapshot of the app: a file of a newer format of either is refused. An
+// older file goes through `BACKUP_STEPS`
 
-export const BACKUP_FORMAT = 1
+export const BACKUP_FORMAT = 2
+
+// A step of the format of the file, on the file as JSON: format 2 gives
+// the device of the file its kind (`DeviceKind`), which format 1 had not,
+// from the name the release of format 1 gave it from its browser
+// (`guessDeviceName`): an iPhone or an Android, a phone (that release
+// named an Android tablet Android too, taken as a phone here); any other,
+// also one the user renamed, a computer
+export const BACKUP_STEPS: {
+  to: number
+  migrate: (file: Record<string, unknown>) => Record<string, unknown>
+}[] = [
+  {
+    to: 2,
+    migrate: (file) => {
+      const device = file.device
+      return t.UnknownRecord.is(device)
+        ? {
+            ...file,
+            device: {
+              ...device,
+              kind:
+                device.name === 'iPhone' || device.name === 'Android'
+                  ? 'phone'
+                  : 'computer',
+            },
+          }
+        : file
+    },
+  },
+]
 
 export interface Backup<S, L> {
   // Which app made it: a file of another app is refused
@@ -89,7 +120,7 @@ export const readBackup = <S, L>(
   } catch {
     return { _tag: 'Broken' }
   }
-  if (typeof raw !== 'object' || raw === null || !('backup' in raw)) {
+  if (!t.UnknownRecord.is(raw) || !('backup' in raw)) {
     return { _tag: 'Broken' }
   }
   if (raw.backup !== format.app) {
@@ -104,13 +135,18 @@ export const readBackup = <S, L>(
   ) {
     return { _tag: 'Newer' }
   }
-  const envelope = EnvelopeCodec.decode(raw)
+  const stored =
+    'format' in raw && typeof raw.format === 'number' ? raw.format : 0
   // Format 1 is the first: no release wrote one before it
-  if (
-    !isRight(envelope) ||
-    !Number.isInteger(envelope.right.format) ||
-    envelope.right.format < 1
-  ) {
+  if (!Number.isInteger(stored) || stored < 1) {
+    return { _tag: 'Broken' }
+  }
+  const file = BACKUP_STEPS.filter((step) => step.to > stored).reduce(
+    (each, step) => ({ ...step.migrate(each), format: step.to }),
+    raw,
+  )
+  const envelope = EnvelopeCodec.decode(file)
+  if (!isRight(envelope)) {
     return { _tag: 'Broken' }
   }
   const snapshot = readSnapshotValue(format.snapshot, envelope.right.snapshot)
@@ -147,14 +183,15 @@ export const backupError = (read: BackupRead<unknown, unknown>): string => {
   }
 }
 
-// The settings of a box split for a file: the account settings with no
-// device (the other devices of a key stay in its box), and the entry of
-// this device apart, none when it has no id yet
+// The settings of a box split for a file: the account settings and the
+// reading settings of the kind of this device (the only kind it knows),
+// with no device (the other devices of a key stay in its box), and the
+// entry of this device apart, none when it has no id yet
 export const backupSettingsOf = (
   box: SettingsBox,
   model: SettingsSyncModel,
 ): { settings: SettingsBox; device: DeviceEntry | null } => ({
-  settings: { account: box.account, devices: {} },
+  settings: { account: box.account, kinds: box.kinds, devices: {} },
   device: model.device === null ? null : (box.devices[model.device.id] ?? null),
 })
 

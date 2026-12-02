@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import * as t from 'io-ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { memoryStore } from '../src/store'
@@ -9,10 +10,12 @@ import {
   backupFileName,
   backupSettingsOf,
   deviceToTake,
+  readBackup,
   saveFile,
 } from '../src/sync/backup'
 import {
   DEFAULT_SETTINGS,
+  type Device,
   type DeviceEntry,
   EMPTY_SETTINGS_SYNC,
   settingsSyncUpdate,
@@ -22,9 +25,10 @@ import {
 // this device apart from the account, and when the settings of the device
 // it was made on are taken here
 
-const HERE = { id: 'here', name: 'Mac' }
+const HERE: Device = { id: 'here', name: 'Mac', kind: 'computer' }
 const FILE_DEVICE: DeviceEntry = {
   name: 'Old Mac',
+  kind: 'computer',
   at: 50,
   layout: { order: ['a'] },
   own: { scheme: 'dark' },
@@ -37,15 +41,16 @@ describe('a backup file', () => {
     ).toBe('R7E Ebook Reader backup 2026-12-02.json')
   })
 
-  it('keeps the account settings and this device apart, and no other device', () => {
+  it('keeps the account settings, the ones of each kind and this device apart, and no other device', () => {
     const box = {
       account: { theme: ['cream', 3] as [unknown, number] },
+      kinds: { phone: { 'reading.font': ['sans', 4] as [unknown, number] } },
       devices: { here: FILE_DEVICE, other: { ...FILE_DEVICE, name: 'Phone' } },
     }
     expect(
       backupSettingsOf(box, { ...EMPTY_SETTINGS_SYNC, device: HERE }),
     ).toEqual({
-      settings: { account: box.account, devices: {} },
+      settings: { account: box.account, kinds: box.kinds, devices: {} },
       device: FILE_DEVICE,
     })
     expect(backupSettingsOf(box, EMPTY_SETTINGS_SYNC).device).toBeNull()
@@ -73,6 +78,33 @@ describe('a backup file', () => {
     expect(step.settings?.theme.scheme).toBe('dark')
     expect(step.layout).toEqual(FILE_DEVICE.layout)
     expect(step.changed).toBe(true)
+  })
+})
+
+describe('the device of a file', () => {
+  const ownWidth = (kind: 'phone' | 'computer'): DeviceEntry => ({
+    ...FILE_DEVICE,
+    kind,
+    own: { 'reading.width': 'wide' },
+  })
+  const taken = (entry: DeviceEntry) =>
+    settingsSyncUpdate(
+      { _tag: 'TakeDeviceAt', entry, at: 70 },
+      { ...EMPTY_SETTINGS_SYNC, device: HERE },
+      DEFAULT_SETTINGS,
+      memoryStore(),
+    )
+
+  it('gives this device the reading settings it kept, when of the same kind', () => {
+    const step = taken(ownWidth('computer'))
+    expect(step.model.own).toEqual(['reading.width'])
+    expect(step.settings?.reading.width).toBe('wide')
+  })
+
+  it('leaves the reading settings here when of another kind', () => {
+    const step = taken(ownWidth('phone'))
+    expect(step.model.own).toEqual([])
+    expect(step.settings?.reading.width).toBe(DEFAULT_SETTINGS.reading.width)
   })
 })
 
@@ -132,5 +164,51 @@ describe('saving a backup file', () => {
     await expect(saveFile('b.json', '{}', false)).resolves.toBe(true)
     expect(shared).not.toHaveBeenCalled()
     expect(clicked).toHaveBeenCalledTimes(2)
+  })
+})
+
+// A file of format 1, written before the kinds of device: its device gets
+// the kind its name says, the name the release gave it from its browser
+describe('a backup file of format 1', () => {
+  const FORMAT = {
+    app: 'test-app',
+    snapshot: { codec: t.unknown, version: 1, steps: [] },
+    local: t.unknown,
+  }
+  const fileOf = (device: unknown, format = 1) =>
+    JSON.stringify({
+      backup: 'test-app',
+      format,
+      exportedAt: '2026-12-01T10:00:00.000Z',
+      snapshot: { v: 1 },
+      device,
+      local: null,
+    })
+  const deviceOf = (text: string) => {
+    const read = readBackup(FORMAT, text)
+    return read._tag === 'Read' ? read.backup.device : read._tag
+  }
+  const entry = (name: string) => ({ name, at: 5, layout: null, own: {} })
+
+  it('takes a phone for an iPhone or an Android, a computer for any other name', () => {
+    expect(deviceOf(fileOf(entry('iPhone')))).toEqual({
+      ...entry('iPhone'),
+      kind: 'phone',
+    })
+    expect(deviceOf(fileOf(entry('Android')))).toMatchObject({ kind: 'phone' })
+    expect(deviceOf(fileOf(entry('Mac')))).toMatchObject({ kind: 'computer' })
+    expect(deviceOf(fileOf(entry('Kitchen')))).toMatchObject({
+      kind: 'computer',
+    })
+    expect(deviceOf(fileOf(null))).toBeNull()
+  })
+
+  it('is read as it is in format 2, and refused in a format before 1 or after 2', () => {
+    const phone = { ...entry('Work'), kind: 'phone' }
+    expect(deviceOf(fileOf(phone, 2))).toEqual(phone)
+    expect(deviceOf(fileOf(phone, 3))).toBe('Newer')
+    expect(deviceOf(fileOf(entry('Mac'), 0))).toBe('Broken')
+    // Format 2 needs the kind
+    expect(deviceOf(fileOf(entry('Mac'), 2))).toBe('Broken')
   })
 })

@@ -2,6 +2,9 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import * as t from 'io-ts'
+
+import { type DeviceKind } from '../sync/settings'
 import { type StoredData } from './schema'
 
 // Migration steps that more than one app runs, each with the key of its
@@ -56,4 +59,34 @@ export const profileOfAccount =
     }
     const { [profileKey]: profile, ...rest } = stored
     return { ...rest, [`${prefix}profile-aside:v1`]: profile }
+  }
+
+// App data format 8 of the RSS reader and 9 of the ebook reader, which
+// keep the reading settings per kind of device: the device of the
+// settings of the sync account (`settings-sync:v1` of
+// `reader-ui/sync/settings`) gets its kind, as a new device does when it
+// gets its id (`kindOfThisDevice`, `thisDeviceKind` in the apps), and
+// forgets the devices of the last sync, which had no kind; the next sync
+// lists them again. `prefix` is the prefix of the keys of the app
+export const deviceKind =
+  (prefix: string, kindOfThisDevice: () => DeviceKind) =>
+  (stored: StoredData): StoredData => {
+    const key = `${prefix}settings-sync:v1`
+    const settings = stored[key]
+    if (!t.UnknownRecord.is(settings)) {
+      // Nothing kept, or nothing this step can read: left as it is, and
+      // the decoder falls back to none
+      return stored
+    }
+    const device = settings.device
+    return {
+      ...stored,
+      [key]: {
+        ...settings,
+        device: t.UnknownRecord.is(device)
+          ? { ...device, kind: kindOfThisDevice() }
+          : device,
+        devices: {},
+      },
+    }
   }

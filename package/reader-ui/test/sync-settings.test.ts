@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { memoryStore } from '../src/store'
 import {
   DEFAULT_SETTINGS,
+  type Device,
   EMPTY_SETTINGS_BOX,
   EMPTY_SETTINGS_SYNC,
   type Settings,
@@ -19,14 +20,17 @@ import {
   decodeSettingsSync,
   devicesOf,
   freshSettingsSync,
+  guessDeviceKind,
   guessDeviceName,
   mergeSettingsBox,
   settingsBoxOf,
+  settingsPerKind,
   settingsSyncUpdate,
 } from '../src/sync/settings'
 
-const LAPTOP = { id: 'laptop-id', name: 'MacBook' }
-const PHONE = { id: 'phone-id', name: 'Phone' }
+const LAPTOP: Device = { id: 'laptop-id', name: 'MacBook', kind: 'computer' }
+const PHONE: Device = { id: 'phone-id', name: 'Phone', kind: 'phone' }
+const DESKTOP: Device = { id: 'desktop-id', name: 'Desktop', kind: 'computer' }
 
 const deviceModel = (
   device = LAPTOP,
@@ -66,10 +70,12 @@ describe('the account settings in the box', () => {
   it('take the later change of each setting, whichever device merges', () => {
     const laptop: SettingsBox = {
       account: { theme: ['cream', 10], scheme: ['dark', 30] },
+      kinds: {},
       devices: {},
     }
     const phone: SettingsBox = {
       account: { theme: ['gray', 20], scheme: ['light', 5] },
+      kinds: {},
       devices: {},
     }
     const merged = mergeSettingsBox(laptop, phone)
@@ -83,18 +89,23 @@ describe('the account settings in the box', () => {
   })
 
   it('settle a tie on the same value on every device', () => {
-    const a: SettingsBox = { account: { theme: ['cream', 0] }, devices: {} }
-    const b: SettingsBox = { account: { theme: ['gray', 0] }, devices: {} }
+    const a: SettingsBox = {
+      account: { theme: ['cream', 0] },
+      kinds: {},
+      devices: {},
+    }
+    const b: SettingsBox = {
+      account: { theme: ['gray', 0] },
+      kinds: {},
+      devices: {},
+    }
     expect(mergeSettingsBox(a, b)).toEqual(mergeSettingsBox(b, a))
   })
 
   it('show on another device once merged, but the ones it keeps for itself', () => {
     const box: SettingsBox = {
-      account: {
-        theme: ['cream', 10],
-        scheme: ['dark', 10],
-        'reading.fontSize': [20, 10],
-      },
+      account: { theme: ['cream', 10], scheme: ['dark', 10] },
+      kinds: { phone: { 'reading.fontSize': [20, 10] } },
       devices: {},
     }
     const phone = deviceModel(PHONE, { own: ['scheme'] })
@@ -109,6 +120,7 @@ describe('the account settings in the box', () => {
   it('leave a value this release cannot read as it is', () => {
     const box: SettingsBox = {
       account: { theme: ['neon', 10], fontSize: [99, 10] },
+      kinds: {},
       devices: {},
     }
     const applied = applySettingsBox(deviceModel(), DEFAULT_SETTINGS, box)
@@ -127,6 +139,7 @@ describe('the account settings in the box', () => {
     // A change made since wins over it
     const merged = mergeSettingsBox(box, {
       account: { theme: ['gray', 1] },
+      kinds: {},
       devices: {},
     })
     expect(merged.account.theme).toEqual(['gray', 1])
@@ -201,6 +214,7 @@ describe('a setting kept for this device', () => {
     // Another device turns the account light
     const applied = applySettingsBox(state.model, state.settings, {
       account: { scheme: ['light', 20] },
+      kinds: {},
       devices: {},
     })
     expect(applied.settings.theme.scheme).toBe('dark')
@@ -231,8 +245,15 @@ describe('the devices of the key', () => {
     expect(Object.keys(merged.devices).sort()).toEqual([LAPTOP.id, PHONE.id])
     const renamed = mergeSettingsBox(merged, {
       account: {},
+      kinds: {},
       devices: {
-        [LAPTOP.id]: { name: 'Work', at: 30, layout: null, own: {} },
+        [LAPTOP.id]: {
+          name: 'Work',
+          kind: 'computer',
+          at: 30,
+          layout: null,
+          own: {},
+        },
       },
     })
     expect(renamed.devices[LAPTOP.id]?.name).toBe('Work')
@@ -242,8 +263,20 @@ describe('the devices of the key', () => {
   it('are listed with this device first', () => {
     const model = deviceModel(PHONE, {
       devices: {
-        [LAPTOP.id]: { name: 'MacBook', at: 1, layout: null, own: {} },
-        other: { name: 'Desktop', at: 1, layout: null, own: {} },
+        [LAPTOP.id]: {
+          name: 'MacBook',
+          kind: 'computer',
+          at: 1,
+          layout: null,
+          own: {},
+        },
+        other: {
+          name: 'Desktop',
+          kind: 'computer',
+          at: 1,
+          layout: null,
+          own: {},
+        },
       },
     })
     expect(devicesOf(model).map((device) => device.name)).toEqual([
@@ -267,7 +300,7 @@ describe('the devices of the key', () => {
 
   it('give a new device their layout and the settings they keep', () => {
     const layout = { order: ['b', 'a'], hidden: ['a'], locked: true }
-    const phone = deviceModel(PHONE, {
+    const desktop = deviceModel(DESKTOP, {
       own: ['reading.width'],
       account: { scheme: ['dark', 10], 'reading.width': ['medium', 10] },
       devices: {
@@ -275,11 +308,12 @@ describe('the devices of the key', () => {
           name: 'MacBook',
           at: 1,
           layout,
+          kind: 'computer',
           own: { scheme: 'light', 'reading.fontSize': 22 },
         },
       },
     })
-    const state = run([{ _tag: 'SetUpLikeAt', id: LAPTOP.id, at: 60 }], phone)
+    const state = run([{ _tag: 'SetUpLikeAt', id: LAPTOP.id, at: 60 }], desktop)
     expect(state.layout).toEqual(layout)
     expect(state.model.own).toEqual(['scheme', 'reading.fontSize'])
     expect(state.settings.theme.scheme).toBe('light')
@@ -314,7 +348,7 @@ describe('what this device keeps of the settings', () => {
   })
 
   it('is empty in a box from before the settings synced', () => {
-    expect(EMPTY_SETTINGS_BOX).toEqual({ account: {}, devices: {} })
+    expect(EMPTY_SETTINGS_BOX).toEqual({ account: {}, kinds: {}, devices: {} })
   })
 })
 
@@ -322,6 +356,7 @@ describe('what this device sends back after a sync', () => {
   it('is the value of the account, also one this release cannot show', () => {
     const box: SettingsBox = {
       account: { theme: ['neon', 10], fontSize: [10, 10] },
+      kinds: {},
       devices: {},
     }
     const applied = applySettingsBox(deviceModel(), DEFAULT_SETTINGS, box)
@@ -335,7 +370,7 @@ describe('what this device sends back after a sync', () => {
     const applied = applySettingsBox(
       deviceModel(),
       custom,
-      { account: { scheme: ['light', 10] }, devices: {} },
+      { account: { scheme: ['light', 10] }, kinds: {}, devices: {} },
       true,
     )
     expect(applied.settings.theme.theme).toBe('plain')
@@ -372,6 +407,7 @@ describe('two tabs of one browser', () => {
     // A pull in the stale tab keeps the setting kept here
     const applied = applySettingsBox(fresh, withTheme({ scheme: 'dark' }), {
       account: { scheme: ['light', 9] },
+      kinds: {},
       devices: {},
     })
     expect(applied.settings.theme.scheme).toBe('dark')
@@ -415,7 +451,13 @@ describe('the guards of the steps', () => {
   it('set up like no device but another listed one', () => {
     const model = deviceModel(LAPTOP, {
       devices: {
-        [LAPTOP.id]: { name: 'MacBook', at: 1, layout: null, own: {} },
+        [LAPTOP.id]: {
+          name: 'MacBook',
+          kind: 'computer',
+          at: 1,
+          layout: null,
+          own: {},
+        },
       },
     })
     expect(
@@ -430,7 +472,9 @@ describe('the guards of the steps', () => {
     const model = deviceModel(LAPTOP, {
       own: ['scheme'],
       account: { theme: ['cream', 3] },
-      devices: { other: { name: 'Old', at: 1, layout: null, own: {} } },
+      devices: {
+        other: { name: 'Old', kind: 'computer', at: 1, layout: null, own: {} },
+      },
     })
     const state = run([{ _tag: 'NewKey' }], model)
     expect(state.model.account).toEqual({})
@@ -441,6 +485,7 @@ describe('the guards of the steps', () => {
   it('drop names this release does not know', () => {
     const applied = applySettingsBox(deviceModel(), DEFAULT_SETTINGS, {
       account: { later: [1, 1] },
+      kinds: {},
       devices: {},
     })
     expect(applied.model.account).toEqual({})
@@ -477,7 +522,9 @@ describe('a value kept for this device, when the account has none', () => {
       [{ _tag: 'SetUpLikeAt', id: 'phone', at: 9 }],
       deviceModel(LAPTOP, {
         own: ['scheme'],
-        devices: { phone: { name: 'Phone', at: 1, layout: null, own: {} } },
+        devices: {
+          phone: { name: 'Phone', kind: 'phone', at: 1, layout: null, own: {} },
+        },
       }),
       withTheme({ scheme: 'dark' }),
     )
@@ -507,6 +554,7 @@ describe('the account settings stored by another tab', () => {
     const model = deviceModel(LAPTOP, { account: { theme: ['cream', 20] } })
     const applied = applySettingsBox(model, DEFAULT_SETTINGS, {
       account: { scheme: ['dark', 3] },
+      kinds: {},
       devices: {},
     })
     expect(applied.model.account).toEqual({
@@ -528,5 +576,264 @@ describe('another key', () => {
       withTheme({ theme: 'cream' }),
     )
     expect(state.model.account).toEqual({ theme: ['cream', 100] })
+  })
+})
+
+const withReading = (patch: Partial<Settings['reading']>): Settings => ({
+  ...DEFAULT_SETTINGS,
+  reading: { ...DEFAULT_SETTINGS.reading, ...patch },
+})
+
+describe('the reading settings of each kind of device', () => {
+  it('follow a change on the devices of the same kind only', () => {
+    // The laptop picks Palatino and a larger text
+    const laptopShown = withReading({ font: 'palatino', fontSize: 19 })
+    const laptop = run(
+      [
+        {
+          _tag: 'ChangedAt',
+          names: ['reading.font', 'reading.fontSize'],
+          at: 40,
+        },
+      ],
+      deviceModel(LAPTOP),
+      laptopShown,
+    )
+    const sent = settingsBoxOf(laptop.model, laptopShown, null)
+    expect(sent.account).toEqual({})
+    expect(sent.kinds).toEqual({
+      computer: {
+        'reading.font': ['palatino', 40],
+        'reading.fontSize': [19, 40],
+      },
+    })
+    // The phone has its own text size, changed earlier
+    const phoneShown = withReading({ fontSize: 17 })
+    const phone = run(
+      [{ _tag: 'ChangedAt', names: ['reading.fontSize'], at: 10 }],
+      deviceModel(PHONE),
+      phoneShown,
+    )
+    const box = mergeSettingsBox(
+      sent,
+      settingsBoxOf(phone.model, phoneShown, null),
+    )
+    const onPhone = applySettingsBox(phone.model, phoneShown, box)
+    expect(onPhone.settings.reading).toEqual(phoneShown.reading)
+    // A second computer of the key follows the laptop
+    const onDesktop = applySettingsBox(
+      deviceModel(DESKTOP),
+      DEFAULT_SETTINGS,
+      box,
+    )
+    expect(onDesktop.settings.reading.font).toBe('palatino')
+    expect(onDesktop.settings.reading.fontSize).toBe(19)
+  })
+
+  it('merge per kind and per setting, the later change winning, whichever device merges', () => {
+    const a: SettingsBox = {
+      account: {},
+      kinds: {
+        computer: {
+          'reading.font': ['iowan', 10],
+          'reading.width': ['wide', 30],
+        },
+        phone: { 'reading.font': ['sans', 5] },
+      },
+      devices: {},
+    }
+    const b: SettingsBox = {
+      account: {},
+      kinds: {
+        computer: {
+          'reading.font': ['palatino', 20],
+          'reading.width': ['narrow', 1],
+        },
+      },
+      devices: {},
+    }
+    const merged = mergeSettingsBox(a, b)
+    expect(merged.kinds).toEqual({
+      computer: {
+        'reading.font': ['palatino', 20],
+        'reading.width': ['wide', 30],
+      },
+      phone: { 'reading.font': ['sans', 5] },
+    })
+    expect(canonicalSettings(mergeSettingsBox(b, a))).toBe(
+      canonicalSettings(merged),
+    )
+  })
+
+  it('come from the one value of a box of the release before, for both kinds', () => {
+    const before = {
+      v: 4,
+      settings: {
+        account: {
+          theme: ['cream', 10],
+          'reading.fontSize': [20, 15],
+          'reading.font': ['newyork', 16],
+        },
+        // A device of that release, with no kind
+        devices: {
+          [LAPTOP.id]: { name: 'MacBook', at: 1, layout: null, own: {} },
+        },
+      },
+    }
+    const after = settingsPerKind(before) as { settings: SettingsBox }
+    expect(after.settings).toEqual({
+      account: { theme: ['cream', 10] },
+      kinds: {
+        computer: {
+          'reading.fontSize': [20, 15],
+          'reading.font': ['newyork', 16],
+        },
+        phone: {
+          'reading.fontSize': [20, 15],
+          'reading.font': ['newyork', 16],
+        },
+      },
+      // Sent again, with its kind, once that device is updated
+      devices: {},
+    })
+    for (const device of [LAPTOP, PHONE]) {
+      const applied = applySettingsBox(
+        deviceModel(device),
+        DEFAULT_SETTINGS,
+        after.settings,
+      )
+      expect(applied.settings.reading.fontSize).toBe(20)
+      expect(applied.settings.reading.font).toBe('newyork')
+      expect(applied.settings.theme.theme).toBe('cream')
+    }
+    // Settings it cannot read are left for the decoder
+    expect(settingsPerKind({ v: 4, settings: 3 })).toEqual({
+      v: 4,
+      settings: 3,
+    })
+  })
+
+  it('are neither sent nor taken before this device has its id and kind', () => {
+    const shown = withReading({ font: 'palatino' })
+    const model = {
+      ...EMPTY_SETTINGS_SYNC,
+      account: { 'reading.font': ['palatino', 40] as [unknown, number] },
+    }
+    expect(settingsBoxOf(model, shown, null).kinds).toEqual({})
+    const applied = applySettingsBox(model, shown, {
+      account: {},
+      kinds: { computer: { 'reading.font': ['sans', 50] } },
+      devices: {},
+    })
+    expect(applied.settings.reading.font).toBe('palatino')
+  })
+
+  it('keep the kind of this device as it was stored, and read none without it', () => {
+    const model = deviceModel(PHONE, { at: 3 })
+    expect(decodeSettingsSync(JSON.stringify(model))).toEqual(model)
+    expect(
+      decodeSettingsSync(
+        JSON.stringify({ ...model, device: { id: 'x', name: 'Mac' } }),
+      ),
+    ).toEqual(EMPTY_SETTINGS_SYNC)
+  })
+
+  it('take the kind of a device from what it runs on and its screen', () => {
+    expect(
+      guessDeviceKind(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+        false,
+      ),
+    ).toBe('phone')
+    expect(
+      guessDeviceKind('(Linux; Android 15; Pixel) Mobile Safari', false),
+    ).toBe('phone')
+    expect(guessDeviceKind('(Linux; Android 15; Tablet) Safari', false)).toBe(
+      'computer',
+    )
+    expect(guessDeviceKind('(Macintosh; Intel Mac OS X 10_15)', false)).toBe(
+      'computer',
+    )
+    // A phone sized touch screen, whatever its browser says
+    expect(guessDeviceKind('(Macintosh; Intel Mac OS X 10_15)', true)).toBe(
+      'phone',
+    )
+  })
+
+  it('are taken by Set up like this only from a device of the same kind', () => {
+    const layout = { order: ['b', 'a'] }
+    const phone = deviceModel(PHONE, {
+      own: ['reading.width'],
+      account: { scheme: ['dark', 10] },
+      devices: {
+        [LAPTOP.id]: {
+          name: 'MacBook',
+          kind: 'computer',
+          at: 1,
+          layout,
+          own: { scheme: 'light', 'reading.fontSize': 22 },
+        },
+        desktop: {
+          name: 'Desktop',
+          kind: 'computer',
+          at: 1,
+          layout: null,
+          own: { 'reading.fontSize': 24 },
+        },
+        other: {
+          name: 'Pixel',
+          kind: 'phone',
+          at: 1,
+          layout: null,
+          own: { 'reading.fontSize': 19 },
+        },
+      },
+    })
+    const shown = withReading({ width: 'narrow', fontSize: 17 })
+    const state = run(
+      [{ _tag: 'SetUpLikeAt', id: LAPTOP.id, at: 60 }],
+      phone,
+      shown,
+    )
+    expect(state.layout).toEqual(layout)
+    // The look of the laptop, the reading settings of the phone
+    expect(state.model.own).toEqual(['scheme', 'reading.width'])
+    expect(state.settings.theme.scheme).toBe('light')
+    expect(state.settings.reading).toEqual(shown.reading)
+    // Another computer neither
+    const fromDesktop = run(
+      [{ _tag: 'SetUpLikeAt', id: 'desktop', at: 61 }],
+      phone,
+      shown,
+    )
+    expect(fromDesktop.settings.reading.fontSize).toBe(17)
+    // Another phone gives its own
+    const fromPhone = run(
+      [{ _tag: 'SetUpLikeAt', id: 'other', at: 62 }],
+      phone,
+      shown,
+    )
+    expect(fromPhone.settings.reading.fontSize).toBe(19)
+    expect(fromPhone.model.own).toEqual(['reading.fontSize'])
+  })
+
+  it('list each device with its kind', () => {
+    const model = deviceModel(PHONE, {
+      devices: {
+        [LAPTOP.id]: {
+          name: 'MacBook',
+          kind: 'computer',
+          at: 1,
+          layout: null,
+          own: {},
+        },
+        pixel: { name: 'Pixel', kind: 'phone', at: 1, layout: null, own: {} },
+      },
+    })
+    expect(devicesOf(model).map((device) => device.kind)).toEqual([
+      'phone',
+      'computer',
+      'phone',
+    ])
   })
 })
