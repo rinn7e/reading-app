@@ -19,6 +19,7 @@ import {
   panelsView,
 } from 'reader-ui/layout/view'
 import { overlayView } from 'reader-ui/overlay/view'
+import { ToastMemo } from 'reader-ui/toast/view'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { APP_NAME, LAYOUT, type NormalPanel } from './app'
@@ -128,6 +129,7 @@ export const appView = ({ model, dispatch }: Props) => {
           </button>
         </div>
       )}
+      <ToastMemo {...model.toast} />
       <div className='relative min-h-0 flex-1'>
         {panelsView({
           model: model.layout,

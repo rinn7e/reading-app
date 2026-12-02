@@ -97,6 +97,12 @@ import {
   loadTheme,
   themeUpdate,
 } from 'reader-ui/theme/theme'
+import {
+  NO_TOAST,
+  type ToastMsg,
+  showToast,
+  toastUpdate,
+} from 'reader-ui/toast/toast'
 import { Cmd, Task, Time } from 'tea-cup-fp'
 
 import { APP_NAME, LAYOUT, type NormalPanel, PROFILE_ENV, STORE } from './app'
@@ -202,7 +208,9 @@ export const modelWith = (
   feedsPanel: FEEDS_PANEL_IDLE,
   closedFolders: [],
   fetching: [],
+  refreshing: null,
   notice: null,
+  toast: NO_TOAST,
   syncSeq: 0,
   outdated: false,
   workerVersion: { _tag: 'Unknown' },
@@ -808,6 +816,31 @@ const applyFetched = (
   ]
 }
 
+// Once the last feed of a press of the refresh button answers, how many
+// articles came that were not kept at the press
+const refreshAnswered = ([model, cmd]: [Model, Cmd<Msg>]): [
+  Model,
+  Cmd<Msg>,
+] => {
+  if (model.refreshing === null || model.fetching.length > 0) {
+    return [model, cmd]
+  }
+  const kept = new Set(model.refreshing)
+  const found = libraryOf(model).articles.filter(
+    (article) => !kept.has(article.id),
+  ).length
+  const [told, toastCmd] = toastStep(
+    { ...model, refreshing: null },
+    found === 0
+      ? showToast('No new articles', 'Info')
+      : showToast(
+          found === 1 ? '1 new article' : `${found} new articles`,
+          'Done',
+        ),
+  )
+  return [told, Cmd.batch([cmd, toastCmd])]
+}
+
 const startFetching = (model: Model, urls: string[]): [Model, Cmd<Msg>] => {
   const todo = urls.filter((url) => !model.fetching.includes(url))
   return [
@@ -1004,9 +1037,25 @@ export const restoreBackup = (
               },
               settled,
             )
+      const [told, toastCmd] = toastStep(
+        restored,
+        showToast(
+          replace
+            ? 'Backup imported: it replaced what was here'
+            : 'Backup imported: merged with what was here',
+          'Done',
+        ),
+      )
       return syncSoon([
-        { ...restored, notice: 'The backup is imported' },
-        Cmd.batch([closeCmd, feedsCmd, profileCmd, settingsCmd, deviceCmd]),
+        told,
+        Cmd.batch([
+          toastCmd,
+          closeCmd,
+          feedsCmd,
+          profileCmd,
+          settingsCmd,
+          deviceCmd,
+        ]),
       ])
     },
     () => [{ ...model, notice: 'Your feeds are not read yet' }, Cmd.none()],
@@ -1508,50 +1557,65 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       })
     case 'AddFailed':
       return [addFailed(model, msg.error), Cmd.none()]
-    case 'RefreshAll':
+    case 'RefreshAll': {
+      const library = libraryOf(model)
+      // No feed: nothing is read, and nothing would answer the press
+      if (library.feeds.length === 0) {
+        return [model, Cmd.none()]
+      }
       return startFetching(
-        model,
-        libraryOf(model).feeds.map((feed) => feed.url),
+        // A press during a refresh counts from the articles of the first
+        {
+          ...model,
+          refreshing:
+            model.refreshing ?? library.articles.map((article) => article.id),
+        },
+        library.feeds.map((feed) => feed.url),
       )
+    }
     case 'FeedFetched':
-      return onLibrary(model, (library) => {
-        const feed = feedOf(model, msg.url)
-        // A feed removed while it was read is left out
-        return feed === undefined
-          ? [
-              {
-                ...model,
-                fetching: model.fetching.filter((u) => u !== msg.url),
-              },
-              Cmd.none(),
-            ]
-          : applyFetched(model, library, feed, msg.loaded, msg.at)
-      })
+      return refreshAnswered(
+        onLibrary(model, (library) => {
+          const feed = feedOf(model, msg.url)
+          // A feed removed while it was read is left out
+          return feed === undefined
+            ? [
+                {
+                  ...model,
+                  fetching: model.fetching.filter((u) => u !== msg.url),
+                },
+                Cmd.none(),
+              ]
+            : applyFetched(model, library, feed, msg.loaded, msg.at)
+        }),
+      )
     case 'FeedFailed':
-      return onLibrary(model, (library) => {
-        const feed = feedOf(model, msg.url)
-        const fetching = model.fetching.filter((url) => url !== msg.url)
-        if (feed === undefined) {
-          return [{ ...model, fetching }, Cmd.none()]
-        }
-        const failed: Feed = {
-          ...feed,
-          error: msg.error,
-          lastFetchedAt: msg.at,
-        }
-        return [
-          {
-            ...withLibrary(model, {
-              ...library,
-              feeds: library.feeds.map((known) =>
-                known.url === msg.url ? failed : known,
-              ),
-            }),
-            fetching,
-          },
-          saveCmd({ feeds: [failed] }),
-        ]
-      })
+      return refreshAnswered(
+        onLibrary(model, (library) => {
+          const feed = feedOf(model, msg.url)
+          const fetching = model.fetching.filter((url) => url !== msg.url)
+          if (feed === undefined) {
+            return [{ ...model, fetching }, Cmd.none()]
+          }
+          const failed: Feed = {
+            ...feed,
+            error: msg.error,
+            lastFetchedAt: msg.at,
+          }
+          return [
+            {
+              ...withLibrary(model, {
+                ...library,
+                feeds: library.feeds.map((known) =>
+                  known.url === msg.url ? failed : known,
+                ),
+              }),
+              fetching,
+            },
+            saveCmd({ feeds: [failed] }),
+          ]
+        }),
+      )
     case 'UrlChanged':
       return [showPlace(model, msg.appUrl), Cmd.none()]
     case 'Select': {
@@ -1686,15 +1750,17 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     }
     case 'ArticleCopied':
-      return [
+      return toastStep(
         model.selectedArticle?.id === msg.id
           ? {
               ...model,
               selectedArticle: { ...model.selectedArticle, copied: true },
             }
           : model,
-        Cmd.none(),
-      ]
+        showToast('Article copied', 'Done'),
+      )
+    case 'Toast':
+      return toastStep(model, msg.msg)
     case 'OpenDialog': {
       const [opened, openCmd] = openDialog(
         { ...model, feedsPanel: FEEDS_PANEL_IDLE },
@@ -1817,22 +1883,27 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
             msg.at,
           )
           const [next, fetchCmd] = startFetching(
-            {
-              ...withLibrary(model, {
-                ...library,
-                feeds: [...library.feeds, ...added].sort(byTitle),
-                folders: [...library.folders, ...folders].sort(byName),
-              }),
-              notice:
-                added.length === 0
-                  ? 'Every feed of this file is followed already'
-                  : null,
-            },
+            withLibrary(model, {
+              ...library,
+              feeds: [...library.feeds, ...added].sort(byTitle),
+              folders: [...library.folders, ...folders].sort(byName),
+            }),
             added.map((feed) => feed.url),
           )
+          // The feeds added show in the panel; none added shows nothing
+          const [told, toastCmd] =
+            added.length === 0
+              ? toastStep(
+                  next,
+                  showToast(
+                    'Every feed of this file is followed already',
+                    'Info',
+                  ),
+                )
+              : [next, Cmd.none<Msg>()]
           return syncSoon([
-            next,
-            Cmd.batch([saveCmd({ feeds: added, folders }), fetchCmd]),
+            told,
+            Cmd.batch([saveCmd({ feeds: added, folders }), fetchCmd, toastCmd]),
           ])
         },
         () => [{ ...model, notice: 'Your feeds are not read yet' }, Cmd.none()],
@@ -1848,8 +1919,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         ],
         () => [{ ...model, notice: 'Your feeds are not read yet' }, Cmd.none()],
       )
+    // Saved, or the share sheet closed with no choice
     case 'BackupExported':
-      return [model, Cmd.none()]
+      return msg.saved
+        ? toastStep(model, showToast('Backup exported', 'Done'))
+        : [model, Cmd.none()]
     case 'ImportBackup':
       return [model, readBackupCmd(msg.file)]
     case 'BackupRead': {
@@ -2428,7 +2502,7 @@ const exportBackupCmd = (
     }),
     (result) =>
       result.match<Msg>(
-        (): Msg => ({ _tag: 'BackupExported' }),
+        (saved): Msg => ({ _tag: 'BackupExported', saved }),
         (error: unknown) => ({
           _tag: 'Failed',
           error: `Could not export the backup (${errorText(error)})`,
@@ -2447,6 +2521,17 @@ export const articleText = (article: Article, feedTitle: string): string =>
   ]
     .filter((part) => part !== '')
     .join('\n\n')
+
+// The toast, given whether the system asks for less motion
+const toastStep = (model: Model, msg: ToastMsg): [Model, Cmd<Msg>] => {
+  const [toast, cmd] = toastUpdate(msg, model.toast, {
+    reducedMotion: screenOf(model.layout).reducedMotion,
+  })
+  return [
+    { ...model, toast },
+    cmd.map((sub): Msg => ({ _tag: 'Toast', msg: sub })),
+  ]
+}
 
 // Copies an article as plain text and, where the browser can, as the
 // sanitized HTML too, so a paste into a document keeps its headings and links
@@ -2471,8 +2556,11 @@ const copyArticleCmd = (article: Article, feedTitle: string): Cmd<Msg> =>
       result.match<Msg>(
         () => ({ _tag: 'ArticleCopied', id: article.id }),
         (error: unknown) => ({
-          _tag: 'Failed',
-          error: `Could not copy the article (${errorText(error)})`,
+          _tag: 'Toast',
+          msg: showToast(
+            `Could not copy the article (${errorText(error)})`,
+            'Failed',
+          ),
         }),
       ),
   )
@@ -2498,7 +2586,14 @@ const exportCmd = (
       link.click()
       URL.revokeObjectURL(link.href)
     }),
-    doneOrFailed('Could not export the feeds'),
+    (result) =>
+      result.match<Msg>(
+        () => ({ _tag: 'Toast', msg: showToast('Feeds exported', 'Done') }),
+        (error: unknown) => ({
+          _tag: 'Failed',
+          error: `Could not export the feeds (${errorText(error)})`,
+        }),
+      ),
   )
 
 export const selectionTitle = (model: Model, selection: Selection): string => {
