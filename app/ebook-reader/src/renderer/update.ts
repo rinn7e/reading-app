@@ -85,9 +85,11 @@ import {
   freshSettingsSync,
   loadSettingsSync,
   makeDeviceCmd,
+  readingDefaultsOf,
   saveSettingsSyncCmd,
   settingsBoxOf,
   settingsSyncUpdate,
+  startReadingDefaults,
 } from 'reader-ui/sync/settings'
 import {
   type SyncModel,
@@ -312,6 +314,9 @@ export const init = (): [Model, Cmd<Msg>] => {
       ),
       closedGroups: loadClosedGroups(STORE),
       settingsSync,
+      // A device with no reading settings kept takes the defaults of its
+      // kind
+      reading: initReading(STORE, startReadingDefaults(settingsSync)),
       // What the clearing of this device left to say (the account of its
       // sync key deleted on another device)
       notice: takeStartNotice(EBOOK_SCHEMA),
@@ -1356,7 +1361,12 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     case 'Layout':
       return layoutStep(model, msg.msg)
     case 'Reading': {
-      const [reading, cmd] = readingUpdate(msg.msg, model.reading, STORE)
+      const [reading, cmd] = readingUpdate(
+        msg.msg,
+        model.reading,
+        STORE,
+        readingDefaultsOf(model.settingsSync),
+      )
       const next: [Model, Cmd<Msg>] = [
         { ...model, reading },
         cmd.map((readingMsg): Msg => ({ _tag: 'Reading', msg: readingMsg })),

@@ -266,7 +266,7 @@ describe('the views of the reader redraw on every change they show', () => {
         ...otherItems,
       ],
       reading: [
-        { ...DEFAULT_READING, fontSize: 20 },
+        { ...DEFAULT_READING, fontSize: 24 },
         { ...DEFAULT_READING, lineHeight: 2 },
         { ...DEFAULT_READING, width: 'wide' },
         { ...DEFAULT_READING, font: 'sans' },

@@ -9,6 +9,7 @@ import { Cmd, Task } from 'tea-cup-fp'
 import { PHONE_QUERY } from '../overlay/overlay'
 import {
   DEFAULT_READING,
+  READING_DEFAULTS,
   type Reading,
   ReadingFontCodec,
   ReadingWidthCodec,
@@ -437,6 +438,16 @@ export const isOwn = (model: SettingsSyncModel, name: SettingName): boolean =>
 export const kindOf = (model: SettingsSyncModel): DeviceKind | null =>
   model.device?.kind ?? null
 
+// The defaults of this device: the reading settings of its kind (a
+// computer before it knows it)
+export const readingDefaultsOf = (model: SettingsSyncModel): Reading =>
+  READING_DEFAULTS[kindOf(model) ?? 'computer']
+
+export const defaultSettingsOf = (model: SettingsSyncModel): Settings => ({
+  theme: DEFAULT_THEME,
+  reading: readingDefaultsOf(model),
+})
+
 // Whether this device shares a setting with the box: every account
 // setting, and the reading settings once it has its id and kind (made on
 // the first start)
@@ -471,7 +482,7 @@ export const settingsBoxOf = (
         target[name] = known
       } else if (
         !isOwn(model, name) &&
-        value !== settingValue(DEFAULT_SETTINGS, name)
+        value !== settingValue(defaultSettingsOf(model), name)
       ) {
         target[name] = [value, 0]
       }
@@ -521,7 +532,8 @@ const backToAccount = (
       withSetting(
         shown,
         name,
-        model.account[name]?.[0] ?? settingValue(DEFAULT_SETTINGS, name),
+        model.account[name]?.[0] ??
+          settingValue(defaultSettingsOf(model), name),
       ),
     settings,
   )
@@ -722,8 +734,16 @@ const stampCmd = (msg: (at: number) => SettingsSyncMsg): Cmd<SettingsSyncMsg> =>
 export const thisDeviceKind = (): DeviceKind =>
   guessDeviceKind(
     navigator.userAgent,
-    window.matchMedia(PHONE_SCREEN_QUERY).matches,
+    // A page with no media queries is no phone, as for `readScreen`
+    typeof window.matchMedia === 'function' &&
+      window.matchMedia(PHONE_SCREEN_QUERY).matches,
   )
+
+// The defaults of this device on start, before any step: the kind it
+// keeps, or the one the browser says before it has its id (read once, out
+// of `update`)
+export const startReadingDefaults = (model: SettingsSyncModel): Reading =>
+  READING_DEFAULTS[kindOf(model) ?? thisDeviceKind()]
 
 export const makeDeviceCmd = (): Cmd<SettingsSyncMsg> =>
   Task.perform(

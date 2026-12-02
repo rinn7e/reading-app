@@ -28,12 +28,12 @@ export const BOOK_ROW_PHONE = 'max-md:gap-4 max-md:pl-3'
 export const BOOK_ICON_PHONE = 'max-md:size-[1.4rem]'
 export const BOOK_TEXT_START = 'max-md:left-[3.15rem]'
 // The rows of the table of contents follow the size of the text of the
-// book, a step smaller (`em` of the panel, set from the reading settings:
-// 14px for the 16px of a new reader). On a phone a little larger, 17/18 of
+// book, smaller (`em` of the panel, set from the reading settings: 0.7
+// of it, 14px for the 20px of a new reader on a computer). On a phone a little larger, 17/18 of
 // it, so 17pt for a book read at 18px, 44pt tall at least (`reader.css`),
 // with the room of a list of iOS around its text
 export const TOC_ROW =
-  'flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-[0.875em] hover:bg-theme-hover max-md:py-[0.75em] max-md:text-[calc(1em*17/18)]'
+  'flex w-full items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-[calc(1em*0.7)] hover:bg-theme-hover max-md:py-[0.75em] max-md:text-[calc(1em*17/18)]'
 // A row a long press opens the actions of, on a device with no hover: the
 // press neither selects its text nor opens the menu of the system
 export const TOUCH_ROW = 'select-none [-webkit-touch-callout:none]'

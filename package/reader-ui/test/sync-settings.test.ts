@@ -23,6 +23,7 @@ import {
   guessDeviceKind,
   guessDeviceName,
   mergeSettingsBox,
+  readingDefaultsOf,
   settingsBoxOf,
   settingsPerKind,
   settingsSyncUpdate,
@@ -143,6 +144,23 @@ describe('the account settings in the box', () => {
       devices: {},
     })
     expect(merged.account.theme).toEqual(['gray', 1])
+  })
+
+  it('go from a device by the defaults of its kind', () => {
+    const phoneDefaults: Settings = {
+      ...DEFAULT_SETTINGS,
+      reading: readingDefaultsOf(deviceModel(PHONE)),
+    }
+    // The defaults of a phone are not sent from a phone
+    expect(
+      settingsBoxOf(deviceModel(PHONE), phoneDefaults, null).kinds,
+    ).toEqual({ phone: {} })
+    // The default text size of a computer, on a phone, is a choice
+    expect(
+      settingsBoxOf(deviceModel(PHONE), DEFAULT_SETTINGS, null).kinds.phone?.[
+        'reading.fontSize'
+      ],
+    ).toEqual([DEFAULT_SETTINGS.reading.fontSize, 0])
   })
 
   it('are not sent by a join with Replace, which takes the ones of the key', () => {

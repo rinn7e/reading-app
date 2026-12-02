@@ -101,19 +101,38 @@ export const ReadingEq: EqClass.Eq<Reading> = EqClass.struct<Reading>({
   focusPosition: N.Eq,
 })
 
-// The settings of a new reader, as the maintainer reads
-export const DEFAULT_READING: Reading = {
-  fontSize: 18,
-  lineHeight: 1.7,
-  width: 'medium',
-  // A serif for a new reader, made for long reading
-  font: 'iowan',
-  // Flowing text for a new reader; one sentence per line is a choice
-  sentenceLines: false,
-  // The column a little left of the middle of the room it has
-  position: 0.2,
-  focusPosition: 0.5,
+// The kinds of device the reading settings are kept for (`DeviceKind` of
+// `reader-ui/sync/settings`), each with its own defaults
+export type ReadingKind = 'phone' | 'computer'
+
+// The settings of a new reader of each kind: on a computer as the
+// maintainer reads on a wide screen, bigger and a little left of the middle;
+// on a phone as they always were, in the middle
+export const READING_DEFAULTS: Record<ReadingKind, Reading> = {
+  computer: {
+    fontSize: 20,
+    lineHeight: 1.7,
+    width: 'medium',
+    // A serif for a new reader, made for long reading
+    font: 'iowan',
+    // Flowing text for a new reader; one sentence per line is a choice
+    sentenceLines: false,
+    position: 0.1,
+    focusPosition: 0.5,
+  },
+  phone: {
+    fontSize: 16,
+    lineHeight: 1.7,
+    width: 'medium',
+    font: 'iowan',
+    sentenceLines: false,
+    position: 0.5,
+    focusPosition: 0.5,
+  },
 }
+
+// The defaults of a computer, the kind a device is until it knows its own
+export const DEFAULT_READING: Reading = READING_DEFAULTS.computer
 
 export const POSITION = { min: 0, max: 1, step: 0.05 }
 
@@ -137,10 +156,14 @@ export const READING_WIDTH: Record<ReadingWidth, number> = {
 export const READING_SETTINGS_KEY = 'reading:v1'
 const STORAGE_KEY = READING_SETTINGS_KEY
 
-// The kept settings, or the defaults for none or one that cannot be read
-export const decodeReading = (raw: string | null): Reading => {
+// The kept settings, or the defaults (of the kind of this device) for none
+// or one that cannot be read
+export const decodeReading = (
+  raw: string | null,
+  defaults: Reading = DEFAULT_READING,
+): Reading => {
   if (raw === null) {
-    return DEFAULT_READING
+    return defaults
   }
   try {
     const decoded = ReadingCodec.decode(JSON.parse(raw))
@@ -154,14 +177,16 @@ export const decodeReading = (raw: string | null): Reading => {
           position: decoded.right.position ?? 0.5,
           focusPosition: decoded.right.focusPosition ?? 0.5,
         })
-      : DEFAULT_READING
+      : defaults
   } catch {
-    return DEFAULT_READING
+    return defaults
   }
 }
 
-export const initReading = (store: Store): Reading =>
-  decodeReading(store.read(STORAGE_KEY))
+export const initReading = (
+  store: Store,
+  defaults: Reading = DEFAULT_READING,
+): Reading => decodeReading(store.read(STORAGE_KEY), defaults)
 
 const clamp = (value: number, { min, max }: { min: number; max: number }) =>
   Math.min(max, Math.max(min, value))
@@ -206,6 +231,8 @@ export const readingUpdate = (
   msg: ReadingMsg,
   model: Reading,
   store: Store,
+  // What Reset goes back to: the defaults of the kind of this device
+  defaults: Reading = DEFAULT_READING,
 ): [Reading, Cmd<ReadingMsg>] => {
   const changed = (reading: Reading): [Reading, Cmd<ReadingMsg>] => {
     const next = clampReading(reading)
@@ -235,7 +262,7 @@ export const readingUpdate = (
           : { ...model, position: msg.position },
       )
     case 'Reset':
-      return changed(DEFAULT_READING)
+      return changed(defaults)
     case 'Synced':
       return changed(msg.reading)
     case 'Followed':

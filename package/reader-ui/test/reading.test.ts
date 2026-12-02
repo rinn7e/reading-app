@@ -9,6 +9,7 @@ import {
   DEFAULT_READING,
   FONT_SIZE,
   LINE_HEIGHT,
+  READING_DEFAULTS,
   READING_FONTS,
   READING_FONT_NAME,
   type Reading,
@@ -16,6 +17,7 @@ import {
   canGrow,
   canShrink,
   decodeReading,
+  initReading,
   readingFontClass,
   readingFontFamily,
   readingUpdate,
@@ -63,8 +65,8 @@ describe('the settings of the reader', () => {
     expect(step(chosen, { _tag: 'Reset' })).toEqual(DEFAULT_READING)
   })
 
-  it('move the column between the edges, a little left by default', () => {
-    expect(DEFAULT_READING.position).toBe(0.2)
+  it('move the column between the edges, a little left by default on a computer', () => {
+    expect(DEFAULT_READING.position).toBe(0.1)
     const right = step(DEFAULT_READING, {
       _tag: 'SetPosition',
       position: 0.8,
@@ -74,7 +76,30 @@ describe('the settings of the reader', () => {
     expect(
       step(right, { _tag: 'SetPosition', position: 3, focus: false }).position,
     ).toBe(1)
-    expect(step(right, { _tag: 'Reset' }).position).toBe(0.2)
+    expect(step(right, { _tag: 'Reset' }).position).toBe(0.1)
+  })
+
+  it('start and reset to the defaults of the kind of the device', () => {
+    expect(READING_DEFAULTS.computer).toMatchObject({
+      fontSize: 20,
+      position: 0.1,
+    })
+    expect(READING_DEFAULTS.phone).toMatchObject({
+      fontSize: 16,
+      position: 0.5,
+    })
+    const phone = READING_DEFAULTS.phone
+    expect(decodeReading(null, phone)).toEqual(phone)
+    expect(initReading(memoryStore(), phone)).toEqual(phone)
+    const bigger = readingUpdate(
+      { _tag: 'FontSizeBy', step: 1 },
+      phone,
+      memoryStore(),
+      phone,
+    )[0]
+    expect(
+      readingUpdate({ _tag: 'Reset' }, bigger, memoryStore(), phone)[0],
+    ).toEqual(phone)
   })
 
   it('keep the position of focus mode apart from the other', () => {

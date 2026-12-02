@@ -84,9 +84,11 @@ import {
   freshSettingsSync,
   loadSettingsSync,
   makeDeviceCmd,
+  readingDefaultsOf,
   saveSettingsSyncCmd,
   settingsBoxOf,
   settingsSyncUpdate,
+  startReadingDefaults,
 } from 'reader-ui/sync/settings'
 import {
   DEFAULT_THEME,
@@ -213,7 +215,7 @@ export const init = (): [Model, Cmd<Msg>] => {
   const model: Model = {
     ...modelWith(
       initLayout(LAYOUT, STORE, readScreen()),
-      initReading(STORE),
+      initReading(STORE, startReadingDefaults(settingsSync)),
       sync,
       loadTheme(STORE),
       // The profile of the sync account, none without one
@@ -1597,7 +1599,12 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [stamped, Cmd.batch([next[1], stampCmd])]
     }
     case 'Reading': {
-      const [reading, cmd] = readingUpdate(msg.msg, model.reading, STORE)
+      const [reading, cmd] = readingUpdate(
+        msg.msg,
+        model.reading,
+        STORE,
+        readingDefaultsOf(model.settingsSync),
+      )
       const next: [Model, Cmd<Msg>] = [
         { ...model, reading },
         cmd.map((readingMsg): Msg => ({ _tag: 'Reading', msg: readingMsg })),

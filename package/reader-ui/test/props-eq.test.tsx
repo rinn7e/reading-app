@@ -231,7 +231,7 @@ describe('the shared views redraw on every change they show', () => {
       { reading, focused: false, dispatch },
       {
         reading: [
-          { ...reading, fontSize: 20 },
+          { ...reading, fontSize: 24 },
           { ...reading, lineHeight: 2 },
           { ...reading, width: 'wide' },
           { ...reading, font: 'sans' },

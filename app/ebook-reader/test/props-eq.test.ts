@@ -534,7 +534,7 @@ describe('the Eq of the props of each memoized view', () => {
       {
         handle: otherHandles,
         shown: [{ _tag: 'None' }, { ...open, chapter: null }],
-        reading: [{ ...DEFAULT_READING, fontSize: 20 }],
+        reading: [{ ...DEFAULT_READING, fontSize: 24 }],
         readingShown: ['card', 'page'],
         focused: [true],
         phone: [phone],
