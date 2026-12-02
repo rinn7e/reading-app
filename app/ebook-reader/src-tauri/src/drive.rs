@@ -60,6 +60,8 @@ pub const FOLDER_MARK: &str = "library";
 pub const BOOK_MARK: &str = "book";
 const FOLDER_TYPE: &str = "application/vnd.google-apps.folder";
 const EPUB_TYPE: &str = "application/epub+zip";
+/// The type Drive gives a file it does not know, a Kindle book among them
+const GENERIC_TYPE: &str = "application/octet-stream";
 
 /// The type a book is uploaded with: an EPUB, or a Kindle book by its name
 fn book_type(name: &str) -> &'static str {
@@ -409,12 +411,15 @@ fn script_value(value: &Value) -> String {
 /// The page of the Picker, served on the loopback for one import: it loads
 /// the Picker of Google with the access token of the app (the Picker then
 /// shows the Drive of the account the app is connected with), shows only
-/// EPUB and Kindle files, sends the ids picked back to the loopback (`/picked`), none
+/// EPUB and Kindle files (and files of no type Drive knows, as Drive often
+/// gives a `.mobi` or `.azw3` uploaded by hand: the import keeps only the
+/// books of them, by their name, `book_in`), sends the ids picked back to the loopback (`/picked`), none
 /// when the user cancels or closes the tab, and says what the import did
 pub fn picker_page(script: &str, keys: &PickerKeys, access: &str, state: &str) -> String {
     let types = [EPUB_TYPE]
         .into_iter()
         .chain(crate::kindle::DRIVE_TYPES)
+        .chain([GENERIC_TYPE])
         .collect::<Vec<_>>()
         .join(",");
     let config = script_value(&json!({
@@ -4436,6 +4441,21 @@ mod tests {
         let html = picker_page("https://apis.google.com/js/api.js", &keys, "token", "s");
         assert!(!html.contains("</script><b>"));
         assert!(html.contains("\\u003c/script>\\u003cb>"));
+    }
+
+    #[test]
+    fn the_picker_shows_kindle_books_drive_gives_no_type_of_their_own() {
+        let keys = PickerKeys::of(Some("key"), Some("1")).unwrap();
+        let html = picker_page("https://apis.google.com/js/api.js", &keys, "token", "s");
+        for kind in [EPUB_TYPE, crate::kindle::DRIVE_TYPES[0], GENERIC_TYPE] {
+            assert!(html.contains(kind), "{kind}");
+        }
+        // The import keeps only the books of the files of no type
+        let folder = "f";
+        let mobi = json!({ "id": "1", "name": "Bang.mobi", "mimeType": GENERIC_TYPE });
+        let other = json!({ "id": "2", "name": "notes.bin", "mimeType": GENERIC_TYPE });
+        assert!(book_in(&mobi, folder).is_some());
+        assert!(book_in(&other, folder).is_none());
     }
 
     #[test]
