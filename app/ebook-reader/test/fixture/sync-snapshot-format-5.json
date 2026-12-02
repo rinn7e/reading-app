@@ -1,0 +1,75 @@
+{
+  "v": 5,
+  "profile": null,
+  "settings": {
+    "account": {},
+    "kinds": {},
+    "devices": {}
+  },
+  "drive": {
+    "token": null,
+    "at": 0
+  },
+  "web": {
+    "books": {
+      "url:0123456789abcdef": {
+        "url": "https://example.org/book.epub",
+        "addedAt": 1796500000600,
+        "size": 1234,
+        "link": {
+          "dead": false,
+          "at": 1796500000600
+        }
+      }
+    },
+    "removed": {}
+  },
+  "books": {
+    "drive:1AbC-dEf_2": {
+      "title": "A Long Book",
+      "author": "Ann Author",
+      "addedAt": 1796500000000,
+      "chapters": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "position": {
+        "chapter": 3,
+        "progress": 0.42,
+        "at": 1796500000500
+      },
+      "read": {
+        "0": [
+          1,
+          1796500000100
+        ],
+        "1": [
+          1,
+          1796500000200
+        ],
+        "2": [
+          1,
+          1796500000300
+        ]
+      }
+    },
+    "url:0123456789abcdef": {
+      "title": "A Web Book",
+      "author": null,
+      "addedAt": 1796500000000,
+      "chapters": [
+        0,
+        1
+      ],
+      "position": {
+        "chapter": 1,
+        "progress": 0.5,
+        "at": 1796500000700
+      },
+      "read": {}
+    }
+  }
+}
