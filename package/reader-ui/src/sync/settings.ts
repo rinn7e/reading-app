@@ -6,6 +6,7 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
+import { PHONE_QUERY } from '../overlay/overlay'
 import {
   DEFAULT_READING,
   type Reading,
@@ -26,20 +27,23 @@ import {
 // carries the whole account (`doc/account-model.md`):
 //
 // - the settings of the account, the same on every device: the theme, its
-//   scheme, the font size of the app, the darker text and each reading
-//   setting, each with when it last changed, so the later change wins per
-//   setting;
-// - the settings of each device, under a random id: its name, the layout
-//   of its panels and the account settings it keeps for itself (its own
-//   value, which a change elsewhere does not reach), so a new or cleared
-//   device can take the settings of another ("Set up like").
+//   scheme, the font size of the app and the darker text, each with when it
+//   last changed, so the later change wins per setting;
+// - the settings of each kind of device (`DeviceKind`, phones and
+//   computers): each reading setting, the same on every device of that
+//   kind, merged per kind as the account settings are;
+// - the settings of each device, under a random id: its name, its kind,
+//   the layout of its panels and the shared settings it keeps for itself
+//   (its own value, which a change elsewhere does not reach), so a new or
+//   cleared device can take the settings of another ("Set up like").
 //
 // The components of the settings (`theme`, `reading`, `layout`) stay as
 // they are, kept on the device; this module reads them for the box and
 // writes the box back into them. A device keeps here, apart from them, the
-// account settings as it knows them (`account`, also for one it keeps for
-// itself), which of them it keeps for itself (`own`), its id and name, and
-// the devices of the box (`devices`), to list them
+// shared settings as it knows them (`account`: the account settings and
+// the reading settings of its kind, also for one it keeps for itself),
+// which of them it keeps for itself (`own`), its id, name and kind, and the
+// devices of the box (`devices`), to list them
 
 // --- The settings
 
@@ -135,18 +139,64 @@ export const SETTING_NAMES = Object.keys(SETTINGS) as SettingName[]
 
 export const settingLabel = (name: SettingName): string => SETTINGS[name].label
 
-// The account settings of the look of the app (the Customize tab), then
-// the ones of the reader (its Aa)
-export const SETTING_GROUPS: { title: string; names: SettingName[] }[] = [
+// The settings kept per kind of device: the ones of the reader, since a
+// phone and a computer want another text size, column and font
+export const isPerKind = (name: string): boolean => name.startsWith('reading.')
+
+export const PER_KIND_NAMES = SETTING_NAMES.filter(isPerKind)
+
+// The settings of the look of the app (the Customize tab), shared by the
+// account, then the ones of the reader (its Aa), shared by the devices of
+// one kind (`perKind`)
+export const SETTING_GROUPS: {
+  title: string
+  perKind: boolean
+  names: SettingName[]
+}[] = [
   {
     title: 'Customize',
-    names: SETTING_NAMES.filter((name) => !name.startsWith('reading.')),
+    perKind: false,
+    names: SETTING_NAMES.filter((name) => !isPerKind(name)),
   },
   {
     title: 'Reader',
-    names: SETTING_NAMES.filter((name) => name.startsWith('reading.')),
+    perKind: true,
+    names: PER_KIND_NAMES,
   },
 ]
+
+// --- The kind of a device
+
+// A phone (the iPhone app, a browser of a phone sized touch screen) or a
+// computer (every other device): the reading settings are shared by the
+// devices of one kind
+export const DeviceKindCodec = t.keyof({ phone: null, computer: null })
+export type DeviceKind = t.TypeOf<typeof DeviceKindCodec>
+
+export const DEVICE_KINDS: DeviceKind[] = ['computer', 'phone']
+
+// The kind of this device, from what the browser says it runs on and
+// whether its screen is the size of a phone and is touched (`PHONE_QUERY`
+// and a coarse pointer), so a narrow window of a computer stays a
+// computer. Decided once, when the device gets its id, and kept with it
+export const guessDeviceKind = (
+  userAgent: string,
+  phoneScreen: boolean,
+): DeviceKind =>
+  /iPhone|iPod/.test(userAgent) ||
+  (/Android/.test(userAgent) && /Mobile/.test(userAgent)) ||
+  phoneScreen
+    ? 'phone'
+    : 'computer'
+
+export const PHONE_SCREEN_QUERY = `${PHONE_QUERY} and (pointer: coarse)`
+
+// As the Sync section names them
+export const kindName = (kind: DeviceKind): string =>
+  kind === 'phone' ? 'Phone' : 'Computer'
+
+export const kindPlural = (kind: DeviceKind): string =>
+  kind === 'phone' ? 'phones' : 'computers'
 
 export const settingValue = (settings: Settings, name: SettingName): unknown =>
   SETTINGS[name].get(settings)
@@ -174,32 +224,41 @@ export const changedSettings = (
 
 // --- The box
 
-// An account setting: its value, and when it last changed (0: changed
+// A shared setting (of the account, or of a kind of device): its value,
+// and when it last changed (0: changed
 // before settings synced, so any change made since wins over it)
 const SettingEntryCodec = t.tuple([t.unknown, t.number])
 export type SettingEntry = t.TypeOf<typeof SettingEntryCodec>
 
 // A device of the key, by its random id: its name, when its entry last
-// changed (its name, its layout or the settings it keeps for itself; only
-// that device writes it), the layout of its panels as the layout keeps it
-// (`StoredLayout`, read by the app), and its own value of each account
-// setting it keeps for itself
+// changed (its name, its kind, its layout or the settings it keeps for
+// itself; only that device writes it), the layout of its panels as the
+// layout keeps it (`StoredLayout`, read by the app), and its own value of
+// each shared setting it keeps for itself
 export const DeviceEntryCodec = t.type({
   name: t.string,
+  kind: DeviceKindCodec,
   at: t.number,
   layout: t.unknown,
   own: t.record(t.string, t.unknown),
 })
 export type DeviceEntry = t.TypeOf<typeof DeviceEntryCodec>
 
+// The settings of a box: the account settings, by name; the reading
+// settings of each kind of device, by kind then by name; and the devices
 export const SettingsBoxCodec = t.type({
   account: t.record(t.string, SettingEntryCodec),
+  kinds: t.record(t.string, t.record(t.string, SettingEntryCodec)),
   devices: t.record(t.string, DeviceEntryCodec),
 })
 export type SettingsBox = t.TypeOf<typeof SettingsBoxCodec>
 
 // A box from before the settings synced
-export const EMPTY_SETTINGS_BOX: SettingsBox = { account: {}, devices: {} }
+export const EMPTY_SETTINGS_BOX: SettingsBox = {
+  account: {},
+  kinds: {},
+  devices: {},
+}
 
 // A value as JSON whatever the order of its keys, so two devices compare
 // and order the same values the same way
@@ -247,16 +306,18 @@ const mergeRecords = <A>(
   return merged
 }
 
+const laterEntry = laterBy((entry: SettingEntry) => entry[1])
+
 // Two boxes of settings as one: per account setting the later change, per
-// device its later entry
+// kind of device and reading setting the later change, per device its
+// later entry
 export const mergeSettingsBox = (
   a: SettingsBox,
   b: SettingsBox,
 ): SettingsBox => ({
-  account: mergeRecords(
-    a.account,
-    b.account,
-    laterBy((entry) => entry[1]),
+  account: mergeRecords(a.account, b.account, laterEntry),
+  kinds: mergeRecords(a.kinds, b.kinds, (x, y) =>
+    mergeRecords(x, y, laterEntry),
   ),
   devices: mergeRecords(
     a.devices,
@@ -264,6 +325,40 @@ export const mergeSettingsBox = (
     laterBy((entry) => entry.at),
   ),
 })
+
+// The settings of a box of the release before the kinds, as the step of
+// snapshot format 5 of the RSS reader and 4 of the ebook reader
+// (`SNAPSHOT_STEPS` of each app): its one value of each reading setting,
+// with its time, goes to every kind, so nothing changes on the day of the
+// update, and leaves the account settings. The entries of its devices,
+// which have no kind, are dropped: such a device refuses the new box until
+// it is updated, and then sends its entry again, with its kind. Settings
+// it cannot read are left for the decoder of the snapshot to refuse
+export const settingsPerKind = (
+  snapshot: Record<string, unknown>,
+): Record<string, unknown> => {
+  const settings = snapshot.settings
+  if (!t.UnknownRecord.is(settings) || !t.UnknownRecord.is(settings.account)) {
+    return snapshot
+  }
+  const account = settings.account
+  const entries = Object.entries(account)
+  const reading = Object.fromEntries(
+    entries.filter(([name]) => isPerKind(name)),
+  )
+  return {
+    ...snapshot,
+    settings: {
+      ...settings,
+      devices: {},
+      account: Object.fromEntries(entries.filter(([name]) => !isPerKind(name))),
+      kinds:
+        Object.keys(reading).length === 0
+          ? {}
+          : Object.fromEntries(DEVICE_KINDS.map((kind) => [kind, reading])),
+    },
+  }
+}
 
 // The settings of a box, whatever the order of their keys: whether a merge
 // changed them
@@ -275,16 +370,18 @@ export const canonicalSettings = (box: SettingsBox): string =>
 export interface Device {
   id: string
   name: string
+  kind: DeviceKind
 }
 
 export interface SettingsSyncModel {
   // This device, none until its id is made
   device: Device | null
-  // The account settings as this device knows them, each with when it
-  // last changed; a setting this device keeps for itself keeps here the
-  // value of the account, so it can go back to it
+  // The shared settings as this device knows them, each with when it last
+  // changed: the account settings, and the reading settings of its kind; a
+  // setting this device keeps for itself keeps here the shared value, so
+  // it can go back to it
   account: Record<string, SettingEntry>
-  // The account settings this device keeps for itself
+  // The shared settings this device keeps for itself
   own: SettingName[]
   // When the entry of this device last changed: its name, its layout or
   // the settings it keeps for itself
@@ -302,7 +399,10 @@ export const EMPTY_SETTINGS_SYNC: SettingsSyncModel = {
 }
 
 const StoredCodec = t.type({
-  device: t.union([t.type({ id: t.string, name: t.string }), t.null]),
+  device: t.union([
+    t.type({ id: t.string, name: t.string, kind: DeviceKindCodec }),
+    t.null,
+  ]),
   account: t.record(t.string, SettingEntryCodec),
   own: t.array(t.string),
   at: t.number,
@@ -334,13 +434,24 @@ export const loadSettingsSync = (store: Store): SettingsSyncModel =>
 export const isOwn = (model: SettingsSyncModel, name: SettingName): boolean =>
   model.own.includes(name)
 
+export const kindOf = (model: SettingsSyncModel): DeviceKind | null =>
+  model.device?.kind ?? null
+
+// Whether this device shares a setting with the box: every account
+// setting, and the reading settings once it has its id and kind (made on
+// the first start)
+const shares = (model: SettingsSyncModel, name: string): boolean =>
+  !isPerKind(name) || kindOf(model) !== null
+
 // The settings of this device in the box. With `replace` (a join with
-// Replace) it sends no account setting, and takes the ones of the key.
-// An account setting known goes as it is known, also one this release
+// Replace) it sends no shared setting, and takes the ones of the key.
+// A shared setting known goes as it is known, also one this release
 // cannot show (a theme of a newer release) or shows within its own limits,
 // so it never writes over the choice of another device. One never changed
 // since settings synced goes with the time 0 when it is not the default,
-// so a box with none takes it and any change made since wins over it
+// so a box with none takes it and any change made since wins over it. The
+// reading settings go under the kind of this device, none before it has
+// its id and kind
 export const settingsBoxOf = (
   model: SettingsSyncModel,
   settings: Settings,
@@ -349,17 +460,20 @@ export const settingsBoxOf = (
   replace = false,
 ): SettingsBox => {
   const account: Record<string, SettingEntry> = {}
+  const perKind: Record<string, SettingEntry> = {}
+  const kind = kindOf(model)
   if (!replace) {
-    for (const name of SETTING_NAMES) {
+    for (const name of SETTING_NAMES.filter((each) => shares(model, each))) {
       const known = model.account[name]
       const value = settingValue(settings, name)
+      const target = isPerKind(name) ? perKind : account
       if (known !== undefined) {
-        account[name] = known
+        target[name] = known
       } else if (
         !isOwn(model, name) &&
         value !== settingValue(DEFAULT_SETTINGS, name)
       ) {
-        account[name] = [value, 0]
+        target[name] = [value, 0]
       }
     }
   }
@@ -369,6 +483,7 @@ export const settingsBoxOf = (
       : {
           [model.device.id]: {
             name: model.device.name,
+            kind: model.device.kind,
             at: model.at,
             layout,
             own: Object.fromEntries(
@@ -376,7 +491,11 @@ export const settingsBoxOf = (
             ),
           },
         }
-  return { account, devices }
+  return {
+    account,
+    kinds: kind === null || replace ? {} : { [kind]: perKind },
+    devices,
+  }
 }
 
 // The settings with the account settings of the box, but the ones this
@@ -389,9 +508,9 @@ const withAccount = (model: SettingsSyncModel, settings: Settings): Settings =>
       : withSetting(shown, name, entry[0])
   }, settings)
 
-// The settings with some back to the value of the account, the default
-// when the account has none (no device changed it), so the value this
-// device had never reaches the account
+// The settings with some back to the shared value, the default when the
+// box has none (no device changed it), so the value this device had never
+// reaches the others
 const backToAccount = (
   model: SettingsSyncModel,
   settings: Settings,
@@ -407,9 +526,24 @@ const backToAccount = (
     settings,
   )
 
-const laterEntry = laterBy((entry: SettingEntry) => entry[1])
+// The shared settings of a box for this device, only the names this
+// release knows: the account settings, and the reading settings of its
+// kind (none before it has its id and kind)
+const sharedOf = (
+  model: SettingsSyncModel,
+  box: SettingsBox,
+): Record<string, SettingEntry> => {
+  const kind = kindOf(model)
+  const account = Object.entries(box.account).filter(
+    ([name]) => SettingNameCodec.is(name) && !isPerKind(name),
+  )
+  const perKind = Object.entries(
+    kind === null ? {} : (box.kinds[kind] ?? {}),
+  ).filter(([name]) => SettingNameCodec.is(name) && isPerKind(name))
+  return Object.fromEntries([...account, ...perKind])
+}
 
-// The account settings known, only the names this release knows
+// The shared settings known here, only the names this release knows
 const knownAccount = (
   account: Record<string, SettingEntry>,
 ): Record<string, SettingEntry> =>
@@ -417,11 +551,11 @@ const knownAccount = (
     Object.entries(account).filter(([name]) => SettingNameCodec.is(name)),
   )
 
-// A merged box made true on this device: the account settings it does not
+// A merged box made true on this device: the shared settings it does not
 // keep for itself, and the devices to list. The entry of this device is
-// its own, written only here. After a join with Replace (`replace`) an
-// account setting the key has none of goes back to the default, so the
-// settings this device had never reach the account
+// its own, written only here. After a join with Replace (`replace`) a
+// shared setting the key has none of goes back to the default, so the
+// settings this device had never reach the others
 export const applySettingsBox = (
   model: SettingsSyncModel,
   settings: Settings,
@@ -430,7 +564,7 @@ export const applySettingsBox = (
 ): { model: SettingsSyncModel; settings: Settings } => {
   // A later entry known here (another tab stored it since this box was
   // built) stays, to go at the next sync; Replace takes the key alone
-  const account = knownAccount(box.account)
+  const account = sharedOf(model, box)
   const next: SettingsSyncModel = {
     ...model,
     account: replace
@@ -443,7 +577,10 @@ export const applySettingsBox = (
         next,
         settings,
         SETTING_NAMES.filter(
-          (name) => !isOwn(next, name) && next.account[name] === undefined,
+          (name) =>
+            shares(next, name) &&
+            !isOwn(next, name) &&
+            next.account[name] === undefined,
         ),
       )
     : settings
@@ -480,18 +617,24 @@ export const freshSettingsSync = (
       }
 }
 
-// The devices to list: this one first, then the others by name
+// The devices to list: this one first, then the others by name, each with
+// its kind
 export const devicesOf = (
   model: SettingsSyncModel,
-): { id: string; name: string; here: boolean }[] => {
+): { id: string; name: string; kind: DeviceKind; here: boolean }[] => {
   const here = model.device
   const others = Object.entries(model.devices)
     .filter(([id]) => id !== here?.id)
-    .map(([id, entry]) => ({ id, name: entry.name, here: false }))
+    .map(([id, entry]) => ({
+      id,
+      name: entry.name,
+      kind: entry.kind,
+      here: false,
+    }))
     .sort((x, y) => x.name.localeCompare(y.name) || (x.id < y.id ? -1 : 1))
   return here === null
     ? others
-    : [{ id: here.id, name: here.name, here: true }, ...others]
+    : [{ id: here.id, name: here.name, kind: here.kind, here: true }, ...others]
 }
 
 // A name for a new device, from what the browser says it runs on; the user
@@ -516,17 +659,17 @@ export const DEVICE_NAME_MAX = 40
 // --- The steps
 
 export type SettingsSyncMsg =
-  // This device gets its random id and a name, once
+  // This device gets its random id, a name and its kind, once
   | { _tag: 'MakeDevice' }
   | { _tag: 'DeviceMade'; device: Device }
-  // Account settings changed here (the theme or the reading settings),
-  // stamped in a `Cmd`
+  // Shared settings changed here (the theme, of the account, or the
+  // reading settings, of the kind of this device), stamped in a `Cmd`
   | { _tag: 'Changed'; names: SettingName[] }
   | { _tag: 'ChangedAt'; names: SettingName[]; at: number }
   // The layout of the panels changed here
   | { _tag: 'LayoutChanged' }
   | { _tag: 'LayoutChangedAt'; at: number }
-  // Keep a setting for this device, or go back to the account value
+  // Keep a setting for this device, or go back to the shared value
   | { _tag: 'SetOwn'; name: SettingName; own: boolean }
   | { _tag: 'OwnAt'; name: SettingName; own: boolean; at: number }
   | { _tag: 'Rename'; name: string }
@@ -573,11 +716,21 @@ const stampCmd = (msg: (at: number) => SettingsSyncMsg): Cmd<SettingsSyncMsg> =>
     msg,
   )
 
+// The kind of this device, from the browser it runs in: decided when the
+// device gets its id, or by the step of the app data format that brought
+// the kinds (`deviceKind` of `reader-ui/storage/steps`), and kept
+export const thisDeviceKind = (): DeviceKind =>
+  guessDeviceKind(
+    navigator.userAgent,
+    window.matchMedia(PHONE_SCREEN_QUERY).matches,
+  )
+
 export const makeDeviceCmd = (): Cmd<SettingsSyncMsg> =>
   Task.perform(
     Task.succeed(null).map((): Device => ({
       id: crypto.randomUUID(),
       name: guessDeviceName(navigator.userAgent),
+      kind: thisDeviceKind(),
     })),
     (device): SettingsSyncMsg => ({ _tag: 'DeviceMade', device }),
   )
@@ -612,18 +765,27 @@ export const settingsSyncUpdate = (
     changed: true,
   })
   // What another device keeps for itself, kept here too, and every other
-  // setting back to the account, with its layout
+  // setting back to the shared value, with its layout. The reading
+  // settings are taken only from a device of the same kind: another kind
+  // leaves them here as they are
   const setUpLike = (other: DeviceEntry, at: number): SettingsSyncStep => {
-    const own = SETTING_NAMES.filter((name) => name in other.own)
-    const next: SettingsSyncModel = { ...model, own, at }
-    const shown = own.reduce(
-      (each, name) => withSetting(each, name, other.own[name]),
-      backToAccount(
-        next,
-        settings,
-        SETTING_NAMES.filter((name) => !own.includes(name)),
-      ),
+    const kind = kindOf(model)
+    const sameKind = other.kind === kind
+    const taken = SETTING_NAMES.filter((name) => sameKind || !isPerKind(name))
+    const own = SETTING_NAMES.filter((name) =>
+      taken.includes(name) ? name in other.own : isOwn(model, name),
     )
+    const next: SettingsSyncModel = { ...model, own, at }
+    const shown = taken
+      .filter((name) => own.includes(name))
+      .reduce(
+        (each, name) => withSetting(each, name, other.own[name]),
+        backToAccount(
+          next,
+          settings,
+          taken.filter((name) => !own.includes(name)),
+        ),
+      )
     return saved(next, shown, other.layout)
   }
   switch (msg._tag) {
@@ -639,7 +801,8 @@ export const settingsSyncUpdate = (
         : stamp(stampCmd((at) => ({ _tag: 'ChangedAt', names: msg.names, at })))
     case 'ChangedAt': {
       // A setting kept here changes the entry of this device; any other,
-      // the account, with its value now
+      // the shared value (of the account, or of the kind of this device),
+      // with its value now
       const account = { ...model.account }
       let at = model.at
       for (const name of msg.names) {
@@ -671,8 +834,8 @@ export const settingsSyncUpdate = (
         return none
       }
       if (msg.own) {
-        // The value shown stays, and the account keeps its own: a value
-        // kept here never goes to the other devices
+        // The value shown stays, and the shared value stays as it is: a
+        // value kept here never goes to the other devices
         return saved({
           ...model,
           own: SETTING_NAMES.filter(
@@ -681,8 +844,8 @@ export const settingsSyncUpdate = (
           at: msg.at,
         })
       }
-      // Back to the value of the account; with none known yet, the value
-      // shown stays
+      // Back to the shared value; with none known yet, the default
+      // (`backToAccount`)
       const next: SettingsSyncModel = {
         ...model,
         own: model.own.filter((name) => name !== msg.name),

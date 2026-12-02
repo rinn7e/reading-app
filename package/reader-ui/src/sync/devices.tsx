@@ -12,6 +12,7 @@ import { type Dispatcher } from 'tea-cup-fp'
 import { switchView } from '../settings/view'
 import {
   DEVICE_NAME_MAX,
+  type DeviceKind,
   SETTING_GROUPS,
   SETTING_NAMES,
   type SettingName,
@@ -19,6 +20,8 @@ import {
   type SettingsSyncMsg,
   devicesOf,
   isOwn,
+  kindName,
+  kindPlural,
   settingLabel,
 } from './settings'
 import { BUTTON, CARD, cardTitleView } from './view'
@@ -30,19 +33,23 @@ import { BUTTON, CARD, cardTitleView } from './view'
 export interface ListedDevice {
   id: string
   name: string
+  kind: DeviceKind
   // This device
   here: boolean
 }
 
 export interface DevicesShown {
+  // This device first (`devicesOf`), whose kind says which reading
+  // settings it shares
   devices: ListedDevice[]
-  // The account settings this device keeps for itself
+  // The shared settings this device keeps for itself
   own: SettingName[]
 }
 
 const ListedDeviceEq: EqClass.Eq<ListedDevice> = EqClass.struct<ListedDevice>({
   id: S.Eq,
   name: S.Eq,
+  kind: S.Eq,
   here: B.Eq,
 })
 
@@ -96,11 +103,16 @@ const deviceRowView = (
         }}
         className='border-theme-line bg-theme-bg min-w-0 flex-1 rounded-md border px-2 py-1 text-xs'
       />
-      <span className='text-theme-text-muted text-xs'>This device</span>
+      <span className='text-theme-text-muted text-xs'>
+        This device, {kindName(device.kind).toLowerCase()}
+      </span>
     </li>
   ) : (
     <li key={device.id} className='flex items-center gap-2'>
       <span className='min-w-0 flex-1 truncate text-xs'>{device.name}</span>
+      <span className='text-theme-text-muted text-xs'>
+        {kindName(device.kind)}
+      </span>
       <button
         type='button'
         onClick={() => dispatch({ _tag: 'SetUpLike', id: device.id })}
@@ -119,48 +131,61 @@ export const devicesView = ({
 }: {
   shown: DevicesShown
   dispatch: Dispatcher<SettingsSyncMsg>
-}) => (
-  <>
-    <div className={CARD}>
-      {cardTitleView(<IconDevices size='1rem' />, 'Devices')}
-      <p className='text-theme-text-muted text-xs'>
-        Each device of the key keeps its name, the layout of its panels and the
-        settings it keeps for itself. Set up like this gives this device the
-        layout and the settings of another one.
-      </p>
-      <ul className='flex flex-col gap-2'>
-        {shown.devices.map((device) => deviceRowView(device, dispatch))}
-      </ul>
-    </div>
-    <div className={CARD}>
-      {cardTitleView(<IconAdjustments size='1rem' />, 'Kept on this device')}
-      <p className='text-theme-text-muted text-xs'>
-        The look and the reading settings are the same on every device of the
-        key. Switch one on to keep its own value here: a change on another
-        device does not reach it. Switch it off to take the value of the account
-        again.
-      </p>
-      {SETTING_GROUPS.map((group) => (
-        <div
-          key={group.title}
-          role='group'
-          aria-label={group.title}
-          className='flex flex-col gap-2'
-        >
-          <h4 className='text-theme-text-muted text-xs font-semibold'>
-            {group.title}
-          </h4>
-          {group.names.map((name) => (
-            <div key={name}>
-              {switchView({
-                label: settingLabel(name),
-                on: shown.own.includes(name),
-                onChange: (own) => dispatch({ _tag: 'SetOwn', name, own }),
-              })}
+}) => {
+  // The kind of this device, listed first: the reading settings it shares
+  const kind: DeviceKind =
+    shown.devices.find((device) => device.here)?.kind ?? 'computer'
+  return (
+    <>
+      <div className={CARD}>
+        {cardTitleView(<IconDevices size='1rem' />, 'Devices')}
+        <p className='text-theme-text-muted text-xs'>
+          Each device of the key keeps its name, the layout of its panels and
+          the settings it keeps for itself. Set up like this gives this device
+          the layout and the settings of another one, the reader settings only
+          from a device of the same kind.
+        </p>
+        <ul className='flex flex-col gap-2'>
+          {shown.devices.map((device) => deviceRowView(device, dispatch))}
+        </ul>
+      </div>
+      <div className={CARD}>
+        {cardTitleView(<IconAdjustments size='1rem' />, 'Kept on this device')}
+        <p className='text-theme-text-muted text-xs'>
+          The look is the same on every device of the key, and the reader
+          settings on every {kindName(kind).toLowerCase()} of the key: the{' '}
+          {kindPlural(kind === 'phone' ? 'computer' : 'phone')} keep their own.
+          Switch one on to keep its own value here: a change on another device
+          does not reach it. Switch it off to take the shared value again.
+        </p>
+        {SETTING_GROUPS.map((group) => {
+          // The reader group names the kind whose settings it shares
+          const title = group.perKind
+            ? `${group.title} (${kindPlural(kind)})`
+            : group.title
+          return (
+            <div
+              key={group.title}
+              role='group'
+              aria-label={title}
+              className='flex flex-col gap-2'
+            >
+              <h4 className='text-theme-text-muted text-xs font-semibold'>
+                {title}
+              </h4>
+              {group.names.map((name) => (
+                <div key={name}>
+                  {switchView({
+                    label: settingLabel(name),
+                    on: shown.own.includes(name),
+                    onChange: (own) => dispatch({ _tag: 'SetOwn', name, own }),
+                  })}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      ))}
-    </div>
-  </>
-)
+          )
+        })}
+      </div>
+    </>
+  )
+}

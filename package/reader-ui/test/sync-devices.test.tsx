@@ -25,8 +25,8 @@ afterEach(() => {
 
 const SHOWN: DevicesShown = {
   devices: [
-    { id: 'phone', name: 'Phone', here: true },
-    { id: 'mac', name: 'MacBook', here: false },
+    { id: 'phone', name: 'Phone', kind: 'phone', here: true },
+    { id: 'mac', name: 'MacBook', kind: 'computer', here: false },
   ],
   own: ['scheme'],
 }
@@ -45,11 +45,14 @@ const render = (shown: DevicesShown, sent: SettingsSyncMsg[]) => {
 
 describe('the devices of the sync key in the Sync section', () => {
   it('shows none while the key is off or this device has no id', () => {
-    const model = { ...EMPTY_SETTINGS_SYNC, device: { id: 'a', name: 'Mac' } }
+    const model = {
+      ...EMPTY_SETTINGS_SYNC,
+      device: { id: 'a', name: 'Mac', kind: 'computer' as const },
+    }
     expect(devicesShownOf(model, false)).toBeNull()
     expect(devicesShownOf(EMPTY_SETTINGS_SYNC, true)).toBeNull()
     expect(devicesShownOf(model, true)).toEqual({
-      devices: [{ id: 'a', name: 'Mac', here: true }],
+      devices: [{ id: 'a', name: 'Mac', kind: 'computer', here: true }],
       own: [],
     })
   })
@@ -111,7 +114,7 @@ describe('the devices of the sync key in the Sync section', () => {
     )
     expect(appearance?.getAttribute('aria-checked')).toBe('true')
     const font = container.querySelector<HTMLButtonElement>(
-      '[role="group"][aria-label="Reader"] [role="switch"][aria-label="Font"]',
+      '[role="group"][aria-label="Reader (phones)"] [role="switch"][aria-label="Font"]',
     )
     expect(font?.getAttribute('aria-checked')).toBe('false')
     act(() => {
@@ -122,5 +125,15 @@ describe('the devices of the sync key in the Sync section', () => {
       { _tag: 'SetOwn', name: 'scheme', own: false },
       { _tag: 'SetOwn', name: 'reading.font', own: true },
     ])
+  })
+
+  it('says which kind each device is, and which settings go with this kind', () => {
+    const container = render(SHOWN, [])
+    expect(container.textContent).toContain('This device, phone')
+    expect(container.textContent).toContain('MacBook')
+    expect(container.textContent).toContain('Computer')
+    expect(container.textContent).toContain(
+      'the reader settings on every phone of the key: the computers keep their own',
+    )
   })
 })
