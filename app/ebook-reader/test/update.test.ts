@@ -3227,18 +3227,25 @@ describe('where the reader left off', () => {
 
   it('keeps the book and the page of each place written to the URL', async () => {
     const store = storedIn()
+    // The pages of a phone wait for a paint as they slide (the drawer):
+    // their timers run here, never after the test, with no DOM left
+    vi.useFakeTimers()
+    const run = async (cmd: Cmd<Msg>) => {
+      cmd.execute(() => undefined)
+      await vi.runAllTimersAsync()
+    }
     try {
       const library = phone(scanned(modelWith([book('a')]), ['a']))
       const [picked, cmd] = updateWrapper(
         { _tag: 'OpenBook', id: 'a' },
         library,
       )
-      await messagesOf(cmd)
+      await run(cmd)
       expect(loadLastOpen(STORE)).toEqual({ book: 'a', page: 'contents' })
       // A place in the same book and page writes nothing more
       const open = step(picked, { _tag: 'BookOpened', id: 'a', epub })
       store.written.mockClear()
-      await messagesOf(
+      await run(
         updateWrapper(
           { _tag: 'UrlChanged', appUrl: appUrlOf(open), index: 1 },
           open,
@@ -3251,9 +3258,9 @@ describe('where the reader left off', () => {
         { _tag: 'Layout', msg: { _tag: 'PhoneBack' } },
         open,
       )
-      await messagesOf(backCmd)
+      await run(backCmd)
       expect(store.written).not.toHaveBeenCalled()
-      await messagesOf(
+      await run(
         updateWrapper(
           { _tag: 'UrlChanged', appUrl: decodeAppUrl(''), index: 0 },
           back,
@@ -3261,6 +3268,7 @@ describe('where the reader left off', () => {
       )
       expect(loadLastOpen(STORE)).toBeNull()
     } finally {
+      vi.useRealTimers()
       store.restore()
     }
   })
