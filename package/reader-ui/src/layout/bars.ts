@@ -34,8 +34,11 @@ export type BarsMsg =
   // scroll of the reader, so it neither hides nor shows them, but at the
   // top of the text, where they always show
   | { _tag: 'Placed'; top: number }
-  // A tap on the text, or a book or page opened
+  // A book or page opened, a tap beside the rows of a list
   | { _tag: 'Show' }
+  // A tap on the text read: shows them when they are hidden, and hides them
+  // when they show, as Apple Books does, but not under what keeps them shown
+  | { _tag: 'Toggle' }
   | { _tag: 'Settled'; seq: number }
   // Shown at once, with no slide: the window crossed the breakpoint, so
   // they start again on the screen they are drawn on
@@ -120,6 +123,12 @@ export const barsUpdate = (
         : [{ ...model, from: msg.top }, Cmd.none()]
     case 'Show':
       return slide(model, false, model.from, reducedMotion)
+    case 'Toggle':
+      return isBarsHidden(model.phase)
+        ? slide(model, false, model.from, reducedMotion)
+        : kept
+          ? [model, Cmd.none()]
+          : slide(model, true, model.from, reducedMotion)
     case 'Reset':
       // A new `seq`, so the end of a slide on the screen before is dropped
       return [{ ...BARS_SHOWN, seq: model.seq + 1 }, Cmd.none()]

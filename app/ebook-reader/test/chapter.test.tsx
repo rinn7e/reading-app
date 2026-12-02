@@ -259,9 +259,10 @@ describe('a jump to a place of the contents', () => {
 
 describe('a tap on a chapter', () => {
   const tapped = (sent: Msg[]) =>
-    sent.filter((msg) => msg._tag === 'Bars' && msg.msg._tag === 'Show').length
+    sent.filter((msg) => msg._tag === 'Bars' && msg.msg._tag === 'Toggle')
+      .length
 
-  it('on its text shows the bars, and on a link or a button follows it alone', () => {
+  it('on its text shows or hides the bars, and on a link or a button follows it alone', () => {
     const { sent, container, root } = shown(
       '<p id="text">Some text, <a href="c2.xhtml">a link</a>.</p>',
     )

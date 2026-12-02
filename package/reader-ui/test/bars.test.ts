@@ -75,6 +75,22 @@ describe('the bars that hide while reading', () => {
     expect(run([{ _tag: 'Show' }], false, hidden).phase).toBe('Showing')
   })
 
+  it('hide and show on a tap on the text, but not under what keeps them shown', () => {
+    const toggle: BarsMsg = { _tag: 'Toggle' }
+    const hidden = settled(run([toggle]))
+    expect(hidden.phase).toBe('Hidden')
+    expect(run([toggle], false, hidden).phase).toBe('Showing')
+    // A tap while they slide away brings them back
+    expect(run([toggle, toggle]).phase).toBe('Showing')
+    // The next scroll counts from where the tap left them
+    expect(run([scrolled(SHOW_AFTER_PX)], false, hidden).phase).toBe('Hidden')
+    const kept = barsUpdate(toggle, BARS_SHOWN, {
+      reducedMotion: false,
+      kept: true,
+    })[0]
+    expect(kept).toEqual(BARS_SHOWN)
+  })
+
   it('stay as they are on a jump that is not to the top', () => {
     const hidden = settled(run([scrolled(100), scrolled(300)]))
     expect(run([{ _tag: 'Placed', top: 50 }], false, hidden).phase).toBe(

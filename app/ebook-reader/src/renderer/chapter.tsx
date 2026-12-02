@@ -278,7 +278,7 @@ const ChapterView = ({
           // A word selected is not a tap
           (window.getSelection()?.isCollapsed ?? true)
         ) {
-          dispatch({ _tag: 'Bars', page: 'content', msg: { _tag: 'Show' } })
+          dispatch({ _tag: 'Bars', page: 'content', msg: { _tag: 'Toggle' } })
         }
       }}
       style={{ minHeight: 0, flex: 1 }}
