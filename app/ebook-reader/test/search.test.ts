@@ -100,6 +100,7 @@ const state = (files: LibraryFile[]): LibraryState => ({
     addToDrive: true,
   },
   files,
+  browser: null,
   drive: { available: false, connected: false, canImport: false, error: null },
 })
 

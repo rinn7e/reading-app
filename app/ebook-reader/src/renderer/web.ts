@@ -44,7 +44,7 @@ export type WebLibrary = t.TypeOf<typeof WebLibraryCodec>
 
 export const EMPTY_WEB: WebLibrary = { books: {}, removed: {} }
 
-const WEB_KEY = 'web:v1'
+export const WEB_KEY = 'web:v1'
 
 export const decodeWeb = (raw: string | null): WebLibrary => {
   if (raw === null) {
@@ -196,7 +196,9 @@ export const sameWeb = (a: WebLibrary, b: WebLibrary): boolean =>
   JSON.stringify(canonicalWeb(a)) === JSON.stringify(canonicalWeb(b))
 
 // The address of a book typed by the user, or why it is refused: the rules
-// of the app (`check_url` of `web.rs`), told before it is asked
+// of the app (`check_url` of `web.rs`), told before it is asked, and the
+// ones of the Worker the web release downloads through (`targetOf`), so a
+// book added on any device downloads on all of them
 export const checkBookUrl = (
   text: string,
 ): { _tag: 'Url'; url: string } | { _tag: 'Refused'; error: string } => {
@@ -211,6 +213,15 @@ export const checkBookUrl = (
       _tag: 'Refused',
       error:
         'Only https addresses are taken: a plain http download could be swapped on the way',
+    }
+  }
+  if (url.port !== '') {
+    return { _tag: 'Refused', error: 'Only the usual port of https is taken' }
+  }
+  if (url.username !== '' || url.password !== '') {
+    return {
+      _tag: 'Refused',
+      error: 'An address with a user name or password is not taken',
     }
   }
   if (isPrivateHost(url.hostname)) {

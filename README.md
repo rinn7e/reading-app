@@ -14,11 +14,11 @@ Every reading app has its own reader, its own settings and its own place where y
 
 ## Apps
 
-| App                                                  | What it does                               | State                                    |
-| :--------------------------------------------------- | :----------------------------------------- | :--------------------------------------- |
-| [R7E RSS Reader](app/rss-reader-web/)                | Read your feeds in the browser             | [Try it](https://reader.rinn7e.com/rss/) |
-| [R7E Ebook Reader](app/ebook-reader/)                | Read EPUB books on your desktop and iPhone | In development, run from source          |
-| R7E Reading Extension (`app/reader-mode-extension/`) | Open any web page in the reader            | Planned                                  |
+| App                                                  | What it does                                               | State                                                                                                  |
+| :--------------------------------------------------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
+| [R7E RSS Reader](app/rss-reader-web/)                | Read your feeds in the browser                             | [Try it](https://reader.rinn7e.com/rss/)                                                               |
+| [R7E Ebook Reader](app/ebook-reader/)                | Read EPUB books on your desktop, iPhone and in the browser | [Try it](https://reader.rinn7e.com/ebook/) in the browser (books from a URL); the apps run from source |
+| R7E Reading Extension (`app/reader-mode-extension/`) | Open any web page in the reader                            | Planned                                                                                                |
 
 ## Screenshots
 
@@ -34,9 +34,9 @@ The R7E Ebook Reader, with the books of a library folder, the reader and the tab
 
 Services that run behind an app, which you never open yourself.
 
-| Service                                         | Supports                         | What it does                                                                      | State                           |
-| :---------------------------------------------- | :------------------------------- | :-------------------------------------------------------------------------------- | :------------------------------ |
-| [R7E RSS Reader Worker](app/rss-reader-worker/) | R7E RSS Reader, R7E Ebook Reader | Reads the feeds that block other sites, and keeps the encrypted sync of both apps | Live at `reader-api.rinn7e.com` |
+| Service                                         | Supports                         | What it does                                                                                                                                                | State                           |
+| :---------------------------------------------- | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------ |
+| [R7E RSS Reader Worker](app/rss-reader-worker/) | R7E RSS Reader, R7E Ebook Reader | Reads the feeds that block other sites, streams EPUB books to the web release of the ebook reader (keeping none), and keeps the encrypted sync of both apps | Live at `reader-api.rinn7e.com` |
 
 ---
 

@@ -14,6 +14,7 @@ import {
   bookDetailOf,
   bookDetailText,
   booksPanelProps,
+  inAppOf,
 } from '../src/renderer/panel/books'
 import { BOOK_ROW_DETAIL, BOOK_ROW_TITLE } from '../src/renderer/style'
 import { type Model, type Msg } from '../src/renderer/type'
@@ -58,6 +59,7 @@ const model: Model = {
       file('novel', '/me/Novels'),
       file('drive:1', '', '', 'drive'),
     ],
+    browser: null,
     drive: { available: true, connected: true, canImport: false, error: null },
   },
   drive: { ...NO_DRIVE, token: 'token', at: 1 },
@@ -344,6 +346,48 @@ describe('a failed download on a book row', () => {
         ?.click(),
     )
     expect(sent).toEqual([{ _tag: 'RetryDownload', id: 'drive:1' }])
+  })
+})
+
+describe('a book of Google Drive in the web release', () => {
+  it('shows greyed, saying it opens in the apps, and not twice', () => {
+    const known = (id: string): Book => ({
+      id,
+      title: `Title ${id}`,
+      author: 'Someone',
+      addedAt: 0,
+      position: START,
+      read: [],
+      marks: {},
+      chapters: null,
+      contentsScroll: { progress: 0, at: 0 },
+    })
+    const rows = inAppOf(
+      {
+        ...model,
+        books: [known('drive:2'), known('drive:1'), known('url:abc')],
+      },
+      new Set(['drive:1']),
+    )
+    // Only a book of Drive the library here does not hold
+    expect(rows.map(({ row }) => row.id)).toEqual(['drive:2'])
+    // None while the key carries no connection of Drive
+    expect(
+      inAppOf(
+        {
+          ...model,
+          drive: { ...model.drive, token: null },
+          books: [known('drive:2')],
+        },
+        new Set(),
+      ),
+    ).toEqual([])
+    expect(rows[0]?.source).toBe('drive')
+    const shownRow = rows[0]?.row
+    expect(shownRow?.place).toEqual({ _tag: 'InApp' })
+    expect(shownRow && bookDetailText(bookDetailOf(shownRow))).toBe(
+      'Opens in the desktop and iPhone apps',
+    )
   })
 })
 

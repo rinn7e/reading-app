@@ -1,9 +1,10 @@
 # Publishes the site on GitHub Pages (reader.rinn7e.com) on each push to
-# master: app/landing-page at its root, and the RSS reader at
-# /rss/. The
-# address of the deployed Worker (the feed proxy and sync server) comes from
-# the repository variable VITE_PROXY_URL; until it is set, the site has no
-# proxy (feeds that allow other sites still load) and no sync
+# master: app/landing-page at its root, the RSS reader at /rss/ and the web
+# release of the ebook reader at /ebook/. The address of the deployed Worker
+# (the feed proxy, the book route and the sync server) comes from the
+# repository variable VITE_PROXY_URL; until it is set, the RSS reader has
+# no proxy (feeds that allow other sites still load) and no sync, and the
+# ebook reader takes the Worker at reader-api.rinn7e.com
 name: Pages
 
 on:
@@ -42,11 +43,15 @@ jobs:
       - run: pnpm --filter rss-reader-web build
         env:
           VITE_PROXY_URL: ${{ vars.VITE_PROXY_URL }}
+      - run: pnpm --filter ebook-reader build:web
+        env:
+          VITE_PROXY_URL: ${{ vars.VITE_PROXY_URL }}
       # The landing page at the root, each app in a folder of its own
       - run: |
           mkdir -p _site
           cp -R app/landing-page/. _site/
           cp -R app/rss-reader-web/dist _site/rss
+          cp -R app/ebook-reader/dist/web _site/ebook
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

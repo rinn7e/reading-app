@@ -16,5 +16,8 @@ declare global {
   interface ImportMetaEnv {
     // The routes of the sync server, `<origin>/sync` (`vite.config.ts`)
     readonly VITE_SYNC_URL: string
+    // The origin of the Worker the web release downloads books through,
+    // empty for the dev server (`vite.config.ts`)
+    readonly VITE_WORKER_URL: string
   }
 }

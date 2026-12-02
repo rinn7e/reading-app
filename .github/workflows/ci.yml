@@ -42,6 +42,8 @@ jobs:
       - run: pnpm run format:check
       - run: pnpm test
       - run: pnpm run build
+      # The web release of the ebook reader, as the Pages workflow builds it
+      - run: pnpm --filter ebook-reader build:web
 
   # Whether the Rust side of the ebook reader (or this file) changed: most
   # changes are in the window or the docs, and skip the Rust jobs

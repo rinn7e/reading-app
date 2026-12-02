@@ -487,6 +487,10 @@ export type Msg =
   | { _tag: 'ReplaceBackupAsked' }
   | { _tag: 'RestoreBackup'; replace: boolean }
   | { _tag: 'PageOutdated' }
+  // What another tab of the web release stored: its books, their places
+  // and chapters read, and its books of the web (`storageMsg`)
+  | { _tag: 'LibraryFollowed'; books: Book[] }
+  | { _tag: 'WebFollowed'; web: WebLibrary }
   | { _tag: 'ReloadPage' }
   // Back and forward (`popstate`), with the index of the entry landed on
   // (none for an entry of the release before), and the buttons of the top

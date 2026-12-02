@@ -11,7 +11,7 @@ import {
 } from 'reader-ui/sync/backup'
 import { type BackupTexts } from 'reader-ui/sync/backup-view'
 
-import { ON_PHONE } from '../app'
+import { ON_PHONE, ON_WEB } from '../app'
 import { folderText } from '../folder'
 import { ContentsScrollCodec } from '../library'
 import { SNAPSHOT_FORMAT, type Snapshot } from './snapshot'
@@ -63,7 +63,12 @@ export const BACKUP_TEXTS: BackupTexts = {
     'The settings of this device: its name, its layout, and the settings it keeps for itself',
     'How far the table of contents of each book was scrolled',
     'The books added from a URL, with their links',
-    'The library folders, and where new books go (a phone takes only where new books go)',
+    // The web release has neither
+    ...(ON_WEB
+      ? []
+      : [
+          'The library folders, and where new books go (a phone takes only where new books go)',
+        ]),
     'Your profile, when you have a sync account',
   ],
   leavesOut: [

@@ -32,6 +32,7 @@ const LIBRARY: LibraryState = {
     addToDrive: false,
   },
   files: [],
+  browser: null,
   drive: { available: true, connected: true, canImport: false, error: null },
 }
 

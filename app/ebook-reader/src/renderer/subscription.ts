@@ -14,23 +14,31 @@ import { overlaySubscriptions, screenChanges } from 'reader-ui/overlay/overlay'
 import { type FollowedSetting, followedSetting } from 'reader-ui/storage/follow'
 import { Sub, Time } from 'tea-cup-fp'
 
-import { LAYOUT } from './app'
+import { LAYOUT, ON_WEB } from './app'
+import { LIBRARY_KEY, decodeLibrary } from './library'
 import { CURRENT_SCHEMA_VERSION, STORAGE_PREFIX } from './storage/schema'
 import { type Dialog, type Model, type Msg, dialogOf } from './type'
 import { SYNC_EVERY_MS } from './update'
 import { decodeAppUrl, readEntryState } from './url'
+import { WEB_KEY, decodeWeb } from './web'
 
 const documentEvents = new DocumentEvents<Msg>()
 const windowEvents = new WindowEvents<Msg>()
 
 // What another tab stored: a newer format (or none: this device cleared)
-// makes this page out of date, and a setting is followed
+// makes this page out of date, a setting is followed, and so are the books,
+// their places and the books of the web, which tabs of the web release
+// share (the app has one window)
 export const storageMsg = (key: string | null, value: string | null): Msg =>
   key === `${STORAGE_PREFIX}schema` && value !== String(CURRENT_SCHEMA_VERSION)
     ? { _tag: 'PageOutdated' }
-    : followedMsg(
-        followedSetting(STORAGE_PREFIX, LAYOUT.storageKey, key, value),
-      )
+    : key === `${STORAGE_PREFIX}${LIBRARY_KEY}` && value !== null
+      ? { _tag: 'LibraryFollowed', books: decodeLibrary(value) }
+      : key === `${STORAGE_PREFIX}${WEB_KEY}` && value !== null
+        ? { _tag: 'WebFollowed', web: decodeWeb(value) }
+        : followedMsg(
+            followedSetting(STORAGE_PREFIX, LAYOUT.storageKey, key, value),
+          )
 
 // A setting another tab stored, taken by its component with no write back
 // (`reader-ui/storage/follow`)
@@ -125,9 +133,13 @@ export const subscriptions = (model: Model): Sub<Msg> =>
     // task later
     windowEvents.on('popstate', (event) => urlChanged(event.state)),
     // Command [ and ] and the side buttons of a mouse, as in a browser:
-    // the window of the app has no menu or button for them
-    documentEvents.on('keydown', historyKey),
-    documentEvents.on('mouseup', (event) => historyButton(event.button)),
+    // the window of the app has no menu or button for them. A browser has
+    // them itself, so the web release leaves them to it, or one press would
+    // move two entries
+    ON_WEB ? Sub.none() : documentEvents.on('keydown', historyKey),
+    ON_WEB
+      ? Sub.none()
+      : documentEvents.on('mouseup', (event) => historyButton(event.button)),
     // Books put in a library folder outside the app show when it comes back
     windowEvents.on('focus', (): Msg => ({ _tag: 'Rescan' })),
     // With sync on, now and then and when the window comes back, the
@@ -158,7 +170,8 @@ export const subscriptions = (model: Model): Sub<Msg> =>
           return entry === null ? [] : [entry]
         },
       )
-      return entries.length === 0
+      // The browser keeps only books added from a URL
+      return entries.length === 0 || ON_WEB
         ? { _tag: 'NoOp' }
         : { _tag: 'EntriesDropped', entries }
     }),

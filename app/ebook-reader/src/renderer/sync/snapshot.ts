@@ -28,7 +28,13 @@ import {
   NO_DRIVE,
   laterDrive,
 } from '../drive'
-import { type Book, CONTENTS_TOP, type Position, START } from '../library'
+import {
+  type Book,
+  CONTENTS_TOP,
+  START,
+  laterMeta,
+  laterPosition,
+} from '../library'
 import {
   EMPTY_WEB,
   type WebLibrary,
@@ -186,32 +192,9 @@ export const snapshotOf = (
   ),
 })
 
-// The later of two places; on a tie the same one whichever device merges
-const laterPosition = (a: Position, b: Position): Position =>
-  a.at !== b.at
-    ? a.at > b.at
-      ? a
-      : b
-    : a.chapter !== b.chapter
-      ? a.chapter > b.chapter
-        ? a
-        : b
-      : a.progress >= b.progress
-        ? a
-        : b
-
-// What was read from a book, the same whichever device merges: the one
-// that counted its chapters, then the larger, so two devices never send
-// each other their own in turn
-const metaOf = (a: BookEntry, b: BookEntry): BookEntry => {
-  const key = (entry: BookEntry) =>
-    `${entry.chapters === null ? 0 : 1}${JSON.stringify([
-      entry.title,
-      entry.author,
-      entry.chapters,
-    ])}`
-  return key(a) >= key(b) ? a : b
-}
+// What was read from a book, the same whichever device merges
+// (`laterMeta`)
+const metaOf = (a: BookEntry, b: BookEntry): BookEntry => laterMeta(a, b)
 
 const mergeEntries = (a: BookEntry, b: BookEntry): BookEntry => {
   const read: BookEntry['read'] = {}

@@ -28,6 +28,7 @@ const stateWith = (count: number): LibraryState => ({
     imported: false,
     size: null,
   })),
+  browser: null,
   drive: {
     available: false,
     connected: false,

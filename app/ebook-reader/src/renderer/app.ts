@@ -73,6 +73,11 @@ export const ON_PHONE =
   '__TAURI_INTERNALS__' in window &&
   /\b(iPhone|iPod)\b/.test(navigator.userAgent)
 
+// The web release (`https://reader.rinn7e.com/ebook/`), built with
+// `--mode web`: the browser plays the app (`browser/books.ts`), its library
+// only the books added from a URL, kept in the storage of the browser
+export const ON_WEB = import.meta.env.MODE === 'web'
+
 // The name of the Documents folder of the app, as the Files app shows it
 export const PHONE_FOLDER = 'On My iPhone'
 

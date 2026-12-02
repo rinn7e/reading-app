@@ -62,7 +62,7 @@ export type Book = t.TypeOf<typeof BookCodec>
 
 export const START: Position = { chapter: 0, progress: 0, at: 0 }
 
-const LIBRARY_KEY = 'library:v1'
+export const LIBRARY_KEY = 'library:v1'
 const StoredLibraryCodec = t.type({ books: t.array(BookCodec) })
 
 export const decodeLibrary = (raw: string | null): Book[] => {
@@ -156,6 +156,105 @@ export const withContentsScroll = (
   book.contentsScroll.progress === progress
     ? book
     : { ...book, contentsScroll: { progress, at } }
+
+// The later of two places; on a tie the same one whichever device merges
+export const laterPosition = (a: Position, b: Position): Position =>
+  a.at !== b.at
+    ? a.at > b.at
+      ? a
+      : b
+    : a.chapter !== b.chapter
+      ? a.chapter > b.chapter
+        ? a
+        : b
+      : a.progress >= b.progress
+        ? a
+        : b
+
+// What was read from a book (its title, author and the chapters counted),
+// the same whichever device or tab merges: the one that counted its
+// chapters, then the larger, so two never send each other their own in turn
+export const laterMeta = <
+  M extends { title: string; author: string | null; chapters: number[] | null },
+>(
+  a: M,
+  b: M,
+): M => {
+  const key = (meta: M) =>
+    `${meta.chapters === null ? 0 : 1}${JSON.stringify([
+      meta.title,
+      meta.author,
+      meta.chapters,
+    ])}`
+  return key(a) >= key(b) ? a : b
+}
+
+// --- Tabs of one browser
+
+// The one of two values that wins whichever tab merges: the greater by
+// its canonical form (a tie of times between two tabs, which no rule of
+// time can settle)
+const either = <A>(a: A, b: A): A =>
+  JSON.stringify(a) >= JSON.stringify(b) ? a : b
+
+// One book as two tabs of the web release keep it: the later place and
+// scroll of its contents, and each chapter as it was marked last (read on
+// a tie); a chapter read before marks had a time (format 3) stays read.
+// The same whichever tab merges, so two tabs that follow each other stop
+// writing once they agree
+export const mergeBook = (here: Book, there: Book): Book => {
+  const marks: Record<string, number> = { ...here.marks }
+  const read = new Set(here.read)
+  for (const [chapter, at] of Object.entries(there.marks)) {
+    const mine = here.marks[chapter] ?? -1
+    if (at > mine || (at === mine && there.read.includes(Number(chapter)))) {
+      marks[chapter] = at
+      if (there.read.includes(Number(chapter))) {
+        read.add(Number(chapter))
+      } else {
+        read.delete(Number(chapter))
+      }
+    }
+  }
+  for (const chapter of there.read) {
+    if (
+      there.marks[chapter] === undefined &&
+      here.marks[chapter] === undefined
+    ) {
+      read.add(chapter)
+    }
+  }
+  // As the sync of the box picks it, so a tab and a sync agree
+  const meta = laterMeta(here, there)
+  return {
+    id: here.id,
+    title: meta.title,
+    author: meta.author,
+    addedAt: Math.min(here.addedAt, there.addedAt),
+    position: laterPosition(here.position, there.position),
+    contentsScroll:
+      here.contentsScroll.at !== there.contentsScroll.at
+        ? here.contentsScroll.at > there.contentsScroll.at
+          ? here.contentsScroll
+          : there.contentsScroll
+        : either(here.contentsScroll, there.contentsScroll),
+    read: [...read].sort((a, b) => a - b),
+    marks,
+    chapters: meta.chapters,
+  }
+}
+
+// The books of this tab with the ones another tab stored: each book of
+// both merged, and the books only the other holds taken. A book removed in
+// the other tab stays here, and a book of the web it removed leaves through
+// the removals of the books of the web (`web:v1`)
+export const withFollowedBooks = (here: Book[], there: Book[]): Book[] => [
+  ...here.map((book) => {
+    const theirs = there.find((each) => each.id === book.id)
+    return theirs === undefined ? book : mergeBook(book, theirs)
+  }),
+  ...there.filter((book) => !here.some((each) => each.id === book.id)),
+]
 
 // --- What was read last
 

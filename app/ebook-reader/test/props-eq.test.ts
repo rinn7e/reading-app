@@ -212,7 +212,7 @@ const settings: Shown<'Settings'> = {
   systemDark: false,
   folders: [folder],
   drive,
-  web: { count: 0, dead: 0 },
+  web: { count: 0, dead: 0, browser: null },
   devices: null,
 }
 
@@ -248,7 +248,12 @@ describe('the Eq of the props of each memoized view', () => {
       url: 'https://example.org/a.epub',
       dead: false,
     }
-    checkVariantsDiffer(BookPlaceEq, [{ _tag: 'Local' }, inDrive, onTheWeb])
+    checkVariantsDiffer(BookPlaceEq, [
+      { _tag: 'Local' },
+      { _tag: 'InApp' },
+      inDrive,
+      onTheWeb,
+    ])
     checkPropsEq(BookPlaceEq, inDrive, {
       _tag: [],
       cached: [true],
@@ -598,8 +603,9 @@ describe('the Eq of the props of each memoized view', () => {
       folders: [[], [{ ...folder, count: 1 }]],
       drive: [{ ...drive, busy: true }],
       web: [
-        { count: 1, dead: 0 },
-        { count: 0, dead: 1 },
+        { count: 1, dead: 0, browser: null },
+        { count: 0, dead: 1, browser: null },
+        { count: 0, dead: 0, browser: { persisted: false } },
       ],
       devices: [
         {

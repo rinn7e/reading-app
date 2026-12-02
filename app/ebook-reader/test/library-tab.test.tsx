@@ -64,7 +64,7 @@ const libraryTab = (
   folders: FolderRow[],
   drive: DriveShown = NO_DRIVE,
   tab: 'library' | 'profile' = 'library',
-  web: WebShown = { count: 0, dead: 0 },
+  web: WebShown = { count: 0, dead: 0, browser: null },
 ): DialogShown => ({
   _tag: 'Settings',
   tab,
@@ -265,20 +265,24 @@ describe('where the books of the library come from', () => {
 
 describe('the Web links card of the Cloud Library', () => {
   it('counts the books of the web, and the dead links only when any', () => {
-    show([BOOKS], undefined, { count: 12, dead: 0 })
+    show([BOOKS], undefined, { count: 12, dead: 0, browser: null })
     expect(container.textContent).toContain(
       '12 books · downloaded from their address on each device',
     )
     expect(container.textContent).not.toContain('no longer work')
     // With no sync key, nothing syncs yet
     expect(container.textContent).toContain('Create a sync account')
-    show([BOOKS], { ...NO_DRIVE, keyOn: true }, { count: 12, dead: 0 })
+    show(
+      [BOOKS],
+      { ...NO_DRIVE, keyOn: true },
+      { count: 12, dead: 0, browser: null },
+    )
     expect(container.textContent).toContain(
       'Synced by their address through your sync key: the file itself is never uploaded.',
     )
-    show([BOOKS], undefined, { count: 12, dead: 2 })
+    show([BOOKS], undefined, { count: 12, dead: 2, browser: null })
     expect(container.textContent).toContain('2 links no longer work')
-    show([BOOKS], undefined, { count: 1, dead: 1 })
+    show([BOOKS], undefined, { count: 1, dead: 1, browser: null })
     expect(container.textContent).toContain('1 link no longer works')
   })
 
@@ -380,6 +384,7 @@ describe('the counts of the Library tab', () => {
             addToDrive,
           },
           files: [],
+          browser: null,
           drive,
         },
       }),
@@ -415,6 +420,7 @@ describe('the counts of the Library tab', () => {
             file('folder-2', 'drive'),
             file('picked', 'drive', true),
           ],
+          browser: null,
           drive: CONNECTED,
         },
       }),

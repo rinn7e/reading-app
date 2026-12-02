@@ -13,16 +13,28 @@ import {
   injectTheme,
   loadTheme,
 } from 'reader-ui/theme/theme'
+import { openFileStore } from 'reader-ui/web/files'
+import { askPersistentStorage } from 'reader-ui/web/shell'
 
-import { APP_NAME, PROFILE_ENV, STORE } from './app'
+import { APP_NAME, ON_WEB, PROFILE_ENV, STORE } from './app'
 import './asset/index.css'
 import { books } from './books'
+import { browserBooks } from './browser/books'
 import { AppProgram } from './program'
 import { EBOOK_SCHEMA } from './storage/schema'
 import { SYNC_ENV } from './sync/sync'
 
-// The app behind the window
-window.books = books
+// The app behind the window, or the browser in the web release, which
+// keeps the books in a database of its own and downloads them through the
+// Worker
+window.books = ON_WEB
+  ? browserBooks({
+      files: openFileStore('ebook-reader-books'),
+      worker: import.meta.env.VITE_WORKER_URL,
+      fetch: (input, init) => fetch(input, init),
+      persist: askPersistentStorage,
+    })
+  : books
 
 // The stored data first: brought to the format of this build, before
 // anything reads it

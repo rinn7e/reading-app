@@ -10,9 +10,11 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <!-- The Content Security Policy is set by Tauri (`src-tauri/tauri.conf.json`):
-         its `img-src` takes `blob:`, since the images of a book are blob:
-         addresses made from its bytes -->
+    <!-- The Content Security Policy of the app is set by Tauri
+         (`src-tauri/tauri.conf.json`): its `img-src` takes `blob:`, since the
+         images of a book are blob: addresses made from its bytes. The web
+         release has none, as the RSS reader -->
+    <link rel="icon" href="/logo/variant-2.svg" type="image/svg+xml" />
     <title>R7E Ebook Reader</title>
   </head>
   <body>
