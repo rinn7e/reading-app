@@ -6,6 +6,11 @@ import { isRight } from 'fp-ts/Either'
 import * as t from 'io-ts'
 import { isPrivateHost } from 'reader-ui/html/address'
 import { type Store } from 'reader-ui/store'
+import {
+  GOOGLE_DRIVE_FILE,
+  isDriveFileLink,
+  linkRefusalOf,
+} from 'reader-ui/web/source'
 
 import { DEAD_LINK, type WebBookRef } from '../shared/api'
 
@@ -230,6 +235,12 @@ export const checkBookUrl = (
       error: 'This address is of this device or its network',
     }
   }
+  // A link that names no book (a folder of Google Drive), as the app and
+  // the Worker refuse it
+  const refusal = linkRefusalOf(url)
+  if (refusal !== null) {
+    return { _tag: 'Refused', error: refusal }
+  }
   return { _tag: 'Url', url: url.href }
 }
 
@@ -244,11 +255,14 @@ export const bookIdOf = async (url: string): Promise<string> => {
     .join('')}`
 }
 
-// The name of the file of a URL: its last part, or its host (`file_name_of`
-// of `web.rs`)
+// The name of the file of a URL: its last part, or its host; a link of
+// Google Drive names no file (`file_name_of` of `web.rs`)
 export const fileNameOf = (url: string): string => {
   try {
     const parsed = new URL(url)
+    if (isDriveFileLink(parsed)) {
+      return GOOGLE_DRIVE_FILE
+    }
     const last = parsed.pathname
       .split('/')
       .filter((part) => part !== '')

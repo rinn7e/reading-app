@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 //! Books added from a URL of an EPUB file on the web (Project Gutenberg,
-//! Standard Ebooks, archive.org). The URL is the book: the window keeps the
-//! URL books in the box of the sync key and gives them to this store
+//! Standard Ebooks, archive.org, a file of Google Drive shared by link).
+//! The URL is the book: the window keeps the URL books in the box of the
+//! sync key and gives them to this store
 //! (`use_books`), and each device downloads the file the first time the
 //! book is read, as a book of Google Drive is (`download.rs`), keeping a
 //! copy in `web/` of the data folder. A book is named by its URL
@@ -143,7 +144,7 @@ fn refusal(url: &Url) -> Option<&'static str> {
         );
     }
     match url.host() {
-        Some(host) if !is_private_host(&host) => None,
+        Some(host) if !is_private_host(&host) => link_refusal_of(url),
         _ => Some("This address is of this device or its network"),
     }
 }
@@ -157,11 +158,15 @@ pub fn check_url(text: &str) -> Result<Url, String> {
     }
 }
 
-/// The name of the file of a URL: its last part, or its host
+/// The name of the file of a URL: its last part, or its host; a link of
+/// Google Drive names no file
 fn file_name_of(url: &str) -> String {
     let Ok(url) = Url::parse(url) else {
         return url.to_owned();
     };
+    if drive_file_id_of(&url).is_some() {
+        return GOOGLE_DRIVE_FILE.to_owned();
+    }
     url.path_segments()
         .and_then(|mut parts| parts.rfind(|part| !part.is_empty()))
         .map(|part| {
@@ -314,14 +319,168 @@ fn sentence(why: &str) -> String {
 /// people, and sends programs to its mirrors (`doc/book-sources.md`)
 const GUTENBERG_MIRROR: &str = "gutenberg.pglaf.org";
 
+/// The host of the links of Google Drive
+const DRIVE_HOST: &str = "drive.google.com";
+
+/// Whether a host is one of Google Drive: the one of its links, or the one
+/// its downloads redirect to
+fn is_drive_host(host: &str) -> bool {
+    matches!(host, DRIVE_HOST | "drive.usercontent.google.com")
+}
+
+fn is_drive_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// The id of the file of a link of Google Drive: the page of the file, as
+/// its Share and Copy link give it (`/file/d/<id>`, with or without
+/// `/view`, `/edit` or `/preview`, also `/file/u/<n>/d/<id>` of an account
+/// picked), `/open?id=` or `/uc?id=`; none for any other link
+fn drive_file_id_of(url: &Url) -> Option<String> {
+    if url.host_str() != Some(DRIVE_HOST) {
+        return None;
+    }
+    let path = url.path();
+    let id = if let Some(rest) = path.strip_prefix("/file/") {
+        let rest = match rest.strip_prefix("u/") {
+            Some(account) => {
+                let (n, more) = account.split_once('/')?;
+                if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                more
+            }
+            None => rest,
+        };
+        let rest = rest.strip_prefix("d/")?;
+        let (id, end) = rest.split_once('/').unwrap_or((rest, ""));
+        if !matches!(
+            end,
+            "" | "view" | "edit" | "preview" | "view/" | "edit/" | "preview/"
+        ) {
+            return None;
+        }
+        id.to_owned()
+    } else if matches!(path, "/open" | "/uc") {
+        url.query_pairs()
+            .find(|(key, _)| key == "id")?
+            .1
+            .into_owned()
+    } else {
+        return None;
+    };
+    is_drive_id(&id).then_some(id)
+}
+
+/// The direct download of a file of Drive, with the resource key of the
+/// link, which an older file shared by link needs
+fn drive_download_of(url: &Url, id: &str) -> Url {
+    let mut asked = Url::parse("https://drive.google.com/uc").unwrap();
+    {
+        let mut query = asked.query_pairs_mut();
+        query
+            .append_pair("export", "download")
+            .append_pair("id", id);
+        if let Some((_, key)) = url.query_pairs().find(|(key, _)| key == "resourcekey") {
+            query.append_pair("resourcekey", &key);
+        }
+    }
+    asked
+}
+
+/// The name of a link of Drive while its book is not read yet
+const GOOGLE_DRIVE_FILE: &str = "Google Drive file";
+
+const DRIVE_FOLDER: &str = "This is a link to a Google Drive folder, and a folder is not a book: open the folder and copy the link of the EPUB file in it";
+
+const DRIVE_PRIVATE: &str = "This Google Drive file is not shared publicly: share it as Anyone with the link, or ask its owner to";
+
+const DRIVE_TOO_BIG_TO_SCAN: &str = "Google Drive gave its page \"cannot scan this file for viruses\" instead of the file, as it does for a file over about 100 MB; the reader takes books of at most 100 MB";
+
+/// Why a link names no book, before it is asked: a folder of Google Drive
+/// (`/drive/folders/<id>`, also of an account picked or on a phone, or its
+/// older views), as `linkRefusalOf` of `reader-ui/web/source` says
+fn link_refusal_of(url: &Url) -> Option<&'static str> {
+    let path = url.path();
+    let folder = path
+        .strip_prefix("/drive/")
+        .is_some_and(|rest| rest.starts_with("folders/") || rest.contains("/folders/"))
+        || path.starts_with("/folderview")
+        || path.starts_with("/embeddedfolderview");
+    (url.host_str() == Some(DRIVE_HOST) && folder).then_some(DRIVE_FOLDER)
+}
+
+const DRIVE_PAGE: &str = "Google Drive gave a page instead of the file, as it does while a file is downloaded too often; try again later, and check that the file is an EPUB book";
+
+/// A refusal of Drive itself: a file not shared with everyone, or one
+/// whose downloads Drive limits for now
+fn drive_refused(status: u16) -> String {
+    format!(
+        "Google Drive refused the file ({status}): it may not be shared publicly (share it as Anyone with the link), or Drive limits its downloads for now; try again later"
+    )
+}
+
+/// Why Google Drive did not give a file, from what answered the address
+/// asked (`at`, a redirect included; `page`, the start of the text of an
+/// answer of Drive that is not the book): its sign in page, for a file not
+/// shared with everyone, a refusal of Drive, its warning page for a file
+/// too big to scan for viruses (by its title or its text), or another page
+/// of Drive (its page of a file downloaded too often), none of them a link
+/// gone; none for any other answer, so a file gone (404) or a file of Drive
+/// that is not an EPUB is a dead link (`driveRefusalOf` of `reader-ui`)
+fn drive_refusal_of(at: &Url, status: u16, page: &str) -> Option<String> {
+    let host = at.host_str().unwrap_or_default();
+    if host == "accounts.google.com" {
+        return Some(DRIVE_PRIVATE.to_owned());
+    }
+    if !is_drive_host(host) {
+        return None;
+    }
+    if matches!(status, 401 | 403) {
+        return Some(drive_refused(status));
+    }
+    if !(200..300).contains(&status) {
+        return None;
+    }
+    let page = page.to_ascii_lowercase();
+    if page.contains("virus scan warning") || page.contains("scan this file for viruses") {
+        Some(DRIVE_TOO_BIG_TO_SCAN.to_owned())
+    } else if page.contains("<html") || page.contains("<!doctype html") {
+        Some(DRIVE_PAGE.to_owned())
+    } else {
+        None
+    }
+}
+
+/// How much of a page of Drive is read to tell why it is not the file
+const DRIVE_PAGE_BYTES: u64 = 64 * 1024;
+
+/// The start of the text of a file downloaded, when it is no zip
+fn page_text(path: &Path) -> Option<String> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(DRIVE_PAGE_BYTES)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (!bytes.starts_with(b"PK\x03\x04")).then(|| String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// The address a book is downloaded from: the address taken, but for a book
-/// of Project Gutenberg, fetched from its mirror, and a file of Standard
-/// Ebooks, asked as its own download button asks it (`?source=download`,
-/// without which it gives a page). The book keeps the address the user gave
-/// (its id, and the address synced). The Worker runs the same rules
-/// (`downloadUrlOf` of `app/rss-reader-worker/src/source.ts`), both held to
-/// the cases of `app/rss-reader-worker/test/fixture/book-sources.json`
+/// of Project Gutenberg, fetched from its mirror, a file of Standard Ebooks,
+/// asked as its own download button asks it (`?source=download`, without
+/// which it gives a page), and a file of Google Drive, asked at its direct
+/// download. The book keeps the address the user gave (its id, and the
+/// address synced). The Worker runs the same rules (`downloadUrlOf` of
+/// `package/reader-ui/src/web/source.ts`), both held to the cases of
+/// `package/reader-ui/test/fixture/book-sources.json`
 fn download_url_of(url: &Url) -> Url {
+    if let Some(id) = drive_file_id_of(url) {
+        return drive_download_of(url, &id);
+    }
     let path = url.path();
     match url.host_str() {
         Some("www.gutenberg.org" | "gutenberg.org") => {
@@ -356,9 +515,13 @@ fn download_url_of(url: &Url) -> Url {
     }
 }
 
-/// Whether two addresses ask the same file, whatever their query
-fn same_file(a: &Url, b: &Url) -> bool {
-    a.host_str() == b.host_str() && a.path() == b.path()
+/// Whether what the address asked answers says the link given is dead: so
+/// for the link itself, a query added, or the direct download of the same
+/// file of Drive, but not a mirror, whose miss says nothing of the link
+fn asks_the_link_itself(url: &Url) -> bool {
+    let asked = download_url_of(url);
+    (asked.host_str() == url.host_str() && asked.path() == url.path())
+        || drive_file_id_of(url).is_some()
 }
 
 /// Whether a path of Standard Ebooks is a file of a book,
@@ -372,7 +535,7 @@ fn is_standard_ebooks_file(path: &str) -> bool {
 /// What a refusal of the site of a book says, naming the site, for a status
 /// that is not a link gone (`is_gone_status`): a refusal of the download
 /// (401, 403), a site asking to slow down (429), or one that cannot answer
-/// now (`refusedBy` of the Worker, for a download from this device)
+/// now (`refusedBy` of `reader-ui/web/source`, for a download from this device)
 fn refused_by(host: &str, status: u16) -> String {
     match status {
         401 | 403 => {
@@ -629,11 +792,9 @@ impl WebStore {
             .map_err(|problem| match problem {
                 // Only the address given says whether its link is dead: a
                 // miss of the mirror it is asked at says nothing of it (a
-                // query added, as for Standard Ebooks, still asks the same
-                // file)
-                Problem::Dead(why) if !same_file(&download_url_of(url), url) => {
-                    Problem::Other(sentence(&why))
-                }
+                // query added, as for Standard Ebooks, or the direct
+                // download of a file of Drive still asks the same file)
+                Problem::Dead(why) if !asks_the_link_itself(url) => Problem::Other(sentence(&why)),
                 problem => problem,
             });
         if downloaded.is_err() {
@@ -651,6 +812,10 @@ impl WebStore {
         part: &Path,
     ) -> Result<(), Problem> {
         let other = |e: io::Error| Problem::Other(e.to_string());
+        // Only a link of a file of Drive is told why Drive did not give it:
+        // another page of Drive (its home, a shared list) names no book
+        let drive_file = drive_file_id_of(url).is_some();
+        let from_drive = |at: &Url| drive_file && is_drive_host(at.host_str().unwrap_or_default());
         let mut at = download_url_of(url);
         for _ in 0..=MAX_REDIRECTS {
             let mut file = fs::File::create(part).map_err(other)?;
@@ -699,33 +864,49 @@ impl WebStore {
                     if let Some(step) = steps.borrow_mut().end() {
                         (progress.borrow_mut())(step);
                     }
-                    return if is_epub_file(part) {
-                        Ok(())
-                    } else {
-                        Err(Problem::Dead(
-                            "this address does not give an EPUB book".to_owned(),
-                        ))
-                    };
+                    if is_epub_file(part) {
+                        return Ok(());
+                    }
+                    // A page of Drive in place of the file says why
+                    if let Some(why) = from_drive(&at)
+                        .then(|| page_text(part))
+                        .flatten()
+                        .and_then(|page| drive_refusal_of(&at, 200, &page))
+                    {
+                        return Err(Problem::Other(why));
+                    }
+                    return Err(Problem::Dead(
+                        "this address does not give an EPUB book".to_owned(),
+                    ));
                 }
                 Reply::Redirect(to) => {
+                    let was_drive = from_drive(&at);
                     at = at
                         .join(&to)
                         .map_err(|_| Problem::Dead("a redirect to no address".to_owned()))?;
+                    // Drive sends a file not shared with everyone to its
+                    // sign in page
+                    if let Some(why) = was_drive.then(|| drive_refusal_of(&at, 302, "")).flatten() {
+                        return Err(Problem::Other(why));
+                    }
                     if let Some(why) = refusal(&at) {
                         return Err(Problem::Dead(format!("a redirect elsewhere: {why}")));
                     }
                 }
-                Reply::Status(status) if is_gone_status(status) => {
-                    let host = at.host_str().unwrap_or_default();
-                    return Err(Problem::Dead(format!(
-                        "the server of {host} answered {status}"
-                    )));
-                }
                 Reply::Status(status) => {
-                    return Err(Problem::Other(refused_by(
-                        at.host_str().unwrap_or_default(),
-                        status,
-                    )));
+                    let host = at.host_str().unwrap_or_default();
+                    // Drive refuses a file not shared with everyone
+                    if let Some(why) = from_drive(&at)
+                        .then(|| drive_refusal_of(&at, status, ""))
+                        .flatten()
+                    {
+                        return Err(Problem::Other(why));
+                    }
+                    return Err(if is_gone_status(status) {
+                        Problem::Dead(format!("the server of {host} answered {status}"))
+                    } else {
+                        Problem::Other(refused_by(host, status))
+                    });
                 }
             }
         }
@@ -1249,10 +1430,10 @@ mod tests {
         assert_eq!(file_name_of("https://example.org/"), "example.org");
     }
 
-    /// The cases the Worker holds too (`test/source.test.ts` of the Worker)
+    /// The cases `reader-ui` holds too (its `test/web-source.test.ts`)
     fn source_cases() -> serde_json::Value {
         serde_json::from_str(include_str!(
-            "../../../rss-reader-worker/test/fixture/book-sources.json"
+            "../../../../package/reader-ui/test/fixture/book-sources.json"
         ))
         .unwrap()
     }
@@ -1264,6 +1445,11 @@ mod tests {
             assert_eq!(
                 download_url_of(&Url::parse(from).unwrap()).as_str(),
                 to,
+                "{from}"
+            );
+            assert_eq!(
+                asks_the_link_itself(&Url::parse(from).unwrap()),
+                case["linkItself"].as_bool().unwrap(),
                 "{from}"
             );
         }
@@ -1352,6 +1538,132 @@ mod tests {
             error.starts_with("cdn.example.org refused the download (403)"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_link_of_a_folder_of_drive_is_refused_before_it_is_asked() {
+        for case in source_cases()["links"].as_array().unwrap() {
+            let url = case["url"].as_str().unwrap();
+            assert_eq!(
+                link_refusal_of(&Url::parse(url).unwrap()),
+                case["refusal"].as_str(),
+                "{url}"
+            );
+        }
+        let web = FakeWeb::default();
+        let folder = "https://drive.google.com/drive/folders/1FaKeF0lder?usp=sharing";
+        let error = store(&TempDir::new().unwrap(), &web)
+            .add(folder, &mut |_| {})
+            .unwrap_err();
+        assert_eq!(error, DRIVE_FOLDER);
+    }
+
+    #[test]
+    fn drive_says_why_it_did_not_give_a_file() {
+        for case in source_cases()["drive"].as_array().unwrap() {
+            let at = case["at"].as_str().unwrap();
+            let status = u16::try_from(case["status"].as_u64().unwrap()).unwrap();
+            assert_eq!(
+                drive_refusal_of(
+                    &Url::parse(at).unwrap(),
+                    status,
+                    case["page"].as_str().unwrap()
+                )
+                .as_deref(),
+                case["refusal"].as_str(),
+                "{at}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_link_of_drive_names_no_file() {
+        for case in source_cases()["names"].as_array().unwrap() {
+            let url = case["url"].as_str().unwrap();
+            assert_eq!(file_name_of(url), case["name"].as_str().unwrap(), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_file_of_drive_comes_from_its_share_link() {
+        let share = "https://drive.google.com/file/d/1FaKeDr1veF1le1d/view?usp=drive_link";
+        let asked = "https://drive.google.com/uc?export=download&id=1FaKeDr1veF1le1d";
+        let usercontent =
+            "https://drive.usercontent.google.com/download?id=1FaKeDr1veF1le1d&export=download";
+        let drive_with = |page: Page| {
+            FakeWeb::with(&[
+                (asked, Page::Redirect(usercontent.to_owned())),
+                (usercontent, page),
+            ])
+        };
+        let book = store(&TempDir::new().unwrap(), &drive_with(Page::Body(epub())))
+            .add(share, &mut |_| {})
+            .unwrap();
+        // The book keeps the link given
+        assert_eq!(book.url, share);
+        assert_eq!(book.id, book_id(share));
+        let shared = WebBook {
+            id: book_id(share),
+            url: share.to_owned(),
+            size: None,
+        };
+        let fetch_with = |page: Page| {
+            let here = store(&TempDir::new().unwrap(), &drive_with(page));
+            list(&here, 1, vec![shared.clone()]);
+            here.fetch(&shared.id, &mut |_| {}).unwrap_err()
+        };
+        // A file gone is a dead link, as Drive asks the same file
+        let error = fetch_with(Page::Status(404));
+        assert!(error.starts_with(DEAD_LINK), "{error}");
+        // A file not shared with everyone: the sign in page
+        assert_eq!(
+            fetch_with(Page::Redirect(
+                "https://accounts.google.com/ServiceLogin?service=wise".to_owned()
+            )),
+            DRIVE_PRIVATE
+        );
+        // A refusal of Drive itself names both of its reasons
+        assert_eq!(fetch_with(Page::Status(403)), drive_refused(403));
+        // A file too big to scan: its warning page
+        let warning = format!(
+            "<!DOCTYPE html><html><head>{}<title>Google Drive - Virus scan warning</title></head></html>",
+            " ".repeat(5000)
+        );
+        assert_eq!(
+            fetch_with(Page::Body(warning.into_bytes())),
+            DRIVE_TOO_BIG_TO_SCAN
+        );
+        // Another page of Drive (a file downloaded too often) is no dead link
+        assert_eq!(
+            fetch_with(Page::Body(b"<!DOCTYPE html><html>Quota</html>".to_vec())),
+            DRIVE_PAGE
+        );
+        // A file of Drive that is no page and no EPUB is a dead link
+        let error = fetch_with(Page::Body(b"%PDF-1.7".to_vec()));
+        assert!(error.starts_with(DEAD_LINK), "{error}");
+    }
+
+    #[test]
+    fn a_sign_in_page_is_a_refusal_of_drive_only_when_drive_sent_there() {
+        let sign_in = "https://accounts.google.com/ServiceLogin";
+        let web = FakeWeb::with(&[
+            (BOOK, Page::Redirect(sign_in.to_owned())),
+            (sign_in, Page::Body(b"<html></html>".to_vec())),
+        ]);
+        let error = store(&TempDir::new().unwrap(), &web)
+            .add(BOOK, &mut |_| {})
+            .unwrap_err();
+        assert_eq!(error, "This address does not give an EPUB book");
+        // Nor when a link of Drive names no file
+        let home = "https://drive.google.com/drive/my-drive";
+        let web = FakeWeb::with(&[
+            (home, Page::Redirect(sign_in.to_owned())),
+            (sign_in, Page::Body(b"<html></html>".to_vec())),
+        ]);
+        let error = store(&TempDir::new().unwrap(), &web)
+            .add(home, &mut |_| {})
+            .unwrap_err();
+        assert_eq!(error, "This address does not give an EPUB book");
     }
 
     #[test]

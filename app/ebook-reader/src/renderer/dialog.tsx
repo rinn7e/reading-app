@@ -1026,7 +1026,7 @@ const addFromUrlDialogView = ({
   return dialogOnView(surface, {
     title: 'Add a book from a URL',
     description:
-      'The https address of an EPUB file, such as a book of Project Gutenberg or Standard Ebooks. Every device of your sync key gets the book, and downloads it when it is first opened.',
+      'The https address of an EPUB file, such as a book of Project Gutenberg or Standard Ebooks, or the share link of an EPUB file on Google Drive shared with Anyone with the link. Every device of your sync key gets the book, and downloads it when it is first opened.',
     onClose: close,
     children: (
       <form
@@ -1046,7 +1046,7 @@ const addFromUrlDialogView = ({
           autoFocus
           data-autofocus=''
           aria-label='The address of an EPUB book'
-          placeholder='https://example.org/book.epub'
+          placeholder='An EPUB address or a Drive share link'
           value={url}
           // Read only while the app downloads it, not disabled, so the
           // focus stays in the field and its refusal can be typed over

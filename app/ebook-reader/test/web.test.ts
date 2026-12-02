@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from 'vitest'
 
+// The cases the Worker and the app hold too
+import cases from '../../../package/reader-ui/test/fixture/book-sources.json'
 import {
   EMPTY_WEB,
   bookIdOf,
@@ -49,6 +51,15 @@ describe('a book of the web', () => {
     expect(plain._tag === 'Refused' && plain.error).toMatch(/https/)
   })
 
+  it('is refused with why for a link that names no book, a folder of Google Drive', () => {
+    for (const { url, refusal } of cases.links) {
+      const checked = checkBookUrl(url)
+      expect(checked._tag === 'Refused' ? checked.error : null, url).toBe(
+        refusal,
+      )
+    }
+  })
+
   it('is in the library from its adding to its removal', () => {
     const added = withWebBook(EMPTY_WEB, BOOK, 10)
     expect(webBooksOf(added)).toEqual([BOOK])
@@ -91,5 +102,9 @@ describe('the name of a book of the web', () => {
       'Le Rouge.epub',
     )
     expect(fileNameOf('https://example.org/')).toBe('example.org')
+    // As the app names them, a link of Google Drive naming no file
+    for (const { url, name } of cases.names) {
+      expect(fileNameOf(url), url).toBe(name)
+    }
   })
 })
