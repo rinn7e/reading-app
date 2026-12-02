@@ -11,6 +11,7 @@ import * as t from 'io-ts'
 import { Cmd, Task } from 'tea-cup-fp'
 
 import { type Store } from '../store'
+import { showToastCmd } from '../toast/toast'
 import { WORDS } from './words'
 
 // Syncing between devices, a child TEA component the apps share: the sync
@@ -192,6 +193,9 @@ export type SyncMsg =
   | { _tag: 'ToggleShowKey' }
   | { _tag: 'CopyKey' }
   | { _tag: 'Copied' }
+  // The clipboard refused the key: a toast says why, and where to show the
+  // key to copy it by hand
+  | { _tag: 'CopyFailed'; error: string }
   | { _tag: 'TurnOff' }
   // Log out or Delete account: asked, cancelled, confirmed (`anyway`: a
   // Log out whose last sync failed clears with no sync), the box deleted
@@ -338,8 +342,10 @@ const copyCmd = (key: string): Cmd<SyncMsg> =>
     (result) =>
       result.match<SyncMsg>(
         () => ({ _tag: 'Copied' }),
-        // The key still shows, to copy by hand
-        () => ({ _tag: 'Saved' }),
+        (error: unknown) => ({
+          _tag: 'CopyFailed',
+          error: error instanceof Error ? error.message : String(error),
+        }),
       ),
   )
 
@@ -575,6 +581,14 @@ export const syncUpdate = (
       return model._tag === 'KeyOn'
         ? [{ ...model, copied: true }, Cmd.none()]
         : [model, Cmd.none()]
+    case 'CopyFailed':
+      return [
+        model,
+        showToastCmd(
+          `Could not copy the key (${msg.error}): show the key in the Sync section to copy it by hand`,
+          'Failed',
+        ),
+      ]
     case 'TurnOff':
       return isLeaving(model) ? [model, Cmd.none()] : [off, saveCmd(env, null)]
     case 'LeaveAsked':

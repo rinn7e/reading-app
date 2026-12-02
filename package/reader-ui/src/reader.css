@@ -403,3 +403,35 @@ button:disabled {
     }
   }
 }
+
+/* A toast fades in and out with a small move up (`reader-ui/toast`):
+   `opacity` and `transform` only, and nothing moves when the system asks
+   for less motion, where the toast has no such phase anyway */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+.toast-entering {
+  animation: toast-in 200ms ease-out both;
+}
+
+.toast-leaving {
+  animation: toast-out 200ms ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-entering,
+  .toast-leaving {
+    animation: none;
+  }
+}
