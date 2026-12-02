@@ -117,6 +117,7 @@ import {
   ON_PHONE,
   PROFILE_ENV,
   type Panel,
+  SHARE_BASE,
   STORE,
 } from './app'
 import { asksBeforeDownload, needsDownload } from './download'
@@ -189,15 +190,16 @@ import {
   type HistoryPlace,
   type PhonePage,
   type UrlWrite,
-  appUrlOf,
   decodeAppUrl,
-  encodeAppUrl,
   entryWrites,
   historyAfter,
   historyLanded,
   historyOnLoad,
   keepLastOpen,
   loadLastOpen,
+  placeTextOf,
+  shareLinkOf,
+  sharedUrlOf,
   startUrlOf,
   urlWriteOf,
 } from './url'
@@ -205,6 +207,7 @@ import { deployedWorkerVersion } from './version'
 import {
   EMPTY_WEB,
   type WebLibrary,
+  bookIdOf,
   checkBookUrl,
   isDeadLinkError,
   isWebId,
@@ -212,6 +215,7 @@ import {
   mergeWeb,
   sameWeb,
   saveWeb,
+  urlOf,
   webBooksOf,
   withLink,
   withWebBook,
@@ -274,6 +278,7 @@ export const modelWith = (
   drive,
   web,
   addingUrls: [],
+  sharing: null,
   driveBusy: false,
   workerVersion: { _tag: 'Unknown' },
   touch: false,
@@ -435,19 +440,172 @@ const giveWebBooks = (model: Model): [Model, Cmd<Msg>] => {
 }
 
 // Adds a book from a URL: the app downloads it and keeps it only when it
-// is an EPUB book
-const addFromUrlCmd = (url: string): Cmd<Msg> =>
-  Task.attempt(
-    Task.fromPromise(async () => ({
-      book: await window.books.addFromUrl(url),
-      at: Date.now(),
-    })),
-    (result) =>
-      result.match<Msg>(
-        ({ book, at }) => ({ _tag: 'AddedFromUrl', url, book, at }),
-        (error) => ({ _tag: 'AddFromUrlFailed', url, error: errorText(error) }),
+// is an EPUB book. The download of a share link tells how far it is, as
+// the download of the book `id` (`DownloadProgressed`)
+class AddFromUrlCmd extends Cmd<Msg> {
+  constructor(
+    private readonly url: string,
+    private readonly id: string | null = null,
+  ) {
+    super()
+  }
+
+  execute(dispatch: Dispatcher<Msg>): void {
+    const { url, id } = this
+    window.books
+      .addFromUrl(url, (progress) => {
+        if (id !== null) {
+          dispatch({ _tag: 'DownloadProgressed', id, progress })
+        }
+      })
+      .then(
+        (book) => dispatch({ _tag: 'AddedFromUrl', url, book, at: Date.now() }),
+        (error: unknown) =>
+          dispatch({ _tag: 'AddFromUrlFailed', url, error: errorText(error) }),
+      )
+  }
+}
+
+// --- A share link (`shareLinkOf` of `src/renderer/url.ts`)
+
+// The window opened on a share link: its URL is checked as Add from URL
+// checks one, and a link refused shows the library with why, adding
+// nothing. Then the id of its book is worked out (`SharedLinkRead`)
+export const startShare = (model: Model, text: string): [Model, Cmd<Msg>] => {
+  const checked = checkBookUrl(text)
+  if (checked._tag === 'Refused') {
+    return [
+      { ...model, notice: `Could not add the shared book (${checked.error})` },
+      Cmd.none(),
+    ]
+  }
+  const url = checked.url
+  return [
+    { ...model, sharing: { _tag: 'Naming', url } },
+    Task.attempt(
+      Task.fromPromise(() => bookIdOf(url)),
+      (result) =>
+        result.match<Msg>(
+          (id) => ({ _tag: 'SharedLinkRead', url, id }),
+          (error) => ({
+            _tag: 'AddFromUrlFailed',
+            url,
+            error: errorText(error),
+          }),
+        ),
+    ),
+  ]
+}
+
+// The place a book of a share link opens at: its start
+const SHARED_START: Place = { chapter: 0, target: { _tag: 'Top' } }
+
+// The id of the book of the share link is known: a book of the library
+// opens where it was left, with no second copy; another is downloaded and
+// added as Add from URL adds one, its progress shown in the Reader, then
+// opened at its start
+const sharedLinkRead = (
+  model: Model,
+  url: string,
+  id: string,
+): [Model, Cmd<Msg>] => {
+  if (model.sharing?.url !== url) {
+    return [model, Cmd.none()]
+  }
+  // Shown at once, as a start from the URL is: the link was read a moment
+  // after the window opened
+  if (urlOf(model.web, id) !== null) {
+    return showPlace(
+      { ...model, sharing: null },
+      { book: { id, at: null }, page: null },
+      true,
+    )
+  }
+  const adding: Model = {
+    ...model,
+    sharing: { _tag: 'Adding', url, id },
+    opening: { _tag: 'Opening', id, at: SHARED_START },
+    downloads: {
+      ...model.downloads,
+      [id]: { _tag: 'Downloading', received: 0, total: null },
+    },
+    // The app keeps its copy while it is being added
+    addingUrls: [...model.addingUrls, url],
+  }
+  return andThen(
+    andThen(
+      withBars(
+        [adding, Cmd.batch([freeImages(model), new AddFromUrlCmd(url, id)])],
+        'content',
+        { _tag: 'Show' },
       ),
+      giveWebBooks,
+    ),
+    (shown) => showOnPhone(shown, 'content', true),
   )
+}
+
+// The book of the share link is added: it opens at its start once the
+// library holds it (`Wanted`), unless another book was opened meanwhile
+const sharedBookAdded = (
+  model: Model,
+  url: string,
+  book: WebBookRef,
+  at: number,
+): [Model, Cmd<Msg>] => {
+  const [added, cmd] = addedFromUrl(
+    {
+      ...model,
+      sharing: null,
+      addingUrls: withoutUrl(model.addingUrls, url),
+      downloads: withoutDownload(model.downloads, book.id),
+    },
+    url,
+    book,
+    at,
+  )
+  return model.opening._tag === 'Opening' && model.opening.id === book.id
+    ? [
+        {
+          ...added,
+          opening: { _tag: 'Wanted', id: book.id, at: model.opening.at },
+        },
+        cmd,
+      ]
+    : [added, cmd]
+}
+
+// The book of the share link was refused (not an EPUB book, too big, a
+// site that refuses the Worker) or its download cancelled: nothing is
+// added, and the library shows why
+const sharedBookFailed = (
+  model: Model,
+  url: string,
+  error: string,
+): [Model, Cmd<Msg>] => {
+  const id = model.sharing?._tag === 'Adding' ? model.sharing.id : null
+  const done: Model = {
+    ...model,
+    sharing: null,
+    addingUrls: withoutUrl(model.addingUrls, url),
+    downloads:
+      id === null ? model.downloads : withoutDownload(model.downloads, id),
+    notice:
+      error === DOWNLOAD_CANCELLED
+        ? model.notice
+        : `Could not add the shared book of ${url} (${error})`,
+  }
+  const [closed, closeCmd] =
+    id !== null && model.opening._tag === 'Opening' && model.opening.id === id
+      ? closeBook(done)
+      : [done, Cmd.none<Msg>()]
+  // The app lets go of its copy
+  return andThen([closed, closeCmd], giveWebBooks)
+}
+
+// Whether an answer of Add from URL is the one of the share link
+const isSharedUrl = (model: Model, url: string): boolean =>
+  model.sharing?.url === url
 
 const copyUrlCmd = (url: string): Cmd<Msg> =>
   Task.attempt(
@@ -1673,6 +1831,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [{ ...model, copiedReference: msg.key }, Cmd.none()]
     case 'CopyBookUrl':
       return [model, copyUrlCmd(msg.url)]
+    case 'CopyShareLink':
+      return [model, copyUrlCmd(shareLinkOf(SHARE_BASE, msg.url))]
+    case 'SharedLinkRead':
+      return sharedLinkRead(model, msg.url, msg.id)
     case 'OpenAddFromUrl':
       return openDialog(model, {
         _tag: 'AddFromUrl',
@@ -1714,10 +1876,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
                   addingUrls: [...opened.addingUrls, checked.url],
                 }),
             ),
-            (adding) => [adding, addFromUrlCmd(checked.url)],
+            (adding) => [adding, new AddFromUrlCmd(checked.url)],
           )
     }
     case 'AddedFromUrl':
+      if (isSharedUrl(model, msg.url)) {
+        return sharedBookAdded(model, msg.url, msg.book, msg.at)
+      }
       return addedFromUrl(
         { ...model, addingUrls: withoutUrl(model.addingUrls, msg.url) },
         msg.url,
@@ -1725,6 +1890,9 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         msg.at,
       )
     case 'AddFromUrlFailed': {
+      if (isSharedUrl(model, msg.url)) {
+        return sharedBookFailed(model, msg.url, msg.error)
+      }
       // Told in the dialog that waits for it, else as a notice
       const dialog = dialogOf(model)
       const done = {
@@ -2266,6 +2434,8 @@ const rowActionStep = (
         : [model, Cmd.none()]
     case 'CopyBookUrl':
       return [model, copyUrlCmd(action.url)]
+    case 'CopyShareLink':
+      return [model, copyUrlCmd(shareLinkOf(SHARE_BASE, action.url))]
   }
 }
 
@@ -2868,19 +3038,18 @@ const readOnPhone = (step: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] =>
 export const initWrapper = (): [Model, Cmd<Msg>] => {
   const [model, cmd] = init()
   const loaded = historyOnLoad(window.history.state)
-  const last = loadLastOpen(STORE)
-  const [shown, placeCmd] = showPlace(
-    { ...model, history: loaded },
-    startUrlOf(
-      decodeAppUrl(`${window.location.search}${window.location.hash}`),
-      last,
-    ),
-    true,
-  )
-  const write: UrlWrite = {
-    _tag: 'ReplaceUrl',
-    place: encodeAppUrl(appUrlOf(shown)),
-  }
+  const location = `${window.location.search}${window.location.hash}`
+  const shared = sharedUrlOf(location)
+  // A share link opens the library while its book is worked out
+  const [shown, placeCmd] =
+    shared !== null
+      ? startShare({ ...model, history: loaded }, shared)
+      : showPlace(
+          { ...model, history: loaded },
+          startUrlOf(decodeAppUrl(location), loadLastOpen(STORE)),
+          true,
+        )
+  const write: UrlWrite = { _tag: 'ReplaceUrl', place: placeTextOf(shown) }
   const history = historyAfter(loaded, write)
   return [
     { ...shown, history },

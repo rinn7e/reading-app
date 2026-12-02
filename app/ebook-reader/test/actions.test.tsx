@@ -188,7 +188,8 @@ describe('the actions of a row', () => {
         { _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id: 'a' } },
       ],
     ])
-    // A book of the web: its link copied, and it leaves the library
+    // A book of the web: its link and its share link copied, and it leaves
+    // the library
     expect(
       rowActionsOf({
         ...BOOK,
@@ -197,6 +198,10 @@ describe('the actions of a row', () => {
       }).map((action) => [action.label, action.msg]),
     ).toEqual([
       ['Copy link', { _tag: 'CopyBookUrl', url: 'https://e.org/a.epub' }],
+      [
+        'Copy share link',
+        { _tag: 'CopyShareLink', url: 'https://e.org/a.epub' },
+      ],
       [
         'Remove from the library',
         { _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id: 'a' } },

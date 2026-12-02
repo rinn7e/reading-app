@@ -12,7 +12,7 @@ import { type Dispatcher } from 'tea-cup-fp'
 import { type LibraryFile } from '../shared/api'
 import { BUTTON } from './style'
 import { type Model, type Msg } from './type'
-import { isDeadLinkError } from './web'
+import { fileNameOf, isDeadLinkError } from './web'
 
 // The download of a book of Google Drive or of the web the first time it
 // is opened (`download_book` of the app): how far it is, the bytes received
@@ -65,13 +65,18 @@ export const shownDownloadOf = (model: Model): ShownDownload | null => {
     return null
   }
   const file = model.library?.files.find((each) => each.id === id)
-  const fileName = file?.fileName ?? ''
+  // The book of a share link, not in the library before it is added
+  const shared =
+    model.sharing?._tag === 'Adding' && model.sharing.id === id
+      ? model.sharing.url
+      : null
+  const fileName = file?.fileName ?? (shared === null ? '' : fileNameOf(shared))
   return {
     id,
     title:
       model.books.find((book) => book.id === id)?.title ??
       fileName.replace(/\.epub$/i, ''),
-    from: file?.source === 'web' ? 'web' : 'drive',
+    from: file?.source === 'web' || shared !== null ? 'web' : 'drive',
     download,
   }
 }

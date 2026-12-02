@@ -78,6 +78,13 @@ export const ON_PHONE =
 // only the books added from a URL, kept in the storage of the browser
 export const ON_WEB = import.meta.env.MODE === 'web'
 
+// The address of the web release the share link of a book opens
+// (`shareLinkOf`): the page itself in the web release (the dev server
+// while developing), the published one from the apps
+export const SHARE_BASE = ON_WEB
+  ? `${window.location.origin}${window.location.pathname}`
+  : 'https://reader.rinn7e.com/ebook/'
+
 // The name of the Documents folder of the app, as the Files app shows it
 export const PHONE_FOLDER = 'On My iPhone'
 

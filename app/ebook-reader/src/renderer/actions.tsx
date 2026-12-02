@@ -9,6 +9,7 @@ import {
   IconCloudUpload,
   IconDots,
   IconLink,
+  IconShare,
   IconTrash,
 } from '@tabler/icons-react'
 import clsx from 'clsx'
@@ -90,15 +91,16 @@ export const RowActionsEq: EqClass.Eq<RowActions> = EqClass.fromEquals(
 )
 
 // What an action of the drawer does, the same as the hover button of its
-// row: open the dialog that asks to move or remove a book, copy the URL of
-// a book of the web, or mark a chapter. Only these: the drawer runs nothing
-// else (`actionsUpdate`)
+// row: open the dialog that asks to move or remove a book, copy the URL or
+// the share link of a book of the web, or mark a chapter. Only these: the
+// drawer runs nothing else (`actionsUpdate`)
 export type RowActionMsg =
   | {
       _tag: 'OpenDialog'
       dialog: Extract<Dialog, { _tag: 'MoveToDrive' | 'RemoveBook' }>
     }
   | { _tag: 'CopyBookUrl'; url: string }
+  | { _tag: 'CopyShareLink'; url: string }
   // A chapter of `book`, marked only while that book is open
   | { _tag: 'MarkChapter'; book: string; chapter: number; read: boolean }
 
@@ -135,6 +137,12 @@ export const rowActionsOf = (row: RowActions): RowAction[] => {
                 label: 'Copy link',
                 icon: <IconLink size='1.125rem' />,
                 msg: { _tag: 'CopyBookUrl', url: row.url },
+                danger: false,
+              } satisfies RowAction,
+              {
+                label: 'Copy share link',
+                icon: <IconShare size='1.125rem' />,
+                msg: { _tag: 'CopyShareLink', url: row.url },
                 danger: false,
               } satisfies RowAction,
             ]

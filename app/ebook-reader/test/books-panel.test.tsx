@@ -473,15 +473,17 @@ describe('a book of the web on its row', () => {
     expect(linesOf(ID).button?.title).toContain('This device keeps its copy')
   })
 
-  it('keeps Copy link and Remove beside Retry once its download failed', () => {
+  it('keeps Copy link, Copy share link and Remove beside Retry once its download failed', () => {
     show([], libraryOf(false, true))
     const button = (label: string) =>
       container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)
     expect(button(`Retry the download of ${ID}`)).not.toBeNull()
     act(() => button(`Copy the link of ${ID}.epub`)?.click())
+    act(() => button(`Copy the share link of ${ID}.epub`)?.click())
     act(() => button(`Remove ${ID}.epub`)?.click())
     expect(sent).toEqual([
       { _tag: 'CopyBookUrl', url: URL },
+      { _tag: 'CopyShareLink', url: URL },
       { _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id: ID } },
     ])
   })

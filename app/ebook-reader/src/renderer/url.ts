@@ -159,6 +159,10 @@ export const loadLastOpen = (store: Store): LastOpen =>
 // string and fragment), only when they changed, as most writes are a
 // scroll in the same chapter
 export const keepLastOpen = (store: Store, place: string): void => {
+  // A share link being taken names no book yet
+  if (sharedUrlOf(place) !== null) {
+    return
+  }
   const last = lastOpenOf(decodeAppUrl(place))
   if (store.read(LAST_OPEN_KEY) !== JSON.stringify(last)) {
     store.write(LAST_OPEN_KEY, last)
@@ -176,6 +180,40 @@ export const startUrlOf = (url: AppUrl, last: LastOpen): AppUrl =>
 // Four digits keep the place to a line in a long chapter
 const progressText = (progress: number): string =>
   String(Number(progress.toFixed(4)))
+
+// --- A share link
+
+// A link of the web release that adds a book of the web to the library of
+// whoever opens it, and opens it: `?url=<the URL of the EPUB>` at the
+// address of the web release, in the query string as every place is. The
+// window takes it on start (`startShare` of `src/renderer/update.ts`), and
+// spells it in its URL only while it is being taken (`sharing` of the
+// model), so the place of the book then replaces it in the history
+export const shareLinkOf = (base: string, url: string): string =>
+  `${base}${shareQueryOf(url)}`
+
+const shareQueryOf = (url: string): string =>
+  `?${new URLSearchParams({ url }).toString()}`
+
+// The URL of the book a share link names (`location.search` and
+// `location.hash` together), none for any other place
+export const sharedUrlOf = (url: string): string | null => {
+  const hashAt = url.indexOf('#')
+  const shared = new URLSearchParams(
+    hashAt < 0 ? url : url.slice(0, hashAt),
+  ).get('url')
+  return shared === null || shared === '' ? null : shared
+}
+
+// The query string and fragment of the place of the model: the share link
+// being taken while its book is the one opening (or not named yet), or
+// where the reader is. Another book opened meanwhile takes its place, and
+// the book of the link is only added
+export const placeTextOf = (model: Model): string =>
+  model.sharing !== null &&
+  (model.sharing._tag === 'Naming' || openIdOf(model) === model.sharing.id)
+    ? shareQueryOf(model.sharing.url)
+    : encodeAppUrl(appUrlOf(model))
 
 // The query string and fragment of a place, empty with no book open
 export const encodeAppUrl = (appUrl: AppUrl): string => {
@@ -287,7 +325,7 @@ export const urlWriteOf = (
   before: Model,
   after: Model,
 ): UrlWrite | null => {
-  const place = encodeAppUrl(appUrlOf(after))
+  const place = placeTextOf(after)
   switch (msg._tag) {
     // Back or forward has its entry already: it is written again with the
     // place shown, which is not the one it landed on for a book that is
@@ -305,9 +343,14 @@ export const urlWriteOf = (
         ? { _tag: 'ReplaceUrl', place }
         : null
   }
-  const left = encodeAppUrl(appUrlOf(before))
+  const left = placeTextOf(before)
   if (place === left) {
     return null
+  }
+  // A share link taken leaves no entry of its own, so neither back nor a
+  // reload takes it again
+  if (sharedUrlOf(left) !== null) {
+    return { _tag: 'ReplaceUrl', place }
   }
   // On a phone the history holds a page per entry: a page opened over
   // another pushes one, a page closed (back, a swipe) goes back to the

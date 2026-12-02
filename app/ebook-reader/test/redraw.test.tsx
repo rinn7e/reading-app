@@ -483,6 +483,25 @@ describe('a message redraws only the views whose props it changes', () => {
     ).toEqual({ DialogView: 2 })
   })
 
+  it('the download of a share link redraws the Reader alone, and copying one nothing', () => {
+    const url = 'https://example.org/s.epub'
+    const shared = run({ ...reading(), sharing: { _tag: 'Naming', url } }, [
+      { _tag: 'SharedLinkRead', url, id: 'url:s' },
+    ])
+    expect(container.textContent).toContain('0.0 MB')
+    expect(
+      run(shared.model, [
+        {
+          _tag: 'DownloadProgressed',
+          id: 'url:s',
+          progress: { received: 5_000_000, total: 10_000_000 },
+        },
+      ]).redrawn,
+    ).toEqual({ ReaderPanelView: 1 })
+    expect(container.textContent).toContain('5.0 of 10 MB')
+    expect(run(reading(), [{ _tag: 'CopyShareLink', url }]).redrawn).toEqual({})
+  })
+
   it('a scroll leaves the open settings alone', () => {
     const settings = run(reading(), [
       { _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'customize' } },
