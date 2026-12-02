@@ -176,7 +176,12 @@ describe('the backup file of the RSS reader', () => {
       feeds: [feed(OTHER, 'B')],
       readMarks: { [READ]: { id: READ, read: false, at: NOW - 50 } },
     })
-    const merged = libraryOf(await imported(here, fileOf(used), false))
+    const mergedModel = await imported(here, fileOf(used), false)
+    expect(mergedModel.toast.toast?.text).toBe(
+      'Backup imported: merged with what was here',
+    )
+    expect(mergedModel.notice).toBeNull()
+    const merged = libraryOf(mergedModel)
     expect(merged.feeds.map((each) => each.url).sort()).toEqual([FEED, OTHER])
     // Marked not read here after the file marked it read
     expect(merged.readMarks[READ]).toMatchObject({ read: false })
@@ -188,7 +193,11 @@ describe('the backup file of the RSS reader', () => {
       feeds: [feed(OTHER, 'B')],
       articles: [article(OTHER, 3)],
     })
-    const replaced = libraryOf(await imported(here, fileOf(used), true))
+    const replacedModel = await imported(here, fileOf(used), true)
+    expect(replacedModel.toast.toast?.text).toBe(
+      'Backup imported: it replaced what was here',
+    )
+    const replaced = libraryOf(replacedModel)
     expect(replaced.feeds.map((each) => each.url)).toEqual([FEED])
     expect(replaced.articles).toEqual([])
   })
@@ -200,6 +209,17 @@ describe('the backup file of the RSS reader', () => {
     }
     const merged = await imported(here, fileOf(used), false)
     expect(merged.layout.locked).toBe(false)
+  })
+
+  it('says a backup was exported only once it was saved', () => {
+    expect(
+      update({ _tag: 'BackupExported', saved: true }, fresh)[0].toast.toast
+        ?.text,
+    ).toBe('Backup exported')
+    // The share sheet closed with no choice
+    expect(
+      update({ _tag: 'BackupExported', saved: false }, fresh)[0].toast.toast,
+    ).toBeNull()
   })
 
   it('never holds the sync key, nor another device of the key', () => {

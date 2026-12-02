@@ -6,6 +6,7 @@ import { DocumentEvents, WindowEvents } from 'react-tea-cup'
 import { floatingSidesOf, openFloatingOf } from 'reader-ui/layout/layout'
 import { overlaySubscriptions, screenChanges } from 'reader-ui/overlay/overlay'
 import { type FollowedSetting, followedSetting } from 'reader-ui/storage/follow'
+import { toastRequests } from 'reader-ui/toast/toast'
 import { Sub, Time } from 'tea-cup-fp'
 
 import { LAYOUT } from './app'
@@ -65,6 +66,8 @@ export const followedMsg = (followed: FollowedSetting | null): Msg => {
 // come in now and then, and when the page comes back
 export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
+    // A toast a component asked for (`showToastCmd`), held by the page
+    toastRequests().map((msg): Msg => ({ _tag: 'Toast', msg })),
     // A newer release in another tab migrated the stored settings, or
     // needs the database, or another tab cleared this device (Log out,
     // Delete account, which remove the format): this page is out of date

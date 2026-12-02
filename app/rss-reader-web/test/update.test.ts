@@ -12,6 +12,7 @@ import {
 import { ASIDE_KEY } from 'reader-ui/profile/profile'
 import { AccountDeletedError } from 'reader-ui/sync/remote'
 import { EMPTY_SETTINGS_BOX } from 'reader-ui/sync/settings'
+import { showToast } from 'reader-ui/toast/toast'
 import { type Cmd } from 'tea-cup-fp'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -268,6 +269,61 @@ describe('reading articles', () => {
     ).toEqual({ id, copied: false, marks: [] })
   })
 
+  it('says the feeds were exported once the file is written', async () => {
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: () => 'blob:feeds',
+      revokeObjectURL: () => undefined,
+    })
+    // jsdom does not follow the link of the download
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined)
+    const sent: Msg[] = []
+    update({ _tag: 'ExportOpml' }, ready)[1].execute((msg) => sent.push(msg))
+    await new Promise((done) => setTimeout(done, 0))
+    vi.unstubAllGlobals()
+    expect(click).toHaveBeenCalledTimes(1)
+    click.mockRestore()
+    expect(sent).toEqual([
+      { _tag: 'Toast', msg: showToast('Feeds exported', 'Done') },
+    ])
+  })
+
+  it('answers a copy of an article with a toast, or says why it failed', async () => {
+    const id = articleIdOf(FEED, 'g1')
+    const opened = step(ready, { _tag: 'SelectArticle', id })
+    const copied = step(opened, { _tag: 'ArticleCopied', id })
+    expect(copied.toast.toast?.text).toBe('Article copied')
+    expect(copied.toast.toast?.tone).toBe('Done')
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: {
+        writeText: () => Promise.reject(new Error('Write permission denied')),
+        write: () => Promise.reject(new Error('Write permission denied')),
+      },
+    })
+    const sent: Msg[] = []
+    update({ _tag: 'CopyArticle', id }, opened)[1].execute((msg) =>
+      sent.push(msg),
+    )
+    await new Promise((done) => setTimeout(done, 0))
+    vi.unstubAllGlobals()
+    expect(sent).toEqual([
+      {
+        _tag: 'Toast',
+        msg: showToast(
+          'Could not copy the article (Write permission denied)',
+          'Failed',
+        ),
+      },
+    ])
+    // Told by the toast, not the notice
+    const failed = step(opened, sent[0] ?? { _tag: 'NoOp' })
+    expect(failed.notice).toBeNull()
+    expect(failed.toast.toast?.tone).toBe('Failed')
+  })
+
   it('keeps the copy of the article shown when the URL lands on it again', () => {
     const id = articleIdOf(FEED, 'g1')
     const copied = step(step(ready, { _tag: 'SelectArticle', id }), {
@@ -402,6 +458,61 @@ describe('following feeds', () => {
     expect(unreadOf(added, url)).toBe(1)
   })
 
+  it('says how many articles a refresh brought once its last feed answers', () => {
+    const refreshing = step(ready, { _tag: 'RefreshAll' })
+    expect(refreshing.fetching).toEqual([FEED, OTHER])
+    // The first feed answers with a new article: nothing said yet
+    const one = step(refreshing, {
+      _tag: 'FeedFetched',
+      url: FEED,
+      loaded: {
+        url: FEED,
+        feed: { title: 'A', siteUrl: null, items: [item(1), item(9)] },
+      },
+      at: 10,
+    })
+    expect(one.toast.toast).toBeNull()
+    // The last one fails: the count of the press
+    const done = step(one, {
+      _tag: 'FeedFailed',
+      url: OTHER,
+      error: 'answered 500',
+      at: 11,
+    })
+    expect(done.toast.toast).toMatchObject({
+      text: '1 new article',
+      tone: 'Done',
+    })
+    expect(done.refreshing).toBeNull()
+    // Nothing new: said too, as nothing on screen changes
+    const nothing = [OTHER, FEED].reduce(
+      (model, url) =>
+        step(model, { _tag: 'FeedFailed', url, error: 'offline', at: 12 }),
+      step(ready, { _tag: 'RefreshAll' }),
+    )
+    expect(nothing.toast.toast).toMatchObject({
+      text: 'No new articles',
+      tone: 'Info',
+    })
+  })
+
+  it('says nothing for feeds read by anything but the refresh button', () => {
+    const failed = step(
+      { ...ready, fetching: [FEED] },
+      { _tag: 'FeedFailed', url: FEED, error: 'answered 500', at: 9 },
+    )
+    expect(failed.toast.toast).toBeNull()
+    // No feed: nothing to read, nothing waits
+    const empty = step(
+      {
+        ...ready,
+        load: { _tag: 'Ready', library: { ...libraryOf(ready), feeds: [] } },
+      },
+      { _tag: 'RefreshAll' },
+    )
+    expect(empty.refreshing).toBeNull()
+  })
+
   it('keeps a feed that failed, with its reason', () => {
     const failed = step(
       { ...ready, fetching: [FEED] },
@@ -459,8 +570,11 @@ describe('following feeds', () => {
         subscriptions: [{ url: FEED, title: 'A', folder: null }],
         folderIds: {},
         at: 1,
-      }).notice,
-    ).toBe('Every feed of this file is followed already')
+      }).toast.toast,
+    ).toMatchObject({
+      text: 'Every feed of this file is followed already',
+      tone: 'Info',
+    })
   })
 })
 

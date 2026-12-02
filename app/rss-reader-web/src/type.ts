@@ -31,6 +31,7 @@ import {
   type SettingsSyncMsg,
 } from 'reader-ui/sync/settings'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
+import { type ToastModel, type ToastMsg } from 'reader-ui/toast/toast'
 
 import { type NormalPanel } from './app'
 import { type LoadedFeed } from './common/feed/fetch'
@@ -322,9 +323,16 @@ export interface Model {
   closedFolders: string[]
   // The feeds being read from the web
   fetching: string[]
+  // The articles kept when the refresh button was pressed, while its feeds
+  // are read: once the last one answers, a toast says how many articles
+  // came, none included, as the spinners of the rows only say they ran
+  refreshing: string[] | null
   // The last problem to tell (a save or an import that failed), until the
   // next one or until closed
   notice: string | null
+  // A short message that answers a press with no result on screen of its
+  // own (an article copied, or why not)
+  toast: ToastModel
   // Counts the changes to sync, so only the last of a burst starts a sync
   // (`SyncDue`)
   syncSeq: number
@@ -362,6 +370,7 @@ export type Msg =
   // The whole article to the clipboard
   | { _tag: 'CopyArticle'; id: string }
   | { _tag: 'ArticleCopied'; id: string }
+  | { _tag: 'Toast'; msg: ToastMsg }
   // The favicon of a site did not load (`iconOf`)
   | { _tag: 'IconFailed'; icon: string }
   | { _tag: 'OpenDialog'; dialog: DialogRequest }
@@ -393,7 +402,7 @@ export type Msg =
   // A backup file of the reader (`sync/backup.ts`): written, read, then
   // taken with Merge or Replace once stamped (`BackupRestoredAt`)
   | { _tag: 'ExportBackup' }
-  | { _tag: 'BackupExported' }
+  | { _tag: 'BackupExported'; saved: boolean }
   | { _tag: 'ImportBackup'; file: Blob }
   | { _tag: 'BackupRead'; text: string }
   | { _tag: 'ReplaceBackupAsked' }

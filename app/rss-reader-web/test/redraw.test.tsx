@@ -166,7 +166,19 @@ describe('a message redraws only the views whose props it changes', () => {
       // The drawer of the dialog, closed: the view of the package draws
       // twice as it mounts
       DrawerComponent: 2,
+      ToastView: 1,
     })
+  })
+
+  it('a copy of the article redraws the reader for its check, and the toast', () => {
+    const shown = run(reading(), [{ _tag: 'SelectArticle', id: B3 }])
+    const copied = run(shown.model, [{ _tag: 'ArticleCopied', id: B3 }])
+    expect(copied.redrawn).toEqual({ ReaderPanelView: 1, ToastView: 1 })
+    expect(
+      run(copied.model, [
+        { _tag: 'Toast', msg: { _tag: 'Next', seq: copied.model.toast.seq } },
+      ]).redrawn,
+    ).toEqual({ ToastView: 1 })
   })
 
   it('selecting an unread article: its row, the row left, its count and the reader', () => {
