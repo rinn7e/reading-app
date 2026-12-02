@@ -753,7 +753,7 @@ const BooksPanelView = ({
           type='button'
           aria-label='Look for new books'
           title='Look for new books in the library folders'
-          onClick={() => dispatch({ _tag: 'Rescan' })}
+          onClick={() => dispatch({ _tag: 'LookForBooks' })}
           className={ICON_BUTTON}
         >
           <IconRefresh size='0.875rem' />

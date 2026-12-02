@@ -203,6 +203,8 @@ describe('a book of the iPhone moved to Google Drive', () => {
     expect(moved.notice).toBe(
       'The book is in Google Drive, but its file on this iPhone could not be deleted (denied)',
     )
+    // The notice tells more: no toast over it
+    expect(moved.toast.toast).toBeNull()
   })
 })
 

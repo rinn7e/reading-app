@@ -2,13 +2,17 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { describe, expect, it } from 'vitest'
+import { showToast, showToastCmd } from 'reader-ui/toast/toast'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   historyButton,
   historyKey,
+  subscriptions,
   urlChanged,
 } from '../src/renderer/subscription'
+import { type Msg } from '../src/renderer/type'
+import { modelWith } from '../src/renderer/update'
 
 const key = (key: string, mods: Partial<KeyboardEvent> = {}) =>
   historyKey({
@@ -74,6 +78,26 @@ describe('back and forward landing on an entry', () => {
       _tag: 'UrlChanged',
       appUrl: { book: { id: 'b', at: null }, page: null },
       index: null,
+    })
+  })
+})
+
+describe('the toasts the shared components ask for', () => {
+  it('reach the toast of the page', () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    const sent: Msg[] = []
+    const sub = subscriptions(modelWith())
+    sub.init((msg) => sent.push(msg))
+    showToastCmd<never>('Set up like MacBook', 'Done').execute(() => undefined)
+    sub.release()
+    vi.unstubAllGlobals()
+    expect(sent).toContainEqual({
+      _tag: 'Toast',
+      msg: showToast('Set up like MacBook', 'Done'),
     })
   })
 })

@@ -130,6 +130,132 @@ afterEach(() => {
 })
 
 describe('the library', () => {
+  // The library listed once, with the book A
+  const listedA = (): Model =>
+    step(step(modelWith(), { _tag: 'Rescan' }), {
+      _tag: 'Scanned',
+      state: state(['a']),
+      seq: 1,
+    })
+
+  it('looks for new books from the refresh button, and says how many it found', () => {
+    const listed = listedA()
+    expect(listed.toast.toast).toBeNull()
+    const looking = step(listed, { _tag: 'LookForBooks' })
+    expect(looking.scanSeq).toBe(2)
+    const answer = (ids: string[]): Model =>
+      step(looking, {
+        _tag: 'LookedForBooks',
+        state: state(ids),
+        seq: 2,
+        before: ['a'],
+      })
+    expect(answer(['a']).toast.toast).toMatchObject({
+      text: 'No new books found',
+      tone: 'Info',
+    })
+    const two = answer(['a', 'b', 'c'])
+    expect(two.library?.files.map((file) => file.id)).toEqual(['a', 'b', 'c'])
+    expect(two.toast.toast).toMatchObject({
+      text: '2 new books found',
+      tone: 'Done',
+    })
+    expect(answer(['a', 'b']).toast.toast?.text).toBe('1 new book found')
+    // A scan on focus says nothing
+    const after = step(step(two, { _tag: 'Rescan' }), {
+      _tag: 'Scanned',
+      state: state(['a', 'b', 'c', 'd']),
+      seq: 3,
+    })
+    expect(after.toast).toEqual(two.toast)
+  })
+
+  it('answers the press even when a newer request takes the library', () => {
+    // The window got the focus back before the answer of the press
+    const again = step(step(listedA(), { _tag: 'LookForBooks' }), {
+      _tag: 'Rescan',
+    })
+    const looked = step(again, {
+      _tag: 'LookedForBooks',
+      state: state(['a', 'b']),
+      seq: 2,
+      before: ['a'],
+    })
+    expect(looked.toast.toast?.text).toBe('1 new book found')
+    // The library is the answer of the newer request
+    expect(looked.library?.files.map((file) => file.id)).toEqual(['a'])
+  })
+
+  it('counts the books found also when a scan on focus showed them first', () => {
+    const again = step(step(listedA(), { _tag: 'LookForBooks' }), {
+      _tag: 'Rescan',
+    })
+    const shown = step(again, {
+      _tag: 'Scanned',
+      state: state(['a', 'b']),
+      seq: again.scanSeq,
+    })
+    expect(shown.library?.files.map((file) => file.id)).toEqual(['a', 'b'])
+    expect(
+      step(shown, {
+        _tag: 'LookedForBooks',
+        state: state(['a', 'b']),
+        seq: 2,
+        before: ['a'],
+      }).toast.toast?.text,
+    ).toBe('1 new book found')
+  })
+
+  it('asks the library with no toast before it was ever read', () => {
+    const asked = step(modelWith(), { _tag: 'LookForBooks' })
+    expect(asked.scanSeq).toBe(1)
+    expect(
+      step(asked, { _tag: 'Scanned', state: state(['a']), seq: 1 }).toast.toast,
+    ).toBeNull()
+  })
+
+  it('says why it could not look for new books', async () => {
+    vi.stubGlobal('books', {
+      library: () => Promise.reject(new Error('Offline')),
+    })
+    const sent = await messagesOf(
+      update({ _tag: 'LookForBooks' }, listedA())[1],
+    )
+    vi.unstubAllGlobals()
+    expect(sent).toEqual([
+      {
+        _tag: 'Toast',
+        msg: showToast('Could not look for new books (Offline)', 'Failed'),
+      },
+    ])
+  })
+
+  it('says how many books were imported from Google Drive', () => {
+    const imported = (count: number, failed: string[]) =>
+      step(modelWith(), {
+        _tag: 'ImportedFromDrive',
+        imported: { count, failed },
+      })
+    expect(imported(3, []).toast.toast?.text).toBe(
+      '3 books imported from Google Drive',
+    )
+    // None picked: the tab of the Picker was closed
+    expect(imported(0, []).toast.toast).toBeNull()
+    // The notice says it all
+    expect(imported(1, ['b.pdf (not an EPUB)']).toast.toast).toBeNull()
+  })
+
+  it('says a backup was exported only once it was saved', () => {
+    expect(
+      step(modelWith(), { _tag: 'BackupExported', saved: true }).toast.toast
+        ?.text,
+    ).toBe('Backup exported')
+    // The save dialog or the share sheet closed with no choice
+    expect(
+      step(modelWith(), { _tag: 'BackupExported', saved: false }).toast.toast,
+    ).toBeNull()
+  })
+
   it('takes the answer to the last request only', () => {
     const asked = step(step(modelWith(), { _tag: 'Rescan' }), {
       _tag: 'Rescan',
@@ -782,6 +908,33 @@ describe('the chapters read', () => {
     ).toEqual([2])
   })
 
+  it('says why a reference could not be copied, with no check', async () => {
+    vi.stubGlobal('books', {
+      path: () => Promise.resolve({ path: '/Books/a.epub', isFolder: false }),
+    })
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: {
+        writeText: () => Promise.reject(new Error('Write permission denied')),
+      },
+    })
+    const book = opened()
+    const sent = await messagesOf(update({ _tag: 'CopyReference' }, book)[1])
+    vi.unstubAllGlobals()
+    expect(sent).toEqual([
+      {
+        _tag: 'Toast',
+        msg: showToast(
+          'Could not copy the reference (Write permission denied)',
+          'Failed',
+        ),
+      },
+    ])
+    const failed = sent.reduce(step, book)
+    expect(failed.copiedReference).toBeNull()
+    expect(failed.notice).toBeNull()
+  })
+
   it('copies a reference to the chapter on screen, done while the reader stays there', () => {
     const book = opened()
     const [same, cmd] = update({ _tag: 'CopyReference' }, book)
@@ -789,6 +942,7 @@ describe('the chapters read', () => {
     expect(cmd).not.toEqual(Cmd.none())
     const copied = step(book, { _tag: 'ReferenceCopied', key: 'a:0' })
     expect(copied.copiedReference).toBe('a:0')
+    expect(copied.toast.toast?.text).toBe('Reference copied')
     // With no book open there is nothing to copy
     expect(update({ _tag: 'CopyReference' }, modelWith())).toEqual([
       modelWith(),
@@ -1732,6 +1886,8 @@ describe('Google Drive', () => {
     })
     expect(moved.books).toEqual([{ ...kept, id: 'drive:new' }])
     expect(moved.notice).toBeNull()
+    // The row leaves its folder: the toast says where it went
+    expect(moved.toast.toast?.text).toBe('Moved to Google Drive')
     // Read for its title from a scan during the upload: the moved book wins
     const early = step(asking, {
       _tag: 'BookRead',
@@ -3522,6 +3678,27 @@ describe('the books added from a URL', () => {
     })
   }
 
+  it('says whether a book added from a URL is new or in the library already', () => {
+    expect(added().toast.toast).toMatchObject({
+      text: 'Book added',
+      tone: 'Done',
+    })
+    const again = step(
+      step(step(added(), { _tag: 'OpenAddFromUrl' }), {
+        _tag: 'AddFromUrlChanged',
+        url: ADDRESS,
+      }),
+      { _tag: 'AddFromUrlSubmitted' },
+    )
+    expect(
+      step(again, { _tag: 'AddedFromUrl', url: ADDRESS, book: ref, at: 200 })
+        .toast.toast,
+    ).toMatchObject({
+      text: 'This book is in your library already',
+      tone: 'Info',
+    })
+  })
+
   it('refuses an address that is not https, or of this device, at once', () => {
     for (const refused of [
       'http://example.org/a.epub',
@@ -3789,6 +3966,14 @@ describe('the books of the web given to the app', () => {
     expect(await listsOf(mergeCmd)).toEqual([[[ref, other], []]])
     const [replaced] = restoreBackup(model, file, true)
     expect(webBooksOf(replaced.web)).toEqual([other])
+    // Told by a toast, which says which it was
+    expect(merged.toast.toast?.text).toBe(
+      'Backup imported: merged with what was here',
+    )
+    expect(replaced.toast.toast?.text).toBe(
+      'Backup imported: it replaced what was here',
+    )
+    expect(replaced.notice).toBeNull()
   })
 
   it('gives the app the addresses being added, until each answers', async () => {
@@ -4005,6 +4190,11 @@ describe('a share link of a book of the web', () => {
     expect(urlWriteOf({ _tag: 'NoOp' }, start, adding)).toBeNull()
     const sent = await messagesOf(cmd)
     expect(asked).toEqual([ADDRESS])
+    // The book opens on screen: no toast says it was added
+    expect(
+      sent.filter((msg) => msg._tag === 'AddedFromUrl').reduce(step, adding)
+        .toast.toast,
+    ).toBeNull()
     const progressed = sent
       .filter((msg) => msg._tag === 'DownloadProgressed')
       .reduce(step, adding)

@@ -897,7 +897,13 @@ const copyReferenceCmd = (book: OpenBook): Cmd<Msg> =>
     (result) =>
       result.match<Msg>(
         () => ({ _tag: 'ReferenceCopied', key: referenceKey(book) }),
-        failed('Could not copy the reference'),
+        (error: unknown) => ({
+          _tag: 'Toast',
+          msg: showToast(
+            `Could not copy the reference (${errorText(error)})`,
+            'Failed',
+          ),
+        }),
       ),
   )
 
@@ -1535,6 +1541,35 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'Rescan':
       return toLibrary(model, () => window.books.library())
+    // The press keeps no state: its request carries the books listed then,
+    // and its answer says how many books are new, whether or not a newer
+    // request has taken the library meanwhile
+    case 'LookForBooks': {
+      if (model.library === null) {
+        return toLibrary(model, () => window.books.library())
+      }
+      const before = model.library.files.map((file) => file.id)
+      const seq = model.scanSeq + 1
+      return [
+        { ...model, scanSeq: seq },
+        Task.attempt(
+          Task.fromPromise(() => window.books.library()),
+          (result) =>
+            result.match<Msg>(
+              (state) => ({ _tag: 'LookedForBooks', state, seq, before }),
+              (error: unknown) => ({
+                _tag: 'Toast',
+                msg: showToast(
+                  `Could not look for new books (${errorText(error)})`,
+                  'Failed',
+                ),
+              }),
+            ),
+        ),
+      ]
+    }
+    case 'LookedForBooks':
+      return lookedForBooks(model, msg.state, msg.seq, msg.before)
     case 'Scanned':
       return scannedStep(model, msg.state, msg.seq)
     case 'BookRead': {
@@ -1881,7 +1916,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [model, book === null ? Cmd.none() : copyReferenceCmd(book)]
     }
     case 'ReferenceCopied':
-      return [{ ...model, copiedReference: msg.key }, Cmd.none()]
+      return toastStep(
+        { ...model, copiedReference: msg.key },
+        showToast('Reference copied', 'Done'),
+      )
     case 'CopyBookUrl':
       return [model, copyLinkCmd('Link', msg.url)]
     case 'CopyShareLink':
@@ -1938,11 +1976,23 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       if (isSharedUrl(model, msg.url)) {
         return sharedBookAdded(model, msg.url, msg.book, msg.at)
       }
-      return addedFromUrl(
-        { ...model, addingUrls: withoutUrl(model.addingUrls, msg.url) },
-        msg.url,
-        msg.book,
-        msg.at,
+      // Add from URL closes its dialog either way: a book that was in the
+      // library already shows nothing new, so a toast says which it was (a
+      // share link opens the book instead)
+      return andThen(
+        addedFromUrl(
+          { ...model, addingUrls: withoutUrl(model.addingUrls, msg.url) },
+          msg.url,
+          msg.book,
+          msg.at,
+        ),
+        (added) =>
+          toastStep(
+            added,
+            urlOf(model.web, msg.book.id) === null
+              ? showToast('Book added', 'Done')
+              : showToast('This book is in your library already', 'Info'),
+          ),
       )
     case 'AddFromUrlFailed': {
       if (isSharedUrl(model, msg.url)) {
@@ -2147,8 +2197,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [{ ...model, notice: null }, Cmd.none()]
     case 'ExportBackup':
       return [model, exportBackupCmd(model)]
+    // Saved, or the save dialog or share sheet closed with no choice
     case 'BackupExported':
-      return [model, Cmd.none()]
+      return msg.saved
+        ? toastStep(model, showToast('Backup exported', 'Done'))
+        : [model, Cmd.none()]
     case 'ImportBackup':
       return [model, openBackupCmd()]
     case 'BackupRead': {
@@ -2355,19 +2408,30 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       // The user picked in the browser meanwhile, and the scans asked when
       // the window came back were answered before the books joined: the
       // library is asked again
-      const { failed } = msg.imported
+      const { failed, count } = msg.imported
+      const books = count === 1 ? '1 book' : `${count} books`
+      const asked = toLibrary(
+        {
+          ...model,
+          driveBusy: false,
+          notice:
+            failed.length === 0
+              ? model.notice
+              : `${books} imported from Google Drive; not imported: ${failed.join('; ')}`,
+        },
+        () => window.books.library(),
+      )
+      // They join the Google Drive group, maybe closed or out of sight; none
+      // picked (the tab of the Picker closed) says nothing
       return syncSoon(
-        toLibrary(
-          {
-            ...model,
-            driveBusy: false,
-            notice:
-              failed.length === 0
-                ? model.notice
-                : `${msg.imported.count === 1 ? '1 book' : `${msg.imported.count} books`} imported from Google Drive; not imported: ${failed.join('; ')}`,
-          },
-          () => window.books.library(),
-        ),
+        failed.length === 0 && count > 0
+          ? andThen(asked, (each) =>
+              toastStep(
+                each,
+                showToast(`${books} imported from Google Drive`, 'Done'),
+              ),
+            )
+          : asked,
       )
     }
     case 'ImportFromDriveFailed':
@@ -2410,7 +2474,15 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
               }
             : model.opening,
       }
-      const [listed, cmd] = scannedStep(moved, msg.state, msg.seq)
+      const [scanned, scanCmd] = scannedStep(moved, msg.state, msg.seq)
+      // The row leaves its folder for the Google Drive group, maybe out of
+      // sight: a toast says where it went, unless the notice tells more
+      const [listed, cmd] =
+        msg.trashError === null
+          ? andThen([scanned, scanCmd], (each) =>
+              toastStep(each, showToast('Moved to Google Drive', 'Done')),
+            )
+          : [scanned, scanCmd]
       const reading = rereadAfterMove(moved, msg.to)
       const reread =
         reading === null
@@ -2422,6 +2494,33 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ])
     }
   }
+}
+
+// The answer of Look for new books: taken as any scan (left when a newer
+// request is on its way, whose answer takes the library), and a toast says
+// how many books it lists that were not listed at the press, also when a
+// scan on focus showed them first. A book moved to Drive meanwhile counts
+// as new under its new id, a rare race left as it is: missing books that
+// were found would be worse
+const lookedForBooks = (
+  model: Model,
+  state: LibraryState,
+  seq: number,
+  before: string[],
+): [Model, Cmd<Msg>] => {
+  const known = new Set(before)
+  const found = state.files.filter((file) => !known.has(file.id)).length
+  return andThen(scannedStep(model, state, seq), (listed) =>
+    toastStep(
+      listed,
+      found === 0
+        ? showToast('No new books found', 'Info')
+        : showToast(
+            found === 1 ? '1 new book found' : `${found} new books found`,
+            'Done',
+          ),
+    ),
+  )
 }
 
 // A chapter of the book open marked by hand, from its control or the
@@ -2777,9 +2876,19 @@ export const restoreBackup = (
           { _tag: 'SettingsSync', msg: { _tag: 'TakeDevice', entry: device } },
           settled,
         )
+  const [told, toastCmd] = toastStep(
+    restored,
+    showToast(
+      replace
+        ? 'Backup imported: it replaced what was here'
+        : 'Backup imported: merged with what was here',
+      'Done',
+    ),
+  )
   return syncSoon([
-    { ...restored, notice: 'The backup is imported' },
+    told,
     Cmd.batch([
+      toastCmd,
       closeCmd,
       followCmd,
       webCmd,
@@ -2806,7 +2915,7 @@ const exportBackupCmd = (model: Model): Cmd<Msg> =>
     }),
     (result) =>
       result.match<Msg>(
-        (): Msg => ({ _tag: 'BackupExported' }),
+        (saved): Msg => ({ _tag: 'BackupExported', saved }),
         failed('Could not export the backup'),
       ),
   )

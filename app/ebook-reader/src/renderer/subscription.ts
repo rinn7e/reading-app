@@ -12,6 +12,7 @@ import {
 } from 'reader-ui/layout/layout'
 import { overlaySubscriptions, screenChanges } from 'reader-ui/overlay/overlay'
 import { type FollowedSetting, followedSetting } from 'reader-ui/storage/follow'
+import { toastRequests } from 'reader-ui/toast/toast'
 import { Sub, Time } from 'tea-cup-fp'
 
 import { LAYOUT, ON_WEB } from './app'
@@ -119,6 +120,8 @@ export const escapeMsg = (model: Model): Msg =>
 // the library is looked at again when the window comes back
 export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
+    // A toast a component asked for (`showToastCmd`), held by the page
+    toastRequests().map((msg): Msg => ({ _tag: 'Toast', msg })),
     // A newer release in another window migrated the stored settings, or
     // another window cleared this device (Log out, Delete account, which
     // remove the format)
