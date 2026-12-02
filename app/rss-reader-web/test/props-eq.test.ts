@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { DEFAULT_PROFILE } from 'reader-ui/profile/profile'
-import { DEFAULT_READING } from 'reader-ui/reading/reading'
+import { READING_DEFAULTS } from 'reader-ui/reading/reading'
 import {
   checkPropsEq,
   checkVariantsDiffer,
@@ -50,6 +50,8 @@ import {
   SelectionEq,
 } from '../src/type'
 import { keyOf } from './sync-key'
+
+const COMPUTER_READING = READING_DEFAULTS.computer
 
 // Each table names a change for every field of the props of a memoized
 // view (`checkPropsEq`): a field its `Eq` leaves out fails here
@@ -247,7 +249,7 @@ describe('the views of the reader redraw on every change they show', () => {
       handle,
       selected: { id: article.id, copied: false, marks: [] },
       item,
-      reading: DEFAULT_READING,
+      reading: COMPUTER_READING,
       readingOpen: false,
       focused: false,
       dispatch,
@@ -266,14 +268,14 @@ describe('the views of the reader redraw on every change they show', () => {
         ...otherItems,
       ],
       reading: [
-        { ...DEFAULT_READING, fontSize: 24 },
-        { ...DEFAULT_READING, lineHeight: 2 },
-        { ...DEFAULT_READING, width: 'wide' },
-        { ...DEFAULT_READING, font: 'sans' },
-        { ...DEFAULT_READING, font: 'palatino' },
-        { ...DEFAULT_READING, sentenceLines: true },
-        { ...DEFAULT_READING, position: 0 },
-        { ...DEFAULT_READING, focusPosition: 0 },
+        { ...COMPUTER_READING, fontSize: 24 },
+        { ...COMPUTER_READING, lineHeight: 2 },
+        { ...COMPUTER_READING, width: 'wide' },
+        { ...COMPUTER_READING, font: 'sans' },
+        { ...COMPUTER_READING, font: 'palatino' },
+        { ...COMPUTER_READING, sentenceLines: true },
+        { ...COMPUTER_READING, position: 0 },
+        { ...COMPUTER_READING, focusPosition: 0 },
       ],
       readingOpen: [true],
       focused: [true],

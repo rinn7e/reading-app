@@ -4,12 +4,14 @@
  */
 import { act } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
-import { DEFAULT_READING } from 'reader-ui/reading/reading'
+import { READING_DEFAULTS } from 'reader-ui/reading/reading'
 import { firstMatchOf } from 'reader-ui/search/match'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ChapterMemo } from '../src/renderer/chapter'
 import { type Msg, type Target } from '../src/renderer/type'
+
+const COMPUTER_READING = READING_DEFAULTS.computer
 
 // jsdom lays nothing out: the sizes of the area, whether its images are
 // loaded, and the observer of its size are set by each test
@@ -87,7 +89,7 @@ const shown = (html: string, target: Target = TOP) => {
         content={{ html, base: 'https://book.invalid/c1.xhtml' }}
         moveTarget={target}
         moveSeq={1}
-        reading={DEFAULT_READING}
+        reading={COMPUTER_READING}
         focused={false}
         title='A book'
         author={null}

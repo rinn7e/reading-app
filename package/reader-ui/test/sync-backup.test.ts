@@ -14,12 +14,14 @@ import {
   saveFile,
 } from '../src/sync/backup'
 import {
-  DEFAULT_SETTINGS,
   type Device,
   type DeviceEntry,
   EMPTY_SETTINGS_SYNC,
+  newSettingsOf,
   settingsSyncUpdate,
 } from '../src/sync/settings'
+
+const COMPUTER_SETTINGS = newSettingsOf('computer')
 
 // The parts of a backup file every app shares: its name, the settings of
 // this device apart from the account, and when the settings of the device
@@ -71,7 +73,7 @@ describe('a backup file', () => {
     const step = settingsSyncUpdate(
       { _tag: 'TakeDeviceAt', entry: FILE_DEVICE, at: 70 },
       model,
-      DEFAULT_SETTINGS,
+      COMPUTER_SETTINGS,
       memoryStore(),
     )
     expect(step.model).toMatchObject({ own: ['scheme'], at: 70, device: HERE })
@@ -91,7 +93,7 @@ describe('the device of a file', () => {
     settingsSyncUpdate(
       { _tag: 'TakeDeviceAt', entry, at: 70 },
       { ...EMPTY_SETTINGS_SYNC, device: HERE },
-      DEFAULT_SETTINGS,
+      COMPUTER_SETTINGS,
       memoryStore(),
     )
 
@@ -104,7 +106,7 @@ describe('the device of a file', () => {
   it('leaves the reading settings here when of another kind', () => {
     const step = taken(ownWidth('phone'))
     expect(step.model.own).toEqual([])
-    expect(step.settings?.reading.width).toBe(DEFAULT_SETTINGS.reading.width)
+    expect(step.settings?.reading.width).toBe(COMPUTER_SETTINGS.reading.width)
   })
 })
 

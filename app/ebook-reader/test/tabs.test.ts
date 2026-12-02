@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { READING_DEFAULTS } from 'reader-ui/reading/reading'
 import { type Cmd } from 'tea-cup-fp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -128,7 +129,11 @@ describe('one book as two tabs keep it', () => {
 
 describe('two tabs of the web release', () => {
   const told = (key: string, value: unknown) =>
-    storageMsg(`${STORAGE_PREFIX}${key}`, JSON.stringify(value))
+    storageMsg(
+      READING_DEFAULTS.computer,
+      `${STORAGE_PREFIX}${key}`,
+      JSON.stringify(value),
+    )
 
   it('follow the places and chapters read of the other', async () => {
     const here: Model = {
@@ -198,7 +203,13 @@ describe('two tabs of the web release', () => {
   })
 
   it('leave a key removed (Log out) to the format of the page', () => {
-    expect(storageMsg(`${STORAGE_PREFIX}${WEB_KEY}`, null)).toEqual({
+    expect(
+      storageMsg(
+        READING_DEFAULTS.computer,
+        `${STORAGE_PREFIX}${WEB_KEY}`,
+        null,
+      ),
+    ).toEqual({
       _tag: 'NoOp',
     })
   })

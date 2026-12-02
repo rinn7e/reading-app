@@ -11,7 +11,9 @@ import {
   openFloatingOf,
 } from 'reader-ui/layout/layout'
 import { overlaySubscriptions, screenChanges } from 'reader-ui/overlay/overlay'
+import { type Reading } from 'reader-ui/reading/reading'
 import { type FollowedSetting, followedSetting } from 'reader-ui/storage/follow'
+import { readingDefaultsOf } from 'reader-ui/sync/settings'
 import { toastRequests } from 'reader-ui/toast/toast'
 import { Sub, Time } from 'tea-cup-fp'
 
@@ -30,7 +32,12 @@ const windowEvents = new WindowEvents<Msg>()
 // makes this page out of date, a setting is followed, and so are the books,
 // their places and the books of the web, which tabs of the web release
 // share (the app has one window)
-export const storageMsg = (key: string | null, value: string | null): Msg =>
+export const storageMsg = (
+  // The reading settings of a new reader of the kind of this device
+  readingDefaults: Reading,
+  key: string | null,
+  value: string | null,
+): Msg =>
   key === `${STORAGE_PREFIX}schema` && value !== String(CURRENT_SCHEMA_VERSION)
     ? { _tag: 'PageOutdated' }
     : key === `${STORAGE_PREFIX}${LIBRARY_KEY}` && value !== null
@@ -38,7 +45,13 @@ export const storageMsg = (key: string | null, value: string | null): Msg =>
       : key === `${STORAGE_PREFIX}${WEB_KEY}` && value !== null
         ? { _tag: 'WebFollowed', web: decodeWeb(value) }
         : followedMsg(
-            followedSetting(STORAGE_PREFIX, LAYOUT.storageKey, key, value),
+            followedSetting(
+              STORAGE_PREFIX,
+              LAYOUT.storageKey,
+              readingDefaults,
+              key,
+              value,
+            ),
           )
 
 // A setting another tab stored, taken by its component with no write back
@@ -128,7 +141,11 @@ export const subscriptions = (model: Model): Sub<Msg> =>
     model.outdated
       ? Sub.none()
       : windowEvents.on('storage', (event) =>
-          storageMsg(event.key, event.newValue),
+          storageMsg(
+            readingDefaultsOf(model.settingsSync, model.startKind),
+            event.key,
+            event.newValue,
+          ),
         ),
     // Back and forward (the writes of the window itself fire no popstate)
     // read the place and the index from the state of the entry, kept by the

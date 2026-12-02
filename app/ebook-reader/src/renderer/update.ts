@@ -36,6 +36,7 @@ import {
 } from 'reader-ui/profile/profile'
 import { profileEntryOf, syncedProfileMsg } from 'reader-ui/profile/sync'
 import {
+  READING_DEFAULTS,
   ReadingEq,
   initReading,
   readingUpdate,
@@ -75,6 +76,7 @@ import {
   startRun,
 } from 'reader-ui/sync/run'
 import {
+  type DeviceKind,
   EMPTY_SETTINGS_SYNC,
   type Settings,
   type SettingsBox,
@@ -89,7 +91,7 @@ import {
   saveSettingsSyncCmd,
   settingsBoxOf,
   settingsSyncUpdate,
-  startReadingDefaults,
+  startKindOf,
 } from 'reader-ui/sync/settings'
 import {
   type SyncModel,
@@ -261,12 +263,14 @@ export const modelWith = (
   drive: DriveConnection = NO_DRIVE,
   profile: ProfileState = null,
   web: WebLibrary = EMPTY_WEB,
+  startKind: DeviceKind = 'computer',
 ): Model => ({
   layout: initLayout(LAYOUT, STORE, readScreen()),
-  reading: initReading(STORE),
+  reading: initReading(STORE, READING_DEFAULTS[startKind]),
   theme: loadTheme(STORE),
   profile,
   settingsSync: EMPTY_SETTINGS_SYNC,
+  startKind,
   library: null,
   books,
   closedGroups: [],
@@ -311,6 +315,9 @@ export const init = (): [Model, Cmd<Msg>] => {
   const web = loadWeb(STORE)
   const sync = initSync(SYNC_ENV)
   const settingsSync = loadSettingsSync(STORE)
+  // The kind of this device, decided once: a new reader starts from the
+  // reading settings of its kind, and its id is made with it
+  const startKind = startKindOf(settingsSync)
   const [model, cmd] = toLibrary(
     {
       ...modelWith(
@@ -320,12 +327,10 @@ export const init = (): [Model, Cmd<Msg>] => {
         // The profile of the sync account, none without one
         loadProfile(PROFILE_ENV, sync._tag === 'KeyOn'),
         web,
+        startKind,
       ),
       closedGroups: loadClosedGroups(STORE),
       settingsSync,
-      // A device with no reading settings kept takes the defaults of its
-      // kind
-      reading: initReading(STORE, startReadingDefaults(settingsSync)),
       // What the clearing of this device left to say (the account of its
       // sync key deleted on another device)
       notice: takeStartNotice(EBOOK_SCHEMA),
@@ -347,7 +352,10 @@ export const init = (): [Model, Cmd<Msg>] => {
       // This device gets its id and its kind, once
       // (`reader-ui/sync/settings`)
       settingsSync.device === null
-        ? makeDeviceCmd().map((msg): Msg => ({ _tag: 'SettingsSync', msg }))
+        ? makeDeviceCmd(startKind).map((msg): Msg => ({
+            _tag: 'SettingsSync',
+            msg,
+          }))
         : Cmd.none(),
     ]),
   ]
@@ -1414,7 +1422,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         msg.msg,
         model.reading,
         STORE,
-        readingDefaultsOf(model.settingsSync),
+        readingDefaultsOf(model.settingsSync, model.startKind),
       )
       const next: [Model, Cmd<Msg>] = [
         { ...model, reading },

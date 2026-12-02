@@ -36,6 +36,9 @@ export const followedSetting = (
   prefix: string,
   // Where the app keeps its layout (`storageKey` of its `LayoutConfig`)
   layoutKey: string,
+  // The reading settings of a new reader of the kind of this device, for
+  // reading settings that cannot be read
+  readingDefaults: Reading,
   key: string | null,
   value: string | null,
 ): FollowedSetting | null => {
@@ -46,7 +49,7 @@ export const followedSetting = (
     case THEME_KEY:
       return { _tag: 'Theme', theme: decodeTheme(value) }
     case READING_SETTINGS_KEY:
-      return { _tag: 'Reading', reading: decodeReading(value) }
+      return { _tag: 'Reading', reading: decodeReading(value, readingDefaults) }
     case SETTINGS_SYNC_KEY:
       return { _tag: 'SettingsSync', model: decodeSettingsSync(value) }
     case layoutKey:

@@ -6,8 +6,10 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { DEFAULT_READING, type ReadingMsg } from '../src/reading/reading'
+import { READING_DEFAULTS, type ReadingMsg } from '../src/reading/reading'
 import { readingView } from '../src/settings/view'
+
+const COMPUTER_READING = READING_DEFAULTS.computer
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -26,7 +28,7 @@ const render = (sent: ReadingMsg[]) => {
   act(() => {
     createRoot(container).render(
       readingView({
-        reading: DEFAULT_READING,
+        reading: COMPUTER_READING,
         focused: false,
         send: (msg) => sent.push(msg),
       }),

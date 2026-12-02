@@ -4,11 +4,11 @@
  */
 import * as t from 'io-ts'
 import {
-  DEFAULT_SETTINGS,
   EMPTY_SETTINGS_BOX,
   EMPTY_SETTINGS_SYNC,
   type SettingsBox,
   applySettingsBox,
+  newSettingsOf,
   settingsBoxOf,
 } from 'reader-ui/sync/settings'
 import { readSnapshotOf } from 'reader-ui/sync/snapshot'
@@ -28,6 +28,8 @@ import {
 } from '../src/sync/snapshot'
 import format3 from './fixture/sync-snapshot-format-3.json'
 import format4 from './fixture/sync-snapshot-format-4.json'
+
+const COMPUTER_SETTINGS = newSettingsOf('computer')
 
 const feed = (url: string, addedAt: number): Feed => ({
   url,
@@ -566,7 +568,7 @@ describe('the settings in a synced snapshot', () => {
     for (const device of [laptop, phone]) {
       const applied = applySettingsBox(
         { ...EMPTY_SETTINGS_SYNC, device },
-        DEFAULT_SETTINGS,
+        COMPUTER_SETTINGS,
         snapshot.settings,
       )
       expect(applied.settings.reading.fontSize).toBe(17)
@@ -616,14 +618,14 @@ describe('the settings in a synced snapshot', () => {
     const here = settingsBoxOf(
       { ...EMPTY_SETTINGS_SYNC, device: laptop, own: ['scheme'], at: at(5) },
       {
-        ...DEFAULT_SETTINGS,
-        theme: { ...DEFAULT_SETTINGS.theme, scheme: 'dark' },
+        ...COMPUTER_SETTINGS,
+        theme: { ...COMPUTER_SETTINGS.theme, scheme: 'dark' },
       },
       LAYOUT_HERE,
     )
     const there = settingsBoxOf(
       { ...EMPTY_SETTINGS_SYNC, device: phone, at: at(6) },
-      DEFAULT_SETTINGS,
+      COMPUTER_SETTINGS,
       null,
     )
     const merged = mergeSnapshots(withSettings(here), withSettings(there), NOW)
@@ -637,7 +639,7 @@ describe('the settings in a synced snapshot', () => {
     // The phone sees the scheme of the account, not the one of the laptop
     const onPhone = applySettingsBox(
       { ...EMPTY_SETTINGS_SYNC, device: phone },
-      DEFAULT_SETTINGS,
+      COMPUTER_SETTINGS,
       merged.settings,
     )
     expect(onPhone.settings.theme.scheme).toBe('auto')
@@ -663,8 +665,8 @@ describe('the settings in a synced snapshot', () => {
       NOW,
     ).settings
     const shownLight = {
-      ...DEFAULT_SETTINGS,
-      theme: { ...DEFAULT_SETTINGS.theme, scheme: 'light' as const },
+      ...COMPUTER_SETTINGS,
+      theme: { ...COMPUTER_SETTINGS.theme, scheme: 'light' as const },
     }
     // Kept here: the account changes nothing
     expect(applySettingsBox(kept, shownLight, box).settings.theme.scheme).toBe(

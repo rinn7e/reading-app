@@ -2,7 +2,12 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { EMPTY_SETTINGS_SYNC, type SettingsBox } from 'reader-ui/sync/settings'
+import { READING_DEFAULTS } from 'reader-ui/reading/reading'
+import {
+  EMPTY_SETTINGS_SYNC,
+  type SettingsBox,
+  readingDefaultsOf,
+} from 'reader-ui/sync/settings'
 import { type SyncModel, readKey } from 'reader-ui/sync/sync'
 import { type Cmd } from 'tea-cup-fp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,7 +19,7 @@ import {
 import { storageMsg } from '../src/renderer/subscription'
 import { EMPTY_SNAPSHOT, type Snapshot } from '../src/renderer/sync/snapshot'
 import { type Model, type Msg } from '../src/renderer/type'
-import { modelWith, update } from '../src/renderer/update'
+import { init, modelWith, update } from '../src/renderer/update'
 
 // The settings of the sync account in the ebook reader, wired apart from
 // the RSS reader: a change here goes to the box, the box comes back here,
@@ -147,13 +152,13 @@ describe('the settings of the sync account in the ebook reader', () => {
       kinds: {
         computer: {
           'reading.width': ['wide', 10],
-          'reading.fontSize': [20, 10],
+          'reading.fontSize': [24, 10],
         },
         phone: { 'reading.fontSize': [17, 30] },
       },
       devices: {},
     })
-    expect(synced.reading.fontSize).toBe(20)
+    expect(synced.reading.fontSize).toBe(24)
     expect(synced.reading.width).toBe('medium')
     const back = await settle(synced, {
       _tag: 'SettingsSync',
@@ -239,7 +244,14 @@ describe('the settings of the sync account in the ebook reader', () => {
 describe('two windows of the ebook reader', () => {
   // What the system tells the other window after a write of this one
   const told = (other: Model, key: string) =>
-    update(storageMsg(key, localStorage.getItem(key)), other)
+    update(
+      storageMsg(
+        readingDefaultsOf(other.settingsSync, other.startKind),
+        key,
+        localStorage.getItem(key),
+      ),
+      other,
+    )
 
   it('follow the reading settings and the layout of the other, writing nothing back', async () => {
     await settle(here(), {
@@ -259,8 +271,75 @@ describe('two windows of the ebook reader', () => {
   })
 
   it('learn that a newer release took over', () => {
-    expect(storageMsg(SCHEMA_KEY, String(CURRENT_SCHEMA_VERSION + 1))).toEqual({
+    expect(
+      storageMsg(
+        READING_DEFAULTS.computer,
+        SCHEMA_KEY,
+        String(CURRENT_SCHEMA_VERSION + 1),
+      ),
+    ).toEqual({
       _tag: 'PageOutdated',
     })
+  })
+})
+
+describe('the reading settings of a new reader in the ebook reader', () => {
+  const IPHONE = { id: 'iphone-id', name: 'iPhone', kind: 'phone' as const }
+  const { computer, phone } = READING_DEFAULTS
+  const onPhone = (replacing = false): Model => ({
+    ...here(replacing),
+    reading: phone,
+    startKind: 'phone',
+    settingsSync: { ...EMPTY_SETTINGS_SYNC, device: IPHONE },
+  })
+  // The iPhone app or a browser on a phone sized touch screen, or a
+  // computer
+  const screen = (isPhone: boolean) =>
+    vi.stubGlobal('matchMedia', () => ({ matches: isPhone }))
+  const reset = (model: Model) =>
+    update({ _tag: 'Reading', msg: { _tag: 'Reset' } }, model)[0].reading
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('start from the defaults of the kind of this device', () => {
+    screen(false)
+    expect(init()[0].reading).toEqual(computer)
+    screen(true)
+    expect(init()[0].reading).toEqual(phone)
+    // The kind kept with the id of this device wins over the screen
+    localStorage.setItem(
+      `${STORAGE_PREFIX}settings-sync:v1`,
+      JSON.stringify({ ...EMPTY_SETTINGS_SYNC, device: IPHONE }),
+    )
+    screen(false)
+    expect(init()[0].reading).toEqual(phone)
+  })
+
+  it('reset to the defaults of the kind of this device', () => {
+    const bigger = update(
+      { _tag: 'Reading', msg: { _tag: 'FontSizeBy', step: 1 } },
+      onPhone(),
+    )[0]
+    expect(reset(bigger)).toEqual(phone)
+    // The kind kept wins over the one decided on start
+    expect(reset({ ...bigger, startKind: 'computer' })).toEqual(phone)
+    // Before it has its id, the kind decided on start
+    expect(reset({ ...bigger, settingsSync: EMPTY_SETTINGS_SYNC })).toEqual(
+      phone,
+    )
+  })
+
+  it('are not sent by a new phone, and come back with Replace from a key with none', async () => {
+    const sent = await pushedOf(
+      pull(onPhone(), { account: {}, kinds: {}, devices: {} })[1],
+    )
+    expect(sent?.settings.kinds).toEqual({ phone: {} })
+    const [joined] = pull(
+      { ...onPhone(true), reading: computer },
+      { account: {}, kinds: {}, devices: {} },
+    )
+    expect(joined.reading).toEqual(phone)
   })
 })

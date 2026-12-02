@@ -34,7 +34,7 @@ import {
 } from 'reader-ui/profile/profile'
 import { profileEntryOf, syncedProfileMsg } from 'reader-ui/profile/sync'
 import {
-  DEFAULT_READING,
+  READING_DEFAULTS,
   type Reading,
   ReadingEq,
   initReading,
@@ -74,6 +74,7 @@ import {
   startRun,
 } from 'reader-ui/sync/run'
 import {
+  type DeviceKind,
   EMPTY_SETTINGS_BOX,
   EMPTY_SETTINGS_SYNC,
   type Settings,
@@ -88,7 +89,7 @@ import {
   saveSettingsSyncCmd,
   settingsBoxOf,
   settingsSyncUpdate,
-  startReadingDefaults,
+  startKindOf,
 } from 'reader-ui/sync/settings'
 import {
   DEFAULT_THEME,
@@ -184,7 +185,7 @@ export { SYNC_DELAY_MS, SYNC_EVERY_MS, SYNC_FRESH_MS } from 'reader-ui/sync/run'
 
 export const modelWith = (
   layout: LayoutModel<NormalPanel>,
-  reading: Reading = DEFAULT_READING,
+  reading: Reading = READING_DEFAULTS.computer,
   sync: SyncModel = {
     _tag: 'Off',
     joinKey: '',
@@ -194,6 +195,7 @@ export const modelWith = (
   },
   theme: ThemeModel = DEFAULT_THEME,
   profile: ProfileState = null,
+  startKind: DeviceKind = 'computer',
 ): Model => ({
   layout,
   reading,
@@ -201,6 +203,7 @@ export const modelWith = (
   theme,
   profile,
   settingsSync: EMPTY_SETTINGS_SYNC,
+  startKind,
   load: { _tag: 'Loading' },
   selection: { _tag: 'All' },
   selectedArticle: null,
@@ -220,14 +223,18 @@ export const modelWith = (
 export const init = (): [Model, Cmd<Msg>] => {
   const sync = initSync()
   const settingsSync = loadSettingsSync(STORE)
+  // The kind of this device, decided once: a new reader starts from the
+  // reading settings of its kind, and its id is made with it
+  const startKind = startKindOf(settingsSync)
   const model: Model = {
     ...modelWith(
       initLayout(LAYOUT, STORE, readScreen()),
-      initReading(STORE, startReadingDefaults(settingsSync)),
+      initReading(STORE, READING_DEFAULTS[startKind]),
       sync,
       loadTheme(STORE),
       // The profile of the sync account, none without one
       loadProfile(PROFILE_ENV, sync._tag === 'KeyOn'),
+      startKind,
     ),
     closedFolders: decodeClosedFolders(STORE.read(FOLDERS_KEY)),
     settingsSync,
@@ -242,7 +249,10 @@ export const init = (): [Model, Cmd<Msg>] => {
       // This device gets its id and its kind, once
       // (`reader-ui/sync/settings`)
       settingsSync.device === null
-        ? makeDeviceCmd().map((msg): Msg => ({ _tag: 'SettingsSync', msg }))
+        ? makeDeviceCmd(startKind).map((msg): Msg => ({
+            _tag: 'SettingsSync',
+            msg,
+          }))
         : Cmd.none(),
     ]),
   ]
@@ -1667,7 +1677,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         msg.msg,
         model.reading,
         STORE,
-        readingDefaultsOf(model.settingsSync),
+        readingDefaultsOf(model.settingsSync, model.startKind),
       )
       const next: [Model, Cmd<Msg>] = [
         { ...model, reading },

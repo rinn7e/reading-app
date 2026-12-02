@@ -4,7 +4,7 @@
  */
 import { decodeLayout } from 'reader-ui/layout/layout'
 import { decodeProfile, loadProfile } from 'reader-ui/profile/profile'
-import { decodeReading } from 'reader-ui/reading/reading'
+import { READING_DEFAULTS, decodeReading } from 'reader-ui/reading/reading'
 import { storeOf } from 'reader-ui/storage/schema'
 import { EMPTY_SETTINGS_SYNC, loadSettingsSync } from 'reader-ui/sync/settings'
 import { decodeTheme } from 'reader-ui/theme/theme'
@@ -232,7 +232,10 @@ describe('the stored data of format 1', () => {
       decodeLayout(storage.getItem('rss-reader:layout:v1'), LAYOUT)?.locked,
     ).toBe(true)
     expect(
-      decodeReading(storage.getItem('rss-reader:reading:v1')),
+      decodeReading(
+        storage.getItem('rss-reader:reading:v1'),
+        READING_DEFAULTS.computer,
+      ),
     ).toMatchObject({ font: 'iowan', width: 'wide', fontSize: 16 })
     expect(decodeProfile(storage.getItem('rss-reader:profile:v1'))).toEqual({
       name: 'Tidy Finch',
@@ -255,7 +258,10 @@ describe('the stored data of format 2', () => {
     })
     // 1.125 of the base of 16 pixels
     expect(
-      decodeReading(storage.getItem('rss-reader:reading:v1')),
+      decodeReading(
+        storage.getItem('rss-reader:reading:v1'),
+        READING_DEFAULTS.computer,
+      ),
     ).toMatchObject({ fontSize: 18, font: 'iowan', width: 'wide' })
     for (const [key, value] of Object.entries(stored)) {
       if (key !== SCHEMA_KEY && key !== 'rss-reader:reading:v1') {
@@ -295,7 +301,10 @@ describe('the stored data of format 3', () => {
       }
     }
     expect(
-      decodeReading(storage.getItem('rss-reader:reading:v1')),
+      decodeReading(
+        storage.getItem('rss-reader:reading:v1'),
+        READING_DEFAULTS.computer,
+      ),
     ).toMatchObject({ fontSize: 17, font: 'iowan', sentenceLines: true })
     expect(decodeTheme(storage.getItem('rss-reader:theme:v1'))).toMatchObject({
       theme: 'cream',
@@ -317,7 +326,12 @@ describe('the stored data of format 4', () => {
       from: 4,
       to: CURRENT_SCHEMA_VERSION,
     })
-    expect(decodeReading(storage.getItem('rss-reader:reading:v1'))).toEqual({
+    expect(
+      decodeReading(
+        storage.getItem('rss-reader:reading:v1'),
+        READING_DEFAULTS.computer,
+      ),
+    ).toEqual({
       fontSize: 16,
       lineHeight: 1.7,
       width: 'wide',
@@ -347,9 +361,12 @@ describe('the stored data of format 4', () => {
       'rss-reader:reading:v1': reading,
     })
     expect(prepareStorage(storage)._tag).toBe('Migrated')
-    expect(decodeReading(storage.getItem('rss-reader:reading:v1')).font).toBe(
-      'sans',
-    )
+    expect(
+      decodeReading(
+        storage.getItem('rss-reader:reading:v1'),
+        READING_DEFAULTS.computer,
+      ).font,
+    ).toBe('sans')
   })
 })
 
@@ -437,7 +454,10 @@ describe('the stored data of format 6', () => {
       darkerText: true,
     })
     expect(
-      decodeReading(storage.getItem('rss-reader:reading:v1')),
+      decodeReading(
+        storage.getItem('rss-reader:reading:v1'),
+        READING_DEFAULTS.computer,
+      ),
     ).toMatchObject({ font: 'palatino', fontSize: 17 })
     expect(
       decodeLayout(storage.getItem('rss-reader:layout:v1'), LAYOUT)?.locked,

@@ -106,7 +106,7 @@ export const ReadingEq: EqClass.Eq<Reading> = EqClass.struct<Reading>({
 export type ReadingKind = 'phone' | 'computer'
 
 // The settings of a new reader of each kind: on a computer as the
-// maintainer reads on a wide screen, bigger and a little left of the middle;
+// maintainer reads on a wide screen, bigger and near the left edge;
 // on a phone as they always were, in the middle
 export const READING_DEFAULTS: Record<ReadingKind, Reading> = {
   computer: {
@@ -130,9 +130,6 @@ export const READING_DEFAULTS: Record<ReadingKind, Reading> = {
     focusPosition: 0.5,
   },
 }
-
-// The defaults of a computer, the kind a device is until it knows its own
-export const DEFAULT_READING: Reading = READING_DEFAULTS.computer
 
 export const POSITION = { min: 0, max: 1, step: 0.05 }
 
@@ -160,7 +157,7 @@ const STORAGE_KEY = READING_SETTINGS_KEY
 // or one that cannot be read
 export const decodeReading = (
   raw: string | null,
-  defaults: Reading = DEFAULT_READING,
+  defaults: Reading,
 ): Reading => {
   if (raw === null) {
     return defaults
@@ -183,10 +180,8 @@ export const decodeReading = (
   }
 }
 
-export const initReading = (
-  store: Store,
-  defaults: Reading = DEFAULT_READING,
-): Reading => decodeReading(store.read(STORAGE_KEY), defaults)
+export const initReading = (store: Store, defaults: Reading): Reading =>
+  decodeReading(store.read(STORAGE_KEY), defaults)
 
 const clamp = (value: number, { min, max }: { min: number; max: number }) =>
   Math.min(max, Math.max(min, value))
@@ -232,7 +227,7 @@ export const readingUpdate = (
   model: Reading,
   store: Store,
   // What Reset goes back to: the defaults of the kind of this device
-  defaults: Reading = DEFAULT_READING,
+  defaults: Reading,
 ): [Reading, Cmd<ReadingMsg>] => {
   const changed = (reading: Reading): [Reading, Cmd<ReadingMsg>] => {
     const next = clampReading(reading)
