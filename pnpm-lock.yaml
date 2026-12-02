@@ -255,6 +255,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.1.6
         version: 19.3.0(@types/react@19.3.3)
+      fake-indexeddb:
+        specifier: ^6.0.0
+        version: 6.2.8
       jsdom:
         specifier: ^26.0.0
         version: 26.1.0

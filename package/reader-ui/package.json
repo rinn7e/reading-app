@@ -48,6 +48,9 @@
     "./sync/run": "./src/sync/run.ts",
     "./sync/backup": "./src/sync/backup.ts",
     "./sync/backup-view": "./src/sync/backup-view.tsx",
+    "./web/files": "./src/web/files.ts",
+    "./web/shell": "./src/web/shell.ts",
+    "./web/worker": "./src/web/worker.ts",
     "./test/check-props-eq": "./test/check-props-eq.ts"
   },
   "scripts": {
@@ -70,6 +73,7 @@
   "devDependencies": {
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
+    "fake-indexeddb": "^6.0.0",
     "jsdom": "^26.0.0"
   }
 }
