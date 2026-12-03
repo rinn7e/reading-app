@@ -1,0 +1,178 @@
+/*
+ * Copyright (C) 2026 Moremi Vannak
+ * SPDX-License-Identifier: MIT
+ */
+import { act } from 'react'
+import { type Root, createRoot } from 'react-dom/client'
+import { READING_DEFAULTS } from 'reader-ui/reading/reading'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import {
+  PageCounterMemo,
+  PagedChapterMemo,
+  type PagedChapterProps,
+} from '../src/renderer/paged'
+import { PAGE_COLUMNS, findText } from '../src/renderer/pages'
+import { type Msg } from '../src/renderer/type'
+
+// The chapter in pages as a user handles it: jsdom lays nothing out, so a
+// page is as wide as its margins, and a swipe of a finger is told as the
+// pointer events of a touch screen
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean
+}
+
+let root: Root
+let container: HTMLElement
+let sent: Msg[]
+
+const content = {
+  html: '<p>It was a dark and stormy night. The rain fell.</p>',
+  base: 'https://book.invalid/c0.xhtml',
+}
+
+const props = (): PagedChapterProps => ({
+  book: 'a',
+  content,
+  moveTarget: { _tag: 'Top' },
+  moveSeq: 1,
+  reading: READING_DEFAULTS.computer,
+  focused: false,
+  title: 'A',
+  author: null,
+  chapter: 0,
+  page: 0,
+  count: 3,
+  bookmarks: [],
+  marked: false,
+  backEdge: 0,
+  dispatch: (msg) => {
+    sent.push(msg)
+  },
+})
+
+// A pointer event of a finger at `x`
+const pointer = (type: string, x: number): Event => {
+  const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 0 })
+  Object.defineProperties(event, {
+    pointerType: { value: 'touch' },
+    pointerId: { value: 1 },
+    isPrimary: { value: true },
+  })
+  return event
+}
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  )
+  // jsdom has no capture of a pointer
+  HTMLElement.prototype.setPointerCapture = () => {}
+  sent = []
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  vi.unstubAllGlobals()
+})
+
+const area = (): HTMLElement => {
+  const found = container.querySelector('[data-chapter-area]')
+  if (!(found instanceof HTMLElement)) {
+    throw new Error('No chapter area')
+  }
+  return found
+}
+
+describe('a chapter in pages', () => {
+  it('turns a page on a swipe across it, and takes the next tap as a tap', () => {
+    act(() => root.render(<PagedChapterMemo {...props()} />))
+    act(() => {
+      area().dispatchEvent(pointer('pointerdown', 300))
+      area().dispatchEvent(pointer('pointermove', 200))
+      area().dispatchEvent(pointer('pointermove', 100))
+      area().dispatchEvent(pointer('pointerup', 100))
+    })
+    expect(sent).toEqual([{ _tag: 'TurnPage', by: 1 }])
+    // A browser sends no click after a pan: the next tap is a tap
+    sent = []
+    act(() => area().dispatchEvent(pointer('pointerdown', 0)))
+    act(() => area().click())
+    expect(sent).toEqual([
+      { _tag: 'Bars', page: 'content', msg: { _tag: 'Toggle' } },
+    ])
+  })
+
+  it('leaves a swipe from the back edge of a phone to the page behind', () => {
+    act(() => root.render(<PagedChapterMemo {...props()} backEdge={30} />))
+    act(() => {
+      area().dispatchEvent(pointer('pointerdown', 10))
+      area().dispatchEvent(pointer('pointermove', 100))
+      area().dispatchEvent(pointer('pointermove', 200))
+      area().dispatchEvent(pointer('pointerup', 200))
+    })
+    expect(sent).toEqual([])
+  })
+
+  it('is counted with the same rules of the page as the reader lays it out with', () => {
+    act(() =>
+      root.render(
+        <PageCounterMemo
+          book='a'
+          chapter={1}
+          layout='[1]'
+          box={{ width: 300, height: 500 }}
+          content={content}
+          reading={READING_DEFAULTS.computer}
+          focused={false}
+          title='A'
+          author={null}
+          dispatch={() => {}}
+        />,
+      ),
+    )
+    expect(container.querySelector(`[${PAGE_COLUMNS}]`)).not.toBeNull()
+  })
+})
+
+describe('the words of a bookmark', () => {
+  const text = (html: string) => {
+    const columns = document.createElement('div')
+    columns.innerHTML = `<div class="article-content">${html}</div>`
+    return columns
+  }
+
+  it('are found again whatever their case, accents and punctuation', () => {
+    const found = findText(
+      text('<p>“It was a dark,</p><p>and stormy night.”</p>'),
+      'it was a DARK and stormy',
+      0,
+    )
+    expect(found?.toString()).toBe('“It')
+  })
+
+  it('are found nearest the progress of the bookmark when they come back', () => {
+    const columns = text(
+      `<p>Once more. ${'word '.repeat(50)} Once more. ${'word '.repeat(50)}</p>`,
+    )
+    const first = findText(columns, 'Once more', 0)
+    const last = findText(columns, 'Once more', 1)
+    expect(first).not.toBeNull()
+    expect(last).not.toBeNull()
+    expect(first?.startOffset).toBeLessThan(last?.startOffset ?? 0)
+  })
+
+  it('are not found once the text changed, so the progress is taken', () => {
+    expect(findText(text('<p>Another text.</p>'), 'It was', 0.5)).toBeNull()
+  })
+})

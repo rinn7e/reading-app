@@ -4,6 +4,8 @@
  */
 import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
 import {
+  IconBookmark,
+  IconBookmarkFilled,
   IconCheck,
   IconLink,
   IconShare,
@@ -11,6 +13,7 @@ import {
 } from '@tabler/icons-react'
 import clsx from 'clsx'
 import * as EqClass from 'fp-ts/Eq'
+import * as A from 'fp-ts/ReadonlyArray'
 import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
@@ -25,6 +28,7 @@ import {
   DragHandleEq,
   type PhoneBarProps,
 } from 'reader-ui/layout/view'
+import { BACK_EDGE_PX } from 'reader-ui/overlay/overlay'
 import { type Reading, ReadingEq } from 'reader-ui/reading/reading'
 import { ReadingSettingsMemo } from 'reader-ui/settings/view'
 import { type Dispatcher } from 'tea-cup-fp'
@@ -37,6 +41,7 @@ import {
   isBareTap,
   pageBarsView,
 } from '../bars'
+import { shownBookmarks } from '../bookmark'
 import { ChapterMemo } from '../chapter'
 import {
   type ShownDownload,
@@ -44,6 +49,8 @@ import {
   downloadView,
   shownDownloadOf,
 } from '../download'
+import { type PageBookmark, PageCounterMemo, PagedChapterMemo } from '../paged'
+import { type PageBox, PageBoxEq } from '../pages'
 import { referenceKey } from '../reference'
 import { BUTTON, PANEL_HEADER, emptyView } from '../style'
 import {
@@ -51,6 +58,7 @@ import {
   ChapterContentEq,
   type Model,
   type Msg,
+  type OpenBook,
   type Target,
   TargetEq,
 } from '../type'
@@ -71,7 +79,13 @@ export interface ReaderBook {
   url: string | null
   // Its share link was just copied: a check while the toast says so
   shareCopied: boolean
+  // The bookmark button, in Swipe mode: the page shown has a bookmark, or
+  // not, or the chapter is not laid out yet, which disables it; none in
+  // Scroll mode
+  bookmark: BookmarkButton
 }
+
+export type BookmarkButton = 'None' | 'Present' | 'Absent' | 'Unavailable'
 
 export const ReaderBookEq: EqClass.Eq<ReaderBook> = EqClass.struct<ReaderBook>({
   title: S.Eq,
@@ -79,15 +93,36 @@ export const ReaderBookEq: EqClass.Eq<ReaderBook> = EqClass.struct<ReaderBook>({
   copied: B.Eq,
   url: NullableEq(S.Eq),
   shareCopied: B.Eq,
+  bookmark: S.Eq,
 })
 
-// The chapter on screen, once read: what `ChapterMemo` shows of it
+// The chapter in pages, Swipe mode: the page shown and the pages, none
+// until laid out, its bookmarks and whether the page shown holds one
+export interface ReaderPages {
+  page: number
+  count: number | null
+  bookmarks: PageBookmark[]
+  marked: boolean
+}
+
+const ReaderPagesEq: EqClass.Eq<ReaderPages> = EqClass.struct<ReaderPages>({
+  page: N.Eq,
+  count: NullableEq(N.Eq),
+  bookmarks: A.getEq(
+    EqClass.struct<PageBookmark>({ id: S.Eq, words: S.Eq, progress: N.Eq }),
+  ),
+  marked: B.Eq,
+})
+
+// The chapter on screen, once read: what `ChapterMemo` shows of it, or
+// `PagedChapterMemo` in Swipe mode (`pages`)
 export interface ReaderChapter {
   content: ChapterContent
   moveTarget: Target
   moveSeq: number
   chapter: number
   chapters: number
+  pages: ReaderPages | null
 }
 
 export const ReaderChapterEq: EqClass.Eq<ReaderChapter> =
@@ -97,6 +132,24 @@ export const ReaderChapterEq: EqClass.Eq<ReaderChapter> =
     moveSeq: N.Eq,
     chapter: N.Eq,
     chapters: N.Eq,
+    pages: NullableEq(ReaderPagesEq),
+  })
+
+// A chapter whose pages the counter counts, out of sight: in the box and
+// the layout of the pages on screen
+export interface ReaderCounter {
+  chapter: number
+  layout: string
+  box: PageBox
+  content: ChapterContent
+}
+
+const ReaderCounterEq: EqClass.Eq<ReaderCounter> =
+  EqClass.struct<ReaderCounter>({
+    chapter: N.Eq,
+    layout: S.Eq,
+    box: PageBoxEq,
+    content: ChapterContentEq,
   })
 
 // A book of Drive being opened, downloaded first: its title, or its file
@@ -113,18 +166,23 @@ export type ReaderShown =
   | { _tag: 'Opening'; download: ReaderDownload | null }
   | {
       _tag: 'Book'
+      // The id of the book, which the pages it measures belong to
+      id: string
       book: ReaderBook
       chapter: ReaderChapter | null
       failed: string | null
+      counter: ReaderCounter | null
     }
 
 type BookShown = Extract<ReaderShown, { _tag: 'Book' }>
 
 const BookShownEq: EqClass.Eq<BookShown> = EqClass.struct<BookShown>({
   _tag: S.Eq,
+  id: S.Eq,
   book: ReaderBookEq,
   chapter: NullableEq(ReaderChapterEq),
   failed: NullableEq(S.Eq),
+  counter: NullableEq(ReaderCounterEq),
 })
 
 export const ReaderShownEq: EqClass.Eq<ReaderShown> = EqClass.fromEquals(
@@ -239,6 +297,29 @@ const headerView = ({
         )}
       </button>
     )}
+    {shown._tag === 'Book' && shown.book.bookmark !== 'None' && (
+      // A bookmark on the page shown, or the one there taken away, as the
+      // ribbon of the page does
+      <button
+        type='button'
+        aria-label='Bookmark'
+        title={
+          shown.book.bookmark === 'Present'
+            ? 'Remove the bookmark of this page'
+            : 'Bookmark this page'
+        }
+        aria-pressed={shown.book.bookmark === 'Present'}
+        disabled={shown.book.bookmark === 'Unavailable'}
+        onClick={() => dispatch({ _tag: 'ToggleBookmark' })}
+        className='enabled:hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-40'
+      >
+        {shown.book.bookmark === 'Present' ? (
+          <IconBookmarkFilled size='0.875rem' />
+        ) : (
+          <IconBookmark size='0.875rem' />
+        )}
+      </button>
+    )}
     {/* The settings of the reader belong to it: a floating panel it
           opens itself, closed like the others */}
     <button
@@ -285,19 +366,53 @@ const bodyView = ({
         <ReadingSettingsMemo
           reading={reading}
           focused={focused}
+          pages
           dispatch={(msg) => dispatch({ _tag: 'Reading', msg })}
         />
       </section>
     )}
-    {shown._tag === 'Book' && shown.chapter !== null ? (
-      <ChapterMemo
-        {...shown.chapter}
+    {shown._tag === 'Book' && shown.counter !== null && (
+      <PageCounterMemo
+        {...shown.counter}
+        book={shown.id}
         title={shown.book.title}
         author={shown.book.author}
         reading={reading}
         focused={focused}
         dispatch={dispatch}
       />
+    )}
+    {shown._tag === 'Book' && shown.chapter !== null ? (
+      shown.chapter.pages === null ? (
+        <ChapterMemo
+          content={shown.chapter.content}
+          moveTarget={shown.chapter.moveTarget}
+          moveSeq={shown.chapter.moveSeq}
+          chapter={shown.chapter.chapter}
+          chapters={shown.chapter.chapters}
+          title={shown.book.title}
+          author={shown.book.author}
+          reading={reading}
+          focused={focused}
+          dispatch={dispatch}
+        />
+      ) : (
+        <PagedChapterMemo
+          {...shown.chapter.pages}
+          book={shown.id}
+          content={shown.chapter.content}
+          moveTarget={shown.chapter.moveTarget}
+          moveSeq={shown.chapter.moveSeq}
+          chapter={shown.chapter.chapter}
+          title={shown.book.title}
+          author={shown.book.author}
+          reading={reading}
+          focused={focused}
+          // On a page of a phone its left edge goes back to the contents
+          backEdge={phone === null ? 0 : BACK_EDGE_PX}
+          dispatch={dispatch}
+        />
+      )
     ) : phone === null ? (
       notReadView(shown, dispatch)
     ) : (
@@ -349,6 +464,32 @@ const notReadView = (shown: ReaderShown, dispatch: Dispatcher<Msg>) =>
 
 export const ReaderPanelMemo = memo(ReaderPanelView, ReaderPanelPropsEq.equals)
 
+// The chapter on screen in pages, in Swipe mode: its page and count once
+// laid out, its bookmarks, and whether the page shown holds one
+const readerPagesOf = (model: Model, book: OpenBook): ReaderPages | null => {
+  if (model.reading.mode !== 'swipe') {
+    return null
+  }
+  const kept = model.books.find((each) => each.id === book.id)
+  const bookmarks = shownBookmarks(
+    kept?.bookmarks ?? { kept: {}, removed: {} },
+  ).filter(({ bookmark }) => bookmark.chapter === book.chapter)
+  const pages = book.pages
+  const count = pages?.counts[book.chapter] ?? null
+  return {
+    page: pages?.page ?? 0,
+    count,
+    bookmarks: bookmarks.map(({ id, bookmark }) => ({
+      id,
+      words: bookmark.words,
+      progress: bookmark.progress,
+    })),
+    marked:
+      pages !== null &&
+      bookmarks.some(({ id }) => pages.marks[id] === pages.page),
+  }
+}
+
 const readerShownOf = (model: Model): ReaderShown => {
   switch (model.opening._tag) {
     case 'None':
@@ -360,14 +501,24 @@ const readerShownOf = (model: Model): ReaderShown => {
     case 'Open': {
       const book = model.opening.book
       const url = urlOf(model.web, book.id)
+      const pages = readerPagesOf(model, book)
       return {
         _tag: 'Book',
+        id: book.id,
         book: {
           title: book.epub.title,
           author: book.epub.author,
           copied: model.copiedReference === referenceKey(book),
           url,
           shareCopied: copiedLinkOf(model.toast, url) === 'ShareLink',
+          bookmark:
+            pages === null
+              ? 'None'
+              : pages.count === null || book.content === null
+                ? 'Unavailable'
+                : pages.marked
+                  ? 'Present'
+                  : 'Absent',
         },
         chapter:
           book.content === null
@@ -378,8 +529,22 @@ const readerShownOf = (model: Model): ReaderShown => {
                 moveSeq: book.moveSeq,
                 chapter: book.chapter,
                 chapters: book.epub.chapters.length,
+                pages,
               },
         failed: book.content === null ? book.failed : null,
+        counter:
+          pages === null ||
+          book.pages === null ||
+          book.counting === null ||
+          book.counting.content === null ||
+          book.counting.layout !== book.pages.layout
+            ? null
+            : {
+                chapter: book.counting.chapter,
+                layout: book.counting.layout,
+                box: book.pages.box,
+                content: book.counting.content,
+              },
       }
     }
   }

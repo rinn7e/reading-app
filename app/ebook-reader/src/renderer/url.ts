@@ -230,8 +230,16 @@ export const encodeAppUrl = (appUrl: AppUrl): string => {
   }
   params.set('chapter', String(at.chapter))
   const target = at.target
-  if (target._tag === 'Progress' && progressText(target.progress) !== '0') {
+  if (
+    (target._tag === 'Progress' || target._tag === 'Text') &&
+    progressText(target.progress) !== '0'
+  ) {
     params.set('at', progressText(target.progress))
+  }
+  // The words of a bookmark it was opened at, so back and a reload find
+  // the same text whatever the text size
+  if (target._tag === 'Text') {
+    params.set('text', target.words)
   }
   // The words of a search it was opened from, so back returns to them
   if (target._tag === 'Match') {
@@ -274,14 +282,18 @@ export const decodeAppUrl = (url: string): AppUrl => {
   const fragment = hashAt < 0 ? null : fragmentOf(url.slice(hashAt))
   const progress = Number(params.get('at') ?? '0')
   const words = queryWords(params.get('find') ?? '')
+  const text = (params.get('text') ?? '').trim()
+  const atProgress = Number.isFinite(progress) && progress > 0 && progress <= 1
   const target: Target =
     fragment !== null
       ? { _tag: 'Fragment', id: fragment }
       : words.length > 0
         ? { _tag: 'Match', words }
-        : Number.isFinite(progress) && progress > 0 && progress <= 1
-          ? { _tag: 'Progress', progress }
-          : { _tag: 'Top' }
+        : text !== ''
+          ? { _tag: 'Text', progress: atProgress ? progress : 0, words: text }
+          : atProgress
+            ? { _tag: 'Progress', progress }
+            : { _tag: 'Top' }
   return { book: { id, at: { chapter, target } }, page }
 }
 
@@ -308,6 +320,8 @@ const MOVES: Msg['_tag'][] = [
   'NextChapter',
   'GoTo',
   'ContinueReading',
+  'GoToBookmark',
+  'GoToPage',
   'DownloadBook',
   'RetryDownload',
 ]

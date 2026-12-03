@@ -24,6 +24,7 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { BARS_HEIGHT } from './bars'
 import { BOOK_ORIGIN, resolvePath } from './epub/epub'
+import { findText } from './pages'
 import { BUTTON } from './style'
 import {
   type ChapterContent,
@@ -177,6 +178,20 @@ const ChapterView = ({
           place === null
             ? 0
             : place.getBoundingClientRect().top -
+                element.getBoundingClientRect().top +
+                element.scrollTop -
+                barsHeightOf(element),
+        )
+        return
+      }
+      case 'Text': {
+        // The words of a bookmark, at the top under the bars, or else its
+        // progress
+        const found = findText(element, target.words, target.progress)
+        jumpTo(
+          found === null
+            ? target.progress * (element.scrollHeight - element.clientHeight)
+            : found.getBoundingClientRect().top -
                 element.getBoundingClientRect().top +
                 element.scrollTop -
                 barsHeightOf(element),

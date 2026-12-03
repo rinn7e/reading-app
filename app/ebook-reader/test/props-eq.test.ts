@@ -34,6 +34,13 @@ import {
 import { type LabelRun, LabelRunEq } from '../src/renderer/epub/epub'
 import { type BookGroup, getBookGroupEq } from '../src/renderer/group'
 import {
+  type PageCounterProps,
+  PageCounterPropsEq,
+  type PagedChapterProps,
+  PagedChapterPropsEq,
+} from '../src/renderer/paged'
+import { type Pagination, PaginationEq } from '../src/renderer/pages'
+import {
   type BookPlace,
   BookPlaceEq,
   type BookRead,
@@ -58,6 +65,10 @@ import {
   ReaderShownEq,
 } from '../src/renderer/panel/reader'
 import {
+  type BookmarkItem,
+  BookmarkItemEq,
+  type BookmarkRowProps,
+  BookmarkRowPropsEq,
   type TocContents,
   TocContentsEq,
   type TocItem,
@@ -154,6 +165,7 @@ const item: TocItem = {
   current: true,
   unread: false,
   lastRead: false,
+  pages: null,
 }
 const node: TocNode = { item, children: [] }
 const contents: TocContents = {
@@ -165,6 +177,15 @@ const contents: TocContents = {
   scroll: 0,
   target: [0],
   jump: null,
+  bookmarks: [],
+}
+const bookmarkItem: BookmarkItem = {
+  id: 'b1',
+  title: 'It was a dark and stormy night',
+  named: false,
+  entry: 'One',
+  page: 2,
+  current: false,
 }
 
 const content: ChapterContent = {
@@ -178,6 +199,7 @@ const chapter: ReaderChapter = {
   moveSeq: 1,
   chapter: 0,
   chapters: 3,
+  pages: null,
 }
 const book: ReaderBook = {
   title: 'A',
@@ -185,6 +207,7 @@ const book: ReaderBook = {
   copied: false,
   url: null,
   shareCopied: false,
+  bookmark: 'Absent',
 }
 
 const status: DriveStatus = {
@@ -331,6 +354,11 @@ describe('the Eq of the props of each memoized view', () => {
       current: [false],
       unread: [true],
       lastRead: [true],
+      pages: [
+        { count: 3, current: null },
+        { count: 4, current: null },
+        { count: 3, current: 1 },
+      ],
     })
     checkPropsEq(TocNodeEq, node, {
       item: [{ ...item, unread: true }],
@@ -374,11 +402,31 @@ describe('the Eq of the props of each memoized view', () => {
       scroll: [0.5],
       target: [null, [1], [0, 0]],
       jump: [1],
+      bookmarks: [[bookmarkItem], [bookmarkItem, bookmarkItem]],
     })
+    checkPropsEq(BookmarkItemEq, bookmarkItem, {
+      id: ['b2'],
+      title: ['The storm'],
+      named: [true],
+      entry: ['Chapter 3'],
+      page: [null, 3],
+      current: [true],
+    })
+    checkPropsEq<BookmarkRowProps>(
+      BookmarkRowPropsEq,
+      { book: 'a', item: bookmarkItem, touch: false, dispatch },
+      {
+        book: ['b'],
+        item: [{ ...bookmarkItem, current: true }],
+        touch: [true],
+      },
+    )
     checkPropsEq<TocPanelProps>(
       TocPanelPropsEq,
       {
         handle,
+        tab: 'contents',
+        pages: true,
         contents,
         download: null,
         fontSize: 16,
@@ -389,6 +437,8 @@ describe('the Eq of the props of each memoized view', () => {
       },
       {
         handle: otherHandles,
+        tab: ['bookmarks'],
+        pages: [false],
         contents: [null, { ...contents, canMarkRead: false }],
         download: [
           {
@@ -423,7 +473,23 @@ describe('the Eq of the props of each memoized view', () => {
       label: 'One',
       read: false,
     }
-    checkVariantsDiffer(RowActionsEq, [bookActions, entryActions])
+    const bookmarkActions: Extract<RowActions, { _tag: 'Bookmark' }> = {
+      _tag: 'Bookmark',
+      book: 'a',
+      id: 'b1',
+      title: 'The storm',
+    }
+    checkVariantsDiffer(RowActionsEq, [
+      bookActions,
+      entryActions,
+      bookmarkActions,
+    ])
+    checkPropsEq(RowActionsEq, bookmarkActions, {
+      _tag: [],
+      book: ['b'],
+      id: ['b2'],
+      title: ['The flood'],
+    })
     checkPropsEq(RowActionsEq, bookActions, {
       _tag: [],
       id: ['b'],
@@ -473,6 +539,9 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'Fragment', id: 'b' },
       { _tag: 'Match', words: ['a'] },
       { _tag: 'Match', words: ['a', 'b'] },
+      { _tag: 'Text', progress: 0.5, words: 'a b' },
+      { _tag: 'Text', progress: 0.6, words: 'a b' },
+      { _tag: 'Text', progress: 0.5, words: 'a c' },
     ])
     checkPropsEq(ReaderBookEq, book, {
       title: ['B'],
@@ -480,25 +549,137 @@ describe('the Eq of the props of each memoized view', () => {
       copied: [true],
       url: ['https://e.org/a.epub'],
       shareCopied: [true],
+      bookmark: ['Present', 'Unavailable'],
     })
+    const pages = { page: 0, count: 3, bookmarks: [], marked: false }
+    const bookmarked = { id: 'b1', words: 'It was', progress: 0.5 }
     checkPropsEq(ReaderChapterEq, chapter, {
       content: [{ ...content, html: '<p>Two.</p>' }],
       moveTarget: [{ _tag: 'Fragment', id: 'note' }],
       moveSeq: [2],
       chapter: [1],
       chapters: [4],
+      pages: [
+        pages,
+        { ...pages, page: 1 },
+        { ...pages, count: null },
+        { ...pages, count: 4 },
+        { ...pages, bookmarks: [bookmarked] },
+        { ...pages, marked: true },
+      ],
     })
+    const counter = {
+      chapter: 2,
+      layout: '[1]',
+      box: { width: 300, height: 500 },
+      content,
+    }
     const open: Extract<ReaderShown, { _tag: 'Book' }> = {
       _tag: 'Book',
+      id: 'a',
       book,
       chapter,
       failed: null,
+      counter: null,
     }
     checkPropsEq<Extract<ReaderShown, { _tag: 'Book' }>>(ReaderShownEq, open, {
       _tag: [],
+      id: ['b'],
       book: [{ ...book, copied: true }],
       chapter: [null, { ...chapter, moveSeq: 2 }],
       failed: ['The book has no file c1.xhtml'],
+      counter: [
+        counter,
+        { ...counter, chapter: 3 },
+        { ...counter, layout: '[2]' },
+        { ...counter, box: { width: 301, height: 500 } },
+        { ...counter, box: { width: 300, height: 501 } },
+        { ...counter, content: { ...content, html: '<p>Two.</p>' } },
+      ],
+    })
+    checkPropsEq<PagedChapterProps>(
+      PagedChapterPropsEq,
+      {
+        book: 'a',
+        content,
+        moveTarget: TOP,
+        moveSeq: 1,
+        reading: READING_DEFAULTS.computer,
+        focused: false,
+        title: 'A',
+        author: null,
+        chapter: 0,
+        page: 0,
+        count: 3,
+        bookmarks: [],
+        marked: false,
+        backEdge: 0,
+        dispatch,
+      },
+      {
+        book: ['b'],
+        content: [{ ...content, html: '<p>Two.</p>' }],
+        moveTarget: [{ _tag: 'Progress', progress: 0.5 }],
+        moveSeq: [2],
+        reading: [{ ...READING_DEFAULTS.computer, fontSize: 24 }],
+        focused: [true],
+        title: ['B'],
+        author: ['Someone'],
+        chapter: [1],
+        page: [1],
+        count: [null, 4],
+        bookmarks: [
+          [bookmarked],
+          [{ ...bookmarked, id: 'b2' }],
+          [{ ...bookmarked, words: 'It is' }],
+          [{ ...bookmarked, progress: 0.6 }],
+        ],
+        marked: [true],
+        backEdge: [30],
+      },
+    )
+    checkPropsEq<PageCounterProps>(
+      PageCounterPropsEq,
+      {
+        book: 'a',
+        chapter: 2,
+        layout: '[1]',
+        box: { width: 300, height: 500 },
+        content,
+        reading: READING_DEFAULTS.computer,
+        focused: false,
+        title: 'A',
+        author: null,
+        dispatch,
+      },
+      {
+        book: ['b'],
+        chapter: [3],
+        layout: ['[2]'],
+        box: [
+          { width: 301, height: 500 },
+          { width: 300, height: 501 },
+        ],
+        content: [{ ...content, html: '<p>Two.</p>' }],
+        reading: [{ ...READING_DEFAULTS.computer, font: 'sans' }],
+        focused: [true],
+        title: ['B'],
+        author: ['Someone'],
+      },
+    )
+    const pagination: Pagination = {
+      layout: '[1]',
+      box: { width: 300, height: 500 },
+      counts: { 0: 3 },
+      page: 0,
+      marks: {},
+    }
+    checkPropsEq(PaginationEq, pagination, {
+      layout: ['[2]'],
+      box: [{ width: 301, height: 500 }],
+      counts: [{}, { 0: 4 }, { 0: 3, 1: 2 }],
+      page: [1],
+      marks: [{ b1: 0 }],
     })
     const downloading: ReaderDownload = {
       id: 'drive:a',
@@ -546,10 +727,12 @@ describe('the Eq of the props of each memoized view', () => {
         phone: [phone],
       },
     )
+    // The chapter as a scroll, Scroll mode: the pages are the other view's
+    const { pages: _pages, ...scrolled } = chapter
     checkPropsEq<ChapterProps>(
       ChapterPropsEq,
       {
-        ...chapter,
+        ...scrolled,
         reading: COMPUTER_READING,
         focused: false,
         title: 'A',
@@ -763,6 +946,16 @@ describe('the Eq of the props of each memoized view', () => {
       confirm: [true],
       synced: [true],
     })
+    const rename: Shown<'RenameBookmark'> = {
+      _tag: 'RenameBookmark',
+      name: '',
+      words: 'It was a dark and stormy night',
+    }
+    checkPropsEq<Shown<'RenameBookmark'>>(DialogShownEq, rename, {
+      _tag: [],
+      name: ['The storm'],
+      words: ['The flood came'],
+    })
     const fromUrl: Shown<'AddFromUrl'> = {
       _tag: 'AddFromUrl',
       url: 'https://example.org/a.epub',
@@ -789,6 +982,7 @@ describe('the Eq of the props of each memoized view', () => {
       search,
       importBackup,
       fromUrl,
+      rename,
     ])
     // A backup file read, told apart by when it was made
     const backup: EbookBackup = {
@@ -807,7 +1001,13 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'Search', search: searchModel },
       { _tag: 'ImportBackup', backup, confirm: false },
       { _tag: 'AddFromUrl', url: '', adding: { _tag: 'Typing' } },
+      { _tag: 'RenameBookmark', book: 'a', id: 'b1', name: '' },
     ])
+    checkPropsEq<Extract<Dialog, { _tag: 'RenameBookmark' }>>(
+      DialogEq,
+      { _tag: 'RenameBookmark', book: 'a', id: 'b1', name: '' },
+      { _tag: [], book: ['b'], id: ['b2'], name: ['The storm'] },
+    )
     checkPropsEq<Extract<Dialog, { _tag: 'AddFromUrl' }>>(
       DialogEq,
       { _tag: 'AddFromUrl', url: '', adding: { _tag: 'Typing' } },

@@ -15,3 +15,20 @@
 }
 
 @import 'reader-ui/reader.css';
+
+/* A chapter in pages (Swipe mode, `paged.tsx`): an image, a figure or a
+   table stays whole on one page, no taller than it, and a heading stays
+   with the text after it */
+[data-page-columns] :is(img, svg, video) {
+  max-width: 100%;
+  max-height: var(--page-height);
+  object-fit: contain;
+}
+
+[data-page-columns] :is(img, svg, video, figure, table, pre, blockquote) {
+  break-inside: avoid;
+}
+
+[data-page-columns] :is(h1, h2, h3, h4, h5, h6) {
+  break-after: avoid;
+}

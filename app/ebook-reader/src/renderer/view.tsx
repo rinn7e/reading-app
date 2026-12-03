@@ -196,6 +196,8 @@ const phonePagesView = (
             parent: {
               reading: model.reading,
               focused: isFocused(model.layout),
+              // A book reads in pages or as a scroll
+              pages: true,
               dispatch: (msg) => dispatch({ _tag: 'Reading', msg }),
             },
             parentEq: ReadingSettingsPropsEq,

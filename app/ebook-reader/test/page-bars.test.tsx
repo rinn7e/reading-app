@@ -82,6 +82,7 @@ const CONTENTS: TocContents = {
         current: false,
         unread: true,
         lastRead: false,
+        pages: null,
       },
       children: [],
     },
@@ -92,10 +93,13 @@ const CONTENTS: TocContents = {
   scroll: 0.5,
   target: [0],
   jump: null,
+  bookmarks: [],
 }
 
 const toc = (phone: PagePhone | null): TocPanelProps => ({
   handle: { draggable: false },
+  tab: 'contents',
+  pages: true,
   contents: CONTENTS,
   download: null,
   fontSize: 16,

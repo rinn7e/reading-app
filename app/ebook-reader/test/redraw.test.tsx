@@ -5,6 +5,7 @@
 import type * as React from 'react'
 import { act } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
+import { type ReadingMode } from 'reader-ui/reading/reading'
 import { type SyncModel, readKey } from 'reader-ui/sync/sync'
 import { showToast } from 'reader-ui/toast/toast'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -100,6 +101,7 @@ const book = (id: string, title: string): Book => ({
   marks: {},
   chapters: [0, 1, 2],
   contentsScroll: { progress: 0, at: 0 },
+  bookmarks: { kept: {}, removed: {} },
 })
 
 const LIBRARY: LibraryState = {
@@ -156,10 +158,14 @@ const run = (model: Model, msgs: Msg[]) => {
 }
 
 // The library with the book A open on its first chapter, shown
-const reading = (): Model => {
-  const asked = step(modelWith([book('a', 'A'), book('b', 'B')], SYNC_ON), {
-    _tag: 'Rescan',
-  })
+// A book open in the reader, as a scroll (Scroll mode, the reader of
+// before, which most cases are about) or in pages (Swipe mode)
+const reading = (mode: ReadingMode = 'scroll'): Model => {
+  const base = modelWith([book('a', 'A'), book('b', 'B')], SYNC_ON)
+  const asked = step(
+    { ...base, reading: { ...base.reading, mode } },
+    { _tag: 'Rescan' },
+  )
   const scanned = step(asked, {
     _tag: 'Scanned',
     state: LIBRARY,
@@ -689,5 +695,49 @@ describe('a message redraws only the views whose props it changes', () => {
       { _tag: 'OpenDialog', dialog: { _tag: 'Settings', tab: 'profile' } },
     ])
     expect(run(settings.model, [told]).redrawn).toEqual({ DialogView: 1 })
+  })
+
+  // Swipe mode: jsdom lays nothing out, so the pages the reader measures
+  // are told as the chapter tells them
+  const paged = (): Model => {
+    const model = step(reading('swipe'), {
+      _tag: 'Paginated',
+      id: 'a',
+      chapter: 0,
+      box: { width: 300, height: 500 },
+      count: 3,
+      page: 0,
+      marks: {},
+    })
+    show(model)
+    return model
+  }
+
+  it('in pages, a page turned redraws the reader and the entry that lists the pages, nothing else', () => {
+    const { redrawn } = run(paged(), [{ _tag: 'TurnPage', by: 1 }])
+    expect(redrawn).toEqual({
+      ReaderPanelView: 1,
+      PagedChapterView: 1,
+      TocPanelView: 1,
+      // One lists the pages of its chapter, the page on screen marked
+      TocRowView: 1,
+    })
+  })
+
+  it('in pages, the same layout told again redraws nothing', () => {
+    const model = paged()
+    expect(
+      run(model, [
+        {
+          _tag: 'Paginated',
+          id: 'a',
+          chapter: 0,
+          box: { width: 300, height: 500 },
+          count: 3,
+          page: 0,
+          marks: {},
+        },
+      ]).redrawn,
+    ).toEqual({})
   })
 })
