@@ -42,6 +42,7 @@ import { BOOK_ORIGIN, resolvePath } from './epub/epub'
 import {
   CHAPTER_AREA,
   PAGE_COLUMNS,
+  PAGE_SHOWN,
   type PageBox,
   PageBoxEq,
   anchorOfPage,
@@ -151,6 +152,16 @@ const PageBookmarkEq: EqClass.Eq<PageBookmark> = EqClass.struct<PageBookmark>({
   progress: N.Eq,
 })
 
+// A chapter beside the one on screen, read ahead: laid out beside it, so a
+// turn across chapters slides as any other
+export interface PageNeighbour {
+  chapter: number
+  content: ChapterContent
+}
+
+export const PageNeighbourEq: EqClass.Eq<PageNeighbour> =
+  EqClass.struct<PageNeighbour>({ chapter: N.Eq, content: ChapterContentEq })
+
 export interface PagedChapterProps {
   // The book open, which the pages it measures belong to
   book: string
@@ -181,6 +192,8 @@ export interface PagedChapterProps {
   // them (`pageControlsView`); none where the header of the reader holds
   // them, and the ribbon alone shows
   controls: PageControls | null
+  // The chapters just before and after it, once read ahead
+  neighbours: readonly PageNeighbour[]
   dispatch: Dispatcher<Msg>
 }
 
@@ -213,6 +226,7 @@ export const PagedChapterPropsEq: EqClass.Eq<PagedChapterProps> =
     marked: B.Eq,
     backEdge: N.Eq,
     controls: NullableEq(PageControlsEq),
+    neighbours: A.getEq(PageNeighbourEq),
     dispatch: EqAlways,
   })
 
@@ -362,6 +376,22 @@ const loadImages = (columns: Element) => {
     image.setAttribute('loading', 'eager')
   }
 }
+
+// How far the pages are moved across, now: in the middle of a slide, the
+// place the slide is at (the computed style follows a transition), and
+// under a finger, the place it dragged them to
+const translateOf = (element: HTMLElement): number => {
+  const transform = getComputedStyle(element).transform
+  const matrix = /^matrix(3d)?\((.+)\)$/.exec(transform)
+  if (matrix !== null) {
+    const values = (matrix[2] ?? '').split(',').map(Number)
+    return values[matrix[1] === undefined ? 4 : 12] ?? 0
+  }
+  // A style not computed into a matrix (jsdom)
+  return Number(/translateX\((-?[\d.]+)px\)/.exec(transform)?.[1] ?? 0)
+}
+
+const translate = (x: number): string => `translateX(${x}px)`
 
 // The box of the text of a page in the frame of the reader: its room less
 // its padding (the margins, the bars of a phone above it)
@@ -553,17 +583,33 @@ const PagedChapterView = ({
   marked,
   backEdge,
   controls,
+  neighbours,
   dispatch,
 }: PagedChapterProps) => {
   const area = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLDivElement>(null)
+  // The pages, moved across as one: the chapter on screen and its
+  // neighbours beside it, each in a slot of its own
+  const track = useRef<HTMLDivElement>(null)
+  // The columns of the chapter on screen
   const columns = useRef<HTMLDivElement>(null)
+  const slots = useRef(new Map<number, HTMLDivElement>())
+  // The chapter last laid out, and where each slot was put then, in px from
+  // the start of the chapter on screen: the place of the next chapter on
+  // screen before it is, when a turn takes it there
+  const placedChapter = useRef<number | null>(null)
+  const offsets = useRef(new Map<number, number>())
+  // The page the pages are moved to
+  const shownAt = useRef<number | null>(null)
   const [box, setBox] = useState<PageBox | null>(null)
   // The move last laid out: a layout for another one goes to its target
   const laidOutMove = useRef<number | null>(null)
   // The first word of the page shown, found again after a new layout
   const anchor = useRef<Range | null>(null)
   const swipe = useRef<Swipe | null>(null)
+  // A swipe let go that turns the page: the pages stay under the finger
+  // until the turn places them
+  const released = useRef(false)
   // A swipe just ended: the click that follows it is no tap
   const swiped = useRef(false)
   const wheel = useRef<{ travel: number; turned: boolean; timer: number }>({
@@ -572,10 +618,6 @@ const PagedChapterView = ({
     timer: 0,
   })
   const stride = box === null ? 0 : strideOf(box)
-  // The page shown, also while the model is told of a new layout: the
-  // layout moves the columns at once, before it paints
-  const shownPage = useRef(page)
-  shownPage.current = page
 
   // The box, now and on every new size of the reader
   useLayoutEffect(() => {
@@ -595,17 +637,54 @@ const PagedChapterView = ({
     return () => observer.disconnect()
   }, [])
 
-  // Lays the text out: on a move, at its target; else at the text shown
+  // The neighbours beside the chapter on screen of `count` pages: the
+  // chapter before ending right before its first page, the chapter after
+  // starting right past its last. Placed again as their images load
+  const placeNeighbours = (count: number) => {
+    const placed = new Map<number, number>()
+    for (const [at, slot] of slots.current) {
+      const slotColumns = slot.firstElementChild
+      // Its images loaded ahead too, so it is laid out, and placed, with
+      // their heights before a turn takes it on screen
+      if (slotColumns !== null) {
+        loadImages(slotColumns)
+      }
+      const left =
+        at === chapter
+          ? 0
+          : at < chapter
+            ? -(slotColumns === null ? 0 : countOf(slotColumns, stride)) *
+              stride
+            : count * stride
+      slot.style.left = `${left}px`
+      placed.set(at, left)
+    }
+    offsets.current = placed
+  }
+
+  // Lays the text out: on a move, at its target; else at the text shown.
+  // A turn across chapters, onto a neighbour laid out beside the chapter
+  // before, slides there from where the pages are, as a turn inside a
+  // chapter does; any other new layout moves at once
   const layOut = () => {
     const element = columns.current
     if (element !== null) {
       loadImages(element)
     }
-    if (element === null || box === null || box.width <= 0) {
+    const moving = track.current
+    if (element === null || moving === null || box === null || box.width <= 0) {
       return
     }
     const moved = laidOutMove.current !== moveSeq
     laidOutMove.current = moveSeq
+    // Where the pages are now, measured from this chapter, when it was a
+    // neighbour of the chapter laid out before
+    const beside =
+      placedChapter.current === null || placedChapter.current === chapter
+        ? undefined
+        : offsets.current.get(chapter)
+    const from = beside === undefined ? null : translateOf(moving) + beside
+    placedChapter.current = chapter
     const counted = countOf(element, stride)
     const kept =
       anchor.current === null
@@ -615,14 +694,21 @@ const PagedChapterView = ({
       counted - 1,
       moved
         ? pageOfTarget(element, stride, counted, moveTarget)
-        : (kept ?? shownPage.current),
+        : (kept ?? shownAt.current ?? page),
     )
-    // Moved at once, with no slide: a new layout is no page turned
-    element.style.transitionProperty = 'none'
-    element.style.transform = `translateX(${-shown * stride}px)`
+    placeNeighbours(counted)
+    const to = -shown * stride
+    // About a page away: a turn, not a jump of the contents to a chapter
+    // beside
+    const slide = from !== null && Math.abs(from - to) <= stride * 1.5
+    released.current = false
+    moving.style.transitionProperty = 'none'
+    moving.style.transform = translate(slide ? from : to)
+    void moving.offsetWidth
+    moving.style.transitionProperty = ''
+    moving.style.transform = translate(to)
+    shownAt.current = shown
     element.dataset.page = String(shown)
-    void element.offsetWidth
-    element.style.transitionProperty = ''
     anchor.current = anchorOfPage(element, stride, shown)
     dispatch({
       _tag: 'Paginated',
@@ -662,14 +748,66 @@ const PagedChapterView = ({
     ],
   )
 
+  // A neighbour read ahead, or no longer beside the chapter: put in place
+  // (its chapter, and its file and length for a content read again)
+  const neighboursKey = neighbours
+    .map(
+      ({ chapter, content }) =>
+        `${chapter}:${content.base}:${content.html.length}`,
+    )
+    .join()
+  useLayoutEffect(() => {
+    if (columns.current !== null && stride > 0) {
+      placeNeighbours(countOf(columns.current, stride))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [neighboursKey])
+
+  // A page turned inside the chapter: the pages slide to it. Not while the
+  // page told is of a layout before (`count` none, after a move to another
+  // chapter), which `layOut` places
+  useLayoutEffect(() => {
+    const moving = track.current
+    if (
+      moving === null ||
+      count === null ||
+      stride <= 0 ||
+      shownAt.current === page
+    ) {
+      return
+    }
+    shownAt.current = page
+    released.current = false
+    if (columns.current !== null) {
+      columns.current.dataset.page = String(page)
+    }
+    moving.style.transitionProperty = ''
+    moving.style.transform = translate(-page * stride)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page])
+
   // An image makes the text longer once it loads (a load event does not
-  // bubble, so it is caught on its way down)
+  // bubble, so it is caught on its way down): of the chapter on screen, its
+  // pages are laid out anew, and of a neighbour, its place beside it
   useEffect(() => {
-    const element = columns.current
+    const element = frame.current
     if (element === null) {
       return
     }
-    const loaded = () => layOut()
+    const loaded = (event: Event) => {
+      const current = columns.current
+      if (
+        current !== null &&
+        event.target instanceof Node &&
+        !current.contains(event.target)
+      ) {
+        if (stride > 0) {
+          placeNeighbours(countOf(current, stride))
+        }
+        return
+      }
+      layOut()
+    }
     element.addEventListener('load', loaded, true)
     element.addEventListener('error', loaded, true)
     return () => {
@@ -681,20 +819,26 @@ const PagedChapterView = ({
   // A page turned: its first word is the text kept through a new layout
   useEffect(() => {
     const element = columns.current
-    // A reader with no room yet has laid nothing out (`layOut`)
-    if (element !== null && box !== null && box.width > 0) {
+    // A reader with no room yet has laid nothing out (`layOut`), and a page
+    // of a layout before is not of this chapter
+    if (element !== null && box !== null && box.width > 0 && count !== null) {
       anchor.current = anchorOfPage(element, strideOf(box), page)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, box])
 
-  // The pages under a finger: moved with it, or back to the page shown
+  // The pages under a finger: moved with it, or back to the page shown.
+  // Past the first or last page of the chapter the neighbour beside it
+  // comes in under the finger
   const follow = (dx: number | null) => {
-    const element = columns.current
-    if (element === null) {
+    const moving = track.current
+    if (moving === null) {
       return
     }
-    element.style.transitionProperty = dx === null ? '' : 'none'
-    element.style.transform = `translateX(${-shownPage.current * stride + (dx ?? 0)}px)`
+    moving.style.transitionProperty = dx === null ? '' : 'none'
+    moving.style.transform = translate(
+      -(shownAt.current ?? page) * stride + (dx ?? 0),
+    )
   }
 
   const turn = (by: 1 | -1) => dispatch({ _tag: 'TurnPage', by })
@@ -707,19 +851,20 @@ const PagedChapterView = ({
   // While the pages slide to a new one the arrow hides, so it does not ride
   // over the text going by; its side still turns the page. Marked on the
   // reader itself (\`data-sliding\`), so a turn redraws nothing more
-  const turnedFrom = useRef(page)
+  const turnedFrom = useRef(`${chapter}:${page}`)
   useEffect(() => {
     const element = area.current
-    if (turnedFrom.current === page || element === null) {
+    const at = `${chapter}:${page}`
+    if (turnedFrom.current === at || element === null) {
       return
     }
-    turnedFrom.current = page
+    turnedFrom.current = at
     element.dataset.sliding = ''
     const timer = window.setTimeout(() => {
       delete element.dataset.sliding
     }, SLIDE_MS)
     return () => window.clearTimeout(timer)
-  }, [page])
+  }, [chapter, page])
   const sides = box === null ? null : sidesOf(box, reading, focused)
   const hoverAt = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'mouse') {
@@ -804,10 +949,21 @@ const PagedChapterView = ({
         const speed = current.dx / Math.max(1, event.timeStamp - current.at)
         const far = Math.abs(current.dx) >= stride * TURN_SHARE
         const flick = Math.abs(speed) >= FLICK_SPEED
-        follow(null)
-        if (far || flick) {
-          turn(current.dx < 0 ? 1 : -1)
+        if (!(far || flick)) {
+          follow(null)
+          return
         }
+        // Left under the finger: the turn slides from there, also onto a
+        // chapter beside. A turn refused (the end of the book) leaves them
+        // there, so they go back to the page shown once it is told
+        released.current = true
+        turn(current.dx < 0 ? 1 : -1)
+        window.setTimeout(() => {
+          if (released.current) {
+            released.current = false
+            follow(null)
+          }
+        })
       }}
       onPointerCancel={() => {
         if (swipe.current?.decided === 'swipe') {
@@ -912,26 +1068,57 @@ const PagedChapterView = ({
         }}
       >
         {box !== null && (
+          // Moved only by the layout, the page effect and a finger, never
+          // by a render: a render after a turn across chapters would move
+          // it before the layout knows where it was
           <div
-            ref={columns}
-            {...{ [PAGE_COLUMNS]: '' }}
-            data-stride={stride}
-            data-page={page}
-            className={clsx(
-              'transition-transform duration-300 ease-out motion-reduce:transition-none',
-              readingFontClass(reading.font),
-            )}
-            style={{
-              ...columnsStyle(box, reading, focused),
-              transform: `translateX(${-page * stride}px)`,
-            }}
+            ref={track}
+            className='relative transition-transform duration-300 ease-out motion-reduce:transition-none'
+            style={{ height: `${box.height}px` }}
           >
-            {pageTextView({
-              content,
-              reading,
-              title,
-              author,
-              marks: moveTarget._tag === 'Match' ? moveTarget.words : undefined,
+            {[
+              ...neighbours.filter((each) => each.chapter === chapter - 1),
+              { chapter, content },
+              ...neighbours.filter((each) => each.chapter === chapter + 1),
+            ].map((slot) => {
+              const shown = slot.chapter === chapter
+              return (
+                // By chapter, so a neighbour that comes on screen keeps its
+                // layout, its images and its place on screen
+                <div
+                  key={slot.chapter}
+                  ref={(element) => {
+                    if (element === null) {
+                      slots.current.delete(slot.chapter)
+                    } else {
+                      slots.current.set(slot.chapter, element)
+                    }
+                  }}
+                  {...(shown
+                    ? { [PAGE_SHOWN]: '' }
+                    : { 'aria-hidden': true, inert: true })}
+                  className='absolute top-0 left-0'
+                >
+                  <div
+                    ref={shown ? columns : undefined}
+                    {...{ [PAGE_COLUMNS]: '' }}
+                    data-stride={stride}
+                    className={readingFontClass(reading.font)}
+                    style={columnsStyle(box, reading, focused)}
+                  >
+                    {pageTextView({
+                      content: slot.content,
+                      reading,
+                      title,
+                      author,
+                      marks:
+                        shown && moveTarget._tag === 'Match'
+                          ? moveTarget.words
+                          : undefined,
+                    })}
+                  </div>
+                </div>
+              )
             })}
           </div>
         )}

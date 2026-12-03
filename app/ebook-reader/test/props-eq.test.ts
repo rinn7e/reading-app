@@ -555,7 +555,9 @@ describe('the Eq of the props of each memoized view', () => {
       bookPage: null,
       bookmarks: [],
       marked: false,
+      neighbours: [],
     }
+    const neighbour = { chapter: 1, content }
     const bookmarked = { id: 'b1', words: 'It was', progress: 0.5 }
     checkPropsEq(ReaderChapterEq, chapter, {
       content: [{ ...content, html: '<p>Two.</p>' }],
@@ -574,6 +576,14 @@ describe('the Eq of the props of each memoized view', () => {
         { ...pages, bookPage: { ...bookPage, left: 1 } },
         { ...pages, bookmarks: [bookmarked] },
         { ...pages, marked: true },
+        { ...pages, neighbours: [neighbour] },
+        { ...pages, neighbours: [{ ...neighbour, chapter: 2 }] },
+        {
+          ...pages,
+          neighbours: [
+            { ...neighbour, content: { ...content, html: '<p>Two.</p>' } },
+          ],
+        },
       ],
     })
     const open: Extract<ReaderShown, { _tag: 'Book' }> = {
@@ -653,6 +663,7 @@ describe('the Eq of the props of each memoized view', () => {
         marked: false,
         backEdge: 0,
         controls: null,
+        neighbours: [],
         dispatch,
       },
       {
@@ -685,6 +696,11 @@ describe('the Eq of the props of each memoized view', () => {
           { settings: 'Closed', bars: 'Shown' },
           { settings: 'Open', bars: 'Shown' },
           { settings: 'Closed', bars: 'Hidden' },
+        ],
+        neighbours: [
+          [{ chapter: 1, content }],
+          [{ chapter: 2, content }],
+          [{ chapter: 1, content: { ...content, html: '<p>Two.</p>' } }],
         ],
       },
     )

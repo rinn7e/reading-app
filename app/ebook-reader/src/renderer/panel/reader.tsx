@@ -58,7 +58,13 @@ import {
   downloadView,
   shownDownloadOf,
 } from '../download'
-import { type PageBookmark, PageCounterMemo, PagedChapterMemo } from '../paged'
+import {
+  type PageBookmark,
+  PageCounterMemo,
+  type PageNeighbour,
+  PageNeighbourEq,
+  PagedChapterMemo,
+} from '../paged'
 import { type PageBox, PageBoxEq } from '../pages'
 import { referenceKey } from '../reference'
 import { BUTTON, PANEL_HEADER, emptyView } from '../style'
@@ -113,6 +119,8 @@ export interface ReaderPages {
   bookPage: BookPage | null
   bookmarks: PageBookmark[]
   marked: boolean
+  // The chapters beside it, once read ahead
+  neighbours: PageNeighbour[]
 }
 
 const ReaderPagesEq: EqClass.Eq<ReaderPages> = EqClass.struct<ReaderPages>({
@@ -123,6 +131,7 @@ const ReaderPagesEq: EqClass.Eq<ReaderPages> = EqClass.struct<ReaderPages>({
     EqClass.struct<PageBookmark>({ id: S.Eq, words: S.Eq, progress: N.Eq }),
   ),
   marked: B.Eq,
+  neighbours: A.getEq(PageNeighbourEq),
 })
 
 // The chapter on screen, once read: what `ChapterMemo` shows of it, or
@@ -554,6 +563,9 @@ const readerPagesOf = (model: Model, book: OpenBook): ReaderPages | null => {
     marked:
       pages !== null &&
       bookmarks.some(({ id }) => pages.marks[id] === pages.page),
+    neighbours: book.neighbours.flatMap(({ chapter, step }) =>
+      step._tag === 'Read' ? [{ chapter, content: step.content }] : [],
+    ),
   }
 }
 
