@@ -669,21 +669,7 @@ const PagedChapterView = ({
       }}
     >
       {/* The arrows of the sides of the page, shown while a mouse is over
-          one, on a tint of the side: a click there turns the page that way */}
-      {(['before', 'next'] as const).map((side) => (
-        <span
-          key={`tint-${side}`}
-          aria-hidden='true'
-          className={clsx(
-            'bg-theme-hover pointer-events-none absolute inset-y-0 z-0 transition-opacity duration-150 motion-reduce:transition-none',
-            side === 'before' ? 'left-0' : 'right-0',
-            hovered === side ? 'opacity-60' : 'opacity-0',
-          )}
-          style={{
-            width: `${sides === null ? 0 : sides[side]}px`,
-          }}
-        />
-      ))}
+          one: a click there turns the page that way */}
       {(['before', 'next'] as const).map((side) => (
         <span
           key={side}
@@ -737,8 +723,7 @@ const PagedChapterView = ({
       </button>
       <div
         ref={frame}
-        // Above the tint of a side, so the text stays as it is
-        className='relative z-[1] min-h-0 flex-1 overflow-clip'
+        className='min-h-0 flex-1 overflow-clip'
         style={{
           paddingTop: `calc(2rem + var(${BARS_HEIGHT}, 0px))`,
           paddingBottom: '0.5rem',
