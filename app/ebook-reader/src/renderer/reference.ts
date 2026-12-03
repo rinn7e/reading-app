@@ -52,8 +52,7 @@ export const referenceText = ({
   const label = entryOf(epub.toc, inside)
   const fragment = target._tag === 'Fragment' ? `#${target.id}` : ''
   const progress =
-    (target._tag === 'Progress' || target._tag === 'Text') &&
-    target.progress > 0
+    target._tag === 'Progress' && target.progress > 0
       ? `, about ${Math.round(target.progress * 100)}% down`
       : ''
   const by = epub.author === null ? '' : ` by ${epub.author}`

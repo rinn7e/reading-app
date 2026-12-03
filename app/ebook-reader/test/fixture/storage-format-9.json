@@ -1,4 +1,0 @@
-{
-  "ebook-reader:library:v1": "{\"books\":[{\"id\":\"drive:1AbC-dEf_2\",\"title\":\"A Long Book\",\"author\":\"Ann Author\",\"addedAt\":1796500000000,\"position\":{\"chapter\":3,\"progress\":0.42,\"at\":1796500000500},\"read\":[0,1,2],\"marks\":{\"0\":1796500000100,\"1\":1796500000200,\"2\":1796500000300},\"chapters\":[0,1,2,3,4],\"contentsScroll\":{\"progress\":0.25,\"at\":1796500000400}},{\"id\":\"3fbfc531324635dbec7d027a4fd8553e\",\"title\":\"A Local Book\",\"author\":null,\"addedAt\":1796500000000,\"position\":{\"chapter\":0,\"progress\":0,\"at\":0},\"read\":[],\"marks\":{},\"chapters\":[0,1],\"contentsScroll\":{\"progress\":0,\"at\":0}}]}",
-  "ebook-reader:schema": "9"
-}

@@ -17,10 +17,10 @@ import { thisDeviceKind } from 'reader-ui/sync/settings'
 
 // The app data format of the ebook reader: one number for everything it
 // keeps in localStorage (the layout, the reading settings, the theme, the
-// library, the place reached in each book and its bookmarks, the book and
-// the page left open, the sync key, the connection of Google Drive, the
-// profile and the groups of the Books panel closed), as
-// `ebook-reader:<key>`. The runner is shared (`reader-ui/storage/schema`); this module holds the steps of the ebook
+// library and the place reached in each book, the book and the page left
+// open, the sync key, the connection of Google Drive, the profile and the
+// groups of the Books panel closed), as `ebook-reader:<key>`. The runner is shared
+// (`reader-ui/storage/schema`); this module holds the steps of the ebook
 // reader. The files of the books are kept by the main process, apart from
 // it. See `doc/storage-migration.md` of the RSS reader
 
@@ -118,30 +118,32 @@ const contentsScrolls = (stored: StoredData): StoredData => {
   }
 }
 
-// Format 10: each book keeps its bookmarks (`bookmark.ts`), none for what
-// was kept before
-const bookmarks = (stored: StoredData): StoredData => {
-  const library = stored[LIBRARY_KEY]
-  if (
-    typeof library !== 'object' ||
-    library === null ||
-    !('books' in library) ||
-    !Array.isArray(library.books)
-  ) {
-    return stored
+// The library with each book kept changed by `change`; what is not a
+// library or a book is left as it is
+const withBooks =
+  (change: (book: Record<string, unknown>) => Record<string, unknown>) =>
+  (stored: StoredData): StoredData => {
+    const library = stored[LIBRARY_KEY]
+    if (
+      typeof library !== 'object' ||
+      library === null ||
+      !('books' in library) ||
+      !Array.isArray(library.books)
+    ) {
+      return stored
+    }
+    return {
+      ...stored,
+      [LIBRARY_KEY]: {
+        ...library,
+        books: library.books.map((book: unknown) =>
+          typeof book === 'object' && book !== null
+            ? change(book as Record<string, unknown>)
+            : book,
+        ),
+      },
+    }
   }
-  return {
-    ...stored,
-    [LIBRARY_KEY]: {
-      ...library,
-      books: library.books.map((book: unknown) =>
-        typeof book === 'object' && book !== null
-          ? { ...book, bookmarks: { kept: {}, removed: {} } }
-          : book,
-      ),
-    },
-  }
-}
 
 // Every step, in order; the last goes to the current version
 export const MIGRATION_STEPS: MigrationStep[] = [
@@ -167,7 +169,17 @@ export const MIGRATION_STEPS: MigrationStep[] = [
   // phones or computers: the device of the settings of the sync account
   // gets its kind (`deviceKind`)
   { to: 9, migrate: deviceKind(STORAGE_PREFIX, thisDeviceKind) },
-  { to: 10, migrate: bookmarks },
+  // Format 10: each book keeps its bookmarks, as it shipped
+  {
+    to: 10,
+    migrate: withBooks((book) => ({
+      ...book,
+      bookmarks: { kept: {}, removed: {} },
+    })),
+  },
+  // Format 11: the bookmarks of format 10 taken out again (they come back
+  // with the pages of a book), so every device moves on and none goes back
+  { to: 11, migrate: withBooks(({ bookmarks: _bookmarks, ...book }) => book) },
 ]
 
 export const EBOOK_SCHEMA: Schema = {

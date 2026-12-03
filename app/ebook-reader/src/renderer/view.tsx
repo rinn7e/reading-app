@@ -12,7 +12,6 @@ import {
   IconX,
 } from '@tabler/icons-react'
 import clsx from 'clsx'
-import * as EqClass from 'fp-ts/Eq'
 import { Fragment } from 'react'
 import {
   type FloatingPanel,
@@ -58,17 +57,10 @@ import { logoView } from './logo'
 import { BooksPanelMemo, booksPanelProps } from './panel/books'
 import {
   ReaderPanelMemo,
-  type ReaderPanelProps,
   ReaderPanelPropsEq,
   readerPanelProps,
 } from './panel/reader'
 import { TocPanelMemo, TocPanelPropsEq, tocPanelProps } from './panel/toc'
-import {
-  ChapterProgressMemo,
-  type ChapterProgressProps,
-  ChapterProgressPropsEq,
-  chapterProgressProps,
-} from './progress'
 import { BUTTON, ICON_BUTTON } from './style'
 import { type Dialog, DialogEq, type Model, type Msg, dialogOf } from './type'
 import { canGoBack, canGoForward } from './url'
@@ -98,18 +90,6 @@ const SETTINGS_TITLE =
 const NO_DRAG: DragHandle = { draggable: false }
 
 const READING_TITLE = 'Reading settings'
-
-// The reader page of a phone: the Reader panel, and the progress of its
-// chapter over its bottom, which slides with the page
-interface ReaderPage {
-  reader: ReaderPanelProps
-  progress: ChapterProgressProps | null
-}
-
-const ReaderPageEq: EqClass.Eq<ReaderPage> = EqClass.struct<ReaderPage>({
-  reader: ReaderPanelPropsEq,
-  progress: NullableEq(ChapterProgressPropsEq),
-})
 
 // The bar of a page of a phone, which its panel draws with its header as
 // bars that hide while it scrolls (`pageBarsView`): back, but on the
@@ -191,24 +171,14 @@ const phonePagesView = (
                   dispatch: pageDispatch(page.name),
                   // The reader draws its bar itself, with its header, as
                   // bars that hide while reading
-                  parent: {
-                    reader: readerPanelProps(
-                      model,
-                      NO_DRAG,
-                      dispatch,
-                      barOf('content', PANEL_LABELS.content.label),
-                    ),
-                    progress: chapterProgressProps(model, true),
-                  },
-                  parentEq: ReaderPageEq,
-                  render: ({ reader, progress }) => (
-                    <>
-                      <ReaderPanelMemo {...reader} />
-                      {progress !== null && (
-                        <ChapterProgressMemo {...progress} />
-                      )}
-                    </>
+                  parent: readerPanelProps(
+                    model,
+                    NO_DRAG,
+                    dispatch,
+                    barOf('content', PANEL_LABELS.content.label),
                   ),
+                  parentEq: ReaderPanelPropsEq,
+                  render: (shown) => <ReaderPanelMemo {...shown} />,
                 })}
               </Fragment>
             )
@@ -383,17 +353,12 @@ export const appView = ({ model, dispatch }: Props) => {
                 return (
                   <TocPanelMemo {...tocPanelProps(model, handle, dispatch)} />
                 )
-              case 'content': {
-                const progress = chapterProgressProps(model, false)
+              case 'content':
                 return (
-                  <>
-                    <ReaderPanelMemo
-                      {...readerPanelProps(model, handle, dispatch)}
-                    />
-                    {progress !== null && <ChapterProgressMemo {...progress} />}
-                  </>
+                  <ReaderPanelMemo
+                    {...readerPanelProps(model, handle, dispatch)}
+                  />
                 )
-              }
             }
           },
         })}

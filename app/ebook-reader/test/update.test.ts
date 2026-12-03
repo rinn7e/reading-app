@@ -19,16 +19,13 @@ import { showToast } from 'reader-ui/toast/toast'
 import { Cmd } from 'tea-cup-fp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { actionsKey, rowActionsOf } from '../src/renderer/actions'
 import { LAYOUT, STORE } from '../src/renderer/app'
-import { NO_BOOKMARKS, shownBookmarks } from '../src/renderer/bookmark'
 import { NO_DRIVE } from '../src/renderer/drive'
 import { type Epub } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
 import { bookDetailOf, booksPanelProps } from '../src/renderer/panel/books'
 import { readerPanelProps } from '../src/renderer/panel/reader'
 import { tocPanelProps } from '../src/renderer/panel/toc'
-import { CHAPTER_AREA } from '../src/renderer/place'
 import { CURRENT_SCHEMA_VERSION } from '../src/renderer/storage/schema'
 import { type Snapshot, snapshotOf } from '../src/renderer/sync/snapshot'
 import {
@@ -126,7 +123,6 @@ const book = (id: string): Book => ({
   marks: {},
   chapters: [0, 1, 2, 3, 4],
   contentsScroll: { progress: 0, at: 0 },
-  bookmarks: { kept: {}, removed: {} },
 })
 
 afterEach(() => {
@@ -466,14 +462,12 @@ describe('the URL', () => {
       _tag: 'Scrolled',
       progress: 0.25,
       top: 0,
-      span: 0.1,
     })
     expect(during).toBeNull()
     const [later] = stepUrl(scrolled, {
       _tag: 'Scrolled',
       progress: 0.5,
       top: 0,
-      span: 0.1,
     })
     // The first scroll of the burst is not the last
     expect(
@@ -510,7 +504,6 @@ describe('the URL', () => {
       _tag: 'Placed',
       progress: 0.4,
       top: 0,
-      span: 0.1,
     })
     expect(during).toBeNull()
     expect(placed.books[0]?.position).toMatchObject({
@@ -530,12 +523,7 @@ describe('the URL', () => {
       })[1],
     ).toBeNull()
     // A scroll of the reader leaves it
-    const scrolled = step(placed, {
-      _tag: 'Scrolled',
-      progress: 0.6,
-      top: 0,
-      span: 0.1,
-    })
+    const scrolled = step(placed, { _tag: 'Scrolled', progress: 0.6, top: 0 })
     expect(placeOf(scrolled)).toBe('?book=a&chapter=2&at=0.6')
     // But not the move the chapter went to, so the chapter stays as it is
     const moveOf = (model: Model) =>
@@ -565,7 +553,7 @@ describe('the URL', () => {
     const book = opened(scanned(['a'], ['a']), 'a')
     const read = step(
       step(book, { _tag: 'ShowChapter', chapter: 1, target: { _tag: 'Top' } }),
-      { _tag: 'Scrolled', progress: 0.5, top: 0, span: 0.1 },
+      { _tag: 'Scrolled', progress: 0.5, top: 0 },
     )
     const [linked, push] = stepUrl(read, {
       _tag: 'GoTo',
@@ -876,16 +864,9 @@ describe('the chapters read', () => {
   it('marks a chapter read once the reader reaches its end', () => {
     const book = opened()
     expect(
-      readOf(
-        step(book, { _tag: 'Scrolled', progress: 0.5, top: 0, span: 0.1 }),
-      ),
+      readOf(step(book, { _tag: 'Scrolled', progress: 0.5, top: 0 })),
     ).toEqual([])
-    const ended = step(book, {
-      _tag: 'Scrolled',
-      progress: 0.99,
-      top: 0,
-      span: 0.1,
-    })
+    const ended = step(book, { _tag: 'Scrolled', progress: 0.99, top: 0 })
     expect(readOf(ended)).toEqual([0])
     // Kept with the place once the scrolling stops
     const [, cmd] = update(
@@ -903,7 +884,7 @@ describe('the chapters read', () => {
       via: 'link',
     })
     expect(
-      readOf(step(linked, { _tag: 'Placed', progress: 1, top: 0, span: 0.1 })),
+      readOf(step(linked, { _tag: 'Placed', progress: 1, top: 0 })),
     ).toEqual([])
   })
 
@@ -1029,12 +1010,7 @@ describe('the chapters read', () => {
       at: 0,
     })
     vi.setSystemTime(2000)
-    const scrolled = step(book, {
-      _tag: 'Scrolled',
-      progress: 0.99,
-      top: 0,
-      span: 0.1,
-    })
+    const scrolled = step(book, { _tag: 'Scrolled', progress: 0.99, top: 0 })
     expect(scrolled.books[0]?.position).toEqual({
       chapter: 0,
       progress: 0.99,
@@ -1054,12 +1030,7 @@ describe('the chapters read', () => {
     })
     // The scroll of the move itself keeps the time of the move
     vi.setSystemTime(4000)
-    const placed = step(moved, {
-      _tag: 'Placed',
-      progress: 0.01,
-      top: 0,
-      span: 0.1,
-    })
+    const placed = step(moved, { _tag: 'Placed', progress: 0.01, top: 0 })
     expect(placed.books[0]?.position).toEqual({
       chapter: 2,
       progress: 0.01,
@@ -1637,12 +1608,7 @@ describe('sync', () => {
       fragment: 'note',
       via: 'link',
     })
-    const placed = step(linked, {
-      _tag: 'Placed',
-      progress: 0.4,
-      top: 0,
-      span: 0.1,
-    })
+    const placed = step(linked, { _tag: 'Placed', progress: 0.4, top: 0 })
     const again = pulled(placed, snapshotOf(placed.books))
     expect(again.opening).toMatchObject({
       _tag: 'Open',
@@ -2647,7 +2613,6 @@ describe('the pages of a phone', () => {
       _tag: 'Scrolled',
       progress: 0.6,
       top: 0,
-      span: 0.1,
     })
     const [backed, write] = go(scrolled, {
       _tag: 'Layout',
@@ -2820,12 +2785,7 @@ describe('the pages of a phone', () => {
       _tag: 'OpenDialog',
       dialog: { _tag: 'Settings', tab: 'profile' },
     })
-    const scrolled = step(asked, {
-      _tag: 'Scrolled',
-      progress: 0.5,
-      top: 0,
-      span: 0.1,
-    })
+    const scrolled = step(asked, { _tag: 'Scrolled', progress: 0.5, top: 0 })
     const wide = step(scrolled, {
       _tag: 'Layout',
       msg: { _tag: 'ScreenChanged', screen: DESKTOP_SCREEN },
@@ -3026,7 +2986,7 @@ describe('the pages of a phone', () => {
 
   it('hide the bars of the reader on a scroll down, and show them on a scroll up, a tap, or at the top', () => {
     const scroll = (model: Model, top: number): Model =>
-      step(model, { _tag: 'Scrolled', progress: top / 1000, top, span: 0.1 })
+      step(model, { _tag: 'Scrolled', progress: top / 1000, top })
     const settle = (model: Model): Model =>
       step(model, {
         _tag: 'Bars',
@@ -3063,12 +3023,7 @@ describe('the pages of a phone', () => {
     const far = (model: Model): Model =>
       [500, 900, 1300].reduce(
         (each, top) =>
-          step(each, {
-            _tag: 'Scrolled',
-            progress: top / 2000,
-            top,
-            span: 0.1,
-          }),
+          step(each, { _tag: 'Scrolled', progress: top / 2000, top }),
         model,
       )
     const opened: Msg[] = [
@@ -3108,7 +3063,6 @@ describe('the pages of a phone', () => {
       _tag: 'Scrolled',
       progress: 0.5,
       top: 500,
-      span: 0.1,
     })
     expect(hidden.bars.content.phase).toBe('Hiding')
     const back = step(hidden, { _tag: 'Layout', msg: { _tag: 'PhoneBack' } })
@@ -3128,7 +3082,6 @@ describe('the pages of a phone', () => {
       _tag: 'Scrolled',
       progress: 0.9,
       top: 900,
-      span: 0.1,
     })
     expect(scrolled.bars).toBe(desktop.bars)
   })
@@ -3138,7 +3091,6 @@ describe('the pages of a phone', () => {
       _tag: 'Scrolled',
       progress: 0.5,
       top: 500,
-      span: 0.1,
     })
     expect(hidden.bars.content.phase).toBe('Hiding')
     // Next leaves them as they are until the next chapter shows at its top,
@@ -3303,12 +3255,7 @@ describe('the pages of a phone', () => {
         screen: { phone: true, reducedMotion: true },
       },
     })
-    const hidden = step(still, {
-      _tag: 'Scrolled',
-      progress: 0.5,
-      top: 500,
-      span: 0.1,
-    })
+    const hidden = step(still, { _tag: 'Scrolled', progress: 0.5, top: 500 })
     expect(hidden.bars.content.phase).toBe('Hidden')
     expect(
       step(hidden, { _tag: 'Bars', page: 'content', msg: { _tag: 'Show' } })
@@ -4409,7 +4356,6 @@ describe('a share link of a book of the web', () => {
           target: { _tag: 'Top' },
           moveTarget: { _tag: 'Top' },
           moveSeq: 0,
-          screen: null,
         },
       },
     })
@@ -4520,368 +4466,5 @@ describe('a share link of a book of the web', () => {
         msg: showToast('Link copied', 'Done', copiedAbout('Link', ADDRESS)),
       },
     ])
-  })
-})
-
-describe('bookmarks', () => {
-  const epub: Epub = {
-    title: 'A',
-    author: null,
-    chapters: ['c0.xhtml', 'c1.xhtml', 'c2.xhtml'],
-    toc: [
-      {
-        label: 'One',
-        runs: [{ text: 'One', bold: false, italic: false }],
-        path: 'c0.xhtml',
-        fragment: null,
-        children: [],
-      },
-      {
-        label: 'Two',
-        runs: [{ text: 'Two', bold: false, italic: false }],
-        path: 'c1.xhtml',
-        fragment: null,
-        children: [],
-      },
-    ],
-    names: [],
-    mediaTypes: {},
-  }
-  const SYNC: SyncModel = {
-    _tag: 'KeyOn',
-    key: KEY,
-    showKey: false,
-    copied: false,
-    status: { _tag: 'Idle' },
-    replacing: false,
-    joining: false,
-    leaving: { _tag: 'None' },
-  }
-  // A book of Drive open on its second chapter, measured on screen: its
-  // top 40% down, a screen showing a tenth of the chapter
-  const reading = (sync?: SyncModel): Model => {
-    const kept = book('drive:a')
-    const asked = step(modelWith([kept], sync), { _tag: 'Rescan' })
-    const scanned = step(asked, {
-      _tag: 'Scanned',
-      state: state([kept.id]),
-      seq: asked.scanSeq,
-    })
-    const open = step(step(scanned, { _tag: 'OpenBook', id: kept.id }), {
-      _tag: 'BookOpened',
-      id: kept.id,
-      epub,
-    })
-    const moved = loaded(
-      step(open, {
-        _tag: 'ShowChapter',
-        chapter: 1,
-        target: { _tag: 'Top' },
-      }),
-      1,
-    )
-    return step(moved, { _tag: 'Scrolled', progress: 0.4, top: 400, span: 0.1 })
-  }
-  const loaded = (model: Model, chapter: number): Model =>
-    step(model, {
-      _tag: 'ChapterLoaded',
-      id: 'drive:a',
-      chapter,
-      content: {
-        html: '<p>It was a dark and stormy night.</p>',
-        base: `https://book.invalid/c${chapter}.xhtml`,
-      },
-      images: [],
-    })
-  const made = (
-    model: Model,
-    id = 'b1',
-    place = { progress: 0.4, words: 'It was a dark and stormy night' },
-  ): Model =>
-    step(model, {
-      _tag: 'BookmarkMade',
-      book: 'drive:a',
-      id,
-      chapter: 1,
-      place,
-    })
-  const marksOf = (model: Model) =>
-    shownBookmarks(
-      model.books.find((each) => each.id === 'drive:a')?.bookmarks ??
-        NO_BOOKMARKS,
-    )
-  const reader = (model: Model) => {
-    const shown = readerPanelProps(model, handle, dispatch).shown
-    return shown._tag === 'Book' ? shown.book.bookmark : null
-  }
-  const handle = { draggable: true, title: 'Drag' }
-  const dispatch = () => undefined
-
-  it('reads the words on screen to make one, and its button turns it off again', async () => {
-    const model = reading(SYNC)
-    expect(reader(model)).toBe('Absent')
-    // The words at the top of the chapter on screen
-    const area = document.createElement('div')
-    area.setAttribute(CHAPTER_AREA, '')
-    area.innerHTML =
-      '<div class="article-content"><p>It was a dark and stormy night.</p></div>'
-    document.body.append(area)
-    // jsdom lays out nothing: each word is 10 to 20 px down
-    Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => new DOMRect(0, 10, 10, 10),
-    })
-    try {
-      const [asked, cmd] = update({ _tag: 'ToggleBookmark' }, model)
-      // Nothing yet: the words come from the screen
-      expect(marksOf(asked)).toEqual([])
-      const [sent] = await messagesOf(cmd)
-      // The progress that puts the first word at the top: the room of the
-      // chapter is none in jsdom
-      expect(sent).toMatchObject({
-        _tag: 'BookmarkMade',
-        book: 'drive:a',
-        chapter: 1,
-        place: { progress: 0, words: 'It was a dark and stormy night.' },
-      })
-    } finally {
-      Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect')
-      area.remove()
-    }
-    const marked = made(model)
-    expect(marksOf(marked)).toEqual([
-      {
-        id: 'b1',
-        bookmark: expect.objectContaining({
-          chapter: 1,
-          progress: 0.4,
-          words: 'It was a dark and stormy night',
-          name: null,
-        }),
-      },
-    ])
-    expect(reader(marked)).toBe('Present')
-    // Kept, and synced soon for a book of Drive
-    expect(marked.syncSeq).toBe(model.syncSeq + 1)
-    // A scroll of more than a screen leaves it behind
-    const further = step(marked, {
-      _tag: 'Scrolled',
-      progress: 0.6,
-      top: 600,
-      span: 0.1,
-    })
-    expect(reader(further)).toBe('Absent')
-    // Back on its place, the button takes it away, its removal kept
-    const removed = step(marked, { _tag: 'ToggleBookmark' })
-    expect(marksOf(removed)).toEqual([])
-    expect(
-      Object.keys(
-        removed.books.find((each) => each.id === 'drive:a')?.bookmarks
-          .removed ?? {},
-      ),
-    ).toEqual(['b1'])
-  })
-
-  it('is disabled until the chapter is measured, and makes none from an empty screen', () => {
-    const model = reading()
-    const fresh = loaded(step(model, { _tag: 'NextChapter' }), 2)
-    expect(reader(fresh)).toBe('Unavailable')
-    expect(update({ _tag: 'ToggleBookmark' }, fresh)[1]).toEqual(Cmd.none())
-    expect(
-      marksOf(
-        step(model, {
-          _tag: 'BookmarkMade',
-          book: 'drive:a',
-          id: 'b1',
-          chapter: 1,
-          place: null,
-        }),
-      ),
-    ).toEqual([])
-    // Measured with no scroll, as when it shows
-    expect(
-      reader(step(fresh, { _tag: 'Measured', progress: 0, span: 0.3 })),
-    ).toBe('Absent')
-  })
-
-  it('makes no second bookmark at one place, and says why it makes none with no text on screen', () => {
-    const once = made(reading())
-    expect(made(once, 'b2')).toBe(once)
-    expect(
-      made(once, 'b2', { progress: 0.4, words: 'Other words' }).books,
-    ).toBe(once.books)
-    const none = step(reading(), {
-      _tag: 'BookmarkMade',
-      book: 'drive:a',
-      id: 'b1',
-      chapter: 1,
-      place: null,
-    })
-    expect(marksOf(none)).toEqual([])
-    expect(none.toast.toast).toMatchObject({
-      text: 'No text on screen to keep a bookmark at',
-      tone: 'Failed',
-    })
-  })
-
-  it('shows the bookmark gone to as the one on screen, though a bigger text moved its progress', () => {
-    const model = step(made(reading()), {
-      _tag: 'ShowChapter',
-      chapter: 2,
-      target: { _tag: 'Top' },
-    })
-    const gone = step(model, { _tag: 'GoToBookmark', id: 'b1' })
-    // The chapter lands on its words, far from the progress kept
-    const landed = step(
-      step(gone, {
-        _tag: 'ChapterLoaded',
-        id: 'drive:a',
-        chapter: 1,
-        content: {
-          html: '<p>Text.</p>',
-          base: 'https://book.invalid/c1.xhtml',
-        },
-        images: [],
-      }),
-      { _tag: 'Placed', progress: 0.7, top: 700, span: 0.1 },
-    )
-    expect(reader(landed)).toBe('Present')
-    // Pressed there, it goes, and is not made again
-    expect(marksOf(step(landed, { _tag: 'ToggleBookmark' }))).toEqual([])
-    // Until the reader scrolls away
-    expect(
-      reader(
-        step(landed, { _tag: 'Scrolled', progress: 0.9, top: 900, span: 0.1 }),
-      ),
-    ).toBe('Absent')
-  })
-
-  it('lists them in reading order beside the contents, with the entry of their chapter', () => {
-    const inFirst = step(made(reading()), {
-      _tag: 'ShowChapter',
-      chapter: 0,
-      target: { _tag: 'Top' },
-    })
-    const steps = [
-      {
-        _tag: 'BookmarkMade',
-        book: 'drive:a',
-        id: 'b0',
-        chapter: 0,
-        place: { progress: 0.9, words: 'Earlier' },
-      },
-      { _tag: 'ShowChapter', chapter: 1, target: { _tag: 'Top' } },
-      { _tag: 'Scrolled', progress: 0.4, top: 400, span: 0.1 },
-    ] satisfies Msg[]
-    const model = steps.reduce(step, inFirst)
-    expect(model.tocTab).toBe('contents')
-    const tabbed = step(model, { _tag: 'ShowTocTab', tab: 'bookmarks' })
-    const props = tocPanelProps(tabbed, handle, dispatch)
-    expect(props.tab).toBe('bookmarks')
-    expect(props.contents?.bookmarks).toEqual([
-      {
-        id: 'b0',
-        title: 'Earlier',
-        named: false,
-        entry: 'One',
-        percent: 90,
-        current: false,
-      },
-      {
-        id: 'b1',
-        title: 'It was a dark and stormy night',
-        named: false,
-        entry: 'Two',
-        percent: 40,
-        current: true,
-      },
-    ])
-  })
-
-  it('goes to one as a move of the user, to its words whatever the text size', () => {
-    const model = step(made(reading()), {
-      _tag: 'ShowChapter',
-      chapter: 2,
-      target: { _tag: 'Top' },
-    })
-    const [gone] = update({ _tag: 'GoToBookmark', id: 'b1' }, model)
-    expect(openBookOf(gone)?.chapter).toBe(1)
-    expect(openBookOf(gone)?.moveTarget).toEqual({
-      _tag: 'Text',
-      progress: 0.4,
-      words: 'It was a dark and stormy night',
-    })
-    expect(gone.books[0]?.position).toMatchObject({ chapter: 1, progress: 0.4 })
-    expect(
-      urlWriteOf({ _tag: 'GoToBookmark', id: 'b1' }, model, gone)?._tag,
-    ).toBe('PushUrl')
-    // One that is gone goes nowhere
-    expect(step(model, { _tag: 'GoToBookmark', id: 'none' })).toBe(model)
-  })
-
-  it('renames one in a dialog, an empty name showing its words again', () => {
-    const model = made(reading(SYNC))
-    const asked = step(model, { _tag: 'RenameBookmark', id: 'b1' })
-    expect(dialogOf(asked)).toEqual({
-      _tag: 'RenameBookmark',
-      book: 'drive:a',
-      id: 'b1',
-      name: '',
-    })
-    const typed = step(asked, {
-      _tag: 'BookmarkNameChanged',
-      name: '  The storm ',
-    })
-    const renamed = step(typed, { _tag: 'BookmarkRenamed' })
-    expect(dialogOf(renamed)).toBeNull()
-    expect(marksOf(renamed)[0]?.bookmark.name).toBe('The storm')
-    expect(renamed.syncSeq).toBe(typed.syncSeq + 1)
-    const cleared = step(
-      step(step(renamed, { _tag: 'RenameBookmark', id: 'b1' }), {
-        _tag: 'BookmarkNameChanged',
-        name: '',
-      }),
-      { _tag: 'BookmarkRenamed' },
-    )
-    expect(marksOf(cleared)[0]?.bookmark.name).toBeNull()
-  })
-
-  it('removes one from its row, or from the drawer of its actions while its book is open', () => {
-    const model = made(made(reading()), 'b2', {
-      progress: 0.8,
-      words: 'Later on',
-    })
-    expect(marksOf(step(model, { _tag: 'RemoveBookmark', id: 'b1' }))).toEqual(
-      marksOf(model).filter(({ id }) => id !== 'b1'),
-    )
-    const row = {
-      _tag: 'Bookmark',
-      book: 'drive:a',
-      id: 'b2',
-      title: 'B',
-    } as const
-    const open = step(model, {
-      _tag: 'Actions',
-      msg: { _tag: 'Open', internal: row },
-    })
-    const actions = rowActionsOf(row)
-    expect(actions.map((action) => action.label)).toEqual([
-      'Rename',
-      'Remove bookmark',
-    ])
-    const picked = (index: number) =>
-      step(open, {
-        _tag: 'Actions',
-        msg: {
-          _tag: 'ContentMsg',
-          key: actionsKey(row),
-          msg: actions[index]?.msg ?? { _tag: 'CopyBookUrl', url: '' },
-        },
-      })
-    expect(marksOf(picked(1)).map(({ id }) => id)).toEqual(['b1'])
-    expect(dialogOf(picked(0))).toMatchObject({
-      _tag: 'RenameBookmark',
-      id: 'b2',
-    })
   })
 })

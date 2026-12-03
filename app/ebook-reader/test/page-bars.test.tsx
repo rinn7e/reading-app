@@ -92,12 +92,10 @@ const CONTENTS: TocContents = {
   scroll: 0.5,
   target: [0],
   jump: null,
-  bookmarks: [],
 }
 
 const toc = (phone: PagePhone | null): TocPanelProps => ({
   handle: { draggable: false },
-  tab: 'contents',
   contents: CONTENTS,
   download: null,
   fontSize: 16,

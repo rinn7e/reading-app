@@ -39,7 +39,6 @@ const bookWith = (
   marks: {},
   chapters,
   contentsScroll: CONTENTS_TOP,
-  bookmarks: { kept: {}, removed: {} },
 })
 
 const epub: Epub = {

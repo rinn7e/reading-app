@@ -45,12 +45,10 @@ import {
 } from '../shared/api'
 import { type ActionsModel, type ActionsMsg } from './actions'
 import { type Panel } from './app'
-import { type OnScreen } from './bookmark'
 import { type Download } from './download'
 import { type DriveConnection } from './drive'
 import { type Epub } from './epub/epub'
 import { type Book } from './library'
-import { type PlaceAtTop } from './place'
 import { type Found, FoundEq } from './search'
 import { type EbookBackup } from './sync/backup'
 import { type Snapshot } from './sync/snapshot'
@@ -58,16 +56,13 @@ import { type AppUrl, type HistoryPlace } from './url'
 import { type WebLibrary } from './web'
 
 // Where the reader goes in a chapter once it shows: back to where it was
-// left, to a place of the contents, to the top, to the first of the
-// words of a search, which it marks (folded, `queryWords`), or to the text
-// of a bookmark, found again whatever the text size, or else at its
-// progress
+// left, to a place of the contents, to the top, or to the first of the
+// words of a search, which it marks (folded, `queryWords`)
 export type Target =
   | { _tag: 'Progress'; progress: number }
   | { _tag: 'Fragment'; id: string }
   | { _tag: 'Top' }
   | { _tag: 'Match'; words: string[] }
-  | { _tag: 'Text'; progress: number; words: string }
 
 export const TargetEq: EqClass.Eq<Target> = EqClass.fromEquals((x, y) => {
   switch (x._tag) {
@@ -79,10 +74,6 @@ export const TargetEq: EqClass.Eq<Target> = EqClass.fromEquals((x, y) => {
       return y._tag === 'Top'
     case 'Match':
       return y._tag === 'Match' && A.getEq(S.Eq).equals(x.words, y.words)
-    case 'Text':
-      return (
-        y._tag === 'Text' && x.progress === y.progress && x.words === y.words
-      )
   }
 })
 
@@ -124,12 +115,6 @@ export interface OpenBook {
   moveTarget: Target
   // Counts the moves, so the reader goes to the target of each once
   moveSeq: number
-  // Where the screen is in the chapter, as the reader measured it last,
-  // for the bookmark of the place on screen and the progress of the
-  // chapter: apart from `target`, which a move sets before the chapter is
-  // drawn, and which a jump leaves as it is. None until the chapter on
-  // screen is measured
-  screen: OnScreen | null
 }
 
 // A book named by the URL opens at its place; one opened from the library
@@ -183,9 +168,6 @@ export type Dialog =
   // A book added from the `https` address of an EPUB file: the address
   // typed, and how its adding goes
   | { _tag: 'AddFromUrl'; url: string; adding: AddingFromUrl }
-  // A bookmark of a book renamed: the name typed, its words when it has
-  // none
-  | { _tag: 'RenameBookmark'; book: string; id: string; name: string }
 
 export const SearchEq = getSearchModelEq<Found>(FoundEq)
 
@@ -222,13 +204,6 @@ export const DialogEq: EqClass.Eq<Dialog> = EqClass.fromEquals((x, y) => {
         x.url === y.url &&
         AddingFromUrlEq.equals(x.adding, y.adding)
       )
-    case 'RenameBookmark':
-      return (
-        y._tag === 'RenameBookmark' &&
-        x.book === y.book &&
-        x.id === y.id &&
-        x.name === y.name
-      )
   }
 })
 
@@ -251,8 +226,6 @@ const dialogKey = (dialog: Dialog): string => {
     // The same form as it is typed in
     case 'AddFromUrl':
       return 'add-from-url'
-    case 'RenameBookmark':
-      return `RenameBookmark:${dialog.id}`
   }
 }
 
@@ -272,10 +245,6 @@ export const DIALOG_OVERLAY: OverlayConfig<Dialog> = {
 // The dialog open, none while it slides away
 export const dialogOf = (model: Pick<Model, 'dialog'>): Dialog | null =>
   openItemOf(model.dialog)
-
-// What the Table of contents panel lists: the entries of the book open, or
-// its bookmarks
-export type TocTab = 'contents' | 'bookmarks'
 
 // A press of the button of the header of the contents: in which book, and
 // its count
@@ -345,9 +314,6 @@ export interface Model {
   // entry (`ShowCurrentEntry`), numbered, so the panel scrolls once per
   // press, not when it is drawn again; none before the first press
   contentsJump: ContentsJump | null
-  // What the Table of contents panel lists, not kept: it opens on the
-  // contents
-  tocTab: TocTab
   // A newer release took over the stored data in another window: this one
   // saves nothing more and asks to be reloaded
   outdated: boolean
@@ -387,11 +353,6 @@ export interface Model {
   // scrolls (`reader-ui/layout/bars`): each page has its own
   bars: Record<Panel, BarsModel>
 }
-
-// The words of the bookmark the reader went to in the book open, until it
-// scrolls (`bookmarkOnScreen`)
-export const wentToOf = (book: OpenBook): string | null =>
-  book.target._tag === 'Text' ? book.target.words : null
 
 export const openBookOf = (model: Model): OpenBook | null =>
   model.opening._tag === 'Open' ? model.opening.book : null
@@ -493,16 +454,12 @@ export type Msg =
   | { _tag: 'ChapterFailed'; id: string; chapter: number; error: string }
   | { _tag: 'RetryChapter' }
   // The reader scrolled the chapter, which moves its place in it; `top` is
-  // how far down it is, in points, for the bars that hide while reading,
-  // and `span` the share of the chapter the screen shows
-  | { _tag: 'Scrolled'; progress: number; top: number; span: number }
+  // how far down it is, in points, for the bars that hide while reading
+  | { _tag: 'Scrolled'; progress: number; top: number }
   // The chapter scrolled to the target of a move by itself: the place
   // reached is kept, the target stays (a place of the contents is still
   // the place of a link until the reader scrolls)
-  | { _tag: 'Placed'; progress: number; top: number; span: number }
-  // The chapter measured with no scroll (shown, or a new size of the
-  // screen or of its text): where the screen is in it
-  | { _tag: 'Measured'; progress: number; span: number }
+  | { _tag: 'Placed'; progress: number; top: number }
   // The bars of a page of a phone: the chapter tells them where each move
   // put it, the restore of the contents where it put them, and a tap on a
   // page that is not on a link or a button shows them; the library tells
@@ -524,27 +481,6 @@ export type Msg =
   // The button of the header of the contents: they scroll to the entry of
   // the chapter on screen, or else to the one marked Last read
   | { _tag: 'ShowCurrentEntry' }
-  // The tabs of the header of the Table of contents panel
-  | { _tag: 'ShowTocTab'; tab: TocTab }
-  // The bookmark button of the Reader: the bookmark of the place on screen
-  // removed, or else one made there, with the words read from the screen,
-  // the progress that puts them at its top, and an id made at random
-  | { _tag: 'ToggleBookmark' }
-  | {
-      _tag: 'BookmarkMade'
-      book: string
-      id: string
-      chapter: number
-      // None with no text on screen to keep
-      place: PlaceAtTop | null
-    }
-  // A bookmark of the book open: gone to (a move of the URL), renamed in a
-  // dialog that opens with its name, or removed
-  | { _tag: 'GoToBookmark'; id: string }
-  | { _tag: 'RenameBookmark'; id: string }
-  | { _tag: 'BookmarkNameChanged'; name: string }
-  | { _tag: 'BookmarkRenamed' }
-  | { _tag: 'RemoveBookmark'; id: string }
   // Copy reference: the book file and the chapter in it, for an AI agent
   | { _tag: 'CopyReference' }
   | { _tag: 'ReferenceCopied'; key: string }

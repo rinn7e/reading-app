@@ -41,7 +41,6 @@ const book = (id: string, changes: Partial<Book> = {}): Book => ({
   marks: {},
   chapters: null,
   contentsScroll: { progress: 0, at: 0 },
-  bookmarks: { kept: {}, removed: {} },
   ...changes,
 })
 
@@ -117,25 +116,6 @@ describe('one book as two tabs keep it', () => {
       chapters: [0, 1, 2, 3],
     })
     expect(mergeBook(here, there)).toEqual(mergeBook(there, here))
-  })
-
-  it('takes the bookmarks of both, a removal of one tab leaving the other', () => {
-    const mark = {
-      chapter: 1,
-      progress: 0.2,
-      words: 'Words',
-      name: null,
-      at: 5,
-    }
-    const here = book('a', {
-      bookmarks: { kept: { b1: mark, b2: { ...mark, at: 6 } }, removed: {} },
-    })
-    const there = book('a', {
-      bookmarks: { kept: { b1: mark }, removed: { b2: 7 } },
-    })
-    const merged = mergeBook(here, there)
-    expect(merged.bookmarks).toEqual({ kept: { b1: mark }, removed: { b2: 7 } })
-    expect(mergeBook(there, here)).toEqual(merged)
   })
 
   it('keeps the books of both tabs', () => {

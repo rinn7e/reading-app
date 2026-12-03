@@ -23,12 +23,6 @@ import {
 } from 'reader-ui/sync/snapshot'
 
 import {
-  BookmarksCodec,
-  NO_BOOKMARKS,
-  canonicalBookmarks,
-  mergeBookmarks,
-} from '../bookmark'
-import {
   type DriveConnection,
   DriveConnectionCodec,
   NO_DRIVE,
@@ -55,13 +49,13 @@ import {
 // included (sealed in the box, so only the devices of the key read it),
 // the books added from a URL and their removals (`web.ts`), and for each
 // book named the same on every device (a book of Google Drive or of the
-// web, `isSyncedId`), what was read from it, the place reached in it,
-// the chapters marked read or not read and its bookmarks.
+// web, `isSyncedId`), what was read from it, the place reached in it and
+// the chapters marked read or not read.
 // Books of a library folder have an id made from their path on this
 // computer, so they stay on it. Two snapshots merge with no conflict to
 // settle: the profile chosen later wins, the later connection, the later
-// place, for each chapter the later mark, for each bookmark the later
-// change or removal, for each book of the web the later adding or removal, and for each setting the later change
+// place, for each chapter the later mark, for each book of the web the
+// later adding or removal, and for each setting the later change
 // (`reader-ui/sync/settings`)
 
 // A book named by an id every device shares: its Google Drive file, or its
@@ -87,14 +81,11 @@ const BookEntryCodec = t.type({
     t.string,
     t.tuple([t.union([t.literal(0), t.literal(1)]), t.number]),
   ),
-  // Its bookmarks and their removals (`bookmark.ts`); none in a box from
-  // before format 6
-  bookmarks: BookmarksCodec,
 })
 type BookEntry = t.TypeOf<typeof BookEntryCodec>
 
 export const SnapshotCodec = t.type({
-  v: t.literal(6),
+  v: t.literal(7),
   drive: DriveConnectionCodec,
   books: t.record(t.string, BookEntryCodec),
   // The name and picture of the reader, and when they were chosen
@@ -111,7 +102,7 @@ export const SnapshotCodec = t.type({
 export type Snapshot = t.TypeOf<typeof SnapshotCodec>
 
 export const EMPTY_SNAPSHOT: Snapshot = {
-  v: 6,
+  v: 7,
   drive: NO_DRIVE,
   books: {},
   profile: null,
@@ -122,30 +113,29 @@ export const EMPTY_SNAPSHOT: Snapshot = {
 // The format of the snapshot, its `v`, apart from the one of the RSS
 // reader: bump it with each step, and `v` of `SnapshotCodec` with it;
 // never edit a step that has shipped
-export const SNAPSHOT_VERSION = 6
+export const SNAPSHOT_VERSION = 7
 
-// Format 6: each book of the box keeps its bookmarks, none in a box of the
-// format before. A book this step cannot read is left as it is, and the
-// decoder refuses the box, as it would have
-const withNoBookmarks = (
-  snapshot: Record<string, unknown>,
-): Record<string, unknown> => {
-  const books = snapshot.books
-  if (typeof books !== 'object' || books === null) {
-    return snapshot
+// The box with each of its books changed by `change`; a book a step cannot
+// read is left as it is, and the decoder refuses the box, as it would have
+const withBooksOf =
+  (change: (book: Record<string, unknown>) => Record<string, unknown>) =>
+  (snapshot: Record<string, unknown>): Record<string, unknown> => {
+    const books = snapshot.books
+    if (typeof books !== 'object' || books === null) {
+      return snapshot
+    }
+    return {
+      ...snapshot,
+      books: Object.fromEntries(
+        Object.entries(books).map(([id, book]: [string, unknown]) => [
+          id,
+          typeof book === 'object' && book !== null
+            ? change(book as Record<string, unknown>)
+            : book,
+        ]),
+      ),
+    }
   }
-  return {
-    ...snapshot,
-    books: Object.fromEntries(
-      Object.entries(books).map(([id, book]: [string, unknown]) => [
-        id,
-        typeof book === 'object' && book !== null
-          ? { ...book, bookmarks: NO_BOOKMARKS }
-          : book,
-      ]),
-    ),
-  }
-}
 
 // Every step, in order; the last goes to `SNAPSHOT_VERSION`
 export const SNAPSHOT_STEPS: SnapshotStep[] = [
@@ -166,8 +156,17 @@ export const SNAPSHOT_STEPS: SnapshotStep[] = [
   { to: 4, migrate: settingsPerKind },
   // Format 5: the books added from a URL (none yet)
   { to: 5, migrate: (snapshot) => ({ ...snapshot, web: EMPTY_WEB }) },
-  // Format 6: the bookmarks of each book (none yet)
-  { to: 6, migrate: withNoBookmarks },
+  // Format 6: each book of the box keeps its bookmarks, as it shipped
+  {
+    to: 6,
+    migrate: withBooksOf((book) => ({
+      ...book,
+      bookmarks: { kept: {}, removed: {} },
+    })),
+  },
+  // Format 7: the bookmarks of format 6 taken out again (they come back with
+  // the pages of a book), so a box moves on and is never refused as newer
+  { to: 7, migrate: withBooksOf(({ bookmarks: _bookmarks, ...book }) => book) },
 ]
 
 export const SNAPSHOT_FORMAT: SnapshotFormat<Snapshot> = {
@@ -204,7 +203,7 @@ export const snapshotOf = (
   isKept: (id: string) => boolean = isSyncedId,
   web: WebLibrary = EMPTY_WEB,
 ): Snapshot => ({
-  v: 6,
+  v: 7,
   profile,
   settings,
   drive,
@@ -221,7 +220,6 @@ export const snapshotOf = (
           chapters: book.chapters,
           position: book.position,
           read: readOf(book),
-          bookmarks: book.bookmarks,
         },
       ]),
   ),
@@ -264,7 +262,6 @@ const mergeEntries = (a: BookEntry, b: BookEntry): BookEntry => {
     addedAt: Math.min(a.addedAt, b.addedAt),
     position: laterPosition(a.position, b.position),
     read,
-    bookmarks: mergeBookmarks(a.bookmarks, b.bookmarks),
   }
 }
 
@@ -284,7 +281,7 @@ export const mergeSnapshots = (a: Snapshot, b: Snapshot): Snapshot => {
     }
   }
   return {
-    v: 6,
+    v: 7,
     drive: laterDrive(a.drive, b.drive),
     books,
     profile: laterProfile(a.profile, b.profile),
@@ -311,7 +308,6 @@ const canonical = (snapshot: Snapshot): string =>
       entry.chapters,
       [entry.position.chapter, entry.position.progress, entry.position.at],
       sortedObject(entry.read),
-      canonicalBookmarks(entry.bookmarks),
     ]),
     canonicalSettings(snapshot.settings),
     canonicalWeb(snapshot.web),
@@ -345,7 +341,6 @@ const bookOf = (id: string, entry: BookEntry, kept: Book | undefined): Book => {
         .filter(([, [, at]]) => at > 0)
         .map(([chapter, [, at]]) => [chapter, at]),
     ),
-    bookmarks: entry.bookmarks,
   }
 }
 
@@ -367,13 +362,7 @@ export const booksOf = (
     .filter((book) => !(book.id in snapshot.books))
     .map((book) =>
       isKept(book.id)
-        ? {
-            ...book,
-            position: START,
-            read: [],
-            marks: {},
-            bookmarks: NO_BOOKMARKS,
-          }
+        ? { ...book, position: START, read: [], marks: {} }
         : book,
     )
   return [...others, ...synced]

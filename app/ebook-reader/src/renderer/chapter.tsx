@@ -24,7 +24,6 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { BARS_HEIGHT } from './bars'
 import { BOOK_ORIGIN, resolvePath } from './epub/epub'
-import { CHAPTER_AREA, findText } from './place'
 import { BUTTON } from './style'
 import {
   type ChapterContent,
@@ -36,19 +35,6 @@ import {
 
 const barsHeightOf = (element: Element): number =>
   parseFloat(getComputedStyle(element).getPropertyValue(BARS_HEIGHT)) || 0
-
-// Where the screen is in the chapter: how far down it is, over the room it
-// scrolls, and the share of the chapter it shows
-const placeOf = (element: Element): { progress: number; span: number } => {
-  const room = element.scrollHeight - element.clientHeight
-  return {
-    progress: room <= 0 ? 0 : element.scrollTop / room,
-    span:
-      element.scrollHeight <= 0
-        ? 1
-        : Math.min(1, element.clientHeight / element.scrollHeight),
-  }
-}
 
 export interface ChapterProps {
   content: ChapterContent
@@ -208,20 +194,6 @@ const ChapterView = ({
                 element.scrollTop -
                 element.clientHeight / 3,
         )
-        return
-      }
-      case 'Text': {
-        // The words of a bookmark at the top, under the bars, as they were
-        // when it was made; at its progress when they are not found
-        const found = findText(element, target.words, target.progress)
-        jumpTo(
-          found === null
-            ? target.progress * (element.scrollHeight - element.clientHeight)
-            : found.getBoundingClientRect().top -
-                element.getBoundingClientRect().top +
-                element.scrollTop -
-                barsHeightOf(element),
-        )
       }
     }
     // Once per move: a scroll changes the target nothing
@@ -236,18 +208,8 @@ const ChapterView = ({
     if (element === null) {
       return
     }
-    const told = { shown: false, at: '' }
+    const told = { shown: false }
     const measure = () => {
-      // Where the screen is in the chapter, when no scroll tells it: once
-      // shown, and as its size changes
-      if (element.clientHeight > 0) {
-        const at = placeOf(element)
-        const key = `${at.progress} ${at.span}`
-        if (key !== told.at) {
-          told.at = key
-          dispatch({ _tag: 'Measured', ...at })
-        }
-      }
       if (
         !told.shown &&
         element.clientHeight > 0 &&
@@ -277,11 +239,10 @@ const ChapterView = ({
     <div
       ref={area}
       className={SCROLLBAR}
-      {...{ [CHAPTER_AREA]: '' }}
       onScroll={(event) => {
         const element = event.currentTarget
         const room = element.scrollHeight - element.clientHeight
-        const { progress, span } = placeOf(element)
+        const progress = room <= 0 ? 0 : element.scrollTop / room
         // Within the text: the bounce of a touch screen past either end
         // is no scroll of the reader
         const top = Math.min(Math.max(element.scrollTop, 0), Math.max(room, 0))
@@ -297,9 +258,9 @@ const ChapterView = ({
             sizedAt.current.area !== sized.area)
         sizedAt.current = sized
         if (jumped || resized) {
-          dispatch({ _tag: 'Placed', progress, top, span })
+          dispatch({ _tag: 'Placed', progress, top })
         } else {
-          dispatch({ _tag: 'Scrolled', progress, top, span })
+          dispatch({ _tag: 'Scrolled', progress, top })
         }
       }}
       onClick={(event) => {

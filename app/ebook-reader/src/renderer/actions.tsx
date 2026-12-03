@@ -9,7 +9,6 @@ import {
   IconCloudUpload,
   IconDots,
   IconLink,
-  IconPencil,
   IconShare,
   IconTrash,
 } from '@tabler/icons-react'
@@ -65,8 +64,6 @@ export type RowActions =
       label: string
       read: boolean
     }
-  // A bookmark of the book `book`, open when it opened: its name or words
-  | { _tag: 'Bookmark'; book: string; id: string; title: string }
 
 export const RowActionsEq: EqClass.Eq<RowActions> = EqClass.fromEquals(
   (x, y) => {
@@ -89,13 +86,6 @@ export const RowActionsEq: EqClass.Eq<RowActions> = EqClass.fromEquals(
           S.Eq.equals(x.label, y.label) &&
           B.Eq.equals(x.read, y.read)
         )
-      case 'Bookmark':
-        return (
-          y._tag === 'Bookmark' &&
-          S.Eq.equals(x.book, y.book) &&
-          S.Eq.equals(x.id, y.id) &&
-          S.Eq.equals(x.title, y.title)
-        )
     }
   },
 )
@@ -113,9 +103,6 @@ export type RowActionMsg =
   | { _tag: 'CopyShareLink'; url: string }
   // A chapter of `book`, marked only while that book is open
   | { _tag: 'MarkChapter'; book: string; chapter: number; read: boolean }
-  // A bookmark of `book`, renamed or removed only while that book is open
-  | { _tag: 'RenameBookmark'; book: string; id: string }
-  | { _tag: 'RemoveBookmark'; book: string; id: string }
 
 // An action of the drawer: a full width button, its icon and label, and
 // the message it sends as the drawer closes
@@ -192,21 +179,6 @@ export const rowActionsOf = (row: RowActions): RowAction[] => {
           danger: false,
         },
       ]
-    case 'Bookmark':
-      return [
-        {
-          label: 'Rename',
-          icon: <IconPencil size='1.125rem' />,
-          msg: { _tag: 'RenameBookmark', book: row.book, id: row.id },
-          danger: false,
-        },
-        {
-          label: 'Remove bookmark',
-          icon: <IconTrash size='1.125rem' />,
-          msg: { _tag: 'RemoveBookmark', book: row.book, id: row.id },
-          danger: true,
-        },
-      ]
   }
 }
 
@@ -245,12 +217,10 @@ const titleOf = (row: RowActions): string => {
       return row.title
     case 'Entry':
       return row.label
-    case 'Bookmark':
-      return row.title
   }
 }
 
-// A book, an entry and a bookmark never share a key, and an entry of another chapter
+// A book and an entry never share a key, and an entry of another chapter
 // or of another book is another row: a pick of an older row is dropped
 export const actionsKey = (row: RowActions): string => {
   switch (row._tag) {
@@ -258,8 +228,6 @@ export const actionsKey = (row: RowActions): string => {
       return `book:${row.id}`
     case 'Entry':
       return `entry:${row.book}:${row.chapter}`
-    case 'Bookmark':
-      return `bookmark:${row.book}:${row.id}`
   }
 }
 

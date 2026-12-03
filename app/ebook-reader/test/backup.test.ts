@@ -15,7 +15,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   STORAGE_PREFIX,
 } from '../src/renderer/storage/schema'
-import { backupSummary, readEbookBackup } from '../src/renderer/sync/backup'
+import { readEbookBackup } from '../src/renderer/sync/backup'
 import { type Model, type Msg, dialogOf } from '../src/renderer/type'
 import { backupOf, modelWith, update } from '../src/renderer/update'
 import { type BooksApi, type LibraryState } from '../src/shared/api'
@@ -87,7 +87,6 @@ const book = (
   marks: Object.fromEntries(read.map((each) => [each, at])),
   // How far its contents were scrolled, when the book was last read
   contentsScroll: { progress: chapter / 10, at },
-  bookmarks: { kept: {}, removed: {} },
 })
 
 // A reader with a book of a library folder and one of Drive, Drive
@@ -153,53 +152,6 @@ const fileOf = (model: Model): string => backupText(backupOf(model, NOW))
 
 const placeOf = (model: Model, id: string) =>
   model.books.find((each) => each.id === id)
-
-describe('the bookmarks in the backup file', () => {
-  const mark = {
-    chapter: 1,
-    progress: 0.3,
-    words: 'It was a dark night',
-    name: 'The night',
-    at: NOW - 20,
-  }
-  const marked: Model = {
-    ...used,
-    books: used.books.map((each) => ({
-      ...each,
-      bookmarks: { kept: { [`m-${each.id}`]: mark }, removed: {} },
-    })),
-  }
-
-  it('come back to a cleared device, of every book', async () => {
-    const restored = await imported(fresh, fileOf(marked), true)
-    expect(placeOf(restored, LOCAL)?.bookmarks.kept).toEqual({
-      [`m-${LOCAL}`]: mark,
-    })
-    expect(placeOf(restored, DRIVE)?.bookmarks.kept).toEqual({
-      [`m-${DRIVE}`]: mark,
-    })
-    expect(backupSummary(backupOf(marked, NOW))).toContain('2 bookmarks')
-  })
-
-  it('merge with the ones here, a removal here kept', async () => {
-    const here: Model = {
-      ...fresh,
-      books: [
-        {
-          ...book(LOCAL, 3, NOW - 50, []),
-          bookmarks: {
-            kept: { own: { ...mark, at: NOW - 10 } },
-            removed: { [`m-${LOCAL}`]: NOW - 5 },
-          },
-        },
-      ],
-    }
-    const merged = await imported(here, fileOf(marked), false)
-    expect(Object.keys(placeOf(merged, LOCAL)?.bookmarks.kept ?? {})).toEqual([
-      'own',
-    ])
-  })
-})
 
 describe('the backup file of the ebook reader', () => {
   it('brings the places, chapters read, settings and library back to a cleared device', async () => {

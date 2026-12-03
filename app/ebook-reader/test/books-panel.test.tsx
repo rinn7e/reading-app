@@ -288,7 +288,6 @@ describe('a book of Drive not downloaded but read on another device', () => {
       marks: {},
       chapters: [0, 1, 2],
       contentsScroll: { progress: 0, at: 0 },
-      bookmarks: { kept: {}, removed: {} },
     }
     const withBook = (each: Model): Model => ({
       ...each,
@@ -373,7 +372,6 @@ describe('a book of Google Drive in the web release', () => {
       marks: {},
       chapters: null,
       contentsScroll: { progress: 0, at: 0 },
-      bookmarks: { kept: {}, removed: {} },
     })
     const rows = inAppOf(
       {

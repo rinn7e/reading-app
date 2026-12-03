@@ -8,7 +8,6 @@ import {
   type BarsModel,
   type BarsMsg,
   barsUpdate,
-  isBarsHidden,
 } from 'reader-ui/layout/bars'
 import {
   type LayoutMsg,
@@ -131,16 +130,6 @@ import {
   SHARE_BASE,
   STORE,
 } from './app'
-import {
-  type Bookmarks,
-  NO_BOOKMARKS,
-  bookmarkOf,
-  bookmarkOnScreen,
-  shownBookmarks,
-  withBookmark,
-  withBookmarkName,
-  withoutBookmark,
-} from './bookmark'
 import { asksBeforeDownload, needsDownload } from './download'
 import {
   type DriveConnection,
@@ -179,7 +168,6 @@ import {
   withFollowedBooks,
   withPlace,
 } from './library'
-import { placeOnScreen } from './place'
 import { referenceKey, referenceText } from './reference'
 import { type Found, type FoundAt, searchEnvOf } from './search'
 import { EBOOK_SCHEMA } from './storage/schema'
@@ -205,7 +193,6 @@ import {
   dialogOf,
   openBookOf,
   openIdOf,
-  wentToOf,
 } from './type'
 import {
   type AppUrl,
@@ -299,7 +286,6 @@ export const modelWith = (
   positionSeq: 0,
   contentsSeq: 0,
   contentsJump: null,
-  tocTab: 'contents',
   outdated: false,
   history: FIRST_ENTRY,
   sync,
@@ -788,7 +774,6 @@ const readBookCmd = (file: LibraryFile, at: number): Cmd<Msg> =>
         marks: {},
         chapters: countedChapters(epub),
         contentsScroll: CONTENTS_TOP,
-        bookmarks: NO_BOOKMARKS,
       }
     }),
     (result) =>
@@ -948,18 +933,13 @@ const moveTo = (
     target,
     moveTarget: target,
     moveSeq: book.moveSeq + 1,
-    // Measured again once the chapter shows
-    screen: index === book.chapter ? book.screen : null,
   }
   const placed = withPosition(
     { ...model, opening: { _tag: 'Open', book: moved } },
     book.id,
     {
       chapter: index,
-      progress:
-        target._tag === 'Progress' || target._tag === 'Text'
-          ? target.progress
-          : 0,
+      progress: target._tag === 'Progress' ? target.progress : 0,
     },
     Date.now(),
   )
@@ -1414,14 +1394,7 @@ const scrolledStep = (
             ...each,
             position: { ...each.position, ...place },
           }))),
-      opening: {
-        _tag: 'Open',
-        book: {
-          ...book,
-          target,
-          screen: { progress: msg.progress, span: msg.span },
-        },
-      },
+      opening: { _tag: 'Open', book: { ...book, target } },
       positionSeq: seq,
     },
     Task.perform(Time.in(POSITION_DELAY_MS), (): Msg => ({
@@ -1764,7 +1737,6 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         target: { _tag: 'Top' },
         moveTarget: { _tag: 'Top' },
         moveSeq: 0,
-        screen: null,
       }
       // The chapters counted, from the book as it is now: for a book kept
       // before they were, and for a file changed since it was first read
@@ -1788,7 +1760,6 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
                 marks: {},
                 chapters: countedChapters(msg.epub),
                 contentsScroll: CONTENTS_TOP,
-                bookmarks: NO_BOOKMARKS,
               },
             ],
           }
@@ -1879,24 +1850,6 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         top: msg.top,
       })
     }
-    case 'Measured': {
-      const book = openBookOf(model)
-      return book === null
-        ? [model, Cmd.none()]
-        : [
-            {
-              ...model,
-              opening: {
-                _tag: 'Open',
-                book: {
-                  ...book,
-                  screen: { progress: msg.progress, span: msg.span },
-                },
-              },
-            },
-            Cmd.none(),
-          ]
-    }
     case 'PositionDue': {
       const book = openBookOf(model)
       return msg.seq === model.positionSeq
@@ -1966,47 +1919,6 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     }
     case 'MarkChapter':
       return markChapter(model, msg.chapter, msg.read)
-    case 'ShowTocTab':
-      return [{ ...model, tocTab: msg.tab }, Cmd.none()]
-    case 'ToggleBookmark':
-      return toggleBookmark(model)
-    case 'BookmarkMade':
-      return bookmarkMade(model, msg)
-    case 'GoToBookmark': {
-      const book = openBookOf(model)
-      const bookmark =
-        book === null ? null : bookmarkOfBook(model, book.id, msg.id)
-      return book === null || bookmark === null
-        ? [model, Cmd.none()]
-        : readOnPhone(
-            moveTo(model, book, bookmark.chapter, {
-              _tag: 'Text',
-              progress: bookmark.progress,
-              words: bookmark.words,
-            }),
-          )
-    }
-    case 'RenameBookmark':
-      return renameBookmark(model, msg.id)
-    case 'BookmarkNameChanged': {
-      const dialog = dialogOf(model)
-      return dialog?._tag === 'RenameBookmark'
-        ? openDialog(model, { ...dialog, name: msg.name })
-        : [model, Cmd.none()]
-    }
-    case 'BookmarkRenamed': {
-      const dialog = dialogOf(model)
-      if (dialog?._tag !== 'RenameBookmark') {
-        return [model, Cmd.none()]
-      }
-      const [closed, closeCmd] = closeDialog(model)
-      const [renamed, cmd] = changeBookmarks(closed, dialog.book, (bookmarks) =>
-        withBookmarkName(bookmarks, dialog.id, dialog.name, Date.now()),
-      )
-      return [renamed, Cmd.batch([closeCmd, cmd])]
-    }
-    case 'RemoveBookmark':
-      return removeBookmark(model, msg.id)
     case 'CopyReference': {
       const book = openBookOf(model)
       return [model, book === null ? Cmd.none() : copyReferenceCmd(book)]
@@ -2686,158 +2598,7 @@ const rowActionStep = (
       return [model, copyLinkCmd('Link', action.url)]
     case 'CopyShareLink':
       return [model, copyLinkCmd('ShareLink', action.url)]
-    // As a chapter, a bookmark of the book the drawer showed
-    case 'RenameBookmark':
-      return openBookOf(model)?.id === action.book
-        ? renameBookmark(model, action.id)
-        : [model, Cmd.none()]
-    case 'RemoveBookmark':
-      return openBookOf(model)?.id === action.book
-        ? removeBookmark(model, action.id)
-        : [model, Cmd.none()]
   }
-}
-
-// --- Bookmarks (`bookmark.ts`)
-
-const bookmarkOfBook = (model: Model, book: string, id: string) => {
-  const kept = model.books.find((each) => each.id === book)
-  return kept === undefined ? null : bookmarkOf(kept.bookmarks, id)
-}
-
-// The bookmarks of a book changed: kept, and synced soon for a book named
-// the same on every device
-const changeBookmarks = (
-  model: Model,
-  id: string,
-  change: (bookmarks: Bookmarks) => Bookmarks,
-): [Model, Cmd<Msg>] => {
-  const changed = withBook(model, id, (book) => ({
-    ...book,
-    bookmarks: change(book.bookmarks),
-  }))
-  return syncSoonFor(id, model, [changed, saveLibraryCmd(changed.books)])
-}
-
-// The bookmark button of the Reader: the bookmark of the place on screen
-// goes, or a new one is made there, once the words at the top of the
-// screen are read
-const toggleBookmark = (model: Model): [Model, Cmd<Msg>] => {
-  const book = openBookOf(model)
-  const kept =
-    book === null ? undefined : model.books.find((each) => each.id === book.id)
-  if (book === null || kept === undefined || book.screen === null) {
-    return [model, Cmd.none()]
-  }
-  const shown = bookmarkOnScreen(
-    kept.bookmarks,
-    book.chapter,
-    book.screen,
-    wentToOf(book),
-  )
-  return shown !== null
-    ? changeBookmarks(model, book.id, (bookmarks) =>
-        withoutBookmark(bookmarks, shown, Date.now()),
-      )
-    : [
-        model,
-        bookmarkCmd(
-          book.id,
-          book.chapter,
-          !isBarsHidden(model.bars.content.phase),
-        ),
-      ]
-}
-
-// Reads the place at the top of the chapter on screen, under the bars of a
-// phone while they show, and makes the id of the bookmark
-const bookmarkCmd = (
-  book: string,
-  chapter: number,
-  barsShown: boolean,
-): Cmd<Msg> =>
-  Task.attempt(
-    Task.fromLambda(() => ({
-      place: placeOnScreen(barsShown),
-      id: crypto.randomUUID(),
-    })),
-    (result) =>
-      result.match<Msg>(
-        ({ place, id }) => ({
-          _tag: 'BookmarkMade',
-          book,
-          id,
-          chapter,
-          place,
-        }),
-        failed('Could not add the bookmark'),
-      ),
-  )
-
-// A bookmark made at the place read from the screen: not when another book
-// or chapter is open since, nor when a bookmark is there already (the
-// button pressed twice before the first was made), and a toast says why
-// when the screen has no text to keep
-const bookmarkMade = (
-  model: Model,
-  msg: Extract<Msg, { _tag: 'BookmarkMade' }>,
-): [Model, Cmd<Msg>] => {
-  const book = openBookOf(model)
-  const kept = model.books.find((each) => each.id === msg.book)
-  if (
-    book?.id !== msg.book ||
-    book.chapter !== msg.chapter ||
-    kept === undefined
-  ) {
-    return [model, Cmd.none()]
-  }
-  const place = msg.place
-  if (place === null) {
-    return toastStep(
-      model,
-      showToast('No text on screen to keep a bookmark at', 'Failed'),
-    )
-  }
-  const there = shownBookmarks(kept.bookmarks).some(
-    ({ bookmark }) =>
-      bookmark.chapter === msg.chapter &&
-      (bookmark.words === place.words ||
-        Math.abs(bookmark.progress - place.progress) < 0.001),
-  )
-  return there
-    ? [model, Cmd.none()]
-    : changeBookmarks(model, msg.book, (bookmarks) =>
-        withBookmark(bookmarks, msg.id, {
-          chapter: msg.chapter,
-          progress: place.progress,
-          words: place.words,
-          name: null,
-          at: Date.now(),
-        }),
-      )
-}
-
-// The dialog that renames a bookmark of the book open, with its name
-const renameBookmark = (model: Model, id: string): [Model, Cmd<Msg>] => {
-  const book = openBookOf(model)
-  const bookmark = book === null ? null : bookmarkOfBook(model, book.id, id)
-  return book === null || bookmark === null
-    ? [model, Cmd.none()]
-    : openDialog(model, {
-        _tag: 'RenameBookmark',
-        book: book.id,
-        id,
-        name: bookmark.name ?? '',
-      })
-}
-
-const removeBookmark = (model: Model, id: string): [Model, Cmd<Msg>] => {
-  const book = openBookOf(model)
-  return book === null || bookmarkOfBook(model, book.id, id) === null
-    ? [model, Cmd.none()]
-    : changeBookmarks(model, book.id, (bookmarks) =>
-        withoutBookmark(bookmarks, id, Date.now()),
-      )
 }
 
 // --- Sync (`reader-ui/sync`, `src/renderer/sync/`)

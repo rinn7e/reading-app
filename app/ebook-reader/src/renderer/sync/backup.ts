@@ -12,7 +12,6 @@ import {
 import { type BackupTexts } from 'reader-ui/sync/backup-view'
 
 import { ON_PHONE, ON_WEB } from '../app'
-import { bookmarkCount } from '../bookmark'
 import { folderText } from '../folder'
 import { ContentsScrollCodec } from '../library'
 import { SNAPSHOT_FORMAT, type Snapshot } from './snapshot'
@@ -59,7 +58,7 @@ export const readEbookBackup = (
 // `backupOf` of `update.ts`
 export const BACKUP_TEXTS: BackupTexts = {
   includes: [
-    'Where you are in every book, the chapters read and your bookmarks, the books of Google Drive and of your library folders',
+    'Where you are in every book and the chapters read, the books of Google Drive and of your library folders',
     'The settings of the account: theme and font size, and the reader settings of this kind of device, phone or computer',
     'The settings of this device: its name, its layout, and the settings it keeps for itself',
     'How far the table of contents of each book was scrolled',
@@ -105,14 +104,9 @@ export const backupSummary = (backup: EbookBackup): string[] => {
             .map((folder) => folder.replace(/(.)[\\/]+$/, '$1')),
         ),
       ]
-  const bookmarks = books.reduce(
-    (sum, book) => sum + bookmarkCount(book.bookmarks),
-    0,
-  )
   return [
     counted(books.length, 'book', 'books'),
     counted(read, 'chapter read', 'chapters read'),
-    ...(bookmarks === 0 ? [] : [counted(bookmarks, 'bookmark', 'bookmarks')]),
     ...(folders.length === 0
       ? []
       : [
