@@ -237,7 +237,39 @@ describe('a message redraws only the views whose props it changes', () => {
       ActionsDrawerView: 1,
       DrawerComponent: 4,
       ToastView: 1,
+      TooltipView: 1,
     })
+  })
+
+  it('a tooltip opening, shown, left and removed redraws no panel', () => {
+    const page = reading()
+    sent = []
+    const button = container.querySelector('[aria-label="Reading settings"]')!
+    // The pointer of a mouse onto the button, as React hears it
+    const over = new MouseEvent('pointerover', { bubbles: true })
+    Object.defineProperty(over, 'pointerType', { value: 'mouse' })
+    act(() => button.dispatchEvent(over))
+    const hover = sent.find((msg) => msg._tag === 'Tooltip')
+    expect(hover).toMatchObject({
+      _tag: 'Tooltip',
+      msg: { _tag: 'Hover', id: 'reader:reading' },
+    })
+    const waiting = run(page, [hover!])
+    expect(waiting.redrawn).toEqual({})
+    const shown = run(waiting.model, [
+      { _tag: 'Tooltip', msg: { _tag: 'DelayElapsed', seq: 1 } },
+    ])
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+      'Reading settings',
+    )
+    const gone = run(shown.model, [
+      { _tag: 'Tooltip', msg: { _tag: 'Leave', id: 'reader:reading' } },
+      { _tag: 'Tooltip', msg: { _tag: 'Removed', seq: 2 } },
+    ])
+    expect([shown.redrawn, gone.redrawn]).toEqual([
+      { TooltipView: 1 },
+      { TooltipView: 2 },
+    ])
   })
 
   it('a device with no hover redraws the rows, and the actions of a row the drawer alone', () => {

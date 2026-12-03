@@ -45,18 +45,19 @@ When the code and the screen disagree (the Reader panel is `content` in the code
 
 ## Overlays and messages
 
-| Term            | Shown as                 | In the code                       | What it is                                                                                       |
-| --------------- | ------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Dialog          |                          | `Dialog`, `dialogOf`              | A box over the window on a desktop; a sheet on a phone                                           |
-| Sheet           |                          | `BottomSheet`                     | A panel from the bottom of a phone, closed by a swipe down                                       |
-| Settings dialog | Settings, or the profile | `Settings`, `SettingsTab`         | The settings of the app, with its tabs                                                           |
-| Profile tab     | Profile                  | `profile`                         | Who this reader is, Import and export, Sync, About                                               |
-| Customize tab   | Customize                | `customize`                       | Theme, darker text, font size of the app                                                         |
-| Actions drawer  |                          | `ActionsDrawerMemo`, `RowActions` | The drawer of the actions of a row on a touch screen, opened by its `...` button or a long press |
-| Hover buttons   |                          |                                   | The buttons a row shows under the mouse on a desktop                                             |
-| Toast           |                          | `reader-ui/toast`, `showToastCmd` | The short message at the bottom centre that answers a press                                      |
-| Notice          |                          |                                   | A message in the panel that stays, such as why a drop failed                                     |
-| Search dialog   | Search                   | `reader-ui/search`                | The search of the top bar                                                                        |
+| Term            | Shown as                 | In the code                           | What it is                                                                                                       |
+| --------------- | ------------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Dialog          |                          | `Dialog`, `dialogOf`                  | A box over the window on a desktop; a sheet on a phone                                                           |
+| Sheet           |                          | `BottomSheet`                         | A panel from the bottom of a phone, closed by a swipe down                                                       |
+| Settings dialog | Settings, or the profile | `Settings`, `SettingsTab`             | The settings of the app, with its tabs                                                                           |
+| Profile tab     | Profile                  | `profile`                             | Who this reader is, Import and export, Sync, About                                                               |
+| Customize tab   | Customize                | `customize`                           | Theme, darker text, font size of the app                                                                         |
+| Actions drawer  |                          | `ActionsDrawerMemo`, `RowActions`     | The drawer of the actions of a row on a touch screen, opened by its `...` button or a long press                 |
+| Hover buttons   |                          |                                       | The buttons a row shows under the mouse on a desktop                                                             |
+| Toast           |                          | `reader-ui/toast`, `showToastCmd`     | The short message at the bottom centre that answers a press                                                      |
+| Tooltip         |                          | `reader-ui/tooltip`, `TooltipTrigger` | The label a mouse resting on an icon button of a desktop shows: what it does, and a line more where it needs one |
+| Notice          |                          |                                       | A message in the panel that stays, such as why a drop failed                                                     |
+| Search dialog   | Search                   | `reader-ui/search`                    | The search of the top bar                                                                                        |
 
 ## Reading
 

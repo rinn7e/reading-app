@@ -36,6 +36,7 @@ import {
 import { type SyncModel, type SyncMsg } from 'reader-ui/sync/sync'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
 import { type ToastModel, type ToastMsg } from 'reader-ui/toast/toast'
+import { type TooltipModel, type TooltipMsg } from 'reader-ui/tooltip/tooltip'
 
 import {
   type DownloadProgress,
@@ -395,6 +396,8 @@ export interface Model {
   // A short message that answers a press with no result on screen (a link
   // copied, or why not), the button of which shows a check meanwhile
   toast: ToastModel
+  // The tooltip of a button of a desktop, one at a time
+  tooltip: TooltipModel
   // Counts the scrolls, so only the last of a burst keeps the place
   positionSeq: number
   // Counts the scrolls of the table of contents, so only the last of a
@@ -689,6 +692,7 @@ export type Msg =
   // The id of the book of the share link being taken, worked out
   | { _tag: 'SharedLinkRead'; url: string; id: string }
   | { _tag: 'Toast'; msg: ToastMsg }
+  | { _tag: 'Tooltip'; msg: TooltipMsg }
   | { _tag: 'Failed'; error: string }
   | { _tag: 'CloseNotice' }
   // A backup file (`sync/backup.ts`): written and saved, picked and read,

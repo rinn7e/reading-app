@@ -91,7 +91,8 @@ const render = (profile: ProfileState = DEFAULT_PROFILE) => {
 describe('the top bar as a memo component', () => {
   it('draws back and forward from its navigation, and sends a move', () => {
     const { sent, button, root } = render()
-    expect(button('Back').title).toBe('Back (Cmd [)')
+    // Its title, the shortcut, is in its tooltip, not a native one
+    expect(button('Back').hasAttribute('title')).toBe(false)
     expect(button('Forward').disabled).toBe(true)
     act(() => button('Back').click())
     expect(sent).toEqual([{ _tag: 'MoveInHistory', by: -1 }])

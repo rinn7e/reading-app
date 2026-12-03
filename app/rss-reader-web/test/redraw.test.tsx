@@ -167,7 +167,38 @@ describe('a message redraws only the views whose props it changes', () => {
       // twice as it mounts
       DrawerComponent: 2,
       ToastView: 1,
+      TooltipView: 1,
     })
+  })
+
+  it('a tooltip opening, shown, left and removed redraws no panel', () => {
+    const page = reading()
+    const button = container.querySelector('[aria-label="Add a feed"]')!
+    // The pointer of a mouse onto the button, as React hears it
+    const over = new MouseEvent('pointerover', { bubbles: true })
+    Object.defineProperty(over, 'pointerType', { value: 'mouse' })
+    act(() => button.dispatchEvent(over))
+    const hover = sent.find((msg) => msg._tag === 'Tooltip')
+    expect(hover).toMatchObject({
+      _tag: 'Tooltip',
+      msg: { _tag: 'Hover', id: 'feeds:add' },
+    })
+    const waiting = run(page, [hover!])
+    expect(waiting.redrawn).toEqual({})
+    const shown = run(waiting.model, [
+      { _tag: 'Tooltip', msg: { _tag: 'DelayElapsed', seq: 1 } },
+    ])
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+      'Add a feed',
+    )
+    const gone = run(shown.model, [
+      { _tag: 'Tooltip', msg: { _tag: 'Leave', id: 'feeds:add' } },
+      { _tag: 'Tooltip', msg: { _tag: 'Removed', seq: 2 } },
+    ])
+    expect([shown.redrawn, gone.redrawn]).toEqual([
+      { TooltipView: 1 },
+      { TooltipView: 2 },
+    ])
   })
 
   it('a copy of the article redraws the reader for its check, and the toast', () => {

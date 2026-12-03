@@ -9,6 +9,7 @@ import { type Reading } from 'reader-ui/reading/reading'
 import { type FollowedSetting, followedSetting } from 'reader-ui/storage/follow'
 import { readingDefaultsOf } from 'reader-ui/sync/settings'
 import { toastRequests } from 'reader-ui/toast/toast'
+import { tooltipSubscriptions } from 'reader-ui/tooltip/tooltip'
 import { Sub, Time } from 'tea-cup-fp'
 
 import { LAYOUT } from './app'
@@ -81,6 +82,11 @@ export const subscriptions = (model: Model): Sub<Msg> =>
   Sub.batch([
     // A toast a component asked for (`showToastCmd`), held by the page
     toastRequests().map((msg): Msg => ({ _tag: 'Toast', msg })),
+    // The open tooltip closes on a key, a scroll, a resize or a press
+    tooltipSubscriptions(model.tooltip).map((msg): Msg => ({
+      _tag: 'Tooltip',
+      msg,
+    })),
     // A newer release in another tab migrated the stored settings, or
     // needs the database, or another tab cleared this device (Log out,
     // Delete account, which remove the format): this page is out of date

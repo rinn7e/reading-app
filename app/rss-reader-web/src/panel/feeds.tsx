@@ -28,6 +28,7 @@ import { memo } from 'react'
 import { folderRowView } from 'reader-ui/folder'
 import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
 import { SCROLLBAR } from 'reader-ui/style'
+import { TooltipTrigger, tip } from 'reader-ui/tooltip/view'
 import { unreadCountView } from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
 
@@ -197,17 +198,18 @@ const rowMenuView = ({
   children: React.ReactNode
 }) => (
   <div data-menu='' className='contents'>
-    <button
-      type='button'
-      aria-label={label}
-      title={label}
-      aria-haspopup='menu'
-      aria-expanded={open}
-      onClick={onToggle}
-      className={clsx(ROW_MENU_BUTTON, open ? 'opacity-100' : 'opacity-0')}
-    >
-      <IconDots size='0.875rem' />
-    </button>
+    <TooltipTrigger id={`menu:${label}`} content={tip(label)}>
+      <button
+        type='button'
+        aria-label={label}
+        aria-haspopup='menu'
+        aria-expanded={open}
+        onClick={onToggle}
+        className={clsx(ROW_MENU_BUTTON, open ? 'opacity-100' : 'opacity-0')}
+      >
+        <IconDots size='0.875rem' />
+      </button>
+    </TooltipTrigger>
     {open && (
       <div
         role='menu'
@@ -523,38 +525,48 @@ const FeedsPanelView = (props: FeedsPanelProps) => {
     <>
       <header {...handle} className={PANEL_HEADER}>
         <h2 className='flex-1 text-sm font-semibold'>Feeds</h2>
-        <button
-          type='button'
-          aria-label='Add a feed'
-          title='Add a feed'
-          onClick={() =>
-            dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } })
-          }
-          className='hover:bg-theme-hover rounded-md p-1.5'
+        <TooltipTrigger id='feeds:add' content={tip('Add a feed')}>
+          <button
+            type='button'
+            aria-label='Add a feed'
+            onClick={() =>
+              dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'AddFeed' } })
+            }
+            className='hover:bg-theme-hover rounded-md p-1.5'
+          >
+            <IconPlus size='0.875rem' />
+          </button>
+        </TooltipTrigger>
+        <TooltipTrigger id='feeds:new-folder' content={tip('New folder')}>
+          <button
+            type='button'
+            aria-label='New folder'
+            onClick={() =>
+              dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'NewFolder' } })
+            }
+            className='hover:bg-theme-hover rounded-md p-1.5'
+          >
+            <IconFolderPlus size='0.875rem' />
+          </button>
+        </TooltipTrigger>
+        <TooltipTrigger
+          id='feeds:refresh'
+          content={tip(
+            'Refresh every feed',
+            props.hasFeeds ? null : 'No feed to refresh yet',
+          )}
+          className='flex'
         >
-          <IconPlus size='0.875rem' />
-        </button>
-        <button
-          type='button'
-          aria-label='New folder'
-          title='New folder'
-          onClick={() =>
-            dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'NewFolder' } })
-          }
-          className='hover:bg-theme-hover rounded-md p-1.5'
-        >
-          <IconFolderPlus size='0.875rem' />
-        </button>
-        <button
-          type='button'
-          aria-label='Refresh every feed'
-          title='Refresh every feed'
-          onClick={() => dispatch({ _tag: 'RefreshAll' })}
-          disabled={!props.hasFeeds}
-          className='hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-50'
-        >
-          <IconRefresh size='0.875rem' />
-        </button>
+          <button
+            type='button'
+            aria-label='Refresh every feed'
+            onClick={() => dispatch({ _tag: 'RefreshAll' })}
+            disabled={!props.hasFeeds}
+            className='hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-50'
+          >
+            <IconRefresh size='0.875rem' />
+          </button>
+        </TooltipTrigger>
       </header>
       {/* A feed dropped anywhere here outside a folder goes out of its
           folder */}
