@@ -634,6 +634,33 @@ describe('a message redraws only the views whose props it changes', () => {
     ).toEqual({})
   })
 
+  it('a bookmark made or removed redraws the row of its book alone of the books', () => {
+    // jsdom has none: the reader measures where the words of a bookmark are
+    Range.prototype.getBoundingClientRect = () => new DOMRect()
+    const made = run(reading(), [
+      {
+        _tag: 'BookmarkMade',
+        book: 'a',
+        id: 'm1',
+        chapter: 0,
+        place: { progress: 0, words: 'One.' },
+      },
+    ])
+    // The Reader (its bookmark button), its chapter (where the words of
+    // each bookmark are) and the contents (the Bookmarks tab) follow it as
+    // before, and of the books the row of the book alone, for its count
+    const redrawn = {
+      BooksPanelView: 1,
+      BookRowView: 1,
+      ReaderPanelView: 1,
+      ChapterView: 1,
+      TocPanelView: 1,
+    }
+    expect(made.redrawn).toEqual(redrawn)
+    const removed = run(made.model, [{ _tag: 'RemoveBookmark', id: 'm1' }])
+    expect(removed.redrawn).toEqual(redrawn)
+  })
+
   it('a scroll that moves the Last read mark redraws the two book rows', () => {
     const model = reading()
     // B was read after A: B is marked, until A is read again

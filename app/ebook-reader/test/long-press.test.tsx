@@ -22,7 +22,7 @@ const ROW: BookRow = {
   id: 'a',
   fileName: 'a.epub',
   place: { _tag: 'Local' },
-  read: { title: 'A', author: null, unread: 2 },
+  read: { title: 'A', author: null, unread: 2, bookmarks: 0 },
   error: null,
   current: false,
   movable: true,

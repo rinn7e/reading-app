@@ -5,6 +5,7 @@
 import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
 import {
   IconBook,
+  IconBookmark,
   IconBrandApple,
   IconBrandGoogleDrive,
   IconCheck,
@@ -51,6 +52,7 @@ import {
   pageBarsView,
   underBars,
 } from '../bars'
+import { bookmarkCount } from '../bookmark'
 import {
   type Download,
   DownloadEq,
@@ -86,18 +88,21 @@ import { type CopiedLink, copiedLinkOf, isDeadLink, urlOf } from '../web'
 
 // The Books panel: the books of the library, each a row of its own
 
-// What was read from a book: its title and author, and the count of its
-// chapters not read yet
+// What was read from a book: its title and author, the count of its
+// chapters not read yet, and of its bookmarks (`bookmarkCount`, removals
+// left out)
 export interface BookRead {
   title: string
   author: string | null
   unread: number
+  bookmarks: number
 }
 
 export const BookReadEq: EqClass.Eq<BookRead> = EqClass.struct<BookRead>({
   title: S.Eq,
   author: NullableEq(S.Eq),
   unread: N.Eq,
+  bookmarks: N.Eq,
 })
 
 // Where a book is kept: in a library folder, always on this device, in
@@ -198,7 +203,8 @@ export const BookRowPropsEq: EqClass.Eq<BookRowProps> =
 // The second line of a book row, always there so every row has one height:
 // why it cannot be opened, how its download goes, that the link of a book
 // of the web no longer gives it, that a book of Drive or of the web is not
-// downloaded here and its size, its author, or that it is not known
+// downloaded here and its size, or its author, or that it is not known,
+// with the count of its bookmarks, shown when it has any
 export type BookDetail =
   // A Kindle book with DRM, or another book that cannot be read (bought
   // in Apple Books)
@@ -208,7 +214,7 @@ export type BookDetail =
   | { _tag: 'Failed'; error: string }
   | { _tag: 'DeadLink'; cached: boolean }
   | { _tag: 'NotDownloaded'; size: number | null }
-  | { _tag: 'Author'; author: string | null }
+  | { _tag: 'Author'; author: string | null; bookmarks: number }
 
 export const bookDetailOf = (row: BookRow): BookDetail =>
   row.error !== null
@@ -224,7 +230,11 @@ export const bookDetailOf = (row: BookRow): BookDetail =>
             : (row.place._tag === 'Drive' || row.place._tag === 'Web') &&
                 !row.place.cached
               ? { _tag: 'NotDownloaded', size: row.place.size }
-              : { _tag: 'Author', author: row.read?.author ?? null }
+              : {
+                  _tag: 'Author',
+                  author: row.read?.author ?? null,
+                  bookmarks: row.read?.bookmarks ?? 0,
+                }
 
 // Why a book of Drive does not open in the browser, in full (its tooltip)
 const IN_APP_TEXT =
@@ -259,6 +269,19 @@ export const bookDetailText = (detail: BookDetail): string => {
       return detail.author ?? 'Unknown author'
   }
 }
+
+// The count of the bookmarks of a book, after its author: never cut, the
+// author giving way first, and heard as "3 bookmarks"
+const bookmarkCountView = (count: number) => (
+  <span className='flex shrink-0 items-center gap-1'>
+    <span aria-hidden>·</span>
+    <IconBookmark size='0.75rem' aria-hidden className='shrink-0' />
+    <span aria-hidden>{count}</span>
+    <span className='sr-only'>
+      {count === 1 ? ', 1 bookmark' : `, ${count} bookmarks`}
+    </span>
+  </span>
+)
 
 const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
   const {
@@ -383,6 +406,9 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
               />
             )}
             <span className='truncate'>{bookDetailText(detail)}</span>
+            {detail._tag === 'Author' &&
+              detail.bookmarks > 0 &&
+              bookmarkCountView(detail.bookmarks)}
           </span>
         </span>
         {/* The chapters not read yet, as the unread count of a feed; none
@@ -989,6 +1015,7 @@ const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
               title: book.title,
               author: book.author,
               unread: unreadCount(book) ?? 0,
+              bookmarks: bookmarkCount(book.bookmarks),
             },
       error,
       current: open === file.id,
@@ -1034,6 +1061,7 @@ export const inAppOf = (
               title: book.title,
               author: book.author,
               unread: unreadCount(book) ?? 0,
+              bookmarks: bookmarkCount(book.bookmarks),
             },
             error: null,
             current: false,

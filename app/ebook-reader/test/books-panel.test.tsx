@@ -113,7 +113,7 @@ const row: BookRow = {
   id: 'a',
   fileName: 'a.epub',
   place: { _tag: 'Drive', cached: true, size: 329_000_000 },
-  read: { title: 'A', author: 'Someone', unread: 2 },
+  read: { title: 'A', author: 'Someone', unread: 2, bookmarks: 0 },
   error: null,
   current: false,
   movable: false,
@@ -306,6 +306,100 @@ describe('a book of Drive not downloaded but read on another device', () => {
     show([], withBook({ ...notDownloaded, library: model.library }))
     expect(linesOf('drive:1').detail?.textContent).toBe('Someone')
     expect(count()).toBe('3')
+  })
+})
+
+describe('the count of the bookmarks of a book on its row', () => {
+  const mark = (at: number) => ({
+    chapter: 0,
+    progress: 0,
+    words: 'Some words',
+    name: null,
+    at,
+  })
+  // A book of Drive downloaded here, two bookmarks kept and a third
+  // removed after it was made
+  const marked: Book = {
+    id: 'drive:1',
+    title: 'Marked',
+    author: 'Someone',
+    addedAt: 0,
+    position: START,
+    read: [],
+    marks: {},
+    chapters: [0, 1, 2],
+    contentsScroll: { progress: 0, at: 0 },
+    bookmarks: {
+      kept: { a: mark(1), b: mark(2), c: mark(3) },
+      removed: { c: 4 },
+    },
+  }
+  const withMarked = (each: Model, book: Book = marked): Model => ({
+    ...each,
+    books: [...each.books, book],
+  })
+
+  it('counts the bookmarks shown, not the ones removed', () => {
+    const { groups } = booksPanelProps(withMarked(model), handle, () => {})
+    const drive = groups?.find((group) => group.name === 'Google Drive')
+    expect(drive?.books[0]?.read?.bookmarks).toBe(2)
+  })
+
+  it('shows the icon and the count after the author, heard as bookmarks', () => {
+    show([], withMarked(model))
+    const { detail } = linesOf('drive:1')
+    expect(detail?.querySelectorAll('svg')).toHaveLength(1)
+    // The dot, the count, then what a screen reader hears
+    expect(detail?.textContent).toBe('Someone·2, 2 bookmarks')
+    expect(detail?.querySelector('.sr-only')?.textContent).toBe(', 2 bookmarks')
+    const one: Book = {
+      ...marked,
+      bookmarks: { kept: { a: mark(1) }, removed: {} },
+    }
+    show([], withMarked(model, one))
+    expect(
+      linesOf('drive:1').detail?.querySelector('.sr-only')?.textContent,
+    ).toBe(', 1 bookmark')
+  })
+
+  it('shows nothing new for a book with none', () => {
+    show(
+      [],
+      withMarked(model, { ...marked, bookmarks: { kept: {}, removed: {} } }),
+    )
+    const { detail } = linesOf('drive:1')
+    expect(detail?.textContent).toBe('Someone')
+    expect(detail?.querySelector('svg')).toBeNull()
+  })
+
+  it('leaves the count out where the second line says something else', () => {
+    const counted: BookRow = {
+      ...row,
+      read: { ...row.read!, bookmarks: 2 },
+    }
+    expect(bookDetailOf(counted)).toEqual({
+      _tag: 'Author',
+      author: 'Someone',
+      bookmarks: 2,
+    })
+    const others: BookRow[] = [
+      { ...counted, place: { _tag: 'Drive', cached: false, size: null } },
+      {
+        ...counted,
+        download: { _tag: 'Downloading', received: 1, total: 2 },
+      },
+      { ...counted, download: { _tag: 'Failed', error: 'Gone' } },
+      { ...counted, error: 'Locked' },
+      { ...counted, place: { _tag: 'InApp' } },
+    ]
+    for (const each of others) {
+      expect(bookDetailOf(each)._tag).not.toBe('Author')
+    }
+    // Not downloaded: what it says wins, with no count
+    show([], withMarked(notDownloaded))
+    expect(linesOf('drive:1').detail?.textContent).toBe(
+      'Not downloaded, 329 MB',
+    )
   })
 })
 

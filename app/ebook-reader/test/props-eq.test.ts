@@ -126,7 +126,12 @@ const phone: PagePhone = {
 const handle = { draggable: true, title: 'Drag to move this panel' }
 const otherHandles = [{ draggable: false }]
 
-const read: BookRead = { title: 'A', author: 'Someone', unread: 3 }
+const read: BookRead = {
+  title: 'A',
+  author: 'Someone',
+  unread: 3,
+  bookmarks: 0,
+}
 const row: BookRow = {
   id: 'a',
   fileName: 'a.epub',
@@ -255,6 +260,7 @@ describe('the Eq of the props of each memoized view', () => {
       title: ['B'],
       author: [null, 'Another'],
       unread: [0],
+      bookmarks: [1],
     })
     checkPropsEq(BookRowEq, row, {
       id: ['b'],
@@ -263,7 +269,7 @@ describe('the Eq of the props of each memoized view', () => {
         { _tag: 'Drive', cached: true, size: null },
         { _tag: 'Drive', cached: false, size: null },
       ],
-      read: [null, { ...read, unread: 2 }],
+      read: [null, { ...read, unread: 2 }, { ...read, bookmarks: 3 }],
       error: ['Locked'],
       current: [true],
       movable: [false],
