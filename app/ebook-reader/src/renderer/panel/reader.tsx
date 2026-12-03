@@ -49,8 +49,7 @@ import {
   downloadView,
   shownDownloadOf,
 } from '../download'
-import { type PageBookmark, PageCounterMemo, PagedChapterMemo } from '../paged'
-import { type PageBox, PageBoxEq } from '../pages'
+import { type PageBookmark, PagedChapterMemo } from '../paged'
 import { referenceKey } from '../reference'
 import { BUTTON, PANEL_HEADER, emptyView } from '../style'
 import {
@@ -135,23 +134,6 @@ export const ReaderChapterEq: EqClass.Eq<ReaderChapter> =
     pages: NullableEq(ReaderPagesEq),
   })
 
-// A chapter whose pages the counter counts, out of sight: in the box and
-// the layout of the pages on screen
-export interface ReaderCounter {
-  chapter: number
-  layout: string
-  box: PageBox
-  content: ChapterContent
-}
-
-const ReaderCounterEq: EqClass.Eq<ReaderCounter> =
-  EqClass.struct<ReaderCounter>({
-    chapter: N.Eq,
-    layout: S.Eq,
-    box: PageBoxEq,
-    content: ChapterContentEq,
-  })
-
 // A book of Drive being opened, downloaded first: its title, or its file
 // name before it was read, and how far the download is
 export type ReaderDownload = ShownDownload
@@ -171,7 +153,6 @@ export type ReaderShown =
       book: ReaderBook
       chapter: ReaderChapter | null
       failed: string | null
-      counter: ReaderCounter | null
     }
 
 type BookShown = Extract<ReaderShown, { _tag: 'Book' }>
@@ -182,7 +163,6 @@ const BookShownEq: EqClass.Eq<BookShown> = EqClass.struct<BookShown>({
   book: ReaderBookEq,
   chapter: NullableEq(ReaderChapterEq),
   failed: NullableEq(S.Eq),
-  counter: NullableEq(ReaderCounterEq),
 })
 
 export const ReaderShownEq: EqClass.Eq<ReaderShown> = EqClass.fromEquals(
@@ -371,17 +351,6 @@ const bodyView = ({
         />
       </section>
     )}
-    {shown._tag === 'Book' && shown.counter !== null && (
-      <PageCounterMemo
-        {...shown.counter}
-        book={shown.id}
-        title={shown.book.title}
-        author={shown.book.author}
-        reading={reading}
-        focused={focused}
-        dispatch={dispatch}
-      />
-    )}
     {shown._tag === 'Book' && shown.chapter !== null ? (
       shown.chapter.pages === null ? (
         <ChapterMemo
@@ -475,7 +444,7 @@ const readerPagesOf = (model: Model, book: OpenBook): ReaderPages | null => {
     kept?.bookmarks ?? { kept: {}, removed: {} },
   ).filter(({ bookmark }) => bookmark.chapter === book.chapter)
   const pages = book.pages
-  const count = pages?.counts[book.chapter] ?? null
+  const count = pages?.count ?? null
   return {
     page: pages?.page ?? 0,
     count,
@@ -532,19 +501,6 @@ const readerShownOf = (model: Model): ReaderShown => {
                 pages,
               },
         failed: book.content === null ? book.failed : null,
-        counter:
-          pages === null ||
-          book.pages === null ||
-          book.counting === null ||
-          book.counting.content === null ||
-          book.counting.layout !== book.pages.layout
-            ? null
-            : {
-                chapter: book.counting.chapter,
-                layout: book.counting.layout,
-                box: book.pages.box,
-                content: book.counting.content,
-              },
       }
     }
   }

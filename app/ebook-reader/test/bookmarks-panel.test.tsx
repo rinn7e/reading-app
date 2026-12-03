@@ -206,31 +206,4 @@ describe('the Table of contents panel in Scroll mode and in pages', () => {
     expect(container.querySelector('[role="tablist"]')).toBeNull()
     expect(container.textContent).toContain('Table of contents')
   })
-
-  it('lists the pages of a chapter under its entry, a pick opening that page', () => {
-    const item = {
-      label: 'Two',
-      runs: [{ text: 'Two', bold: false, italic: false }],
-      path: 'c1.xhtml',
-      fragment: null,
-      chapter: 1,
-      current: true,
-      unread: false,
-      lastRead: false,
-      pages: { count: 3, current: 1 },
-    }
-    show({
-      ...panel('contents', []),
-      contents: {
-        ...contents([]),
-        nodes: [{ item, children: [] }],
-      },
-    })
-    expect(container.querySelector('summary')?.textContent).toBe('3 pages')
-    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe(
-      '2',
-    )
-    click('Page 3 of 3')
-    expect(sent).toEqual([{ _tag: 'GoToPage', chapter: 1, page: 2 }])
-  })
 })

@@ -4358,7 +4358,6 @@ describe('a share link of a book of the web', () => {
           moveTarget: { _tag: 'Top' },
           moveSeq: 0,
           pages: null,
-          counting: null,
         },
       },
     })

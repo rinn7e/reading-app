@@ -82,7 +82,6 @@ const CONTENTS: TocContents = {
         current: false,
         unread: true,
         lastRead: false,
-        pages: null,
       },
       children: [],
     },

@@ -7,12 +7,8 @@ import { type Root, createRoot } from 'react-dom/client'
 import { READING_DEFAULTS } from 'reader-ui/reading/reading'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import {
-  PageCounterMemo,
-  PagedChapterMemo,
-  type PagedChapterProps,
-} from '../src/renderer/paged'
-import { PAGE_COLUMNS, findText } from '../src/renderer/pages'
+import { PagedChapterMemo, type PagedChapterProps } from '../src/renderer/paged'
+import { findText } from '../src/renderer/pages'
 import { type Msg } from '../src/renderer/type'
 
 // The chapter in pages as a user handles it: jsdom lays nothing out, so a
@@ -122,26 +118,6 @@ describe('a chapter in pages', () => {
       area().dispatchEvent(pointer('pointerup', 200))
     })
     expect(sent).toEqual([])
-  })
-
-  it('is counted with the same rules of the page as the reader lays it out with', () => {
-    act(() =>
-      root.render(
-        <PageCounterMemo
-          book='a'
-          chapter={1}
-          layout='[1]'
-          box={{ width: 300, height: 500 }}
-          content={content}
-          reading={READING_DEFAULTS.computer}
-          focused={false}
-          title='A'
-          author={null}
-          dispatch={() => {}}
-        />,
-      ),
-    )
-    expect(container.querySelector(`[${PAGE_COLUMNS}]`)).not.toBeNull()
   })
 })
 

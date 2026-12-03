@@ -49,7 +49,7 @@ import { type Download } from './download'
 import { type DriveConnection } from './drive'
 import { type Epub } from './epub/epub'
 import { type Book } from './library'
-import { type PageBox, type Pagination } from './pages'
+import { type Pagination } from './pages'
 import { type Found, FoundEq } from './search'
 import { type EbookBackup } from './sync/backup'
 import { type Snapshot } from './sync/snapshot'
@@ -123,23 +123,11 @@ export interface OpenBook {
   moveTarget: Target
   // Counts the moves, so the reader goes to the target of each once
   moveSeq: number
-  // In Swipe mode, the pages as the reader measured them (`Paginated`): the
-  // layout, the count of each chapter counted in it, the page on screen
-  // and the pages of its bookmarks; none in Scroll mode, and until the
-  // reader first laid a chapter out in pages
+  // In Swipe mode, the chapter on screen in pages as the reader measured it
+  // (`Paginated`): its count, the page shown and the pages of its
+  // bookmarks; none in Scroll mode, and until the reader laid the chapter
+  // out in pages
   pages: Pagination | null
-  // A chapter whose pages are being counted in the background, in the
-  // layout of `pages`: its content once read, none while it is read
-  counting: Counting | null
-}
-
-// A chapter being counted by the hidden counter (`PageCounterMemo`): its
-// content and the `blob:` addresses of its images, freed once counted
-export interface Counting {
-  chapter: number
-  layout: string
-  content: ChapterContent | null
-  images: string[]
 }
 
 // A book named by the URL opens at its place; one opened from the library
@@ -521,15 +509,13 @@ export type Msg =
   // The chapter fits on the screen: shown whole, it counts as read
   | { _tag: 'ShownWhole' }
   // Swipe mode: the chapter on screen laid out in pages, after a move, a
-  // new size or new reading settings, in the layout `box` makes with the
-  // reading settings; the page it shows (the page of the target of a move,
-  // or the one that holds the text shown before) and the page of each of
-  // its bookmarks
+  // new size or new reading settings: its count, the page it shows (the
+  // page of the target of a move, or the one that holds the text shown
+  // before) and the page of each of its bookmarks
   | {
       _tag: 'Paginated'
       id: string
       chapter: number
-      box: PageBox
       count: number
       page: number
       marks: Record<string, number>
@@ -538,25 +524,6 @@ export type Msg =
   // wheel: past the last page into the next chapter, before the first into
   // the end of the chapter before
   | { _tag: 'TurnPage'; by: 1 | -1 }
-  // A page picked in the contents (a move of the URL)
-  | { _tag: 'GoToPage'; chapter: number; page: number }
-  // The counter of the pages of the other chapters: a chapter read for it,
-  // or not, and its pages counted in a layout
-  | {
-      _tag: 'CountRead'
-      id: string
-      chapter: number
-      content: ChapterContent
-      images: string[]
-    }
-  | { _tag: 'CountFailed'; id: string; chapter: number }
-  | {
-      _tag: 'PagesCounted'
-      id: string
-      chapter: number
-      layout: string
-      count: number
-    }
   // Marks by hand, in the book open: a chapter, or every chapter
   | { _tag: 'MarkChapter'; chapter: number; read: boolean }
   | { _tag: 'MarkBook'; read: boolean }

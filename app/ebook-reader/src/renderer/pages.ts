@@ -5,17 +5,13 @@
 import * as EqClass from 'fp-ts/Eq'
 import * as R from 'fp-ts/Record'
 import * as N from 'fp-ts/number'
-import * as S from 'fp-ts/string'
-import { type Reading } from 'reader-ui/reading/reading'
 import { foldText } from 'reader-ui/search/match'
 
 // A chapter read in pages (Swipe mode): its text laid out in CSS columns,
 // one column of text per page and a page as wide as the reader, the page
-// shown moved into view (`ChapterMemo`). The place reached stays a progress
-// (`Position`), the page over the pages before the last, so it holds across
-// devices, sizes and both modes. The pages of the other chapters are
-// counted in the same layout by a hidden copy of the reader
-// (`PageCounterMemo`), for the table of contents
+// shown moved into view (`PagedChapterMemo`). The place reached stays a
+// progress (`Position`), the page over the pages before the last, so it
+// holds across devices, sizes and both modes
 
 // The box the text of a page is laid out in, in CSS pixels: what the reader
 // has room for, less its margins, the bars of a phone and the footer
@@ -29,42 +25,17 @@ export const PageBoxEq: EqClass.Eq<PageBox> = EqClass.struct<PageBox>({
   height: N.Eq,
 })
 
-// The layout the pages of a chapter are counted in: the box and every
-// reading setting that moves the text. Two chapters counted in one layout
-// are counted alike, so the contents never mix counts of two sizes
-export const layoutKeyOf = (
-  box: PageBox,
-  reading: Reading,
-  focused: boolean,
-): string =>
-  JSON.stringify([
-    Math.round(box.width),
-    Math.round(box.height),
-    reading.fontSize,
-    reading.lineHeight,
-    reading.width,
-    reading.font,
-    reading.sentenceLines,
-    focused ? reading.focusPosition : reading.position,
-  ])
-
-// The pages of the book open, in Swipe mode, as the reader measured them:
-// the layout they are of and its box, the count of each chapter counted in it (the
-// chapter on screen, and the others as the counter gets to them), the page
-// on screen and the page of each bookmark of the chapter on screen, by id
+// The chapter on screen in pages, Swipe mode, as the reader measured it:
+// its count of pages, the page shown and the page of each of its
+// bookmarks, by id
 export interface Pagination {
-  layout: string
-  // The box of the layout, which the counter lays the other chapters out in
-  box: PageBox
-  counts: Record<number, number>
+  count: number
   page: number
   marks: Record<string, number>
 }
 
 export const PaginationEq: EqClass.Eq<Pagination> = EqClass.struct<Pagination>({
-  layout: S.Eq,
-  box: PageBoxEq,
-  counts: R.getEq(N.Eq),
+  count: N.Eq,
   page: N.Eq,
   marks: R.getEq(N.Eq),
 })
@@ -80,19 +51,6 @@ export const pageOfProgress = (progress: number, count: number): number =>
   count <= 1
     ? 0
     : Math.min(count - 1, Math.max(0, Math.round(progress * (count - 1))))
-
-// The chapters whose pages the counter still has to count, in reading order
-export const uncountedChapter = (
-  counts: Record<number, number>,
-  chapters: number,
-): number | null => {
-  for (let chapter = 0; chapter < chapters; chapter++) {
-    if (!(chapter in counts)) {
-      return chapter
-    }
-  }
-  return null
-}
 
 // --- The text of a page, in the page
 
