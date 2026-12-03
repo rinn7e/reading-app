@@ -68,9 +68,9 @@ import {
   PANEL_HEADER,
   TOC_ROW,
   TOUCH_ROW,
-  addedBadgeView,
+  addedIconView,
   emptyView,
-  lastReadBadgeView,
+  lastReadIconView,
 } from '../style'
 import { type Model, type Msg, type TocTab, openBookOf } from '../type'
 
@@ -166,6 +166,12 @@ const tocLabelView = (runs: LabelRun[]) => (
   </span>
 )
 
+// What the mark of the entry of the place reached says, on a desktop
+export const LAST_READ_TIP = tip(
+  'Last read',
+  'The place you reached in this book is in this entry. Picking it goes on from there.',
+)
+
 // Why an entry is marked Not in contents, on a desktop
 export const ADDED_TIP = tip(
   'Not in contents',
@@ -178,7 +184,7 @@ export const ADDED_TIP = tip(
 // where they are 15/18 and 17/18 of the text, a little smaller on a heading
 const tocDotView = (unread: boolean, size: string) => (
   <>
-    <span aria-hidden='true' className='shrink-0 [&>svg]:inline'>
+    <span aria-hidden='true' className='-mr-1 shrink-0 [&>svg]:inline'>
       {unreadDotView(!unread, size)}
     </span>
     {unread && <span className='sr-only'>Not read: </span>}
@@ -206,7 +212,10 @@ const TocRowView = ({
   touch,
   dispatch,
 }: TocRowProps) => {
-  const indent = { paddingLeft: `${0.5 + depth * 1.25}rem` }
+  // The rows start near the edge of the panel, the dot of an entry not
+  // read tucked against its number, so the names keep their room; each
+  // level under it a step further in
+  const indent = { paddingLeft: `${0.125 + depth * 1.25}rem` }
   // The entries of a chapter can be marked; a heading that only groups the
   // entries under it has nothing to offer
   const marks = chapter >= 0 && markable
@@ -271,15 +280,27 @@ const TocRowView = ({
           {tocDotView(unread, '0.5em')}
           {number}
           {tocLabelView(runs)}
-          {lastRead && lastReadBadgeView('self-center text-[0.75em]')}
-          {added && (
+          {lastRead && (
             <>
               {/* A space, so a screen reader says the mark apart */}{' '}
               <TooltipTrigger
+                id={`entry:${chapter}:${label}:last-read`}
+                content={LAST_READ_TIP}
+                className='inline-flex self-center'
+              >
+                {lastReadIconView()}
+              </TooltipTrigger>
+            </>
+          )}
+          {added && (
+            <>
+              {' '}
+              <TooltipTrigger
                 id={`entry:${chapter}:${label}:added`}
                 content={ADDED_TIP}
+                className='inline-flex self-center'
               >
-                {addedBadgeView('self-center text-[0.75em]')}
+                {addedIconView()}
               </TooltipTrigger>
             </>
           )}

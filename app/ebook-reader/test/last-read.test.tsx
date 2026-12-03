@@ -181,9 +181,21 @@ describe('the Not in contents mark', () => {
     return copy.textContent?.replace(/\s+/g, ' ').trim()
   }
 
-  it('marks an entry the app added, and none of the book', () => {
+  // The marks of a row, as a screen reader hears them: icons on screen
+  const marksOf = (row: Element) =>
+    [...row.querySelectorAll('[data-tooltip-trigger] .sr-only')].map(
+      (each) => each.textContent,
+    )
+
+  it('marks an entry the app added with an icon, and none of the book', () => {
     const rows = rowsOf(item('One', 0), item('The Opener', 1, false, true))
-    expect(rows.map(shown)).toEqual(['1.One', '2.The Opener Not in contents'])
+    // Icons only: the names keep their room
+    expect(rows.map(shown)).toEqual(['1.One', '2.The Opener'])
+    expect(marksOf(rows[0] as Element)).toEqual([])
+    expect(marksOf(rows[1] as Element)).toEqual([
+      'not in the contents of the book',
+    ])
+    expect(rows[1]?.querySelector('[data-tooltip-trigger] svg')).not.toBeNull()
     // Its name in the colour of any entry: only read or not read changes it
     expect(rows[1]?.querySelector('.text-theme-text-muted.flex-1')).toBeNull()
   })
@@ -191,18 +203,17 @@ describe('the Not in contents mark', () => {
   it('is said in full to a screen reader, and explained on a desktop', () => {
     const [row] = rowsOf(item('The Opener', 1, false, true))
     expect(row?.textContent).toContain('not in the contents of the book')
-    expect(
-      row?.querySelector('[aria-hidden="true"]:not(:has(svg))')?.textContent,
-    ).toBe('Not in contents')
-    expect(row?.querySelector('[data-tooltip-trigger]')?.textContent).toContain(
-      'Not in contents',
-    )
+    expect(row?.querySelectorAll('[data-tooltip-trigger]').length).toBe(1)
     expect(ADDED_TIP.text).toContain('leaves it out')
   })
 
   it('shows after Last read on a row with both', () => {
     const [row] = rowsOf(item('The Opener', 1, true, true))
-    expect(shown(row as Element)).toBe('1.The Opener Last read Not in contents')
+    expect(shown(row as Element)).toBe('1.The Opener')
+    expect(marksOf(row as Element)).toEqual([
+      'Last read',
+      'not in the contents of the book',
+    ])
   })
 })
 

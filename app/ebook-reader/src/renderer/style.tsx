@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { IconHistory, IconWand } from '@tabler/icons-react'
 import clsx from 'clsx'
 
 // The classes the views of the ebook reader share, and the text of an
@@ -67,13 +68,21 @@ export const lastReadBadgeView = (className: string) => (
   </>
 )
 
-// The mark of an entry the app added to the contents for a chapter they
-// skip: dashed, as a note of the app and not of the book. Short on screen,
-// in full for a screen reader. The space before it, so a screen reader says
-// it apart, is left to the row, which may wrap the badge in a tooltip
-export const addedBadgeView = (className: string) => (
-  <span className={clsx(BADGE, 'border-dashed', className)}>
-    <span aria-hidden='true'>Not in contents</span>
+// The marks of an entry of the contents, as icons where a row has no room
+// for words: the entry of the place reached (Last read), and an entry the
+// app added for a chapter the contents of the book skip (Not in contents).
+// Muted, sized from the text of the row, their words for a screen reader,
+// and on a desktop in the tooltip the row gives them
+export const lastReadIconView = () => (
+  <span className='text-theme-text-muted inline-flex shrink-0 self-center'>
+    <IconHistory size='0.8em' aria-hidden='true' />
+    <span className='sr-only'>Last read</span>
+  </span>
+)
+
+export const addedIconView = () => (
+  <span className='text-theme-text-muted inline-flex shrink-0 self-center'>
+    <IconWand size='0.8em' aria-hidden='true' />
     <span className='sr-only'>not in the contents of the book</span>
   </span>
 )
