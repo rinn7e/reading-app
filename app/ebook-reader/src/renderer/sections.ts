@@ -56,10 +56,14 @@ export const withSectionLabelsKept = (
   ...kept.filter((each) => each.book !== book).slice(0, KEPT_SECTION_BOOKS - 1),
 ]
 
-// --- Kept on this device (`ebook-reader:sections:v1`): a key missing reads
-// as nothing read, so it needs no step of the app data format
+// --- Kept on this device (`ebook-reader:sections:v2`): a key missing reads
+// as nothing read, so it needs no step of the app data format. Each rule of
+// the labels has its key: the labels of `sections:v1`, read before a first
+// line could name a chapter, are read again, and that key is let go with
+// the first labels kept
 
-const SECTIONS_KEY = 'sections:v1'
+const SECTIONS_KEY = 'sections:v2'
+const EARLIER_KEYS = ['sections:v1']
 
 export const decodeKeptSections = (raw: string | null): KeptSections => {
   if (raw === null) {
@@ -76,5 +80,9 @@ export const decodeKeptSections = (raw: string | null): KeptSections => {
 export const loadKeptSections = (store: Store): KeptSections =>
   decodeKeptSections(store.read(SECTIONS_KEY))
 
-export const saveKeptSections = (store: Store, kept: KeptSections): void =>
+export const saveKeptSections = (store: Store, kept: KeptSections): void => {
   store.write(SECTIONS_KEY, kept)
+  for (const key of EARLIER_KEYS) {
+    store.remove(key)
+  }
+}

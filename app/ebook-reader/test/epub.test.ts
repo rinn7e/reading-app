@@ -484,18 +484,77 @@ describe('the chapters the contents skip', () => {
     expect(fillContents(['one.xhtml'], whole)).toBe(whole)
   })
 
-  it('are labelled by their first heading, else their title, else untitled', () => {
+  it('are labelled by their first heading, else their first line, else their title, else untitled', () => {
+    const label = (title: string, body: string) =>
+      sectionLabelOf(chapter(title, body), 'Book')
+    // Any heading, the first with text
     expect(
-      sectionLabelOf(
-        chapter('T', '<h4>No</h4><h3></h3><h2>The  Two</h2><h1>One</h1>'),
+      label('T', '<p>Before</p><h4></h4><h5>The  Five</h5><h1>One</h1>'),
+    ).toBe('The Five')
+    expect(label('T', '<p>A first line</p><h4>Four</h4>')).toBe('Four')
+    // A chapter of a converted Kindle book: its title as a centred first
+    // line, every file titled as the book
+    expect(
+      label(
         'Book',
+        '<p height="2em" width="0pt" align="center"><font size="4">The Garden Gate</font></p>' +
+          '<p align="justify">The gate stood open all summer. It goes on and on.</p>',
       ),
-    ).toBe('The Two')
-    expect(sectionLabelOf(chapter('Its Title', '<p>Text</p>'), 'Book')).toBe(
+    ).toBe('The Garden Gate')
+    // Plain, short and not a sentence: a title too, after images and
+    // empty blocks
+    expect(
+      label(
+        'Book',
+        '<div><img src="a.png"/></div><p> </p><p>Part <i>Two</i></p>',
+      ),
+    ).toBe('Part Two')
+    // Set apart, it may end with a stop
+    expect(label('Book', '<p><b>Chapter One.</b></p><p>Text.</p>')).toBe(
+      'Chapter One.',
+    )
+    expect(
+      label(
+        'Book',
+        '<p class="chapter-title">A title a little longer than eighty characters, but set apart as one</p>',
+      ),
+    ).toBe(
+      'A title a little longer than eighty characters, but set apart as one',
+    )
+    // A line break inside a title parts its words
+    expect(
+      label('Book', '<p align="center">CHAPTER 1<br/>The Garden Gate</p>'),
+    ).toBe('CHAPTER 1 The Garden Gate')
+    expect(label('Book', '<h1>Chapter 1<br/>Title</h1>')).toBe(
+      'Chapter 1 Title',
+    )
+    // A running head of the book is no title of its chapter
+    expect(label('Its Title', '<header>Book</header><p>Text.</p>')).toBe(
       'Its Title',
     )
+    // A first line in a section of its own
+    expect(label('Book', '<section>Part Three</section><p>Text.</p>')).toBe(
+      'Part Three',
+    )
+    // A bold word or a drop cap inside a sentence sets nothing apart
+    expect(label('Book', '<p>She <b>ran</b> home that night.</p>')).toBe('')
+    expect(
+      label('Book', '<p><font size="6">I</font>t was a dark night.</p>'),
+    ).toBe('')
+    // A sentence of dialogue, its stop inside the quotes
+    expect(label('Book', '<p>“Come here.”</p><p>She went.</p>')).toBe('')
+    // A chapter that starts with its text: a sentence, or a long line
+    expect(label('Book', '<p>It was late.</p>')).toBe('')
+    expect(label('Book', '<p>And so,</p>')).toBe('')
+    expect(
+      label(
+        'Book',
+        '<p>A chapter can start with a long line of its own text that no reader takes for a title</p>',
+      ),
+    ).toBe('')
+    expect(label('Its Title', '<p>It was late.</p>')).toBe('Its Title')
     // The title of the book, which many books give every file, is no label
-    expect(sectionLabelOf(chapter('Book', '<p>Text</p>'), 'Book')).toBe('')
+    expect(label('Book', '<p>It was late.</p>')).toBe('')
     // HTML that is not well formed XHTML
     expect(sectionLabelOf('<html><body><h1>Loose<br></h1>', 'Book')).toBe(
       'Loose',
