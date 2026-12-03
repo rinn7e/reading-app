@@ -77,6 +77,9 @@ const SIDE_SHARE = 0.25
 // margin beside the text is narrower (a phone, a narrow window)
 const SIDE_MIN_PX = 72
 
+// How long the pages slide to a new one (\`duration-300\` of the columns)
+const SLIDE_MS = 300
+
 // The sides of a page a click turns it from: the margins beside its text,
 // from the edge of the text to the edge of the reader, each at least
 // \`SIDE_MIN_PX\` (or a quarter of a narrow page), in px from the left of the
@@ -525,6 +528,22 @@ const PagedChapterView = ({
   // A look of the mouse alone, never of a finger, kept in the view as it
   // changes nothing of the model
   const [hovered, setHovered] = useState<'before' | 'next' | null>(null)
+  // While the pages slide to a new one the arrow hides, so it does not ride
+  // over the text going by; its side still turns the page. Marked on the
+  // reader itself (\`data-sliding\`), so a turn redraws nothing more
+  const turnedFrom = useRef(page)
+  useEffect(() => {
+    const element = area.current
+    if (turnedFrom.current === page || element === null) {
+      return
+    }
+    turnedFrom.current = page
+    element.dataset.sliding = ''
+    const timer = window.setTimeout(() => {
+      delete element.dataset.sliding
+    }, SLIDE_MS)
+    return () => window.clearTimeout(timer)
+  }, [page])
   const sides = box === null ? null : sidesOf(box, reading, focused)
   const hoverAt = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'mouse') {
@@ -546,7 +565,7 @@ const PagedChapterView = ({
       ref={area}
       {...{ [CHAPTER_AREA]: '' }}
       className={clsx(
-        'relative flex min-h-0 flex-1 flex-col overflow-hidden',
+        'group relative flex min-h-0 flex-1 flex-col overflow-hidden',
         hovered !== null && 'cursor-pointer',
       )}
       // The pages take every swipe; the reader never scrolls
@@ -686,7 +705,9 @@ const PagedChapterView = ({
           aria-hidden='true'
           className={clsx(
             'text-theme-text-muted pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 transition-opacity duration-150 motion-reduce:transition-none',
-            hovered === side ? 'opacity-70' : 'opacity-0',
+            hovered === side
+              ? 'opacity-70 group-data-[sliding]:opacity-0'
+              : 'opacity-0',
           )}
           // Just beside the edge of the text, in the side it turns from
           style={
