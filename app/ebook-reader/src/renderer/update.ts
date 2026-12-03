@@ -171,6 +171,7 @@ import {
   freeImages as freeImagesOf,
   openEpub,
   readSectionLabels,
+  shownContents,
   sourceOf,
   withSectionLabels,
 } from './epub/epub'
@@ -181,8 +182,8 @@ import {
   type Position,
   READ_AT,
   START,
+  chapterCountsOf,
   contentsTargetOf,
-  countedChapters,
   isChapterRead,
   lastReadEntryOf,
   loadLibrary,
@@ -821,7 +822,7 @@ const readBookCmd = (file: LibraryFile, at: number): Cmd<Msg> =>
         position: START,
         read: [],
         marks: {},
-        chapters: countedChapters(epub),
+        ...chapterCountsOf(epub),
         contentsScroll: CONTENTS_TOP,
         bookmarks: NO_BOOKMARKS,
       }
@@ -1039,14 +1040,15 @@ const withChapterOnScreenRead = (
     withChapterRead(each, book.chapter, true, at),
   )
 
-// Asks the app where the book is, then copies the reference to it
-const copyReferenceCmd = (book: OpenBook): Cmd<Msg> =>
+// Asks the app where the book is, then copies the reference to it, the
+// chapter named as the contents shown name it (`shownContents`)
+const copyReferenceCmd = (book: OpenBook, addMissing: boolean): Cmd<Msg> =>
   Task.attempt(
     Task.fromPromise(async () => {
       const { path, isFolder } = await window.books.path(book.id)
       await navigator.clipboard.writeText(
         referenceText({
-          epub: book.epub,
+          epub: shownContents(book.epub, addMissing),
           chapter: book.chapter,
           target: book.target,
           path,
@@ -1472,9 +1474,15 @@ const scannedStep = (
     return [model, Cmd.none()]
   }
   // The books found that were never read for their title, and can be,
-  // and the ones kept before their chapters were counted (format 1)
+  // the ones kept before their chapters were counted (format 1), and the
+  // ones whose chapters its own contents name were never counted here
+  // (`ownChapters`: kept before it, synced in, restored from a backup)
   const known = new Set(
-    model.books.filter((book) => book.chapters !== null).map((book) => book.id),
+    model.books
+      .filter(
+        (book) => book.chapters !== null && book.ownChapters !== undefined,
+      )
+      .map((book) => book.id),
   )
   // A book of Drive not read here yet is downloaded only when opened
   const fresh = state.files.filter(
@@ -2454,8 +2462,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     case 'Scanned':
       return scannedStep(model, msg.state, msg.seq)
     case 'BookRead': {
-      // A book read again keeps when it was added, its place and the
-      // chapters read in it
+      // A book read again keeps when it was added, its place, the
+      // chapters read in it, the scroll of its contents and its bookmarks
       const kept = model.books.find((book) => book.id === msg.book.id)
       const read: Book =
         kept === undefined
@@ -2466,6 +2474,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
               position: kept.position,
               read: kept.read,
               marks: kept.marks,
+              contentsScroll: kept.contentsScroll,
+              bookmarks: kept.bookmarks,
             }
       const books = [
         ...model.books.filter((book) => book.id !== msg.book.id),
@@ -2622,7 +2632,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       const counted = model.books.some((each) => each.id === msg.id)
         ? withBook(model, msg.id, (each) => ({
             ...each,
-            chapters: countedChapters(msg.epub),
+            ...chapterCountsOf(msg.epub),
           }))
         : // A book of Drive opened before it was read for its title
           {
@@ -2637,7 +2647,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
                 position: START,
                 read: [],
                 marks: {},
-                chapters: countedChapters(msg.epub),
+                ...chapterCountsOf(msg.epub),
                 contentsScroll: CONTENTS_TOP,
                 bookmarks: NO_BOOKMARKS,
               },
@@ -2874,7 +2884,12 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return removeBookmark(model, msg.id)
     case 'CopyReference': {
       const book = openBookOf(model)
-      return [model, book === null ? Cmd.none() : copyReferenceCmd(book)]
+      return [
+        model,
+        book === null
+          ? Cmd.none()
+          : copyReferenceCmd(book, model.theme.addMissingChapters),
+      ]
     }
     case 'ReferenceCopied':
       return toastStep(
@@ -3001,13 +3016,15 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         book === null
           ? undefined
           : model.books.find((each) => each.id === book.id)
+      const epub =
+        book === null
+          ? null
+          : shownContents(book.epub, model.theme.addMissingChapters)
       if (
         book === null ||
-        contentsTargetOf(
-          book.epub,
-          book.chapter,
-          lastReadEntryOf(book.epub, kept),
-        ) === null
+        epub === null ||
+        contentsTargetOf(epub, book.chapter, lastReadEntryOf(epub, kept)) ===
+          null
       ) {
         return [model, Cmd.none()]
       }

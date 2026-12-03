@@ -128,6 +128,45 @@ describe('the settings of the sync account in the ebook reader', () => {
     expect(read.settingsSync.account['reading.font']?.[0]).toBe('palatino')
   })
 
+  it('send the chapters missing from the contents to the other devices', async () => {
+    const off = await settle(here(), {
+      _tag: 'Theme',
+      msg: { _tag: 'SetAddMissingChapters', on: false },
+    })
+    expect(off.settingsSync.account.addMissingChapters?.[0]).toBe(false)
+    const sent = await pushedOf(
+      pull(off, { account: {}, kinds: {}, devices: {} })[1],
+    )
+    expect(sent?.settings.account.addMissingChapters?.[0]).toBe(false)
+    // A change made earlier on another device does not win over it
+    const [later] = pull(off, {
+      account: { addMissingChapters: [true, 1] },
+      kinds: {},
+      devices: {},
+    })
+    expect(later.theme.addMissingChapters).toBe(false)
+  })
+
+  it('take the chapters missing from the contents of another device, but one kept here', async () => {
+    const [taken] = pull(here(), {
+      account: { addMissingChapters: [false, 20] },
+      kinds: {},
+      devices: {},
+    })
+    expect(taken.theme.addMissingChapters).toBe(false)
+    // Kept on this device: a change elsewhere does not reach it
+    const kept = await settle(here(), {
+      _tag: 'SettingsSync',
+      msg: { _tag: 'SetOwn', name: 'addMissingChapters', own: true },
+    })
+    const [stays] = pull(kept, {
+      account: { addMissingChapters: [false, 20] },
+      kinds: {},
+      devices: {},
+    })
+    expect(stays.theme.addMissingChapters).toBe(true)
+  })
+
   it('stamp the layout once changed, and send it in the entry of this device', async () => {
     const locked = await settle(here(), {
       _tag: 'Layout',

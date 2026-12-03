@@ -1014,7 +1014,7 @@ const shelvedOf = (model: Model, takesBooks: boolean): Shelved<BookRow>[] => {
           : {
               title: book.title,
               author: book.author,
-              unread: unreadCount(book) ?? 0,
+              unread: unreadCount(book, model.theme.addMissingChapters) ?? 0,
               bookmarks: bookmarkCount(book.bookmarks),
             },
       error,
@@ -1060,7 +1060,7 @@ export const inAppOf = (
             read: {
               title: book.title,
               author: book.author,
-              unread: unreadCount(book) ?? 0,
+              unread: unreadCount(book, model.theme.addMissingChapters) ?? 0,
               bookmarks: bookmarkCount(book.bookmarks),
             },
             error: null,

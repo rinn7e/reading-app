@@ -449,6 +449,45 @@ export const fillContents = (
   return [...first, ...rebuild(toc)]
 }
 
+// The contents as the book writes them: the entries added by the app
+// (`fillContents`) left out, the same contents when it added none
+export const withoutAdded = (toc: TocEntry[]): TocEntry[] => {
+  const kept = toc.filter((entry) => !entry.added)
+  const level = kept.map((entry) => {
+    const children = withoutAdded(entry.children)
+    return children === entry.children ? entry : { ...entry, children }
+  })
+  return kept.length === toc.length &&
+    level.every((entry, index) => entry === toc[index])
+    ? toc
+    : level
+}
+
+const bookAlone = new WeakMap<Epub, Epub>()
+
+// A book with the contents the app shows, which everything that follows
+// the contents reads (the Table of contents panel, its counts, its
+// highlight, Last read and the locate button, the search and the names of
+// Previous and Next): with an entry for each chapter the book leaves out of
+// its contents (`fillContents`), or, while the setting is off
+// (`addMissingChapters` of the theme), the entries of the book alone. The
+// places, the chapters read and the bookmarks are kept by chapter of the
+// spine, so neither changes them. The same object for the same book, so
+// the walks over it are not done again on every draw
+export const shownContents = (epub: Epub, addMissing: boolean): Epub => {
+  if (addMissing) {
+    return epub
+  }
+  const kept = bookAlone.get(epub)
+  if (kept !== undefined) {
+    return kept
+  }
+  const toc = withoutAdded(epub.toc)
+  const alone = toc === epub.toc ? epub : { ...epub, toc }
+  bookAlone.set(epub, alone)
+  return alone
+}
+
 // The labels read for the chapters the contents skip, by the file of each
 // chapter: its first heading, its first line, its title, or empty for none
 export type SectionLabels = Record<string, string>

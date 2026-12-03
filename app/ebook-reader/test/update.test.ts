@@ -129,6 +129,7 @@ const book = (id: string): Book => ({
   read: [],
   marks: {},
   chapters: [0, 1, 2, 3, 4],
+  ownChapters: [0, 1, 2, 3, 4],
   contentsScroll: { progress: 0, at: 0 },
   bookmarks: { kept: {}, removed: {} },
 })
@@ -338,6 +339,52 @@ describe('the library', () => {
       _tag: 'Scanned',
       state: state(['known', 'new', 'locked']),
       seq: refused.scanSeq + 1,
+    })
+    expect(again.readingTitles).toBe(0)
+  })
+
+  it('reads once a book whose own chapters were never counted here, keeping what was kept of it', () => {
+    // Kept before the setting of the chapters missing from the contents,
+    // synced in or restored from a backup
+    const { ownChapters: _, ...counted } = book('old')
+    const kept: Book = {
+      ...counted,
+      position: { chapter: 2, progress: 0.3, at: 4 },
+      read: [0],
+      marks: { 0: 3 },
+      contentsScroll: { progress: 0.5, at: 6 },
+      bookmarks: {
+        kept: {
+          m: {
+            chapter: 2,
+            progress: 0.3,
+            words: 'Some words',
+            name: null,
+            at: 7,
+          },
+        },
+        removed: {},
+      },
+    }
+    const asked = step(modelWith([kept]), { _tag: 'Rescan' })
+    const scanned = step(asked, {
+      _tag: 'Scanned',
+      state: state(['old']),
+      seq: asked.scanSeq,
+    })
+    expect(scanned.readingTitles).toBe(1)
+    const read = step(scanned, {
+      _tag: 'BookRead',
+      book: { ...book('old'), chapters: [0, 1, 2], ownChapters: [1] },
+    })
+    expect(read.books).toEqual([
+      { ...kept, chapters: [0, 1, 2], ownChapters: [1] },
+    ])
+    // Counted now: not read again
+    const again = step(step(read, { _tag: 'Rescan' }), {
+      _tag: 'Scanned',
+      state: state(['old']),
+      seq: read.scanSeq + 1,
     })
     expect(again.readingTitles).toBe(0)
   })
@@ -3721,7 +3768,7 @@ describe('the chapters a book leaves out of its contents', () => {
   it('counts them, shows the one on screen, and marks it Last read', async () => {
     const [open] = await opened(onOpener)
     expect(open.books[0]?.chapters).toEqual([0, 1, 2, 3, 4])
-    expect(unreadCount(open.books[0]!)).toBe(5)
+    expect(unreadCount(open.books[0]!, true)).toBe(5)
     const opener = rows(open)[2]!
     expect(opener).toMatchObject({
       label: 'Untitled section',
@@ -3737,7 +3784,69 @@ describe('the chapters a book leaves out of its contents', () => {
     // Read, it loses its dot
     const read = step(open, { _tag: 'MarkChapter', chapter: 2, read: true })
     expect(rows(read)[2]?.unread).toBe(false)
-    expect(unreadCount(read.books[0]!)).toBe(4)
+    expect(unreadCount(read.books[0]!, true)).toBe(4)
+  })
+
+  it('shows the entries of the book alone while the setting is off, and brings the added ones back', async () => {
+    const [open] = await opened(onOpener)
+    // Counted for both: every chapter, and the ones the book names
+    expect(open.books[0]?.ownChapters).toEqual([1, 3])
+    const off = step(open, {
+      _tag: 'Theme',
+      msg: { _tag: 'SetAddMissingChapters', on: false },
+    })
+    // At once, in the book open: no entry added, and the chapter on
+    // screen belongs to the entry before it, which is current and Last read
+    expect(rows(off)).toMatchObject([
+      { label: 'Opening', added: false, current: true, lastRead: true },
+      { label: 'Rambling', added: false, current: false, lastRead: false },
+    ])
+    expect(tocPanelProps(off, handle, dispatch).contents?.target).toEqual([0])
+    // The count follows the chapters the book names
+    expect(unreadCount(off.books[0]!, false)).toBe(2)
+    // Places and chapters read stay as they are
+    expect(off.books[0]?.position).toEqual(open.books[0]?.position)
+    const on = step(off, {
+      _tag: 'Theme',
+      msg: { _tag: 'SetAddMissingChapters', on: true },
+    })
+    expect(rows(on).map((row) => row.added)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      true,
+    ])
+    expect(tocPanelProps(on, handle, dispatch).contents?.target).toEqual([2])
+  })
+
+  it('names Previous and Next as the contents shown name them', async () => {
+    const [open] = await opened({
+      ...book('a'),
+      position: { chapter: 1, progress: 0, at: 5 },
+    })
+    const scrolling = step(
+      { ...open, reading: { ...open.reading, mode: 'scroll' } },
+      {
+        _tag: 'ChapterLoaded',
+        id: 'a',
+        chapter: 1,
+        content: { html: '<p>One</p>', base: '' },
+        images: [],
+      },
+    )
+    const wayOn = (model: Model) => {
+      const shown = readerPanelProps(model, handle, dispatch).shown
+      return shown._tag === 'Book' && shown.chapter !== null
+        ? [shown.chapter.previous, shown.chapter.next]
+        : null
+    }
+    expect(wayOn(scrolling)).toEqual(['Untitled section', 'Untitled section'])
+    const off = step(scrolling, {
+      _tag: 'Theme',
+      msg: { _tag: 'SetAddMissingChapters', on: false },
+    })
+    expect(wayOn(off)).toEqual(['Chapter 1', 'Chapter 3'])
   })
 
   it('reads their labels once the reader is idle, and keeps them for the next opening', async () => {

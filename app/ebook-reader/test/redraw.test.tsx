@@ -748,6 +748,37 @@ describe('a message redraws only the views whose props it changes', () => {
     })
   })
 
+  it('the chapters missing from the contents turned off redraw the contents, the way on and the count of the book', () => {
+    // The contents skip the last two chapters: an entry is added for each
+    const added = (path: string): TocEntry => ({
+      ...entry('Untitled section', path),
+      added: true,
+    })
+    const skipping = reading('scroll', {
+      ...EPUB,
+      toc: [entry('One', 'c0.xhtml'), added('c1.xhtml'), added('c2.xhtml')],
+    })
+    const off = run(skipping, [
+      { _tag: 'Theme', msg: { _tag: 'SetAddMissingChapters', on: false } },
+    ])
+    expect(off.redrawn).toEqual({
+      // The added entries go: One stays as it was
+      TocPanelView: 1,
+      // Next names the chapter by its number
+      ReaderPanelView: 1,
+      ChapterView: 1,
+      // The count of A is over the chapter its contents name
+      BooksPanelView: 1,
+      BookRowView: 1,
+    })
+    // Turned on again, the same views, and the two entries added drawn
+    expect(
+      run(off.model, [
+        { _tag: 'Theme', msg: { _tag: 'SetAddMissingChapters', on: true } },
+      ]).redrawn,
+    ).toEqual({ ...off.redrawn, TocRowView: 2 })
+  })
+
   it('the label of the next chapter read in Swipe mode redraws no reader, which names no chapter there', () => {
     const added: TocEntry = {
       ...entry('Untitled section', 'c1.xhtml'),

@@ -858,6 +858,7 @@ const profileTabView = ({
               : devicesView({
                   shown: shown.devices,
                   pages: true,
+                  contents: true,
                   dispatch: (msg) => dispatch({ _tag: 'SettingsSync', msg }),
                 })}
           </div>
@@ -892,6 +893,7 @@ const settingsTabView = ({
           theme={shown.theme}
           readerHint='The reader and the table of contents have their own, the text size in the Aa of the header of the reader.'
           systemDark={shown.systemDark}
+          contents
           dispatch={(msg) => dispatch({ _tag: 'Theme', msg })}
         />
       )

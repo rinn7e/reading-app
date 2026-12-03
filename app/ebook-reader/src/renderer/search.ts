@@ -27,6 +27,7 @@ import {
   UNTITLED_SECTION,
   chapterOf,
   openEpub,
+  shownContents,
   sourceOf,
   withSectionLabels,
 } from './epub/epub'
@@ -83,6 +84,10 @@ interface SearchedBook {
   // The labels read of the chapters its contents skip, which name their
   // entries
   sections: SectionLabels
+  // Whether its contents have the entries added for the chapters they
+  // skip (`addMissingChapters` of the theme, `shownContents`), as the
+  // Table of contents panel shows them
+  addMissing: boolean
 }
 
 // The books of the library a search goes through, by title: every book the
@@ -93,6 +98,7 @@ export const searchedBooks = (
     books: Book[]
     unreadable: Record<string, string>
     sections: KeptSections
+    theme: { addMissingChapters: boolean }
   },
   scope: string | null,
 ): SearchedBook[] =>
@@ -108,6 +114,7 @@ export const searchedBooks = (
         title: book?.title ?? file.fileName.replace(/\.epub$/i, ''),
         author: book?.author ?? null,
         sections: sectionLabelsOf(model.sections, file.id, file.modifiedAt),
+        addMissing: model.theme.addMissingChapters,
       }
     })
     .sort((a, b) => a.title.localeCompare(b.title))
@@ -249,10 +256,10 @@ const chapterHits = async (
 ): Promise<SearchHit<Found>[]> => {
   const id = book.file.id
   const opened = await openEpub(await sourceOf(api, id))
-  const epub = {
-    ...opened,
-    toc: withSectionLabels(opened.toc, book.sections),
-  }
+  const epub = shownContents(
+    { ...opened, toc: withSectionLabels(opened.toc, book.sections) },
+    book.addMissing,
+  )
   const byLabel: SearchHit<Found>[] =
     field === 'content'
       ? []

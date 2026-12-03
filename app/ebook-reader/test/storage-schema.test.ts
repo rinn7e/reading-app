@@ -178,6 +178,7 @@ describe('the stored data of format 1', () => {
       fontSize: 16,
       // Kept before the darker text was a choice: off
       darkerText: false,
+      addMissingChapters: true,
     })
     expect(
       decodeLayout(storage.getItem('ebook-reader:layout:v1'), LAYOUT)?.order,
@@ -474,6 +475,7 @@ describe('the stored data of format 6', () => {
       scheme: 'light',
       fontSize: 16,
       darkerText: false,
+      addMissingChapters: true,
     })
     expect(
       decodeLayout(storage.getItem('ebook-reader:layout:v1'), LAYOUT)?.locked,

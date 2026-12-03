@@ -91,7 +91,8 @@ const book = (
 })
 
 // A reader with a book of a library folder and one of Drive, Drive
-// connected, a theme chosen and a locked layout
+// connected, a theme chosen, the contents of the books alone and a locked
+// layout
 const used: Model = {
   ...modelWith(
     [book(LOCAL, 2, NOW - 100, [0, 1]), book(DRIVE, 1, NOW - 100, [0])],
@@ -100,11 +101,14 @@ const used: Model = {
   ),
   library: LIBRARY,
   layout: { ...layoutWith(null, LAYOUT), locked: true },
-  theme: { ...modelWith().theme, theme: 'cream' },
+  theme: { ...modelWith().theme, theme: 'cream', addMissingChapters: false },
   settingsSync: {
     ...EMPTY_SETTINGS_SYNC,
     device: { id: 'old-id', name: 'Old Mac', kind: 'computer' },
-    account: { theme: ['cream', NOW - 10] },
+    account: {
+      theme: ['cream', NOW - 10],
+      addMissingChapters: [false, NOW - 10],
+    },
     at: NOW - 5,
   },
 }
@@ -214,6 +218,7 @@ describe('the backup file of the ebook reader', () => {
       at: NOW - 100,
     })
     expect(restored.theme.theme).toBe('cream')
+    expect(restored.theme.addMissingChapters).toBe(false)
     expect(restored.layout.locked).toBe(true)
     // The library folders, taken by the app from the file picked
     expect(restoreLibrary).toHaveBeenCalledWith(true)
