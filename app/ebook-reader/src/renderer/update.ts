@@ -218,6 +218,7 @@ import {
   type Dialog,
   type Model,
   type Msg,
+  type Neighbour,
   type OpenBook,
   type Place,
   type Target,
@@ -860,6 +861,108 @@ const chapterCmd = (book: OpenBook, chapter: number): Cmd<Msg> =>
       ),
   )
 
+// Reads a chapter beside the one on screen ahead, Swipe mode
+const neighbourCmd = (book: OpenBook, chapter: number): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromPromise(() =>
+      chapterContent(book.epub, chapter, (path) =>
+        window.books.entry(book.id, path),
+      ),
+    ),
+    (result) =>
+      result.match<Msg>(
+        ({ html, base, images }) => ({
+          _tag: 'NeighbourRead',
+          id: book.id,
+          chapter,
+          content: { html, base },
+          images,
+        }),
+        (): Msg => ({ _tag: 'NeighbourFailed', id: book.id, chapter }),
+      ),
+  )
+
+const neighbourImages = (neighbours: readonly Neighbour[]): string[] =>
+  neighbours.flatMap((neighbour) =>
+    neighbour.step._tag === 'Read' ? neighbour.step.images : [],
+  )
+
+// The chapters read ahead beside the chapter on screen: the one before and
+// the one after, in Swipe mode only
+const besideChapters = (model: Model, book: OpenBook): number[] =>
+  model.reading.mode !== 'swipe' || book.chapter < 0
+    ? []
+    : [book.chapter - 1, book.chapter + 1].filter(
+        (chapter) => chapter >= 0 && chapter < book.epub.chapters.length,
+      )
+
+// The neighbours of the chapter on screen: the ones no longer beside it
+// go, their images freed, and the missing ones are read once the chapter
+// on screen shows, so they never hold up its own reading. One that could
+// not be read stays so until it is no longer beside the chapter
+const withNeighbours = (model: Model, book: OpenBook): [OpenBook, Cmd<Msg>] => {
+  const beside = besideChapters(model, book)
+  const kept = book.neighbours.filter(({ chapter }) => beside.includes(chapter))
+  const dropped = book.neighbours.filter(
+    ({ chapter }) => !beside.includes(chapter),
+  )
+  const missing =
+    book.content === null
+      ? []
+      : beside.filter(
+          (chapter) => !kept.some((each) => each.chapter === chapter),
+        )
+  if (dropped.length === 0 && missing.length === 0) {
+    return [book, Cmd.none()]
+  }
+  return [
+    {
+      ...book,
+      neighbours: [
+        ...kept,
+        ...missing.map((chapter): Neighbour => ({
+          chapter,
+          step: { _tag: 'Reading' },
+        })),
+      ],
+    },
+    Cmd.batch([
+      freeImagesCmd(neighbourImages(dropped)),
+      ...missing.map((chapter) => neighbourCmd(book, chapter)),
+    ]),
+  ]
+}
+
+// A neighbour read, or not: taken only while it is still awaited, its
+// images freed otherwise
+const neighbourDone = (
+  model: Model,
+  id: string,
+  chapter: number,
+  step: Neighbour['step'],
+  images: string[],
+): [Model, Cmd<Msg>] => {
+  const book = openBookOf(model)
+  if (
+    book === null ||
+    book.id !== id ||
+    !book.neighbours.some(
+      (each) => each.chapter === chapter && each.step._tag === 'Reading',
+    )
+  ) {
+    return [model, freeImagesCmd(images)]
+  }
+  return [
+    withOpenBook(model, {
+      ...book,
+      neighbours: book.neighbours.map((each) =>
+        each.chapter === chapter ? { chapter, step } : each,
+      ),
+    }),
+    Cmd.none(),
+  ]
+}
+
 // Frees the images of a chapter no longer shown
 const freeImagesCmd = (images: string[]): Cmd<Msg> =>
   images.length === 0
@@ -953,7 +1056,9 @@ const copyReferenceCmd = (book: OpenBook): Cmd<Msg> =>
   )
 
 // A move to another chapter, or to another place: the chapter is read
-// again only when it changes
+// again only when it changes, and not at all when it was read ahead beside
+// the one on screen (Swipe mode), which then stays beside the new one, so
+// a turn across chapters shows the next one at once
 const moveTo = (
   model: Model,
   book: OpenBook,
@@ -961,18 +1066,37 @@ const moveTo = (
   target: Target,
 ): [Model, Cmd<Msg>] => {
   const index = Math.min(book.epub.chapters.length - 1, Math.max(0, chapter))
-  const sameChapter = index === book.chapter && book.content !== null
-  const moved: OpenBook = {
+  const changed = index !== book.chapter
+  const sameChapter = !changed && book.content !== null
+  const ahead = changed
+    ? book.neighbours.find((each) => each.chapter === index)
+    : undefined
+  const read = ahead?.step._tag === 'Read' ? ahead.step : null
+  // The chapter left, read, is a neighbour of the new one (or freed)
+  const left: Neighbour[] =
+    changed && book.content !== null && book.failed === null
+      ? [
+          {
+            chapter: book.chapter,
+            step: { _tag: 'Read', content: book.content, images: book.images },
+          },
+        ]
+      : []
+  const [moved, besideCmd] = withNeighbours(model, {
     ...book,
     chapter: index,
-    content: sameChapter ? book.content : null,
+    content: sameChapter ? book.content : (read?.content ?? null),
+    images: changed ? (read?.images ?? []) : book.images,
     failed: sameChapter ? book.failed : null,
     target,
     moveTarget: target,
     moveSeq: book.moveSeq + 1,
     // Another chapter: its pages are found once it is laid out
-    pages: index === book.chapter ? book.pages : null,
-  }
+    pages: changed ? null : book.pages,
+    neighbours: changed
+      ? [...book.neighbours.filter((each) => each !== ahead), ...left]
+      : book.neighbours,
+  })
   const placed = withPosition(
     { ...model, opening: { _tag: 'Open', book: moved } },
     book.id,
@@ -985,20 +1109,26 @@ const moveTo = (
     },
     Date.now(),
   )
-  return syncSoonFor(book.id, model, [
+  const step = syncSoonFor(book.id, model, [
     placed,
     Cmd.batch([
-      sameChapter ? Cmd.none() : chapterCmd(moved, index),
+      sameChapter || read !== null ? Cmd.none() : chapterCmd(moved, index),
+      besideCmd,
       saveLibraryCmd(placed.books),
     ]),
   ])
+  // A chapter read ahead starts as one read now (`ChapterLoaded`): with
+  // the page controls of a phone hidden, the page all text
+  return read === null ? step : withBars(step, 'content', { _tag: 'Hide' })
 }
 
-// The images of the chapter on screen, and of the chapter being counted
+// The images of the chapter on screen, of its neighbours and of the
+// chapter being counted
 const freeImages = (model: Model) => {
   const book = openBookOf(model)
   return freeImagesCmd([
     ...(book?.images ?? []),
+    ...neighbourImages(book?.neighbours ?? []),
     ...countingImages(book?.counting ?? null),
   ])
 }
@@ -2396,6 +2526,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         pages: null,
         layout: null,
         counting: null,
+        neighbours: [],
       }
       // The chapters counted, from the book as it is now: for a book kept
       // before they were, and for a file changed since it was first read
@@ -2483,21 +2614,17 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       if (book === null || book.id !== msg.id || book.chapter !== msg.chapter) {
         return [model, freeImagesCmd(msg.images)]
       }
+      // Its neighbours read ahead, now that it shows
+      const [shown, besideCmd] = withNeighbours(model, {
+        ...book,
+        content: msg.content,
+        images: msg.images,
+        failed: null,
+      })
       const loaded: [Model, Cmd<Msg>] = [
-        {
-          ...model,
-          opening: {
-            _tag: 'Open',
-            book: {
-              ...book,
-              content: msg.content,
-              images: msg.images,
-              failed: null,
-            },
-          },
-        },
+        withOpenBook(model, shown),
         // The images of the chapter shown before
-        freeImagesCmd(book.images),
+        Cmd.batch([freeImagesCmd(book.images), besideCmd]),
       ]
       // A chapter starts with the page controls of a phone hidden, the
       // page all text; Scroll mode shows its bars at the top of a chapter
@@ -2505,6 +2632,16 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         ? withBars(loaded, 'content', { _tag: 'Hide' })
         : loaded
     }
+    case 'NeighbourRead':
+      return neighbourDone(
+        model,
+        msg.id,
+        msg.chapter,
+        { _tag: 'Read', content: msg.content, images: msg.images },
+        msg.images,
+      )
+    case 'NeighbourFailed':
+      return neighbourDone(model, msg.id, msg.chapter, { _tag: 'Failed' }, [])
     case 'Bars':
       return withBars([model, Cmd.none()], msg.page, msg.msg)
     case 'Scrolled':
