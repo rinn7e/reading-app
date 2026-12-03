@@ -50,7 +50,7 @@ import {
   countsOf,
   layoutKeyOf,
 } from '../book-pages'
-import { shownBookmarks } from '../bookmark'
+import { NO_BOOKMARKS, shownBookmarks } from '../bookmark'
 import { ChapterMemo } from '../chapter'
 import {
   type ShownDownload,
@@ -60,6 +60,7 @@ import {
 } from '../download'
 import {
   type PageBookmark,
+  PageBookmarkEq,
   PageCounterMemo,
   type PageNeighbour,
   PageNeighbourEq,
@@ -94,13 +95,13 @@ export interface ReaderBook {
   url: string | null
   // Its share link was just copied: a check while the toast says so
   shareCopied: boolean
-  // The bookmark button, in Swipe mode: the page shown has a bookmark, or
-  // not, or the chapter is not laid out yet, which disables it; none in
-  // Scroll mode
+  // The bookmark button: the page shown has a bookmark (in Scroll mode, the
+  // text on screen), or not, or the chapter is not laid out (or read) yet,
+  // which disables it
   bookmark: BookmarkButton
 }
 
-export type BookmarkButton = 'None' | 'Present' | 'Absent' | 'Unavailable'
+export type BookmarkButton = 'Present' | 'Absent' | 'Unavailable'
 
 export const ReaderBookEq: EqClass.Eq<ReaderBook> = EqClass.struct<ReaderBook>({
   title: S.Eq,
@@ -127,9 +128,7 @@ const ReaderPagesEq: EqClass.Eq<ReaderPages> = EqClass.struct<ReaderPages>({
   page: N.Eq,
   count: NullableEq(N.Eq),
   bookPage: NullableEq(BookPageEq),
-  bookmarks: A.getEq(
-    EqClass.struct<PageBookmark>({ id: S.Eq, words: S.Eq, progress: N.Eq }),
-  ),
+  bookmarks: A.getEq(PageBookmarkEq),
   marked: B.Eq,
   neighbours: A.getEq(PageNeighbourEq),
 })
@@ -143,6 +142,9 @@ export interface ReaderChapter {
   chapter: number
   chapters: number
   pages: ReaderPages | null
+  // The bookmarks of the chapter, for `ChapterMemo`, in Scroll mode; none
+  // in Swipe mode, whose pages hold them
+  bookmarks: PageBookmark[]
 }
 
 export const ReaderChapterEq: EqClass.Eq<ReaderChapter> =
@@ -153,6 +155,7 @@ export const ReaderChapterEq: EqClass.Eq<ReaderChapter> =
     chapter: N.Eq,
     chapters: N.Eq,
     pages: NullableEq(ReaderPagesEq),
+    bookmarks: A.getEq(PageBookmarkEq),
   })
 
 // A chapter whose pages the counter counts, out of sight: in the box and
@@ -351,9 +354,9 @@ const headerView = ({
         )}
       </button>
     )}
-    {shown._tag === 'Book' && shown.book.bookmark !== 'None' && (
+    {shown._tag === 'Book' && (
       // A bookmark on the page shown, or the one there taken away, as the
-      // ribbon of the page does
+      // ribbon of the page does; in Scroll mode, of the text on screen
       <button
         type='button'
         aria-label='Bookmark'
@@ -428,6 +431,8 @@ const bodyView = ({
     {shown._tag === 'Book' && shown.chapter !== null ? (
       shown.chapter.pages === null ? (
         <ChapterMemo
+          book={shown.id}
+          bookmarks={shown.chapter.bookmarks}
           content={shown.chapter.content}
           moveTarget={shown.chapter.moveTarget}
           moveSeq={shown.chapter.moveSeq}
@@ -527,16 +532,30 @@ const notReadView = (shown: ReaderShown, dispatch: Dispatcher<Msg>) =>
 
 export const ReaderPanelMemo = memo(ReaderPanelView, ReaderPanelPropsEq.equals)
 
+// The bookmarks of the chapter on screen, in reading order
+const chapterBookmarksOf = (model: Model, book: OpenBook) =>
+  shownBookmarks(
+    model.books.find((each) => each.id === book.id)?.bookmarks ?? NO_BOOKMARKS,
+  ).filter(({ bookmark }) => bookmark.chapter === book.chapter)
+
+// The bookmark button of Scroll mode: on while a bookmark of the chapter
+// is within the text on screen, as the reader measured it
+const scrollBookmarkOf = (model: Model, book: OpenBook): BookmarkButton =>
+  book.content === null
+    ? 'Unavailable'
+    : chapterBookmarksOf(model, book).some(({ id }) =>
+          book.onScreen.includes(id),
+        )
+      ? 'Present'
+      : 'Absent'
+
 // The chapter on screen in pages, in Swipe mode: its page and count once
 // laid out, its bookmarks, and whether the page shown holds one
 const readerPagesOf = (model: Model, book: OpenBook): ReaderPages | null => {
   if (model.reading.mode !== 'swipe') {
     return null
   }
-  const kept = model.books.find((each) => each.id === book.id)
-  const bookmarks = shownBookmarks(
-    kept?.bookmarks ?? { kept: {}, removed: {} },
-  ).filter(({ bookmark }) => bookmark.chapter === book.chapter)
+  const bookmarks = chapterBookmarksOf(model, book)
   const pages = book.pages
   const count = pages?.count ?? null
   return {
@@ -617,7 +636,7 @@ const readerShownOf = (model: Model): ReaderShown => {
           shareCopied: copiedLinkOf(model.toast, url) === 'ShareLink',
           bookmark:
             pages === null
-              ? 'None'
+              ? scrollBookmarkOf(model, book)
               : pages.count === null || book.content === null
                 ? 'Unavailable'
                 : pages.marked
@@ -634,6 +653,16 @@ const readerShownOf = (model: Model): ReaderShown => {
                 chapter: book.chapter,
                 chapters: book.epub.chapters.length,
                 pages,
+                bookmarks:
+                  pages !== null
+                    ? []
+                    : chapterBookmarksOf(model, book).map(
+                        ({ id, bookmark }) => ({
+                          id,
+                          words: bookmark.words,
+                          progress: bookmark.progress,
+                        }),
+                      ),
               },
         failed: book.content === null ? book.failed : null,
         counter: readerCounterOf(model, book),

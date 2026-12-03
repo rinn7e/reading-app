@@ -9,6 +9,7 @@ import { firstMatchOf } from 'reader-ui/search/match'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ChapterMemo } from '../src/renderer/chapter'
+import { type PageBookmark } from '../src/renderer/paged'
 import { type Msg, type Target } from '../src/renderer/type'
 
 const COMPUTER_READING = READING_DEFAULTS.computer
@@ -63,7 +64,11 @@ afterEach(() => {
 
 const TOP: Target = { _tag: 'Top' }
 
-const shown = (html: string, target: Target = TOP) => {
+const shown = (
+  html: string,
+  target: Target = TOP,
+  bookmarks: PageBookmark[] = [],
+) => {
   const onShownWhole = vi.fn()
   const onScrolled = vi.fn()
   const onPlaced = vi.fn()
@@ -86,6 +91,8 @@ const shown = (html: string, target: Target = TOP) => {
   act(() =>
     root.render(
       <ChapterMemo
+        book='a'
+        bookmarks={bookmarks}
         content={{ html, base: 'https://book.invalid/c1.xhtml' }}
         moveTarget={target}
         moveSeq={1}
@@ -280,6 +287,77 @@ describe('a jump to a bookmark in Scroll mode', () => {
       words: 'dark and stormy',
     })
     expect(jumps).toEqual([0, 200])
+  })
+})
+
+describe('the bookmarks of a chapter in Scroll mode', () => {
+  // Each paragraph a line, from the top of the content: the words of a
+  // bookmark are where their paragraph is, moved up by the scroll
+  const LINES: Record<string, number> = { Near: 50, Far: 1000 }
+  const laidOut = () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, 0, 300, size.client),
+    )
+    Range.prototype.getBoundingClientRect = function (this: Range) {
+      const top = LINES[this.toString()] ?? 0
+      return new DOMRect(0, top - size.top, 40, 20)
+    }
+  }
+  const NEAR = { id: 'near', words: 'Near', progress: 0 }
+  const FAR = { id: 'far', words: 'Far', progress: 1 }
+  const html = '<p>Near words.</p><p>Far words.</p>'
+  const told = (sent: Msg[]) =>
+    sent.flatMap((msg) => (msg._tag === 'BookmarksOnScreen' ? [msg.ids] : []))
+
+  it('tell which are within the text on screen, after the move and each scroll', () => {
+    size.client = 500
+    size.scroll = 2000
+    laidOut()
+    const { sent, container, root } = shown(html, TOP, [NEAR, FAR])
+    expect(told(sent)).toEqual([['near']])
+    const area = container.querySelector('[data-scroll-area]')
+    size.top = 900
+    act(() => area?.dispatchEvent(new Event('scroll')))
+    expect(told(sent)).toEqual([['near'], ['far']])
+    // Told only when they change
+    size.top = 910
+    act(() => area?.dispatchEvent(new Event('scroll')))
+    expect(told(sent)).toEqual([['near'], ['far']])
+    expect(sent.find((msg) => msg._tag === 'BookmarksOnScreen')).toMatchObject({
+      id: 'a',
+      chapter: 0,
+    })
+    act(() => root.unmount())
+  })
+
+  it('are found again once the text moved, an image loaded above them', () => {
+    size.client = 500
+    size.scroll = 2000
+    laidOut()
+    // A burst of changes is measured at the next frame
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    )
+    const { sent, root } = shown(html, TOP, [NEAR, FAR])
+    expect(told(sent)).toEqual([['near']])
+    LINES['Near'] = 1500
+    resized()
+    resized()
+    expect(frames).toHaveLength(1)
+    act(() => frames.forEach((frame) => frame(0)))
+    expect(told(sent)).toEqual([['near'], []])
+    LINES['Near'] = 50
+    act(() => root.unmount())
+  })
+
+  it('tell nothing for a chapter with none', () => {
+    size.client = 500
+    size.scroll = 2000
+    laidOut()
+    const { sent, root } = shown(html)
+    expect(told(sent)).toEqual([])
+    act(() => root.unmount())
   })
 })
 

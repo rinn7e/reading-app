@@ -11,6 +11,7 @@ import { type Epub } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
 import { pageOfProgress, progressOfPage } from '../src/renderer/pages'
 import { readerPanelProps } from '../src/renderer/panel/reader'
+import { tocPanelProps } from '../src/renderer/panel/toc'
 import { pageKey } from '../src/renderer/subscription'
 import {
   type Model,
@@ -500,6 +501,160 @@ describe('the bookmarks of the pages', () => {
     expect(kept(renaming)?.bookmarks.kept['b1']?.name).toBe('The storm')
     const removed = step(renaming, { _tag: 'RemoveBookmark', id: 'b1' })
     expect(shownBookmarks(kept(removed)?.bookmarks ?? NO_BOOKMARKS)).toEqual([])
+  })
+})
+
+describe('the bookmarks of Scroll mode', () => {
+  const SCROLL: Msg = {
+    _tag: 'Reading',
+    msg: { _tag: 'SetMode', mode: 'scroll' },
+  }
+  const SWIPE: Msg = {
+    _tag: 'Reading',
+    msg: { _tag: 'SetMode', mode: 'swipe' },
+  }
+  const scrolling = (): Model => step(opened(5), SCROLL)
+  const madeAt = (model: Model, progress: number, id = 'b1'): Model =>
+    step(model, {
+      _tag: 'BookmarkMade',
+      book: 'a',
+      id,
+      chapter: 0,
+      place: { progress, words: `Words at ${progress}` },
+    })
+  const onScreen = (model: Model, ids: string[]): Model =>
+    step(model, { _tag: 'BookmarksOnScreen', id: 'a', chapter: 0, ids })
+  const button = (model: Model) => {
+    const shown = readerPanelProps(model, { draggable: true }, () => {}).shown
+    return shown._tag === 'Book' ? shown.book.bookmark : null
+  }
+  const toc = (model: Model) =>
+    tocPanelProps(model, { draggable: true }, () => {})
+
+  it('are made at the scroll read from the screen, with its words and progress', () => {
+    const model = scrolling()
+    const [, cmd] = update({ _tag: 'ToggleBookmark' }, model)
+    expect(cmd).not.toEqual(Cmd.none())
+    expect(
+      shownBookmarks(kept(madeAt(model, 0.25))?.bookmarks ?? NO_BOOKMARKS),
+    ).toEqual([
+      {
+        id: 'b1',
+        bookmark: {
+          chapter: 0,
+          progress: 0.25,
+          words: 'Words at 0.25',
+          name: null,
+          at: expect.any(Number),
+        },
+      },
+    ])
+  })
+
+  it('turn the button on while one is within the text on screen, which it takes away', () => {
+    vi.useFakeTimers({ now: 100 })
+    const marked = madeAt(scrolling(), 0.25)
+    expect(button(marked)).toBe('Absent')
+    const shown = onScreen(marked, ['b1'])
+    expect(button(shown)).toBe('Present')
+    expect(toc(shown).contents?.bookmarks[0]?.current).toBe(true)
+    // Another chapter measured is not this one
+    expect(
+      button(
+        step(marked, {
+          _tag: 'BookmarksOnScreen',
+          id: 'a',
+          chapter: 1,
+          ids: ['b1'],
+        }),
+      ),
+    ).toBe('Absent')
+    vi.setSystemTime(200)
+    const removed = step(shown, { _tag: 'ToggleBookmark' })
+    expect(shownBookmarks(kept(removed)?.bookmarks ?? NO_BOOKMARKS)).toEqual([])
+    expect(kept(removed)?.bookmarks.removed).toEqual({ b1: 200 })
+    vi.useRealTimers()
+  })
+
+  it('are made once where one shows, and none with no text, which a toast says', () => {
+    const shown = onScreen(madeAt(scrolling(), 0.25), ['b1'])
+    expect(madeAt(shown, 0.3, 'b2').books).toEqual(shown.books)
+    const none = step(scrolling(), {
+      _tag: 'BookmarkMade',
+      book: 'a',
+      id: 'b1',
+      chapter: 0,
+      place: null,
+    })
+    expect(kept(none)?.bookmarks).toEqual(NO_BOOKMARKS)
+    expect(none.toast).not.toEqual(scrolling().toast)
+    // A page read in Swipe mode, before Scroll was chosen, makes none
+    const page = step(scrolling(), {
+      _tag: 'BookmarkMade',
+      book: 'a',
+      id: 'b1',
+      chapter: 0,
+      place: { page: 2, words: 'Words of page 2' },
+    })
+    expect(kept(page)?.bookmarks).toEqual(NO_BOOKMARKS)
+  })
+
+  it('show in the Bookmarks tab, which a pick takes to their words', () => {
+    const marked = step(madeAt(scrolling(), 0.25), {
+      _tag: 'ShowTocTab',
+      tab: 'bookmarks',
+    })
+    expect(toc(marked).tab).toBe('bookmarks')
+    expect(toc(marked).pages).toBe(false)
+    expect(toc(marked).contents?.bookmarks).toMatchObject([
+      { id: 'b1', title: 'Words at 0.25', page: null, current: false },
+    ])
+    const gone = step(marked, { _tag: 'GoToBookmark', id: 'b1' })
+    expect(openOf(gone).moveTarget).toEqual({
+      _tag: 'Text',
+      progress: 0.25,
+      words: 'Words at 0.25',
+    })
+  })
+
+  it('are the bookmarks of Swipe mode, each opening at its words in the other mode', () => {
+    // Made on a page, gone to in Scroll mode
+    const paged = step(opened(5), {
+      _tag: 'BookmarkMade',
+      book: 'a',
+      id: 'p1',
+      chapter: 0,
+      place: { page: 4, words: 'Words of page 4' },
+    })
+    const scrolled = step(step(paged, SCROLL), {
+      _tag: 'GoToBookmark',
+      id: 'p1',
+    })
+    expect(openOf(scrolled).moveTarget).toEqual({
+      _tag: 'Text',
+      progress: 1,
+      words: 'Words of page 4',
+    })
+    // Made in Scroll mode, gone to in Swipe mode: the page of its words
+    // marks it
+    const swiped = step(step(madeAt(scrolled, 0.25, 's1'), SWIPE), {
+      _tag: 'GoToBookmark',
+      id: 's1',
+    })
+    expect(openOf(swiped).moveTarget).toEqual({
+      _tag: 'Text',
+      progress: 0.25,
+      words: 'Words at 0.25',
+    })
+    const laidOut = step(swiped, {
+      ...paginated(0, 5, 1),
+      marks: { p1: 4, s1: 1 },
+    })
+    expect(button(laidOut)).toBe('Present')
+    expect(toc(laidOut).contents?.bookmarks).toMatchObject([
+      { id: 's1', page: 1, current: true },
+      { id: 'p1', page: 4, current: false },
+    ])
   })
 })
 

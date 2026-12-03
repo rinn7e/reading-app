@@ -13,7 +13,7 @@ import {
   PagedChapterMemo,
   type PagedChapterProps,
 } from '../src/renderer/paged'
-import { PAGE_COLUMNS, findText } from '../src/renderer/pages'
+import { PAGE_COLUMNS, findText, wordsAtTop } from '../src/renderer/pages'
 import { type Msg } from '../src/renderer/type'
 
 // The chapter in pages as a user handles it: jsdom lays nothing out, so a
@@ -512,5 +512,37 @@ describe('the words of a bookmark', () => {
 
   it('are not found once the text changed, so the progress is taken', () => {
     expect(findText(text('<p>Another text.</p>'), 'It was', 0.5)).toBeNull()
+  })
+})
+
+describe('the words at the top of a scroll', () => {
+  // Three words a line, each line 20 pixels tall
+  const area = () => {
+    const element = document.createElement('div')
+    element.innerHTML = `<div class="article-content"><p>${Array.from(
+      { length: 30 },
+      (_, index) => `w${index}`,
+    ).join(' ')}</p></div>`
+    Range.prototype.getBoundingClientRect = function (this: Range) {
+      const index = Number(this.toString().slice(1))
+      const top = Math.floor(index / 3) * 20
+      return new DOMRect(0, top, 10, 20)
+    }
+    return element
+  }
+
+  it('are the first words of the first line shown, most of it below the top', () => {
+    // The second line starts at 20: cut a little, it is still read there
+    expect(wordsAtTop(area(), { top: 25, bottom: 500 })).toBe(
+      'w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14',
+    )
+    // Cut more than half, the next line is the first one shown
+    expect(wordsAtTop(area(), { top: 31, bottom: 500 })?.split(' ')[0]).toBe(
+      'w6',
+    )
+  })
+
+  it('are none with no text shown', () => {
+    expect(wordsAtTop(area(), { top: 1000, bottom: 1500 })).toBeNull()
   })
 })

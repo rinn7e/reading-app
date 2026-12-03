@@ -7,6 +7,8 @@ import * as R from 'fp-ts/Record'
 import * as N from 'fp-ts/number'
 import { foldText } from 'reader-ui/search/match'
 
+import { BARS_HEIGHT } from './bars'
+
 // A chapter read in pages (Swipe mode): its text laid out in CSS columns,
 // one column of text per page and a page as wide as the reader, the page
 // shown moved into view (`PagedChapterMemo`). The place reached stays a
@@ -57,6 +59,10 @@ export const pageOfProgress = (progress: number, count: number): number =>
 // The words a bookmark keeps: enough to tell one place from another, and
 // to show in the list
 export const BOOKMARK_WORDS = 12
+
+// The scrolling area of the chapter on screen in Scroll mode, marked by
+// `ChapterMemo`, for a command that reads the text at its top
+export const SCROLL_AREA = 'data-scroll-area'
 
 // The area of the chapter on screen, marked by the reader, and the columns
 // in it, which carry the width of a page (`data-stride`) and the page
@@ -210,24 +216,32 @@ const keyOf = (word: string): string =>
 const keysOf = (text: string): string[] =>
   (text.match(WORD) ?? []).map(keyOf).filter((key) => key !== '')
 
-// Where the words of a bookmark are in the text of the chapter: of the
-// places that hold them all in their order, the one nearest to the
-// progress of the bookmark (a phrase may come back in a chapter). A word
-// changed since (the book updated) leaves it: the reader goes to the
-// progress then
-export const findText = (
-  columns: Element,
-  text: string,
-  progress: number,
-): Range | null => {
+// The words of the text of a chapter as they are compared, read once for
+// every bookmark looked for in it; none with no text
+interface TextIndex {
+  words: Word[]
+  keys: string[]
+}
+
+const textIndexOf = (columns: Element): TextIndex | null => {
   const root = textRootOf(columns)
-  const wanted = keysOf(text)
-  if (root === null || wanted.length === 0) {
+  if (root === null) {
     return null
   }
   // A dash or a mark alone is no word to compare
   const words = wordsIn(root).filter((word) => keyOf(textOf(word)) !== '')
-  const keys = words.map((word) => keyOf(textOf(word)))
+  return { words, keys: words.map((word) => keyOf(textOf(word))) }
+}
+
+const findIn = (
+  { words, keys }: TextIndex,
+  text: string,
+  progress: number,
+): Range | null => {
+  const wanted = keysOf(text)
+  if (wanted.length === 0) {
+    return null
+  }
   const found = keys.flatMap((_, index) =>
     wanted.every((key, offset) => keys[index + offset] === key) ? [index] : [],
   )
@@ -242,6 +256,20 @@ export const findText = (
   )
   const word = nearest === null ? undefined : words[nearest]
   return word === undefined ? null : rangeOf(word)
+}
+
+// Where the words of a bookmark are in the text of the chapter: of the
+// places that hold them all in their order, the one nearest to the
+// progress of the bookmark (a phrase may come back in a chapter). A word
+// changed since (the book updated) leaves it: the reader goes to the
+// progress then
+export const findText = (
+  columns: Element,
+  text: string,
+  progress: number,
+): Range | null => {
+  const index = textIndexOf(columns)
+  return index === null ? null : findIn(index, text, progress)
 }
 
 // The page shown and its first words, read from the reader on screen for a
@@ -261,4 +289,124 @@ export const pageOnScreen = (): { page: number; words: string } | null => {
       ? wordsOfPage(columns, stride, page)
       : null
   return words === null ? null : { page, words }
+}
+
+// --- The text of a scroll, Scroll mode
+
+// The part of a scrolling area the text shows in, in the coordinates of the
+// window: under the bars of a phone that float over its top (`barsHeight`)
+export interface Shown {
+  top: number
+  bottom: number
+}
+
+// A word is within the text shown while most of it is: a line cut in half
+// at the top is still read there, and the jump to a bookmark, which puts
+// its first word at the top, finds it within
+const isWithin = (
+  rect: { top: number; bottom: number },
+  shown: Shown,
+): boolean =>
+  (rect.top + rect.bottom) / 2 > shown.top && rect.top < shown.bottom
+
+// The first words of the first line shown at the top of a scroll, which a
+// bookmark of Scroll mode keeps; none when no word of the text is shown
+// (an image alone). The words go down the column in their order, so the
+// first one below the top is found by halves
+export const wordsAtTop = (area: Element, shown: Shown): string | null => {
+  const root = textRootOf(area)
+  if (root === null) {
+    return null
+  }
+  const words = wordsIn(root)
+  let low = 0
+  let high = words.length
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+    const word = words[middle]
+    const rect =
+      word === undefined ? null : rangeOf(word).getBoundingClientRect()
+    if (rect !== null && (rect.top + rect.bottom) / 2 <= shown.top) {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  const word = words[low]
+  return word === undefined ||
+    !isWithin(rangeOf(word).getBoundingClientRect(), shown)
+    ? null
+    : words
+        .slice(low, low + BOOKMARK_WORDS)
+        .map(textOf)
+        .join(' ')
+}
+
+// Where the words of each bookmark are in a scrolling area, from the top
+// of its content, so a scroll tells which are shown with no search of the
+// text, which is read once for all of them; a bookmark whose words are
+// not in the chapter (the book changed) is left out
+export interface BookmarkSpot {
+  id: string
+  top: number
+  bottom: number
+}
+
+export const bookmarkSpots = (
+  area: Element,
+  bookmarks: readonly { id: string; words: string; progress: number }[],
+): BookmarkSpot[] => {
+  const index = textIndexOf(area)
+  if (index === null) {
+    return []
+  }
+  const origin = area.getBoundingClientRect().top - area.scrollTop
+  return bookmarks.flatMap(({ id, words, progress }) => {
+    const found = findIn(index, words, progress)
+    if (found === null) {
+      return []
+    }
+    const rect = found.getBoundingClientRect()
+    return [{ id, top: rect.top - origin, bottom: rect.bottom - origin }]
+  })
+}
+
+// The bookmarks within the text shown of a scrolling area, by id
+export const spotsWithin = (area: Element, spots: BookmarkSpot[]): string[] => {
+  const origin = area.getBoundingClientRect().top - area.scrollTop
+  const shown = shownOf(area)
+  return spots.flatMap(({ id, top, bottom }) =>
+    isWithin({ top: top + origin, bottom: bottom + origin }, shown) ? [id] : [],
+  )
+}
+
+// The place of the scroll and the first words at its top, read from the
+// reader on screen for a bookmark made there; none with no chapter as a
+// scroll on screen or no text at its top
+export const scrollOnScreen = (): {
+  progress: number
+  words: string
+} | null => {
+  const area = document.querySelector(`[${SCROLL_AREA}]`)
+  if (!(area instanceof HTMLElement)) {
+    return null
+  }
+  const words = wordsAtTop(area, shownOf(area))
+  const room = area.scrollHeight - area.clientHeight
+  return words === null
+    ? null
+    : {
+        progress:
+          room <= 0 ? 0 : Math.min(1, Math.max(0, area.scrollTop / room)),
+        words,
+      }
+}
+
+// The text shown of a scrolling area: below the bars of a phone that float
+// over its top, as tall as `--bars-height` (`BARS_HEIGHT`)
+export const shownOf = (area: Element): Shown => {
+  const rect = area.getBoundingClientRect()
+  const bars =
+    parseFloat(getComputedStyle(area).getPropertyValue(BARS_HEIGHT)) || 0
+  return { top: rect.top + bars, bottom: rect.bottom }
 }

@@ -146,11 +146,12 @@ export interface PageBookmark {
   progress: number
 }
 
-const PageBookmarkEq: EqClass.Eq<PageBookmark> = EqClass.struct<PageBookmark>({
-  id: S.Eq,
-  words: S.Eq,
-  progress: N.Eq,
-})
+export const PageBookmarkEq: EqClass.Eq<PageBookmark> =
+  EqClass.struct<PageBookmark>({
+    id: S.Eq,
+    words: S.Eq,
+    progress: N.Eq,
+  })
 
 // A chapter beside the one on screen, read ahead: laid out beside it, so a
 // turn across chapters slides as any other

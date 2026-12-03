@@ -5,6 +5,7 @@
 import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
 import { IconArrowLeft, IconArrowRight } from '@tabler/icons-react'
 import clsx from 'clsx'
+import * as A from 'fp-ts/Array'
 import * as EqClass from 'fp-ts/Eq'
 import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
@@ -24,7 +25,14 @@ import { type Dispatcher } from 'tea-cup-fp'
 
 import { BARS_HEIGHT } from './bars'
 import { BOOK_ORIGIN, resolvePath } from './epub/epub'
-import { findText } from './pages'
+import { type PageBookmark, PageBookmarkEq } from './paged'
+import {
+  type BookmarkSpot,
+  SCROLL_AREA,
+  bookmarkSpots,
+  findText,
+  spotsWithin,
+} from './pages'
 import { BUTTON } from './style'
 import {
   type ChapterContent,
@@ -38,6 +46,8 @@ const barsHeightOf = (element: Element): number =>
   parseFloat(getComputedStyle(element).getPropertyValue(BARS_HEIGHT)) || 0
 
 export interface ChapterProps {
+  // The id of the book, which the bookmarks on screen belong to
+  book: string
   content: ChapterContent
   // The target of the last move and its count: the chapter goes there
   // once per move, and a scroll, which moves only the place kept, leaves
@@ -53,11 +63,15 @@ export interface ChapterProps {
   // The chapter shown, and how many the book has, for the way on
   chapter: number
   chapters: number
+  // The bookmarks of the chapter, in reading order: the reader tells which
+  // of them are within the text shown (`BookmarksOnScreen`)
+  bookmarks: PageBookmark[]
   dispatch: Dispatcher<Msg>
 }
 
 export const ChapterPropsEq: EqClass.Eq<ChapterProps> =
   EqClass.struct<ChapterProps>({
+    book: S.Eq,
     content: ChapterContentEq,
     moveTarget: TargetEq,
     moveSeq: N.Eq,
@@ -67,6 +81,7 @@ export const ChapterPropsEq: EqClass.Eq<ChapterProps> =
     author: NullableEq(S.Eq),
     chapter: N.Eq,
     chapters: N.Eq,
+    bookmarks: A.getEq(PageBookmarkEq),
     dispatch: EqAlways,
   })
 
@@ -123,8 +138,12 @@ const chapterNavView = ({
 // on its text that is not a link or a button shows them. On a phone
 // the bars of the reader float over its top, as tall as `--bars-height`
 // (`BARS_HEIGHT`, set by the Reader panel, none on a desktop): the text
-// starts under them, and a place jumped to shows under them
+// starts under them, and a place jumped to shows under them. It also tells
+// which bookmarks of the chapter are within the text shown, after each move
+// and scroll (`BookmarksOnScreen`), and marks its area (`SCROLL_AREA`) for
+// the command that reads the words at its top for a new one
 const ChapterView = ({
+  book,
   content,
   moveTarget: target,
   moveSeq,
@@ -134,6 +153,7 @@ const ChapterView = ({
   author,
   chapter,
   chapters,
+  bookmarks,
   dispatch,
 }: ChapterProps) => {
   const width = READING_WIDTH[reading.width] * READING_BASE_PX
@@ -146,6 +166,43 @@ const ChapterView = ({
   // that comes with a new size is the browser keeping the place in range
   // (the text made smaller, the column wider), not the reader reading on
   const sizedAt = useRef<{ content: number; area: number } | null>(null)
+  // The bookmarks within the text shown, told each time they change: where
+  // their words are is found once per layout (a move, a new size, an image
+  // loaded, the bookmarks changed), and a scroll only compares. Before the
+  // first tell (`told` none) the page holds nothing of this chapter shown
+  // here, so it is told once, but not with no bookmark in the chapter,
+  // whose ids it can hold none of
+  const spots = useRef<BookmarkSpot[] | null>(null)
+  const told = useRef<string[] | null>(null)
+  const latest = useRef({ book, chapter, bookmarks, dispatch })
+  latest.current = { book, chapter, bookmarks, dispatch }
+  const tellOnScreen = () => {
+    const element = area.current
+    const now = latest.current
+    if (element === null) {
+      return
+    }
+    spots.current ??=
+      now.bookmarks.length === 0 ? [] : bookmarkSpots(element, now.bookmarks)
+    const ids = spotsWithin(element, spots.current)
+    const before = told.current ?? (now.bookmarks.length === 0 ? [] : null)
+    if (
+      before === null ||
+      before.length !== ids.length ||
+      before.some((id, index) => ids[index] !== id)
+    ) {
+      told.current = ids
+      now.dispatch({
+        _tag: 'BookmarksOnScreen',
+        id: now.book,
+        chapter: now.chapter,
+        ids,
+      })
+    }
+  }
+  const bookmarksKey = bookmarks
+    .map(({ id, words, progress }) => `${id} ${progress} ${words}`)
+    .join('\n')
   // The place to go to, once the content of a move is in the page and
   // before it paints, so the reader never shows the wrong place first
   useLayoutEffect(() => {
@@ -250,9 +307,45 @@ const ChapterView = ({
     // Once per move, as the place it goes to
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moveSeq, content.html, content.base])
+  // Where the bookmarks are, found again whenever the text may have moved,
+  // then which of them are shown
+  useEffect(() => {
+    const element = area.current
+    if (element === null) {
+      return
+    }
+    const measure = () => {
+      spots.current = null
+      tellOnScreen()
+    }
+    // A burst of changes (the images of a chapter loading as it scrolls,
+    // each with a new size) is measured once, at the next frame
+    const frame = { id: null as number | null }
+    const measureSoon = () => {
+      frame.id ??= requestAnimationFrame(() => {
+        frame.id = null
+        measure()
+      })
+    }
+    measure()
+    const observer = new ResizeObserver(measureSoon)
+    observer.observe(element)
+    Array.from(element.children).forEach((child) => observer.observe(child))
+    element.addEventListener('load', measureSoon, true)
+    return () => {
+      observer.disconnect()
+      element.removeEventListener('load', measureSoon, true)
+      if (frame.id !== null) {
+        cancelAnimationFrame(frame.id)
+      }
+    }
+    // Once per move and per change of the bookmarks; the reading settings
+    // change the size of the text, which the observer sees
+  }, [moveSeq, content.html, content.base, bookmarksKey])
   return (
     <div
       ref={area}
+      {...{ [SCROLL_AREA]: '' }}
       className={SCROLLBAR}
       onScroll={(event) => {
         const element = event.currentTarget
@@ -277,6 +370,7 @@ const ChapterView = ({
         } else {
           dispatch({ _tag: 'Scrolled', progress, top })
         }
+        tellOnScreen()
       }}
       onClick={(event) => {
         const pressed = event.target instanceof Element ? event.target : null

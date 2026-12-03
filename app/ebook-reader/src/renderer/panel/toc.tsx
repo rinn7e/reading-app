@@ -312,9 +312,10 @@ export interface BookmarkItem {
   // of its chapter
   entry: string
   // Its page in the layout on screen, for a bookmark of the chapter on
-  // screen once it is laid out
+  // screen once it is laid out, Swipe mode
   page: number | null
-  // The bookmark of the place on screen
+  // The bookmark of the place on screen: on the page shown, or within the
+  // text on screen in Scroll mode
   current: boolean
 }
 
@@ -572,8 +573,9 @@ export interface TocPanelProps {
   handle: DragHandle
   // The entries of the book, or its bookmarks
   tab: TocTab
-  // Swipe mode: the book is read in pages, which have bookmarks, so the
-  // Bookmarks tab shows
+  // Swipe mode: the book is read in pages, whose ribbon makes a bookmark
+  // too; in Scroll mode the bookmark button of the Reader alone does. The
+  // Bookmarks tab shows in both
   pages: boolean
   // None with no book open
   contents: TocContents | null
@@ -772,12 +774,12 @@ const TocPanelView = ({
       <h2
         className={clsx(
           'flex-1 text-sm font-semibold',
-          contents !== null && pages && 'sr-only',
+          contents !== null && 'sr-only',
         )}
       >
         Table of contents
       </h2>
-      {contents !== null && pages && (
+      {contents !== null && (
         <span className='flex-1'>{tocTabsView(tab, dispatch)}</span>
       )}
       {contents !== null && tab === 'contents' && (
@@ -856,7 +858,9 @@ const TocPanelView = ({
     >
       {contents.bookmarks.length === 0 ? (
         emptyView(
-          'No bookmarks in this book yet. The ribbon at the top corner of a page, or the bookmark button of the Reader, adds one on the page shown.',
+          pages
+            ? 'No bookmarks in this book yet. The ribbon at the top corner of a page, or the bookmark button of the Reader, adds one on the page shown.'
+            : 'No bookmarks in this book yet. The bookmark button of the Reader adds one at the text on screen.',
         )
       ) : (
         <ul className='flex flex-col gap-0.5'>
@@ -879,8 +883,8 @@ const TocPanelView = ({
       ref={area}
       // Kept while the bookmarks show, so the contents keep their scroll
       hidden={bookmarks !== false}
-      // With a book open in pages, the list of the Contents tab
-      {...(contents === null || !pages
+      // With a book open, the list of the Contents tab
+      {...(contents === null
         ? {}
         : {
             role: 'tabpanel',
@@ -1004,8 +1008,7 @@ export const tocPanelProps = (
       : (pagination.marks[id] ?? null)
   return {
     handle,
-    // Bookmarks are pages: Scroll mode shows the contents alone
-    tab: model.reading.mode === 'swipe' ? model.tocTab : 'contents',
+    tab: model.tocTab,
     pages: model.reading.mode === 'swipe',
     contents:
       book === null
@@ -1038,9 +1041,11 @@ export const tocPanelProps = (
                   `Chapter ${bookmark.chapter + 1}`,
                 page: pageOf(id, bookmark.chapter),
                 current:
-                  pagination !== null &&
                   bookmark.chapter === book.chapter &&
-                  pagination.marks[id] === pagination.page,
+                  (model.reading.mode === 'swipe'
+                    ? pagination !== null &&
+                      pagination.marks[id] === pagination.page
+                    : book.onScreen.includes(id)),
               }),
             ),
           },
