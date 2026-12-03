@@ -73,6 +73,50 @@ const SWIPE_SLOP_PX = 10
 // The share of the page at each side a tap turns it from; the middle
 // shows or hides the bars
 const SIDE_SHARE = 0.25
+// The least width of a side of the page a click turns it from, where the
+// margin beside the text is narrower (a phone, a narrow window)
+const SIDE_MIN_PX = 72
+
+// The sides of a page a click turns it from: the margins beside its text,
+// from the edge of the text to the edge of the reader, each at least
+// \`SIDE_MIN_PX\` (or a quarter of a narrow page), in px from the left of the
+// reader as wide as \`width\`
+interface Sides {
+  width: number
+  before: number
+  next: number
+}
+
+const sidesOf = (box: PageBox, reading: Reading, focused: boolean): Sides => {
+  const width = strideOf(box)
+  const column = Math.min(
+    box.width,
+    READING_WIDTH[reading.width] * READING_BASE_PX,
+  )
+  const position = focused ? reading.focusPosition : reading.position
+  const before = PAGE_MARGIN_PX + (box.width - column) * position
+  const least = Math.min(width * SIDE_SHARE, SIDE_MIN_PX)
+  return {
+    width,
+    before: Math.max(before, least),
+    next: Math.max(width - before - column, least),
+  }
+}
+
+// The side of a page a point is on, `x` from the left of the reader as
+// wide as `shown` on screen (none on a reader not laid out yet)
+const sideAt = (
+  sides: Sides,
+  x: number,
+  shown: number,
+): 'before' | 'next' | null =>
+  shown <= 0
+    ? null
+    : x < sides.before
+      ? 'before'
+      : x > sides.width - sides.next
+        ? 'next'
+        : null
 // The wheel of a trackpad or a mouse turns one page per gesture: this
 // travel, and a pause this long ends the gesture
 const WHEEL_TURN_PX = 40
@@ -471,21 +515,17 @@ const PagedChapterView = ({
   // A look of the mouse alone, never of a finger, kept in the view as it
   // changes nothing of the model
   const [hovered, setHovered] = useState<'before' | 'next' | null>(null)
+  const sides = box === null ? null : sidesOf(box, reading, focused)
   const hoverAt = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'mouse') {
       return
     }
     const rect = event.currentTarget.getBoundingClientRect()
-    const at = rect.width <= 0 ? 0.5 : (event.clientX - rect.left) / rect.width
     const pressed = event.target instanceof Element ? event.target : null
     const side =
-      pressed?.closest('a[href], button') != null
+      sides === null || pressed?.closest('a[href], button') != null
         ? null
-        : at < SIDE_SHARE
-          ? 'before'
-          : at > 1 - SIDE_SHARE
-            ? 'next'
-            : null
+        : sideAt(sides, event.clientX - rect.left, rect.width)
     if (side !== hovered) {
       setHovered(side)
     }
@@ -615,11 +655,13 @@ const PagedChapterView = ({
           return
         }
         const rect = event.currentTarget.getBoundingClientRect()
-        const at =
-          rect.width <= 0 ? 0.5 : (event.clientX - rect.left) / rect.width
-        if (at < SIDE_SHARE) {
+        const side =
+          sides === null
+            ? null
+            : sideAt(sides, event.clientX - rect.left, rect.width)
+        if (side === 'before') {
           turn(-1)
-        } else if (at > 1 - SIDE_SHARE) {
+        } else if (side === 'next') {
           turn(1)
         } else {
           dispatch({ _tag: 'Bars', page: 'content', msg: { _tag: 'Toggle' } })
@@ -637,7 +679,9 @@ const PagedChapterView = ({
             side === 'before' ? 'left-0' : 'right-0',
             hovered === side ? 'opacity-60' : 'opacity-0',
           )}
-          style={{ width: `${SIDE_SHARE * 100}%` }}
+          style={{
+            width: `${sides === null ? 0 : sides[side]}px`,
+          }}
         />
       ))}
       {(['before', 'next'] as const).map((side) => (
@@ -646,9 +690,14 @@ const PagedChapterView = ({
           aria-hidden='true'
           className={clsx(
             'text-theme-text-muted pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 transition-opacity duration-150 motion-reduce:transition-none',
-            side === 'before' ? 'left-2' : 'right-2',
             hovered === side ? 'opacity-70' : 'opacity-0',
           )}
+          // Just beside the edge of the text, in the side it turns from
+          style={
+            side === 'before'
+              ? { left: `${Math.max(8, (sides?.before ?? 0) - 40)}px` }
+              : { right: `${Math.max(8, (sides?.next ?? 0) - 40)}px` }
+          }
         >
           {side === 'before' ? (
             <IconChevronLeft size='1.75rem' stroke={1.5} />
