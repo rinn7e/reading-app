@@ -166,13 +166,24 @@ export interface ThemeModel {
   // too. A setting of the sync account, which a device can keep for itself
   // (a phone on and a computer off, `reader-ui/sync/settings`)
   darkerText: boolean
+  // The ebook reader adds an entry to the contents of a book for each
+  // chapter the book leaves out of them, on by default; off, the contents
+  // are the entries of the book alone. A setting of the sync account, as
+  // the darker text is; the RSS reader, which has no contents, keeps it
+  // and never shows it
+  addMissingChapters: boolean
 }
+
+// The switch of the chapters missing from the contents, as the Customize
+// tab and Kept on this device name it
+export const ADD_MISSING_CHAPTERS = 'Add chapters missing from the contents'
 
 export const ThemeModelEq: EqClass.Eq<ThemeModel> = EqClass.struct<ThemeModel>({
   theme: S.Eq,
   scheme: S.Eq,
   fontSize: N.Eq,
   darkerText: B.Eq,
+  addMissingChapters: B.Eq,
 })
 
 export const FONT_SIZE_PX = { min: 12, max: 20, default: 16 }
@@ -182,13 +193,20 @@ export const DEFAULT_THEME: ThemeModel = {
   scheme: 'auto',
   fontSize: FONT_SIZE_PX.default,
   darkerText: false,
+  addMissingChapters: true,
 }
 
 // A theme kept before the font size existed reads with the default size,
-// and one kept before the darker text was a choice reads with it off
+// one kept before the darker text was a choice reads with it off, and one
+// kept before the chapters missing from the contents were a choice reads
+// with them added, so no step of the app data format
 const StoredThemeCodec = t.intersection([
   t.type({ theme: ThemeIdCodec, scheme: ColorSchemeCodec }),
-  t.partial({ fontSize: t.number, darkerText: t.boolean }),
+  t.partial({
+    fontSize: t.number,
+    darkerText: t.boolean,
+    addMissingChapters: t.boolean,
+  }),
 ])
 
 // A size within the limits, in whole pixels
@@ -212,6 +230,7 @@ export const decodeTheme = (raw: string | null): ThemeModel => {
             decoded.right.fontSize ?? FONT_SIZE_PX.default,
           ),
           darkerText: decoded.right.darkerText ?? false,
+          addMissingChapters: decoded.right.addMissingChapters ?? true,
         }
       : DEFAULT_THEME
   } catch {
@@ -281,8 +300,9 @@ export type ThemeMsg =
   | { _tag: 'SetScheme'; scheme: ColorScheme }
   | { _tag: 'SetFontSize'; size: number }
   | { _tag: 'SetDarkerText'; on: boolean }
-  // Back to the defaults: the theme, the scheme, the font size and the
-  // darker text
+  | { _tag: 'SetAddMissingChapters'; on: boolean }
+  // Back to the defaults: the theme, the scheme, the font size, the
+  // darker text and the chapters missing from the contents
   | { _tag: 'Reset' }
   // The settings of the account, from the box of the sync key
   | { _tag: 'Synced'; theme: ThemeModel }
@@ -320,6 +340,10 @@ export const themeUpdate = (
     }
     case 'SetDarkerText': {
       const next = { ...model, darkerText: msg.on }
+      return [next, applyCmd(store, next)]
+    }
+    case 'SetAddMissingChapters': {
+      const next = { ...model, addMissingChapters: msg.on }
       return [next, applyCmd(store, next)]
     }
     case 'Reset':

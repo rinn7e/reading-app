@@ -32,6 +32,7 @@ import {
 import { formatText } from '../storage/schema'
 import { SCROLLBAR_SMALL } from '../style'
 import {
+  ADD_MISSING_CHAPTERS,
   type ColorScheme,
   DEFAULT_THEME,
   FONT_SIZE_PX,
@@ -41,6 +42,8 @@ import {
   type ThemeMsg,
   paletteOf,
 } from '../theme/theme'
+import { type TooltipContent } from '../tooltip/tooltip'
+import { TooltipTrigger, tip } from '../tooltip/view'
 import { type WorkerVersion, versionText, workerVersionText } from './version'
 
 // The views of the settings the apps share: the steppers, choices and
@@ -132,18 +135,22 @@ export const choiceView = <A extends string>({
   </div>
 )
 
-// A setting that is on or off, as a switch at the end of its row
+// A setting that is on or off, as a switch at the end of its row, with a
+// tooltip of a desktop where `tooltip` gives one (a mouse resting on the
+// switch, `TooltipTrigger`)
 export const switchView = ({
   label,
   on,
   onChange,
+  tooltip,
 }: {
   label: string
   on: boolean
   onChange: (on: boolean) => void
-}) => (
-  <div className='flex items-center gap-2'>
-    <span className='flex-1 text-xs'>{label}</span>
+  // Its tooltip, with an id unique in the page
+  tooltip?: { id: string; content: TooltipContent }
+}) => {
+  const control = (
     <button
       type='button'
       role='switch'
@@ -172,8 +179,20 @@ export const switchView = ({
         />
       </span>
     </button>
-  </div>
-)
+  )
+  return (
+    <div className='flex items-center gap-2'>
+      <span className='flex-1 text-xs'>{label}</span>
+      {tooltip === undefined ? (
+        control
+      ) : (
+        <TooltipTrigger id={tooltip.id} content={tooltip.content}>
+          {control}
+        </TooltipTrigger>
+      )}
+    </div>
+  )
+}
 
 // Where the column sits, as a slider from the left edge to the right one;
 // a double click or the reset button beside it puts it back in the middle
@@ -360,18 +379,22 @@ export const systemIsDark = (): boolean =>
 
 // The color theme of the page: a tile for each theme, in its own colors
 // for the scheme on screen and the shade of text the switch picks, the
-// scheme (auto follows the system) and the darker text
+// scheme (auto follows the system) and the darker text; in an app with a
+// table of contents, the chapters missing from it (`contents`)
 export const themeView = ({
   theme: current,
   send,
   readerHint = 'The reader has its own, in the Aa of its header.',
   systemDark = systemIsDark(),
+  contents = false,
 }: {
   theme: ThemeModel
   send: Dispatcher<ThemeMsg>
   // What keeps its own size apart from the app, told under the font size
   readerHint?: string
   systemDark?: boolean
+  // Whether the app shows the contents of a book, the ebook reader
+  contents?: boolean
 }) => {
   return (
     <div className='flex flex-col gap-3'>
@@ -437,6 +460,27 @@ export const themeView = ({
         Draws the main text of every theme near black, or near white in the
         dark.
       </p>
+      {contents && (
+        <>
+          {switchView({
+            label: ADD_MISSING_CHAPTERS,
+            on: current.addMissingChapters,
+            onChange: (on) => send({ _tag: 'SetAddMissingChapters', on }),
+            tooltip: {
+              id: 'customize:add-missing-chapters',
+              content: tip(
+                ADD_MISSING_CHAPTERS,
+                'An entry for each chapter a book leaves out of its contents',
+              ),
+            },
+          })}
+          <p className='text-theme-text-muted text-xs'>
+            Gives each chapter a book leaves out of its contents an entry of its
+            own, named from its first line. Off, the contents are the entries of
+            the book alone.
+          </p>
+        </>
+      )}
       {/* A phone measures the app from the text size of the system
           (`reader.css`), so it shows no font size of its own */}
       <div className='contents max-md:hidden'>
@@ -466,7 +510,8 @@ export const themeView = ({
           current.theme === DEFAULT_THEME.theme &&
           current.scheme === DEFAULT_THEME.scheme &&
           current.fontSize === DEFAULT_THEME.fontSize &&
-          current.darkerText === DEFAULT_THEME.darkerText
+          current.darkerText === DEFAULT_THEME.darkerText &&
+          current.addMissingChapters === DEFAULT_THEME.addMissingChapters
         }
         className={clsx(BUTTON, 'self-center')}
       >
@@ -483,6 +528,8 @@ export interface ThemeSettingsProps {
   // Read when the props are worked out (`systemIsDark`): no message follows
   // the system scheme, so the next message of any kind shows a change
   systemDark: boolean
+  // Whether the app shows the contents of a book (`themeView`)
+  contents: boolean
   dispatch: Dispatcher<ThemeMsg>
 }
 
@@ -491,6 +538,7 @@ export const ThemeSettingsPropsEq: EqClass.Eq<ThemeSettingsProps> =
     theme: ThemeModelEq,
     readerHint: S.Eq,
     systemDark: B.Eq,
+    contents: B.Eq,
     dispatch: EqAlways,
   })
 
@@ -498,9 +546,10 @@ const ThemeSettingsView = ({
   theme,
   readerHint,
   systemDark,
+  contents,
   dispatch,
 }: ThemeSettingsProps) =>
-  themeView({ theme, readerHint, systemDark, send: dispatch })
+  themeView({ theme, readerHint, systemDark, contents, send: dispatch })
 
 export const ThemeSettingsMemo = memo(
   ThemeSettingsView,

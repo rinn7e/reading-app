@@ -574,6 +574,7 @@ const profileTabView = ({
           : devicesView({
               shown: shown.devices,
               pages: false,
+              contents: false,
               dispatch: (msg) => dispatch({ _tag: 'SettingsSync', msg }),
             })}
       </>
@@ -639,6 +640,7 @@ const settingsDialogView = ({
           theme={shown.theme}
           readerHint='The reader has its own, in the Aa of its header.'
           systemDark={shown.systemDark}
+          contents={false}
           dispatch={(msg) => dispatch({ _tag: 'Theme', msg })}
         />
       ) : (

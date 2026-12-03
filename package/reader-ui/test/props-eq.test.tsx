@@ -259,16 +259,24 @@ describe('the shared views redraw on every change they show', () => {
     const theme = DEFAULT_THEME
     checkPropsEq(
       ThemeSettingsPropsEq,
-      { theme, readerHint: 'Hint', systemDark: false, dispatch },
+      {
+        theme,
+        readerHint: 'Hint',
+        systemDark: false,
+        contents: true,
+        dispatch,
+      },
       {
         theme: [
           { ...theme, theme: 'cream' },
           { ...theme, scheme: 'dark' },
           { ...theme, fontSize: 18 },
           { ...theme, darkerText: true },
+          { ...theme, addMissingChapters: false },
         ],
         readerHint: ['Other'],
         systemDark: [true],
+        contents: [false],
       },
     )
   })

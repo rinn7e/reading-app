@@ -31,13 +31,23 @@ const SHOWN: DevicesShown = {
   own: ['scheme'],
 }
 
-const render = (shown: DevicesShown, sent: SettingsSyncMsg[], pages = true) => {
+const render = (
+  shown: DevicesShown,
+  sent: SettingsSyncMsg[],
+  pages = true,
+  contents = true,
+) => {
   const container = document.createElement('div')
   document.body.append(container)
   containers.push(container)
   act(() => {
     createRoot(container).render(
-      devicesView({ shown, pages, dispatch: (msg) => sent.push(msg) }),
+      devicesView({
+        shown,
+        pages,
+        contents,
+        dispatch: (msg) => sent.push(msg),
+      }),
     )
   })
   return container
@@ -142,5 +152,20 @@ describe('the devices of the sync key in the Sync section', () => {
       container.querySelector('[role="switch"][aria-label="Mode"]')
     expect(switchOf(render(SHOWN, []))).not.toBeNull()
     expect(switchOf(render(SHOWN, [], false))).toBeNull()
+  })
+
+  it('offers to keep the chapters missing from the contents here only in an app with contents', () => {
+    const switchOf = (container: HTMLElement) =>
+      container.querySelector(
+        '[role="switch"][aria-label="Add chapters missing from the contents"]',
+      )
+    const sent: SettingsSyncMsg[] = []
+    const shown = switchOf(render(SHOWN, sent))
+    expect(shown).not.toBeNull()
+    act(() => (shown as HTMLButtonElement).click())
+    expect(sent).toEqual([
+      { _tag: 'SetOwn', name: 'addMissingChapters', own: true },
+    ])
+    expect(switchOf(render(SHOWN, [], false, false))).toBeNull()
   })
 })
