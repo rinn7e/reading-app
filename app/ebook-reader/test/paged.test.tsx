@@ -137,11 +137,14 @@ describe('a chapter in pages', () => {
       container.querySelector(`button[aria-label="${label}"]`)
     const shown = (settings: 'Closed' | 'Open') =>
       ({ settings, bars: 'Shown' }) as const
-    // A desktop: the ribbon alone
+    // A desktop: none, not even the ribbon, whose bookmark button is in
+    // the header of the reader, also on a page with a bookmark
     act(() => root.render(<PagedChapterMemo {...props()} />))
     expect(button('Reading settings')).toBeNull()
     expect(button('Back to the table of contents')).toBeNull()
-    expect(button('Bookmark this page')).not.toBeNull()
+    expect(button('Bookmark this page')).toBeNull()
+    act(() => root.render(<PagedChapterMemo {...props()} marked />))
+    expect(button('Remove the bookmark of this page')).toBeNull()
     act(() =>
       root.render(<PagedChapterMemo {...props()} controls={shown('Closed')} />),
     )
