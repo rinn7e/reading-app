@@ -45,11 +45,12 @@ import {
 } from '../shared/api'
 import { type ActionsModel, type ActionsMsg } from './actions'
 import { type Panel } from './app'
+import { type PageCounts } from './book-pages'
 import { type Download } from './download'
 import { type DriveConnection } from './drive'
 import { type Epub } from './epub/epub'
 import { type Book } from './library'
-import { type Pagination } from './pages'
+import { type PageBox, type Pagination } from './pages'
 import { type Found, FoundEq } from './search'
 import { type EbookBackup } from './sync/backup'
 import { type Snapshot } from './sync/snapshot'
@@ -128,6 +129,31 @@ export interface OpenBook {
   // bookmarks; none in Scroll mode, and until the reader laid the chapter
   // out in pages
   pages: Pagination | null
+  // In Swipe mode, the layout the chapter on screen was last laid out in:
+  // its key (`layoutKeyOf`), whose counts of the pages of the chapters
+  // number the pages of the book, and the box of a page, which the counter
+  // lays the other chapters out in; none in Scroll mode, and until the
+  // reader first laid a chapter out in pages
+  layout: PageLayout | null
+  // A chapter whose pages are being counted off screen, in that layout
+  counting: Counting | null
+}
+
+export interface PageLayout {
+  key: string
+  box: PageBox
+}
+
+// A chapter being counted (`PageCounterMemo`): waiting for the reader to
+// be idle, being read, then laid out off screen with its content and the
+// `blob:` addresses of its images, freed once counted
+export interface Counting {
+  chapter: number
+  layout: string
+  step:
+    | { _tag: 'Waiting' }
+    | { _tag: 'Reading' }
+    | { _tag: 'Laying'; content: ChapterContent; images: string[] }
 }
 
 // A book named by the URL opens at its place; one opened from the library
@@ -313,6 +339,9 @@ export interface Model {
   // The groups of the Books panel closed, by their id (`group.ts`), kept
   // on this device
   closedGroups: string[]
+  // The pages of each chapter of the books read in Swipe mode, by book and
+  // by layout (`book-pages.ts`), kept on this device, never synced
+  pageCounts: PageCounts
   // Why a book found cannot be read (a book bought in Apple Books, locked
   // to it), by its id, so it is not read again on every scan
   unreadable: Record<string, string>
@@ -516,9 +545,33 @@ export type Msg =
       _tag: 'Paginated'
       id: string
       chapter: number
+      // The box of a page it was laid out in
+      box: PageBox
       count: number
+      // Every image of the chapter loaded: before, the count may be short,
+      // shown but not kept with the counts of the book
+      settled: boolean
       page: number
       marks: Record<string, number>
+    }
+  // The counter of the pages of the other chapters, Swipe mode: the reader
+  // idle, a chapter read for it (or not), and its pages counted in a layout
+  | { _tag: 'CountDue'; id: string; chapter: number; layout: string }
+  | {
+      _tag: 'CountRead'
+      id: string
+      chapter: number
+      layout: string
+      content: ChapterContent
+      images: string[]
+    }
+  | { _tag: 'CountFailed'; id: string; chapter: number; layout: string }
+  | {
+      _tag: 'PagesCounted'
+      id: string
+      chapter: number
+      layout: string
+      count: number
     }
   // A page turned by a swipe, a tap on a side of the page, a key or the
   // wheel: past the last page into the next chapter, before the first into

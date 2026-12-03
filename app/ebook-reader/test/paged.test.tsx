@@ -7,8 +7,13 @@ import { type Root, createRoot } from 'react-dom/client'
 import { READING_DEFAULTS } from 'reader-ui/reading/reading'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { PagedChapterMemo, type PagedChapterProps } from '../src/renderer/paged'
-import { findText } from '../src/renderer/pages'
+import {
+  IMAGES_WAIT_MS,
+  PageCounterMemo,
+  PagedChapterMemo,
+  type PagedChapterProps,
+} from '../src/renderer/paged'
+import { PAGE_COLUMNS, findText } from '../src/renderer/pages'
 import { type Msg } from '../src/renderer/type'
 
 // The chapter in pages as a user handles it: jsdom lays nothing out, so a
@@ -40,6 +45,7 @@ const props = (): PagedChapterProps => ({
   chapter: 0,
   page: 0,
   count: 3,
+  bookPage: null,
   bookmarks: [],
   marked: false,
   backEdge: 0,
@@ -118,6 +124,110 @@ describe('a chapter in pages', () => {
       area().dispatchEvent(pointer('pointerup', 200))
     })
     expect(sent).toEqual([])
+  })
+})
+
+describe('the footer of a page', () => {
+  const footer = () => container.querySelector('footer')?.textContent
+
+  it('says the page of the chapter until the pages of the book are counted', () => {
+    act(() => root.render(<PagedChapterMemo {...props()} page={1} />))
+    expect(footer()).toBe('2 of 3')
+  })
+
+  it('says the page of the book and the pages left in the chapter once counted', () => {
+    const at = (page: number, left: number) => {
+      act(() =>
+        root.render(
+          <PagedChapterMemo
+            {...props()}
+            bookPage={{ page, count: 456, left }}
+          />,
+        ),
+      )
+      return footer()
+    }
+    expect(at(123, 3)).toBe('Page 123 of 456 · 3 pages left in chapter')
+    expect(at(124, 1)).toBe('Page 124 of 456 · 1 page left in chapter')
+    // None on the last page of a chapter
+    expect(at(125, 0)).toBe('Page 125 of 456')
+    // On one line whatever the width of the column, cut at its end, so its
+    // text never changes the box of a page and the page always shows
+    expect(container.querySelector('footer span')?.className).toContain(
+      'truncate',
+    )
+  })
+})
+
+describe('the counter of the pages of a chapter', () => {
+  const counter = (html: string) => (
+    <PageCounterMemo
+      book='a'
+      chapter={1}
+      layout='[1]'
+      box={{ width: 300, height: 500 }}
+      content={{ html, base: 'https://book.invalid/c1.xhtml' }}
+      reading={READING_DEFAULTS.computer}
+      focused={false}
+      title='A'
+      author={null}
+      dispatch={(msg) => {
+        sent.push(msg)
+      }}
+    />
+  )
+
+  it('lays the chapter out with the rules of the page of the reader, out of reach, and counts it once', () => {
+    act(() => root.render(counter('<p>Some text.</p>')))
+    const columns = container.querySelector(`[${PAGE_COLUMNS}]`)
+    expect(columns).not.toBeNull()
+    expect(columns?.closest('[aria-hidden="true"]')).not.toBeNull()
+    // Not the chapter on screen, which the bookmarks are read from
+    expect(container.querySelector('[data-chapter-area]')).toBeNull()
+    // jsdom lays nothing out: the text is on one page
+    expect(sent).toEqual([
+      { _tag: 'PagesCounted', id: 'a', chapter: 1, layout: '[1]', count: 1 },
+    ])
+    act(() => root.render(counter('<p>Some text.</p>')))
+    expect(sent).toHaveLength(1)
+  })
+
+  it('loads every image of the chapter, also on pages far out of sight, so none is counted with no height', () => {
+    act(() =>
+      root.render(counter('<p>Text.</p><p><img src="blob:x" alt=""></p>')),
+    )
+    expect(container.querySelector('img')?.getAttribute('loading')).toBe(
+      'eager',
+    )
+    act(() => root.unmount())
+    root = createRoot(container)
+    act(() =>
+      root.render(
+        <PagedChapterMemo
+          {...props()}
+          content={{ ...content, html: '<p><img src="blob:x" alt=""></p>' }}
+        />,
+      ),
+    )
+    expect(container.querySelector('img')?.getAttribute('loading')).toBe(
+      'eager',
+    )
+  })
+
+  it('waits for its images, and counts with what loaded when one never does', () => {
+    vi.useFakeTimers()
+    try {
+      const complete = vi
+        .spyOn(HTMLImageElement.prototype, 'complete', 'get')
+        .mockReturnValue(false)
+      act(() => root.render(counter('<p><img src="blob:x" alt=""></p>')))
+      expect(sent).toEqual([])
+      act(() => vi.advanceTimersByTime(IMAGES_WAIT_MS))
+      expect(sent).toMatchObject([{ _tag: 'PagesCounted', chapter: 1 }])
+      complete.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

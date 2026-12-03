@@ -41,6 +41,13 @@ import {
   isBareTap,
   pageBarsView,
 } from '../bars'
+import {
+  type BookPage,
+  BookPageEq,
+  bookPageOf,
+  countsOf,
+  layoutKeyOf,
+} from '../book-pages'
 import { shownBookmarks } from '../bookmark'
 import { ChapterMemo } from '../chapter'
 import {
@@ -49,7 +56,8 @@ import {
   downloadView,
   shownDownloadOf,
 } from '../download'
-import { type PageBookmark, PagedChapterMemo } from '../paged'
+import { type PageBookmark, PageCounterMemo, PagedChapterMemo } from '../paged'
+import { type PageBox, PageBoxEq } from '../pages'
 import { referenceKey } from '../reference'
 import { BUTTON, PANEL_HEADER, emptyView } from '../style'
 import {
@@ -100,6 +108,7 @@ export const ReaderBookEq: EqClass.Eq<ReaderBook> = EqClass.struct<ReaderBook>({
 export interface ReaderPages {
   page: number
   count: number | null
+  bookPage: BookPage | null
   bookmarks: PageBookmark[]
   marked: boolean
 }
@@ -107,6 +116,7 @@ export interface ReaderPages {
 const ReaderPagesEq: EqClass.Eq<ReaderPages> = EqClass.struct<ReaderPages>({
   page: N.Eq,
   count: NullableEq(N.Eq),
+  bookPage: NullableEq(BookPageEq),
   bookmarks: A.getEq(
     EqClass.struct<PageBookmark>({ id: S.Eq, words: S.Eq, progress: N.Eq }),
   ),
@@ -134,6 +144,23 @@ export const ReaderChapterEq: EqClass.Eq<ReaderChapter> =
     pages: NullableEq(ReaderPagesEq),
   })
 
+// A chapter whose pages the counter counts, out of sight: in the box and
+// the layout of the pages on screen
+export interface ReaderCounter {
+  chapter: number
+  layout: string
+  box: PageBox
+  content: ChapterContent
+}
+
+const ReaderCounterEq: EqClass.Eq<ReaderCounter> =
+  EqClass.struct<ReaderCounter>({
+    chapter: N.Eq,
+    layout: S.Eq,
+    box: PageBoxEq,
+    content: ChapterContentEq,
+  })
+
 // A book of Drive being opened, downloaded first: its title, or its file
 // name before it was read, and how far the download is
 export type ReaderDownload = ShownDownload
@@ -153,6 +180,8 @@ export type ReaderShown =
       book: ReaderBook
       chapter: ReaderChapter | null
       failed: string | null
+      // The chapter being counted off screen, Swipe mode
+      counter: ReaderCounter | null
     }
 
 type BookShown = Extract<ReaderShown, { _tag: 'Book' }>
@@ -163,6 +192,7 @@ const BookShownEq: EqClass.Eq<BookShown> = EqClass.struct<BookShown>({
   book: ReaderBookEq,
   chapter: NullableEq(ReaderChapterEq),
   failed: NullableEq(S.Eq),
+  counter: NullableEq(ReaderCounterEq),
 })
 
 export const ReaderShownEq: EqClass.Eq<ReaderShown> = EqClass.fromEquals(
@@ -400,6 +430,17 @@ const bodyView = ({
         {notReadView(shown, dispatch)}
       </div>
     )}
+    {shown._tag === 'Book' && shown.counter !== null && (
+      <PageCounterMemo
+        {...shown.counter}
+        book={shown.id}
+        title={shown.book.title}
+        author={shown.book.author}
+        reading={reading}
+        focused={focused}
+        dispatch={dispatch}
+      />
+    )}
   </>
 )
 
@@ -448,6 +489,19 @@ const readerPagesOf = (model: Model, book: OpenBook): ReaderPages | null => {
   return {
     page: pages?.page ?? 0,
     count,
+    bookPage:
+      pages === null || book.layout === null
+        ? null
+        : bookPageOf(
+            countsOf(
+              model.pageCounts,
+              book.id,
+              book.layout.key,
+              book.epub.chapters.length,
+            ),
+            book.chapter,
+            pages.page,
+          ),
     bookmarks: bookmarks.map(({ id, bookmark }) => ({
       id,
       words: bookmark.words,
@@ -457,6 +511,31 @@ const readerPagesOf = (model: Model, book: OpenBook): ReaderPages | null => {
       pages !== null &&
       bookmarks.some(({ id }) => pages.marks[id] === pages.page),
   }
+}
+
+// The chapter the counter lays out, once read, in the layout of the pages
+// on screen; none while the reading settings changed and the reader has
+// not laid its chapter out in them yet
+const readerCounterOf = (
+  model: Model,
+  book: OpenBook,
+): ReaderCounter | null => {
+  const counting = book.counting
+  const layout = book.layout
+  return model.reading.mode !== 'swipe' ||
+    counting === null ||
+    counting.step._tag !== 'Laying' ||
+    layout === null ||
+    counting.layout !== layout.key ||
+    layoutKeyOf(layout.box, model.reading, isFocused(model.layout)) !==
+      layout.key
+    ? null
+    : {
+        chapter: counting.chapter,
+        layout: layout.key,
+        box: layout.box,
+        content: counting.step.content,
+      }
 }
 
 const readerShownOf = (model: Model): ReaderShown => {
@@ -501,6 +580,7 @@ const readerShownOf = (model: Model): ReaderShown => {
                 pages,
               },
         failed: book.content === null ? book.failed : null,
+        counter: readerCounterOf(model, book),
       }
     }
   }

@@ -36,6 +36,7 @@ import { firstMatchOf } from 'reader-ui/search/match'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { BARS_HEIGHT } from './bars'
+import { type BookPage, BookPageEq, bookPageText } from './book-pages'
 import { BOOK_ORIGIN, resolvePath } from './epub/epub'
 import {
   CHAPTER_AREA,
@@ -165,6 +166,9 @@ export interface PagedChapterProps {
   // The page shown, and the pages of the chapter, none until it is laid out
   page: number
   count: number | null
+  // The page shown in the whole book, once every chapter is counted in the
+  // layout on screen (`book-pages.ts`); the page of the chapter until then
+  bookPage: BookPage | null
   bookmarks: readonly PageBookmark[]
   // The page shown holds a bookmark: its ribbon is on
   marked: boolean
@@ -188,6 +192,7 @@ export const PagedChapterPropsEq: EqClass.Eq<PagedChapterProps> =
     chapter: N.Eq,
     page: N.Eq,
     count: NullableEq(N.Eq),
+    bookPage: NullableEq(BookPageEq),
     bookmarks: A.getEq(PageBookmarkEq),
     marked: B.Eq,
     backEdge: N.Eq,
@@ -332,6 +337,15 @@ const marksOf = (
     }),
   )
 
+// Loads every image of a chapter in pages: the sanitizer makes them lazy,
+// and a lazy image on a page far out of sight never loads, so it would be
+// laid out, and its pages counted, with no height
+const loadImages = (columns: Element) => {
+  for (const image of columns.querySelectorAll('img')) {
+    image.setAttribute('loading', 'eager')
+  }
+}
+
 // The box of the text of a page in the frame of the reader: its room less
 // its padding (the margins, the bars of a phone above it)
 const boxOf = (frame: HTMLElement): PageBox => {
@@ -381,6 +395,7 @@ const PagedChapterView = ({
   chapter,
   page,
   count,
+  bookPage,
   bookmarks,
   marked,
   backEdge,
@@ -429,6 +444,9 @@ const PagedChapterView = ({
   // Lays the text out: on a move, at its target; else at the text shown
   const layOut = () => {
     const element = columns.current
+    if (element !== null) {
+      loadImages(element)
+    }
     if (element === null || box === null || box.width <= 0) {
       return
     }
@@ -456,7 +474,11 @@ const PagedChapterView = ({
       _tag: 'Paginated',
       id: book,
       chapter,
+      box,
       count: counted,
+      settled: Array.from(element.querySelectorAll('img')).every(
+        (image) => image.complete,
+      ),
       page: shown,
       marks: marksOf(element, stride, counted, bookmarks),
     })
@@ -787,15 +809,21 @@ const PagedChapterView = ({
           </div>
         )}
       </div>
-      {/* Where the reader is in the chapter, centred under the text column
-          wherever its position puts it; above the home indicator of a phone */}
+      {/* Where the reader is in the book once its pages are counted, else in
+          the chapter, centred under the text column wherever its position
+          puts it; above the home indicator of a phone */}
       <footer
         className='text-theme-text-muted flex shrink-0 pt-1 pb-2 text-xs'
         style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
         aria-live='polite'
       >
+        {/* One line whatever its length, so the box of a page never depends
+            on its text (a second line would shrink it, lay the pages out
+            anew and count the book again): a text wider than the column, at
+            a large text size of a phone, is cut at its end, so the page of
+            the book always shows, and is read whole by a screen reader */}
         <span
-          className='text-center'
+          className='block truncate text-center'
           style={
             box === null
               ? { width: '100%' }
@@ -805,7 +833,11 @@ const PagedChapterView = ({
                 }
           }
         >
-          {count === null ? ' ' : `${page + 1} of ${count}`}
+          {bookPage !== null
+            ? bookPageText(bookPage)
+            : count === null
+              ? ' '
+              : `${page + 1} of ${count}`}
         </span>
       </footer>
     </div>
@@ -816,3 +848,117 @@ export const PagedChapterMemo = memo(
   PagedChapterView,
   PagedChapterPropsEq.equals,
 )
+
+// --- The counter of the pages of the other chapters
+
+export interface PageCounterProps {
+  book: string
+  chapter: number
+  // The layout the pages are counted in, and the box of a page in it
+  layout: string
+  box: PageBox
+  content: ChapterContent
+  reading: Reading
+  focused: boolean
+  title: string
+  author: string | null
+  dispatch: Dispatcher<Msg>
+}
+
+export const PageCounterPropsEq: EqClass.Eq<PageCounterProps> =
+  EqClass.struct<PageCounterProps>({
+    book: S.Eq,
+    chapter: N.Eq,
+    layout: S.Eq,
+    box: PageBoxEq,
+    content: ChapterContentEq,
+    reading: ReadingEq,
+    focused: B.Eq,
+    title: S.Eq,
+    author: NullableEq(S.Eq),
+    dispatch: EqAlways,
+  })
+
+// How long the counter waits for the images of a chapter before it counts
+// with what loaded: a broken one never ends its wait
+export const IMAGES_WAIT_MS = 3000
+
+// A chapter laid out as the reader would lay it out (the same text,
+// `pageTextView`, and the same columns, `columnsStyle`, under the rules of
+// a page of `index.css`), out of sight and out of reach, its pages counted
+// once its images loaded (`PagesCounted`)
+const PageCounterView = ({
+  book,
+  chapter,
+  layout,
+  box,
+  content,
+  reading,
+  focused,
+  title,
+  author,
+  dispatch,
+}: PageCounterProps) => {
+  const columns = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = columns.current
+    if (element === null) {
+      return
+    }
+    const told = { done: false }
+    const count = () => {
+      if (told.done) {
+        return
+      }
+      told.done = true
+      dispatch({
+        _tag: 'PagesCounted',
+        id: book,
+        chapter,
+        layout,
+        count: countOf(element, strideOf(box)),
+      })
+    }
+    const loaded = () => {
+      if (
+        Array.from(element.querySelectorAll('img')).every(
+          (image) => image.complete,
+        )
+      ) {
+        count()
+      }
+    }
+    loadImages(element)
+    const timer = window.setTimeout(count, IMAGES_WAIT_MS)
+    element.addEventListener('load', loaded, true)
+    element.addEventListener('error', loaded, true)
+    loaded()
+    return () => {
+      told.done = true
+      window.clearTimeout(timer)
+      element.removeEventListener('load', loaded, true)
+      element.removeEventListener('error', loaded, true)
+    }
+    // Once per chapter and layout
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book, chapter, layout, content.html])
+  return (
+    <div
+      aria-hidden='true'
+      inert
+      className='pointer-events-none invisible absolute top-0 left-0 overflow-hidden'
+      style={{ width: `${strideOf(box)}px`, height: `${box.height}px` }}
+    >
+      <div
+        ref={columns}
+        {...{ [PAGE_COLUMNS]: '' }}
+        className={readingFontClass(reading.font)}
+        style={columnsStyle(box, reading, focused)}
+      >
+        {pageTextView({ content, reading, title, author, marks: undefined })}
+      </div>
+    </div>
+  )
+}
+
+export const PageCounterMemo = memo(PageCounterView, PageCounterPropsEq.equals)
