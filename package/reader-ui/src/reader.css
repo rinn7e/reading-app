@@ -435,3 +435,46 @@ button:disabled {
     animation: none;
   }
 }
+
+/* A tooltip fades in and out with a small move from its trigger
+   (`reader-ui/tooltip`), `--tooltip-shift` away from it: `opacity` and
+   `transform` only. With less motion it shows and goes at once, still
+   drawn while it leaves but no longer seen */
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--tooltip-shift));
+  }
+}
+
+@keyframes tooltip-out {
+  to {
+    opacity: 0;
+    transform: translateY(var(--tooltip-shift));
+  }
+}
+
+.tooltip-shown {
+  animation: tooltip-in 120ms ease-out both;
+}
+
+.tooltip-leaving {
+  animation: tooltip-out 150ms ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip-shown,
+  .tooltip-leaving {
+    animation: none;
+  }
+
+  .tooltip-leaving {
+    opacity: 0;
+  }
+}
+
+/* A disabled button takes no pointer event in every browser, so the
+   wrapper of its tooltip (`TooltipTrigger`) takes them for it */
+[data-tooltip-trigger] > :disabled {
+  pointer-events: none;
+}

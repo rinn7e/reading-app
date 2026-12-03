@@ -40,6 +40,8 @@ import {
 import { DEFAULT_THEME } from '../src/theme/theme'
 import { type Toast, ToastEq } from '../src/toast/toast'
 import { type ToastProps, ToastPropsEq } from '../src/toast/view'
+import { type Tooltip } from '../src/tooltip/tooltip'
+import { type TooltipProps, TooltipPropsEq } from '../src/tooltip/view'
 import { checkPropsEq, checkVariantsDiffer } from './check-props-eq'
 
 const COMPUTER_READING = READING_DEFAULTS.computer
@@ -328,6 +330,38 @@ describe('the toast tells every change apart', () => {
     checkPropsEq(ToastPropsEq, base, {
       toast: [null, { ...toast, phase: 'Leaving' }],
       seq: [2],
+    })
+  })
+})
+
+describe('the tooltip', () => {
+  it('the props of its view', () => {
+    const tooltip: Tooltip = {
+      id: 'search',
+      anchor: {
+        top: 8,
+        bottom: 40,
+        left: 960,
+        right: 992,
+        viewportWidth: 1000,
+      },
+      content: { title: 'Search', text: null },
+      phase: 'Shown',
+    }
+    const base: TooltipProps = { tooltip }
+    checkPropsEq(TooltipPropsEq, base, {
+      tooltip: [
+        null,
+        { ...tooltip, id: 'settings' },
+        { ...tooltip, phase: 'Leaving' },
+        { ...tooltip, anchor: { ...tooltip.anchor, top: 9 } },
+        { ...tooltip, anchor: { ...tooltip.anchor, bottom: 41 } },
+        { ...tooltip, anchor: { ...tooltip.anchor, left: 961 } },
+        { ...tooltip, anchor: { ...tooltip.anchor, right: 993 } },
+        { ...tooltip, anchor: { ...tooltip.anchor, viewportWidth: 1200 } },
+        { ...tooltip, content: { title: 'Settings', text: null } },
+        { ...tooltip, content: { title: 'Search', text: 'More' } },
+      ],
     })
   })
 })
