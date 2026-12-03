@@ -848,6 +848,7 @@ describe('the Eq of the props of each memoized view', () => {
       theme: [
         { ...DEFAULT_THEME, fontSize: 18 },
         { ...DEFAULT_THEME, darkerText: true },
+        { ...DEFAULT_THEME, addMissingChapters: false },
       ],
       workerVersion: [{ _tag: 'Unknown' }],
       systemDark: [true],

@@ -18,6 +18,7 @@ import {
   lastReadEntryOf,
   lastReadOf,
   loadLibrary,
+  mergeBook,
   saveLibrary,
   unreadCount,
   withBookRead,
@@ -102,16 +103,33 @@ describe('the chapters read', () => {
   })
 
   it('counts the chapters not read yet, once they are counted', () => {
-    expect(unreadCount(bookWith([0, 2]))).toBe(2)
-    expect(unreadCount(bookWith([0, 1, 2, 3]))).toBe(0)
-    expect(unreadCount(bookWith([0], null))).toBeNull()
+    expect(unreadCount(bookWith([0, 2]), true)).toBe(2)
+    expect(unreadCount(bookWith([0, 1, 2, 3]), true)).toBe(0)
+    expect(unreadCount(bookWith([0], null), true)).toBeNull()
   })
 
   it('counts only the chapters counted, whatever else was read', () => {
     // A cover before the contents and a chapter in two files: the files
     // the contents skip never keep a finished book from showing finished
-    expect(unreadCount(bookWith([1, 3], [1, 3]))).toBe(0)
-    expect(unreadCount(bookWith([0, 2, 9], [1, 3]))).toBe(2)
+    expect(unreadCount(bookWith([1, 3], [1, 3]), true)).toBe(0)
+    expect(unreadCount(bookWith([0, 2, 9], [1, 3]), true)).toBe(2)
+  })
+
+  it('counts over the chapters the contents of the book name while the app adds none', () => {
+    const counted = { ...bookWith([1]), ownChapters: [0, 2] }
+    expect(unreadCount(counted, true)).toBe(3)
+    expect(unreadCount(counted, false)).toBe(2)
+    // Kept before the setting: over every chapter until read again
+    expect(unreadCount(bookWith([1]), false)).toBe(3)
+  })
+})
+
+describe('a book kept by two tabs', () => {
+  it('keeps the chapters its own contents name, counted by either tab', () => {
+    const counted = { ...bookWith([0]), ownChapters: [1, 3] }
+    expect(mergeBook(counted, bookWith([1])).ownChapters).toEqual([1, 3])
+    expect(mergeBook(bookWith([1]), counted).ownChapters).toEqual([1, 3])
+    expect(mergeBook(bookWith([1]), bookWith([0])).ownChapters).toBeUndefined()
   })
 })
 
@@ -256,13 +274,18 @@ describe('the entry the contents scroll to', () => {
     expect(contentsTargetOf(shown, 3, [0])).toEqual([2])
   })
 
-  it('falls back to the Last read entry when no entry is on screen', () => {
-    // A chapter the contents do not name, and no chapter shown yet
+  it('is the entry a chapter the contents skip belongs to', () => {
+    // The contents of the book alone (`shownContents`): the entry before
     const skipped = { ...shown, chapters: [...shown.chapters, 'five.xhtml'] }
-    expect(contentsTargetOf(skipped, 4, [1, 1])).toEqual([1, 1])
+    expect(contentsTargetOf(skipped, 4, [1, 1])).toEqual([2])
+    // A chapter before every entry belongs to none
+    const before = { ...shown, chapters: ['zero.xhtml', ...shown.chapters] }
+    expect(contentsTargetOf(before, 0, [1, 1])).toEqual([1, 1])
+    expect(contentsTargetOf(before, 0, null)).toBeNull()
+  })
+
+  it('falls back to the Last read entry when no chapter is shown yet', () => {
     expect(contentsTargetOf(shown, -1, [0])).toEqual([0])
-    // With neither, none
-    expect(contentsTargetOf(skipped, 4, null)).toBeNull()
     expect(contentsTargetOf(shown, -1, null)).toBeNull()
   })
 })

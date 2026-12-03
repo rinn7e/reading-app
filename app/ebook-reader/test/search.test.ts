@@ -150,6 +150,7 @@ const library = {
   ],
   unreadable: { locked: 'Bought in Apple Books' },
   sections: [],
+  theme: { addMissingChapters: true },
 }
 
 describe('the books a search goes through', () => {
@@ -380,6 +381,27 @@ describe('a book searched', () => {
     expect(found.hits[1]?.title.map((s) => s.text).join('')).toBe(
       'A Perfect Cover',
     )
+    // With the entries added turned off: the entries of the book alone,
+    // so the chapter is named by its number and its label is no title
+    const [, alone] = searchedBooks(
+      {
+        ...library,
+        theme: { addMissingChapters: false },
+        sections: [
+          {
+            book: 'a',
+            modifiedAt: 0,
+            labels: { 'OEBPS/cover.xhtml': 'A Perfect Cover' },
+          },
+        ],
+      },
+      null,
+    )
+    const bare = await bookHits(api, alone!, request(['cover']))
+    expect(targets(bare.hits)).toEqual([
+      { id: 'a', at: { _tag: 'Text', chapter: 0 } },
+    ])
+    expect(bare.hits[0]?.title.map((s) => s.text).join('')).toBe('Chapter 1')
   })
 
   it('keeps its title found when its file cannot be read, and counts it left out', async () => {

@@ -226,6 +226,16 @@ describe('the books of this device after a sync', () => {
     })
   })
 
+  it('keep the chapters the contents of a book name, counted only here', () => {
+    const counted = { ...bookWith({}), ownChapters: [1] }
+    const merged = snapshotOf([
+      bookWith({ position: { chapter: 2, progress: 0.5, at: 900 } }),
+    ])
+    expect(booksOf(merged, [counted])[0]?.ownChapters).toEqual([1])
+    // Never in the box
+    expect(JSON.stringify(snapshotOf([counted]))).not.toContain('ownChapters')
+  })
+
   it('bring a book first read on another device', () => {
     const books = booksOf(snapshotOf([bookWith({ read: [1] })]), [])
     expect(books).toEqual([bookWith({ read: [1] })])

@@ -56,9 +56,11 @@ import {
   LabelRunEq,
   type TocEntry,
   chapterOf,
+  shownContents,
 } from '../epub/epub'
 import {
   contentsTargetOf,
+  entryChapterOf,
   entryLabelOf,
   isEntryUnread,
   lastReadEntryOf,
@@ -1068,8 +1070,12 @@ export const tocPanelProps = (
   // What is kept of the book open, none while its title is still being read
   const kept =
     book === null ? undefined : model.books.find((each) => each.id === book.id)
+  // The contents shown: with the entries added for the chapters the book
+  // skips, or the entries of the book alone (`shownContents`)
+  const addMissing = model.theme.addMissingChapters
+  const epub = book === null ? null : shownContents(book.epub, addMissing)
   // A book the reader has not moved in has no place to mark
-  const lastRead = book === null ? null : lastReadEntryOf(book.epub, kept)
+  const lastRead = epub === null ? null : lastReadEntryOf(epub, kept)
   // The pages of Swipe mode, once the chapter on screen is laid out: the
   // page of a bookmark is known for the chapter on screen
   const pagination =
@@ -1083,22 +1089,25 @@ export const tocPanelProps = (
     tab: model.tocTab,
     pages: model.reading.mode === 'swipe',
     contents:
-      book === null
+      book === null || epub === null
         ? null
         : {
             book: book.id,
             nodes: tocNodesOf(
-              book.epub,
-              book.epub.toc,
-              book.chapter,
+              epub,
+              epub.toc,
+              // The chapter on screen, or the one of the entry it belongs
+              // to when the contents shown skip it
+              entryChapterOf(epub, book.chapter),
               kept?.read ?? [],
               lastRead,
             ),
             markable: kept !== undefined,
-            canMarkRead: kept !== undefined && unreadCount(kept) !== 0,
+            canMarkRead:
+              kept !== undefined && unreadCount(kept, addMissing) !== 0,
             canMarkUnread: kept !== undefined && kept.read.length > 0,
             scroll: kept?.contentsScroll.progress ?? 0,
-            target: contentsTargetOf(book.epub, book.chapter, lastRead),
+            target: contentsTargetOf(epub, book.chapter, lastRead),
             jump:
               model.contentsJump?.book === book.id
                 ? model.contentsJump.seq
@@ -1109,7 +1118,7 @@ export const tocPanelProps = (
                 title: bookmark.name ?? bookmark.words,
                 named: bookmark.name !== null,
                 entry:
-                  entryLabelOf(book.epub, bookmark.chapter) ??
+                  entryLabelOf(epub, bookmark.chapter) ??
                   `Chapter ${bookmark.chapter + 1}`,
                 page: pageOf(id, bookmark.chapter),
                 current:

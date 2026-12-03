@@ -7,7 +7,7 @@ import * as t from 'io-ts'
 import { type Store } from 'reader-ui/store'
 
 import { BookmarksCodec, mergeBookmarks } from './bookmark'
-import { type Epub, type TocEntry, chapterOf } from './epub/epub'
+import { type Epub, type TocEntry, chapterOf, shownContents } from './epub/epub'
 
 // The books of the library: what was read from each file when it was added
 // (its title and author), the place reached in it and the chapters read,
@@ -37,7 +37,7 @@ export type ContentsScroll = t.TypeOf<typeof ContentsScrollCodec>
 
 export const CONTENTS_TOP: ContentsScroll = { progress: 0, at: 0 }
 
-export const BookCodec = t.type({
+const KeptBookCodec = t.type({
   id: t.string,
   title: t.string,
   author: t.union([t.string, t.null]),
@@ -60,6 +60,19 @@ export const BookCodec = t.type({
   // The pages kept to come back to (since app data format 12)
   bookmarks: BookmarksCodec,
 })
+
+// The chapters the count is over while the app adds no entry to the
+// contents (`addMissingChapters` of the theme): the ones the contents of
+// the book name, every chapter of a book whose contents name none. Counted
+// on this device each time the book is read, never synced; none for a book
+// kept before the setting, synced in or restored from a backup until the
+// next scan reads it (a book of Drive not downloaded here, until it is
+// downloaded), whose count is over `chapters` meanwhile. A key missing
+// reads as none, so no step of the app data format
+export const BookCodec = t.intersection([
+  KeptBookCodec,
+  t.partial({ ownChapters: t.array(t.number) }),
+])
 export type Book = t.TypeOf<typeof BookCodec>
 
 export const START: Position = { chapter: 0, progress: 0, at: 0 }
@@ -227,6 +240,9 @@ export const mergeBook = (here: Book, there: Book): Book => {
   }
   // As the sync of the box picks it, so a tab and a sync agree
   const meta = laterMeta(here, there)
+  // Counted with the chapters picked, else by the other tab
+  const ownChapters =
+    meta.ownChapters ?? (meta === here ? there : here).ownChapters
   return {
     id: here.id,
     title: meta.title,
@@ -242,6 +258,7 @@ export const mergeBook = (here: Book, there: Book): Book => {
     read: [...read].sort((a, b) => a - b),
     marks,
     chapters: meta.chapters,
+    ...(ownChapters === undefined ? {} : { ownChapters }),
     bookmarks: mergeBookmarks(here.bookmarks, there.bookmarks),
   }
 }
@@ -312,6 +329,25 @@ export const entryOfPlace = (
   return inLatest.find((each) => each.path.length === deepest)?.path ?? null
 }
 
+// The chapter whose entries stand for a chapter in the contents: itself
+// when an entry names it, else the chapter of the entry it belongs to
+// (`entryOfPlace`), as the contents of the book alone skip some chapters
+// (`shownContents`); -1 when none does
+export const entryChapterOf = (epub: Epub, chapter: number): number => {
+  const path = chapter < 0 ? null : entryOfPlace(epub, epub.toc, chapter)
+  const entry =
+    path === null
+      ? null
+      : path.reduce<TocEntry | null>(
+          (level, index, depth) =>
+            (depth === 0 ? epub.toc : (level?.children ?? []))[index] ?? null,
+          null,
+        )
+  return entry === null || entry.path === null
+    ? -1
+    : chapterOf(epub, entry.path)
+}
+
 // The label of the entry of the contents a chapter belongs to
 // (`entryOfPlace`), for the list of the bookmarks; none when the contents
 // name no entry before it
@@ -340,21 +376,21 @@ export const lastReadEntryOf = (
     : entryOfPlace(epub, epub.toc, kept.position.chapter)
 
 // The entry the contents scroll to from the button of their header: the
-// first in reading order of the chapter on screen (-1 for none yet), the
-// one marked current, or else the one marked Last read (`lastReadEntryOf`).
+// first in reading order of the chapter on screen (-1 for none yet), or of
+// the entry it belongs to when the contents skip it (`entryChapterOf`),
+// the one marked current, or else the one marked Last read
+// (`lastReadEntryOf`).
 // Its path in the tree, as there; none when the contents name neither
 export const contentsTargetOf = (
   epub: Epub,
   chapterOnScreen: number,
   lastRead: number[] | null,
 ): number[] | null => {
+  const current = entryChapterOf(epub, chapterOnScreen)
   const onScreen = (level: TocEntry[], above: number[]): number[] | null => {
     for (const [index, entry] of level.entries()) {
       const path = [...above, index]
-      if (
-        entry.path !== null &&
-        chapterOf(epub, entry.path) === chapterOnScreen
-      ) {
+      if (entry.path !== null && chapterOf(epub, entry.path) === current) {
         return path
       }
       const under = onScreen(entry.children, path)
@@ -364,7 +400,7 @@ export const contentsTargetOf = (
     }
     return null
   }
-  return (chapterOnScreen >= 0 ? onScreen(epub.toc, []) : null) ?? lastRead
+  return (current >= 0 ? onScreen(epub.toc, []) : null) ?? lastRead
 }
 
 // The chapters the table of contents names, by their index in the spine,
@@ -383,12 +419,26 @@ export const countedChapters = (epub: Epub): number[] => {
   return chapters.length > 0 ? chapters : epub.chapters.map((_, index) => index)
 }
 
-// How many of the chapters counted are not read yet; none while they are
+// The chapters of a book read, for the chapters counted and for the ones
+// its own contents name (`ownChapters`)
+export const chapterCountsOf = (
+  epub: Epub,
+): { chapters: number[]; ownChapters: number[] } => ({
+  chapters: countedChapters(epub),
+  ownChapters: countedChapters(shownContents(epub, false)),
+})
+
+// How many of the chapters counted are not read yet, over the chapters the
+// contents shown name (`addMissing`, `shownContents`); none while they are
 // not counted
-export const unreadCount = (book: Book): number | null =>
-  book.chapters === null
+export const unreadCount = (book: Book, addMissing: boolean): number | null => {
+  const chapters = addMissing
+    ? book.chapters
+    : (book.ownChapters ?? book.chapters)
+  return chapters === null
     ? null
-    : book.chapters.filter((chapter) => !isChapterRead(book, chapter)).length
+    : chapters.filter((chapter) => !isChapterRead(book, chapter)).length
+}
 
 // Whether an entry of the contents shows as not read: its chapter, which
 // the entries pointing into the same chapter share, or for a heading that

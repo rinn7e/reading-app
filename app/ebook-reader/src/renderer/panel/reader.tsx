@@ -60,6 +60,7 @@ import {
   downloadView,
   shownDownloadOf,
 } from '../download'
+import { shownContents } from '../epub/epub'
 import {
   type PageBookmark,
   PageBookmarkEq,
@@ -663,6 +664,8 @@ const readerShownOf = (model: Model): ReaderShown => {
       const book = model.opening.book
       const url = urlOf(model.web, book.id)
       const pages = readerPagesOf(model, book)
+      // Previous and Next name the chapters as the contents shown do
+      const contents = shownContents(book.epub, model.theme.addMissingChapters)
       return {
         _tag: 'Book',
         id: book.id,
@@ -694,11 +697,11 @@ const readerShownOf = (model: Model): ReaderShown => {
                 // label read there redraws nothing
                 previous:
                   pages === null
-                    ? chapterNameOf(book.epub, book.chapter - 1)
+                    ? chapterNameOf(contents, book.chapter - 1)
                     : null,
                 next:
                   pages === null
-                    ? chapterNameOf(book.epub, book.chapter + 1)
+                    ? chapterNameOf(contents, book.chapter + 1)
                     : null,
                 pages,
                 bookmarks:

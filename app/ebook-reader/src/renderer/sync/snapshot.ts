@@ -350,6 +350,10 @@ const bookOf = (id: string, entry: BookEntry, kept: Book | undefined): Book => {
     addedAt: kept?.addedAt ?? entry.addedAt,
     // Counted here from the file itself when it was read here
     chapters: kept?.chapters ?? entry.chapters,
+    // Counted only here, never synced
+    ...(kept?.ownChapters === undefined
+      ? {}
+      : { ownChapters: kept.ownChapters }),
     position: entry.position,
     // Kept on this device only
     contentsScroll: kept?.contentsScroll ?? CONTENTS_TOP,
