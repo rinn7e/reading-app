@@ -601,11 +601,19 @@ export const BooksPanelPropsEq: EqClass.Eq<BooksPanelProps> =
 
 // A group: its row opens and closes it, and when open its books follow,
 // then its subfolders, each a group of its own. A line parts the groups of
-// the top (each library folder and Google Drive), not the subfolders
+// the top (each library folder and Google Drive), not the subfolders. The
+// Google Drive group adds books with its + (Import from Google Drive), shown
+// while the app can import, as the + of a folder adds to it
+interface DriveImport {
+  canImport: boolean
+  busy: boolean
+}
+
 const groupView = (
   group: BookGroup<BookRow>,
   closedGroups: string[],
   touch: boolean,
+  driveImport: DriveImport,
   dispatch: Dispatcher<Msg>,
   top = false,
 ): React.ReactNode => {
@@ -623,6 +631,21 @@ const groupView = (
         name: group.name,
         open,
         onToggle: () => dispatch({ _tag: 'ToggleGroup', id: group.id }),
+        ...(group.kind === 'drive' &&
+          driveImport.canImport && {
+            children: (
+              <button
+                type='button'
+                aria-label='Import from Google Drive'
+                title='Import from Google Drive: pick EPUB and Kindle books anywhere in your Drive, read where they are'
+                onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
+                disabled={driveImport.busy}
+                className={clsx(ICON_BUTTON, 'shrink-0')}
+              >
+                <IconPlus size='0.875rem' />
+              </button>
+            ),
+          }),
         // A library folder is on this computer, a subfolder is a folder,
         // and Google Drive is the cloud
         ...(group.kind === 'drive'
@@ -682,7 +705,7 @@ const groupView = (
             />
           ))}
           {group.groups.map((sub) =>
-            groupView(sub, closedGroups, touch, dispatch),
+            groupView(sub, closedGroups, touch, driveImport, dispatch),
           )}
           {empty && (
             <li className='text-theme-text-muted py-1 pl-2 text-xs max-md:pl-3'>
@@ -742,18 +765,6 @@ const BooksPanelView = ({
       >
         <IconWorldDownload size='0.875rem' />
       </button>
-      {canImport && (
-        <button
-          type='button'
-          aria-label='Import from Google Drive'
-          title='Import from Google Drive: pick EPUB and Kindle books anywhere in your Drive, read where they are'
-          onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
-          disabled={driveBusy}
-          className={clsx(ICON_BUTTON, 'disabled:opacity-50')}
-        >
-          <IconCloudDownload size='0.875rem' />
-        </button>
-      )}
       {!ON_WEB && (
         <button
           type='button'
@@ -861,7 +872,14 @@ const BooksPanelView = ({
       ) : (
         <ul aria-label='Books' className='flex flex-col gap-1.5'>
           {groups.map((group) =>
-            groupView(group, closedGroups, touch, dispatch, true),
+            groupView(
+              group,
+              closedGroups,
+              touch,
+              { canImport, busy: driveBusy },
+              dispatch,
+              true,
+            ),
           )}
         </ul>
       )}
