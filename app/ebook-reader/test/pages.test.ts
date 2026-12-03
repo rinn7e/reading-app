@@ -217,6 +217,39 @@ describe('the pages of the book open', () => {
     expect(openOf(swipe).moveTarget).toEqual({ _tag: 'Progress', progress: 1 })
   })
 
+  it('on a phone, hide the page controls when a chapter starts and on a turn, and show or hide them on a tap', () => {
+    // Less motion: the controls show and hide at once, with no fade
+    const phone = step(opened(5), {
+      _tag: 'Layout',
+      msg: {
+        _tag: 'ScreenChanged',
+        screen: { phone: true, reducedMotion: true },
+      },
+    })
+    const toggle: Msg = {
+      _tag: 'Bars',
+      page: 'content',
+      msg: { _tag: 'Toggle' },
+    }
+    // A chapter starts with them hidden, the page all text
+    const started = step(phone, loaded(0))
+    expect(started.bars.content.phase).toBe('Hidden')
+    const shown = step(started, toggle)
+    expect(shown.bars.content.phase).toBe('Shown')
+    expect(step(shown, toggle).bars.content.phase).toBe('Hidden')
+    // A page turned hides them
+    const turned = step(shown, { _tag: 'TurnPage', by: 1 })
+    expect(openOf(turned).pages?.page).toBe(1)
+    expect(turned.bars.content.phase).toBe('Hidden')
+    // Swipe or Scroll chosen shows them, so Scroll mode starts with its
+    // bars shown, and a chapter of Scroll mode starts with them shown too
+    const mode = (model: Model, mode: 'swipe' | 'scroll'): Model =>
+      step(model, { _tag: 'Reading', msg: { _tag: 'SetMode', mode } })
+    const scroll = mode(turned, 'scroll')
+    expect(scroll.bars.content.phase).toBe('Shown')
+    expect(step(scroll, loaded(0)).bars.content.phase).toBe('Shown')
+  })
+
   it('read a chapter of one page, shown whole', () => {
     expect(kept(opened(1))?.read).toEqual([0])
     expect(kept(opened(2))?.read).toEqual([])

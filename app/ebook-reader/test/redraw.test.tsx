@@ -784,6 +784,59 @@ describe('a message redraws only the views whose props it changes', () => {
     expect(redrawn).toEqual({ ReaderPanelView: 1 })
   })
 
+  it('on a phone in pages, the reader has no bars, and its page controls hide on a turn', () => {
+    const phone = run(paged(), [
+      {
+        _tag: 'Layout',
+        msg: {
+          _tag: 'ScreenChanged',
+          screen: { phone: true, reducedMotion: false },
+        },
+      },
+    ]).model
+    const area = document.querySelector('[data-chapter-area]')
+    const title = document.querySelector('#page-title-content')
+    // No bar of the page and no header of the reader over the pages, and no
+    // room kept for them; the page is still named, for a screen reader
+    expect(area).not.toBeNull()
+    expect(title?.className).toBe('sr-only')
+    // Back to the contents, on the page, as the back swipe is
+    const back = area?.querySelector(
+      'button[aria-label="Back to the table of contents"]',
+    )
+    expect(back).toBeInstanceOf(HTMLButtonElement)
+    sent = []
+    act(() => (back as HTMLButtonElement).click())
+    expect(sent).toEqual([{ _tag: 'Layout', msg: { _tag: 'PhoneBack' } }])
+    const reader = title?.parentElement
+    expect(reader?.contains(area ?? null)).toBe(true)
+    expect(reader?.querySelector('header, [inert]')).toBeNull()
+    const ancestors: HTMLElement[] = []
+    for (let at = area?.parentElement; at; at = at.parentElement) {
+      ancestors.push(at)
+    }
+    expect(
+      ancestors.filter((each) => each.style.getPropertyValue('--bars-height')),
+    ).toEqual([])
+    // The reading settings sit beside the ribbon, on the page
+    expect(
+      area?.querySelector('button[aria-label="Reading settings"]'),
+    ).not.toBeNull()
+    // A turn hides the page controls: the reader and its page redraw, the
+    // chapter is not laid out again
+    const { redrawn } = run(phone, [{ _tag: 'TurnPage', by: 1 }])
+    expect(redrawn).toEqual({
+      DrawerComponent: 1,
+      ReaderPanelView: 1,
+      PagedChapterView: 1,
+    })
+    expect(reader?.querySelector('header')).toBeNull()
+    expect(
+      reader?.querySelectorAll('[inert]').length,
+      'back, the A and the ribbon, out of reach as they fade out',
+    ).toBe(3)
+  })
+
   it('in pages, the same layout told again redraws nothing', () => {
     const model = paged()
     expect(

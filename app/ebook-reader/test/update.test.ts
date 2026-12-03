@@ -2416,13 +2416,19 @@ describe('the pages of a phone', () => {
   ]
   const goTo = (model: Model, msg: Msg): Model => go(model, msg)[0]
 
-  // The library of a phone, with book a found
+  // The library of a phone, with book a found, read in Scroll mode, whose
+  // bars these cases are about (the page controls of Swipe mode are in
+  // `pages.test.ts`)
   const library = (): Model => {
+    const base = modelWith([book('a')])
     const asked = step(
-      step(modelWith([book('a')]), {
-        _tag: 'Layout',
-        msg: { _tag: 'ScreenChanged', screen: PHONE },
-      }),
+      step(
+        { ...base, reading: { ...base.reading, mode: 'scroll' } },
+        {
+          _tag: 'Layout',
+          msg: { _tag: 'ScreenChanged', screen: PHONE },
+        },
+      ),
       { _tag: 'Rescan' },
     )
     return step(asked, {
@@ -3057,6 +3063,31 @@ describe('the pages of a phone', () => {
     }
     // With nothing open, the same scroll hides them
     expect(far(reading()).bars.content.phase).toBe('Hiding')
+  })
+
+  it('in Swipe mode, slide the reader page in with its page controls hidden, the page all text', () => {
+    const scroll = library()
+    const swipe: Model = {
+      ...scroll,
+      reading: { ...scroll.reading, mode: 'swipe' },
+    }
+    const contents = goTo(goTo(swipe, { _tag: 'OpenBook', id: 'a' }), {
+      _tag: 'BookOpened',
+      id: 'a',
+      epub: epub(5),
+    })
+    // The contents come on top with their bars shown
+    expect(contents.bars.toc.phase).toBe('Shown')
+    const reader = goTo(contents, {
+      _tag: 'GoTo',
+      path: 'c2.xhtml',
+      fragment: null,
+      via: 'contents',
+    })
+    expect(phonePanelOf(reader.layout, LAYOUT)).toBe('content')
+    expect(reader.bars.content.phase).toBe('Hiding')
+    // Scroll mode shows the bars of the reader page as it slides in
+    expect(reading().bars.content.phase).toBe('Shown')
   })
 
   it('show the bars when the reader page slides in, and keep them out of a desktop', () => {

@@ -8,6 +8,7 @@ import {
   IconBookmarkFilled,
   IconChevronLeft,
   IconChevronRight,
+  IconTypography,
 } from '@tabler/icons-react'
 import clsx from 'clsx'
 import * as EqClass from 'fp-ts/Eq'
@@ -25,6 +26,7 @@ import {
   useState,
 } from 'react'
 import { ArticleContentMemo } from 'reader-ui/article-content'
+import { type BarsPhase, isBarsHidden } from 'reader-ui/layout/bars'
 import {
   READING_BASE_PX,
   READING_WIDTH,
@@ -35,7 +37,6 @@ import {
 import { firstMatchOf } from 'reader-ui/search/match'
 import { type Dispatcher } from 'tea-cup-fp'
 
-import { BARS_HEIGHT } from './bars'
 import { type BookPage, BookPageEq, bookPageText } from './book-pages'
 import { BOOK_ORIGIN, resolvePath } from './epub/epub'
 import {
@@ -72,7 +73,7 @@ const FLICK_SPEED = 0.4
 // The travel of a finger before a swipe is read, as the drawer does
 const SWIPE_SLOP_PX = 10
 // The share of the page at each side a tap turns it from; the middle
-// shows or hides the bars
+// shows or hides the page controls of a phone
 const SIDE_SHARE = 0.25
 // The least width of a side of the page a click turns it from, where the
 // margin beside the text is narrower (a phone, a narrow window)
@@ -176,8 +177,23 @@ export interface PagedChapterProps {
   // back to the contents (`dragEdge`), where a swipe turns no page; 0
   // elsewhere
   backEdge: number
+  // The page controls of a page of a phone, which has no bars to hold
+  // them (`pageControlsView`); none where the header of the reader holds
+  // them, and the ribbon alone shows
+  controls: PageControls | null
   dispatch: Dispatcher<Msg>
 }
+
+// The page controls of a phone: whether the reading settings are open, and
+// the phase of the bars of the reader page, which hide and show them as
+// they hide and show the bars of Scroll mode (`reader-ui/layout/bars`)
+export interface PageControls {
+  settings: 'Closed' | 'Open'
+  bars: BarsPhase
+}
+
+export const PageControlsEq: EqClass.Eq<PageControls> =
+  EqClass.struct<PageControls>({ settings: S.Eq, bars: S.Eq })
 
 export const PagedChapterPropsEq: EqClass.Eq<PagedChapterProps> =
   EqClass.struct<PagedChapterProps>({
@@ -196,6 +212,7 @@ export const PagedChapterPropsEq: EqClass.Eq<PagedChapterProps> =
     bookmarks: A.getEq(PageBookmarkEq),
     marked: B.Eq,
     backEdge: N.Eq,
+    controls: NullableEq(PageControlsEq),
     dispatch: EqAlways,
   })
 
@@ -374,6 +391,142 @@ interface Swipe {
   decided: 'swipe' | 'other' | null
 }
 
+// The faint look of a page control: its colour at 40%, so the only
+// opacity is the fade of the controls
+const FAINT =
+  'text-theme-text-muted/40 hover:text-theme-text-muted focus-visible:text-theme-text-muted'
+
+// How a page control shows: faded in as it comes (`starting:`) and out as
+// it hides (`opacity` only, none when the system asks for less motion),
+// out of reach while it fades out
+const controlClass = (bars: BarsPhase): string =>
+  clsx(
+    'transition-opacity duration-200 ease-out starting:opacity-0 motion-reduce:transition-none',
+    isBarsHidden(bars) && 'opacity-0',
+  )
+
+// The page controls, in place of the bars of a page of a phone: back to
+// the table of contents at the top left, and the reading settings (the A)
+// beside the ribbon at the top right. Each taps on 44pt, drawn small and
+// faint, sized in whole pixels: the rem of a phone is 17px, whose halves
+// WebKit rounds one way for a faded icon and another for a plain one, so a
+// press moved them. They hide on a new chapter and a page turned, and a tap
+// in the middle of the page shows or hides them; the ribbon of a page with
+// a bookmark stays, as the mark of the page. Once hidden they are not
+// drawn at all: WebKit kept painting the A of a holder hidden and faded
+// out, its computed style hidden. On a desktop the ribbon alone shows
+// (`controls` none), the header of the reader holding the rest
+const pageControlsView = ({
+  controls,
+  marked,
+  dispatch,
+}: {
+  controls: PageControls | null
+  marked: boolean
+  dispatch: Dispatcher<Msg>
+}) => {
+  const hiding = controls !== null && isBarsHidden(controls.bars)
+  const drawn = controls === null || controls.bars !== 'Hidden'
+  const faded = controls === null ? '' : controlClass(controls.bars)
+  return (
+    <>
+      {controls !== null && drawn && (
+        <div
+          inert={hiding}
+          className={clsx('absolute top-0 left-[8px] z-10', faded)}
+        >
+          <button
+            type='button'
+            aria-label='Back to the table of contents'
+            title='Back to the table of contents'
+            onClick={(event) => {
+              event.stopPropagation()
+              dispatch({ _tag: 'Layout', msg: { _tag: 'PhoneBack' } })
+            }}
+            className={clsx(
+              FAINT,
+              'flex items-center justify-center rounded-md p-[6px]',
+            )}
+          >
+            <IconChevronLeft size={20} />
+          </button>
+        </div>
+      )}
+      <div className='absolute top-0 right-[8px] z-10 flex items-center'>
+        {controls !== null && drawn && (
+          <div inert={hiding} className={faded}>
+            <button
+              type='button'
+              aria-label='Reading settings'
+              title='Reading settings'
+              aria-pressed={controls.settings === 'Open'}
+              data-floating=''
+              onClick={(event) => {
+                event.stopPropagation()
+                dispatch({
+                  _tag: 'Layout',
+                  msg: { _tag: 'ToggleFloating', panel: 'reading' },
+                })
+              }}
+              // Only the A, in a small box while the settings are open
+              className={clsx(
+                'flex items-center justify-center',
+                controls.settings === 'Closed' && FAINT,
+              )}
+            >
+              <span
+                className={clsx(
+                  'flex items-center justify-center rounded p-[2px]',
+                  controls.settings === 'Open' &&
+                    'bg-theme-accent text-theme-bg',
+                )}
+              >
+                {/* The A fills more of its box than the ribbon: drawn
+                    smaller, with about its line */}
+                <IconTypography size={18} stroke={2.2} />
+              </span>
+            </button>
+          </div>
+        )}
+        {/* The ribbon: on while the page holds a bookmark, and a press adds
+            one there or takes it away */}
+        {(drawn || marked) && (
+          <div inert={hiding && !marked} className={marked ? '' : faded}>
+            <button
+              type='button'
+              aria-pressed={marked}
+              aria-label={
+                marked
+                  ? 'Remove the bookmark of this page'
+                  : 'Bookmark this page'
+              }
+              title={
+                marked
+                  ? 'Remove the bookmark of this page'
+                  : 'Bookmark this page'
+              }
+              onClick={(event) => {
+                event.stopPropagation()
+                dispatch({ _tag: 'ToggleBookmark' })
+              }}
+              className={clsx(
+                'flex items-center justify-center rounded-md p-[6px]',
+                marked ? 'text-theme-accent' : FAINT,
+              )}
+            >
+              {marked ? (
+                <IconBookmarkFilled size={20} />
+              ) : (
+                <IconBookmark size={20} />
+              )}
+            </button>
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
 // The chapter in pages. It measures its box (kept here: it is what the
 // window gives the reader, not a state of the app), lays the text out,
 // and tells the page each layout shows (`Paginated`): the page of the
@@ -382,7 +535,7 @@ interface Swipe {
 // before, so the reader stays at its text. A page turned comes back as
 // `page`; a swipe moves the pages with the finger, then turns one or goes
 // back. A tap on a side of the page turns it, in the middle shows or hides
-// the bars
+// the page controls of a phone
 const PagedChapterView = ({
   book,
   content,
@@ -399,6 +552,7 @@ const PagedChapterView = ({
   bookmarks,
   marked,
   backEdge,
+  controls,
   dispatch,
 }: PagedChapterProps) => {
   const area = useRef<HTMLDivElement>(null)
@@ -715,6 +869,7 @@ const PagedChapterView = ({
         } else if (side === 'next') {
           turn(1)
         } else {
+          // The middle shows or hides the page controls of a phone
           dispatch({ _tag: 'Bars', page: 'content', msg: { _tag: 'Toggle' } })
         }
       }}
@@ -745,40 +900,12 @@ const PagedChapterView = ({
           )}
         </span>
       ))}
-      {/* The ribbon of the page: on while the page holds a bookmark, and a
-          press adds one there or takes it away */}
-      <button
-        type='button'
-        aria-pressed={marked}
-        aria-label={
-          marked ? 'Remove the bookmark of this page' : 'Bookmark this page'
-        }
-        title={
-          marked ? 'Remove the bookmark of this page' : 'Bookmark this page'
-        }
-        onClick={(event) => {
-          event.stopPropagation()
-          dispatch({ _tag: 'ToggleBookmark' })
-        }}
-        className={clsx(
-          'absolute right-2 z-10 flex items-center justify-center rounded-md p-1.5',
-          marked
-            ? 'text-theme-accent'
-            : 'text-theme-text-muted opacity-40 hover:opacity-100 focus-visible:opacity-100',
-        )}
-        style={{ top: `var(${BARS_HEIGHT}, 0px)` }}
-      >
-        {marked ? (
-          <IconBookmarkFilled size='1.25rem' />
-        ) : (
-          <IconBookmark size='1.25rem' />
-        )}
-      </button>
+      {pageControlsView({ controls, marked, dispatch })}
       <div
         ref={frame}
-        className='min-h-0 flex-1 overflow-clip'
+        // Under the buttons at its top, drawn small within their 44pt
+        className='min-h-0 flex-1 overflow-clip pt-[max(2rem,32px)] max-md:pt-[max(2.5rem,44px)]'
         style={{
-          paddingTop: `calc(2rem + var(${BARS_HEIGHT}, 0px))`,
           paddingBottom: '0.5rem',
           paddingLeft: `${PAGE_MARGIN_PX}px`,
           paddingRight: `${PAGE_MARGIN_PX}px`,
