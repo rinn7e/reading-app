@@ -104,6 +104,17 @@ describe('the settings of the reader', () => {
     ).toEqual(phone)
   })
 
+  it('read in pages by default on every kind of device, Scroll chosen and kept', () => {
+    expect(READING_DEFAULTS.computer.mode).toBe('swipe')
+    expect(READING_DEFAULTS.phone.mode).toBe('swipe')
+    const scroll = step(COMPUTER_READING, { _tag: 'SetMode', mode: 'scroll' })
+    expect(scroll.mode).toBe('scroll')
+    expect(decodeReading(JSON.stringify(scroll), COMPUTER_READING).mode).toBe(
+      'scroll',
+    )
+    expect(step(scroll, { _tag: 'Reset' }).mode).toBe('swipe')
+  })
+
   it('keep the position of focus mode apart from the other', () => {
     const normal = step(COMPUTER_READING, {
       _tag: 'SetPosition',
@@ -134,6 +145,8 @@ describe('the settings of the reader', () => {
       sentenceLines: true,
       position: 0.5,
       focusPosition: 0.5,
+      // Kept before Swipe or Scroll was a choice: pages, the default
+      mode: 'swipe',
     })
     expect(
       decodeReading(

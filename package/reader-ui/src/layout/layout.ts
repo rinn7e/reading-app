@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { NullableEq } from '@rinn7e/tea-cup-prelude'
+import { NullableEq, UndefinableEq } from '@rinn7e/tea-cup-prelude'
 import * as A from 'fp-ts/Array'
 import { isRight } from 'fp-ts/Either'
 import * as EqClass from 'fp-ts/Eq'
@@ -83,6 +83,10 @@ export interface LayoutConfig<P extends string> {
   // a sheet from the bottom over the page (`BottomSheet`), which is not a
   // page of the phone, so it adds none to its depth (`phoneDepthOf`)
   phoneFloating: Surface
+  // The pages of a phone dragged back only from their left edge (this many
+  // px), as they keep the other swipes for themselves (the reader, which
+  // turns its pages); every other page is dragged back from anywhere
+  phoneDragEdge: Partial<Record<P, number>>
 }
 
 // The floating panels: the settings of the reader, which the reader opens
@@ -114,6 +118,7 @@ export const pageTitleId = (name: string): string => `page-title-${name}`
 const pageConfig = <N extends string>(
   name: N,
   phone: Surface,
+  dragEdge: number | null,
 ): OverlayConfig<N> => ({
   id: `page-${name}`,
   key: (page) => page,
@@ -123,6 +128,7 @@ const pageConfig = <N extends string>(
   },
   desktop: 'InPlace',
   phone,
+  dragEdge,
 })
 
 // What the device keeps of a desktop layout; an older one has no widths
@@ -242,6 +248,7 @@ export const LayoutConfigEq: EqClass.Eq<LayoutConfig<string>> = EqClass.struct<
   storageKey: S.Eq,
   phonePage: S.Eq,
   phoneFloating: S.Eq,
+  phoneDragEdge: R.getEq(UndefinableEq(N.Eq)),
 })
 
 // A resize under way: the panel, its width and the pointer when it started,
@@ -460,10 +467,11 @@ const pageStep = <N extends string>(
   msg: OverlayMsg<N>,
   phone: Surface,
   rank: (name: N) => number,
+  dragEdge: number | null = null,
 ): [Page<N>[], Cmd<OverlayMsg<N>>] => {
   const page = pages.find((each) => each.name === name) ?? {
     name,
-    overlay: initOverlay(pageConfig(name, phone)),
+    overlay: initOverlay(pageConfig(name, phone, dragEdge)),
   }
   const [overlay, cmd] = overlayUpdate<N, never>(msg, page.overlay)
   return [
@@ -497,6 +505,7 @@ const withPage = <P extends string>(
     msg,
     config.phonePage,
     (panel) => config.panels.indexOf(panel),
+    config.phoneDragEdge[name] ?? null,
   )
   return [
     { ...model, pages },

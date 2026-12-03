@@ -573,6 +573,7 @@ const profileTabView = ({
           ? null
           : devicesView({
               shown: shown.devices,
+              pages: false,
               dispatch: (msg) => dispatch({ _tag: 'SettingsSync', msg }),
             })}
       </>

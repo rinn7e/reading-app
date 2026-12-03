@@ -31,13 +31,13 @@ const SHOWN: DevicesShown = {
   own: ['scheme'],
 }
 
-const render = (shown: DevicesShown, sent: SettingsSyncMsg[]) => {
+const render = (shown: DevicesShown, sent: SettingsSyncMsg[], pages = true) => {
   const container = document.createElement('div')
   document.body.append(container)
   containers.push(container)
   act(() => {
     createRoot(container).render(
-      devicesView({ shown, dispatch: (msg) => sent.push(msg) }),
+      devicesView({ shown, pages, dispatch: (msg) => sent.push(msg) }),
     )
   })
   return container
@@ -135,5 +135,12 @@ describe('the devices of the sync key in the Sync section', () => {
     expect(container.textContent).toContain(
       'the reader settings on every phone of the key: the computers keep their own',
     )
+  })
+
+  it('offers to keep the Mode here only in an app that reads in pages', () => {
+    const switchOf = (container: HTMLElement) =>
+      container.querySelector('[role="switch"][aria-label="Mode"]')
+    expect(switchOf(render(SHOWN, []))).not.toBeNull()
+    expect(switchOf(render(SHOWN, [], false))).toBeNull()
   })
 })

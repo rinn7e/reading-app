@@ -11,6 +11,7 @@ import {
   READING_DEFAULTS,
   type Reading,
   ReadingFontCodec,
+  ReadingModeCodec,
   ReadingWidthCodec,
   clampReading,
 } from '../reading/reading'
@@ -68,6 +69,7 @@ export const SettingNameCodec = t.keyof({
   'reading.sentenceLines': null,
   'reading.position': null,
   'reading.focusPosition': null,
+  'reading.mode': null,
 })
 export type SettingName = t.TypeOf<typeof SettingNameCodec>
 
@@ -129,6 +131,7 @@ const SETTINGS: Record<SettingName, Setting<unknown>> = {
     'focusPosition',
     t.number,
   ),
+  'reading.mode': readingSetting('Mode', 'mode', ReadingModeCodec),
 } as Record<SettingName, Setting<unknown>>
 
 export const SETTING_NAMES = Object.keys(SETTINGS) as SettingName[]

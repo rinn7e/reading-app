@@ -32,6 +32,7 @@ const LAYOUT = {
   storageKey: 'layout:v1',
   phonePage: 'InPlace' as const,
   phoneFloating: 'InPlace' as const,
+  phoneDragEdge: {},
 }
 
 // Followed on a computer, whose new reader takes the defaults of computers

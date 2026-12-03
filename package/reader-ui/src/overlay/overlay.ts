@@ -109,6 +109,10 @@ export interface OverlayConfig<Item> {
   aria: Drawer.AriaConfig
   desktop: Surface
   phone: Surface
+  // Where a page from the right is dragged back from: anywhere on it
+  // (`null`), or within this many px of its left edge, as the back swipe of
+  // iOS, so a swipe elsewhere is left to its content (the pages of a book)
+  dragEdge: number | null
 }
 
 // What is shown, on which device: a drawer holds its payload and its
@@ -153,6 +157,10 @@ export const initOverlay = <Item>(
 export const SNAP_SWIPE = true
 export const SNAP_SLOP_PX = 30
 
+// The strip at the left edge of a page from the right that drags it back
+// when the page keeps the rest of its swipes for itself (`dragEdge`)
+export const BACK_EDGE_PX = 30
+
 // The drawer of a surface, with the defaults of the drawer (the distance
 // and the speed of a swipe that closes it, its curve and its duration): a
 // page from the right is dragged from anywhere on it at up to 50 degrees
@@ -179,6 +187,7 @@ export const drawerConfigOf = <Item>(
     case 'SidePage':
       return {
         ...base,
+        dragEdge: config.dragEdge,
         durationMs,
         direction: 'right',
         dragAngle: 50,

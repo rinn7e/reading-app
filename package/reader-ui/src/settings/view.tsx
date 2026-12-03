@@ -22,6 +22,7 @@ import {
   type Reading,
   ReadingEq,
   type ReadingFont,
+  type ReadingMode,
   type ReadingMsg,
   type ReadingWidth,
   canGrow,
@@ -231,15 +232,29 @@ export const positionView = ({
 export const readingView = ({
   reading,
   focused,
+  pages,
   send,
 }: {
   reading: Reading
   // Whether focus mode is on: it has a position of its own
   focused: boolean
+  // Whether the app lays its text out in pages, so it offers Swipe or
+  // Scroll (`mode`)
+  pages: boolean
   send: Dispatcher<ReadingMsg>
 }) => {
   return (
     <div className='flex flex-col gap-3'>
+      {pages &&
+        choiceView<ReadingMode>({
+          label: 'Mode',
+          options: [
+            { value: 'swipe', label: 'Swipe' },
+            { value: 'scroll', label: 'Scroll' },
+          ],
+          value: reading.mode,
+          onChoose: (mode) => send({ _tag: 'SetMode', mode }),
+        })}
       {stepperView({
         label: 'Text size',
         value: `${reading.fontSize}px`,
@@ -314,6 +329,7 @@ export const readingView = ({
 export interface ReadingSettingsProps {
   reading: Reading
   focused: boolean
+  pages: boolean
   dispatch: Dispatcher<ReadingMsg>
 }
 
@@ -321,14 +337,17 @@ export const ReadingSettingsPropsEq: EqClass.Eq<ReadingSettingsProps> =
   EqClass.struct<ReadingSettingsProps>({
     reading: ReadingEq,
     focused: B.Eq,
+    pages: B.Eq,
     dispatch: EqAlways,
   })
 
 const ReadingSettingsView = ({
   reading,
   focused,
+  pages,
   dispatch,
-}: ReadingSettingsProps) => readingView({ reading, focused, send: dispatch })
+}: ReadingSettingsProps) =>
+  readingView({ reading, focused, pages, send: dispatch })
 
 export const ReadingSettingsMemo = memo(
   ReadingSettingsView,

@@ -13,6 +13,7 @@ import {
   type OverlayMsg,
   type Screen,
   contentMsgOf,
+  drawerConfigOf,
   getOverlayModelEq,
   initOverlay,
   isOverlayClosed,
@@ -34,6 +35,7 @@ const PAGE: OverlayConfig<string> = {
   aria: { label: { _tag: 'Text', value: 'Page' }, describedBy: O.none },
   desktop: 'InPlace',
   phone: 'SidePage',
+  dragEdge: null,
 }
 
 // A dialog: centred on a desktop, a sheet on a phone
@@ -42,6 +44,7 @@ const DIALOG: OverlayConfig<string> = {
   id: 'dialog',
   desktop: 'Dialog',
   phone: 'BottomSheet',
+  dragEdge: null,
 }
 
 type Model = OverlayModel<string>
@@ -338,5 +341,18 @@ describe('the focus of a sheet', () => {
     } finally {
       content.remove()
     }
+  })
+})
+
+describe('the edge a page from the right is dragged back from', () => {
+  const dragEdgeOf = (config: OverlayConfig<string>) =>
+    drawerConfigOf(config, 'SidePage', PHONE).dragEdge
+
+  it('is anywhere on it by default', () => {
+    expect(dragEdgeOf(PAGE)).toBeNull()
+  })
+
+  it('is the strip at its left edge for a page that keeps its swipes', () => {
+    expect(dragEdgeOf({ ...PAGE, dragEdge: 30 })).toBe(30)
   })
 })
