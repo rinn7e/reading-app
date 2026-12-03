@@ -190,7 +190,7 @@ import {
   withFollowedBooks,
   withPlace,
 } from './library'
-import { pageOnScreen, progressOfPage } from './pages'
+import { pageOnScreen, progressOfPage, scrollOnScreen } from './pages'
 import { referenceKey, referenceText } from './reference'
 import { type Found, type FoundAt, searchEnvOf } from './search'
 import {
@@ -2007,7 +2007,8 @@ const turnPage = (model: Model, by: 1 | -1): [Model, Cmd<Msg>] => {
   return [model, Cmd.none()]
 }
 
-// --- Bookmarks (`bookmark.ts`), of the pages of Swipe mode
+// --- Bookmarks (`bookmark.ts`), of the pages of Swipe mode and of the text
+// of Scroll mode: one set, in one format
 
 const bookmarkOfBook = (model: Model, book: string, id: string) => {
   const kept = model.books.find((each) => each.id === book)
@@ -2028,40 +2029,49 @@ const changeBookmarks = (
   return syncSoonFor(id, model, [changed, saveLibraryCmd(changed.books)])
 }
 
-// The bookmark on the page shown, the first in reading order
-const bookmarkOnPage = (model: Model, book: OpenBook): string | null => {
+// The bookmark shown, the first in reading order: on the page shown in
+// Swipe mode, or within the text on screen in Scroll mode
+const bookmarkShown = (model: Model, book: OpenBook): string | null => {
   const pages = book.pages
   const kept = model.books.find((each) => each.id === book.id)
-  return pages === null || kept === undefined
+  const shown = (id: string): boolean =>
+    model.reading.mode === 'swipe'
+      ? pages !== null && pages.marks[id] === pages.page
+      : book.onScreen.includes(id)
+  return kept === undefined
     ? null
     : (shownBookmarks(kept.bookmarks).find(
-        ({ id, bookmark }) =>
-          bookmark.chapter === book.chapter && pages.marks[id] === pages.page,
+        ({ id, bookmark }) => bookmark.chapter === book.chapter && shown(id),
       )?.id ?? null)
 }
 
 // The ribbon of a page and the bookmark button of the Reader: the bookmark
-// of the page shown goes, or a new one is made there once the first words
-// of the page are read
+// shown goes, or a new one is made there once the first words of the page,
+// or of the first line at the top of the scroll, are read
 const toggleBookmark = (model: Model): [Model, Cmd<Msg>] => {
   const book = openBookOf(model)
-  if (book === null || book.pages === null || book.content === null) {
+  const swipe = model.reading.mode === 'swipe'
+  if (
+    book === null ||
+    (swipe && book.pages === null) ||
+    book.content === null
+  ) {
     return [model, Cmd.none()]
   }
-  const shown = bookmarkOnPage(model, book)
+  const shown = bookmarkShown(model, book)
   return shown !== null
     ? changeBookmarks(model, book.id, (bookmarks) =>
         withoutBookmark(bookmarks, shown, Date.now()),
       )
-    : [model, bookmarkCmd(book.id, book.chapter)]
+    : [model, bookmarkCmd(book.id, book.chapter, swipe)]
 }
 
-// Reads the page shown and its first words, and makes the id of the
-// bookmark
-const bookmarkCmd = (book: string, chapter: number): Cmd<Msg> =>
+// Reads the page shown and its first words (or the scroll and the words at
+// its top), and makes the id of the bookmark
+const bookmarkCmd = (book: string, chapter: number, swipe: boolean): Cmd<Msg> =>
   Task.attempt(
     Task.fromLambda(() => ({
-      place: pageOnScreen(),
+      place: swipe ? pageOnScreen() : scrollOnScreen(),
       id: crypto.randomUUID(),
     })),
     (result) =>
@@ -2086,8 +2096,14 @@ const bookmarkMade = (
   msg: Extract<Msg, { _tag: 'BookmarkMade' }>,
 ): [Model, Cmd<Msg>] => {
   const book = openBookOf(model)
-  const pages = book?.pages ?? null
-  if (book?.id !== msg.book || book.chapter !== msg.chapter || pages === null) {
+  if (book?.id !== msg.book || book.chapter !== msg.chapter) {
+    return [model, Cmd.none()]
+  }
+  if (model.reading.mode !== 'swipe') {
+    return scrollBookmarkMade(model, book, msg)
+  }
+  const pages = book.pages
+  if (pages === null) {
     return [model, Cmd.none()]
   }
   const place = msg.place
@@ -2096,6 +2112,10 @@ const bookmarkMade = (
       model,
       showToast('No text on this page to keep a bookmark at', 'Failed'),
     )
+  }
+  // Read in Scroll mode, before Swipe was chosen
+  if (!('page' in place)) {
+    return [model, Cmd.none()]
   }
   const kept = model.books.find((each) => each.id === msg.book)
   const there =
@@ -2115,6 +2135,54 @@ const bookmarkMade = (
           at: Date.now(),
         }),
       )
+}
+
+// A bookmark made at the scroll read from the screen, Scroll mode: the same
+// bookmark as one of a page, its progress the place of the scroll; not when
+// one is within the text on screen already, as the reader last measured it
+const scrollBookmarkMade = (
+  model: Model,
+  book: OpenBook,
+  msg: Extract<Msg, { _tag: 'BookmarkMade' }>,
+): [Model, Cmd<Msg>] => {
+  const place = msg.place
+  if (place === null) {
+    return toastStep(
+      model,
+      showToast('No text on screen to keep a bookmark at', 'Failed'),
+    )
+  }
+  // Read in Swipe mode, before Scroll was chosen
+  if (!('progress' in place)) {
+    return [model, Cmd.none()]
+  }
+  return bookmarkShown(model, book) !== null
+    ? [model, Cmd.none()]
+    : changeBookmarks(model, msg.book, (bookmarks) =>
+        withBookmark(bookmarks, msg.id, {
+          chapter: msg.chapter,
+          progress: place.progress,
+          words: place.words,
+          name: null,
+          at: Date.now(),
+        }),
+      )
+}
+
+// The bookmarks within the text on screen, Scroll mode, as the reader
+// measured them: kept for the chapter it measured, the one on screen
+const bookmarksOnScreen = (
+  model: Model,
+  msg: Extract<Msg, { _tag: 'BookmarksOnScreen' }>,
+): [Model, Cmd<Msg>] => {
+  const book = openBookOf(model)
+  return book === null ||
+    book.id !== msg.id ||
+    book.chapter !== msg.chapter ||
+    (book.onScreen.length === msg.ids.length &&
+      book.onScreen.every((id, index) => msg.ids[index] === id))
+    ? [model, Cmd.none()]
+    : [withOpenBook(model, { ...book, onScreen: msg.ids }), Cmd.none()]
 }
 
 // The dialog that renames a bookmark of the book open, with its name
@@ -2527,6 +2595,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         layout: null,
         counting: null,
         neighbours: [],
+        onScreen: [],
       }
       // The chapters counted, from the book as it is now: for a book kept
       // before they were, and for a file changed since it was first read
@@ -2746,6 +2815,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return toggleBookmark(model)
     case 'BookmarkMade':
       return bookmarkMade(model, msg)
+    case 'BookmarksOnScreen':
+      return bookmarksOnScreen(model, msg)
     case 'GoToBookmark': {
       const book = openBookOf(model)
       const bookmark =

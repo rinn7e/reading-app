@@ -201,9 +201,13 @@ describe('the Bookmarks tab', () => {
 })
 
 describe('the Table of contents panel in Scroll mode and in pages', () => {
-  it('has no Bookmarks tab in Scroll mode, whose bookmarks are pages', () => {
+  it('has the Bookmarks tab in Scroll mode too, which says how to add one there', () => {
     show({ ...panel('contents', [MARK]), pages: false })
-    expect(container.querySelector('[role="tablist"]')).toBeNull()
-    expect(container.textContent).toContain('Table of contents')
+    expect(container.querySelector('[role="tablist"]')).not.toBeNull()
+    show({ ...panel('bookmarks', []), pages: false })
+    expect(container.textContent).toContain(
+      'The bookmark button of the Reader adds one at the text on screen',
+    )
+    expect(container.textContent).not.toContain('ribbon')
   })
 })

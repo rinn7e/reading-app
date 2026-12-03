@@ -41,8 +41,8 @@ The names of the parts of the ebook reader. The parts both apps share (the layou
 | Last read         | Last read      | `lastReadOf`, `lastReadEntryOf`     | The book read last on the Books panel, and the entry of the place in the Contents tab               |
 | Read, not read    | the dot        | `read`, `MarkChapter`, `MarkBook`   | Whether a chapter counts as read; the dot marks what is not                                         |
 | Contents tab      | Contents       | `tocTab` `contents`                 | The entries of the book                                                                             |
-| Bookmarks tab     | Bookmarks      | `tocTab` `bookmarks`                | The bookmarks of the book, in Swipe mode only                                                       |
-| Bookmark          |                | `src/renderer/bookmark.ts`          | A page marked in Swipe mode, by its words                                                           |
+| Bookmarks tab     | Bookmarks      | `tocTab` `bookmarks`                | The bookmarks of the book, in Swipe mode and in Scroll mode                                         |
+| Bookmark          |                | `src/renderer/bookmark.ts`          | A place marked by its words: a page in Swipe mode, the first line at the top in Scroll mode         |
 | Ribbon            |                |                                     | The bookmark button at the top corner of a page                                                     |
 | Copy reference    | Copy reference | `CopyReference`                     | Copies the book, chapter and file paths for an AI agent                                             |
 

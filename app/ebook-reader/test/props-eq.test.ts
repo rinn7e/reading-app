@@ -198,6 +198,7 @@ const chapter: ReaderChapter = {
   content,
   moveTarget: TOP,
   moveSeq: 1,
+  bookmarks: [],
   chapter: 0,
   chapters: 3,
   pages: null,
@@ -565,6 +566,7 @@ describe('the Eq of the props of each memoized view', () => {
       moveSeq: [2],
       chapter: [1],
       chapters: [4],
+      bookmarks: [[bookmarked], [{ ...bookmarked, progress: 0.6 }]],
       pages: [
         pages,
         { ...pages, page: 1 },
@@ -772,6 +774,7 @@ describe('the Eq of the props of each memoized view', () => {
       ChapterPropsEq,
       {
         ...scrolled,
+        book: 'a',
         reading: COMPUTER_READING,
         focused: false,
         title: 'A',
@@ -788,6 +791,8 @@ describe('the Eq of the props of each memoized view', () => {
         author: ['Someone'],
         chapter: [2],
         chapters: [1],
+        book: ['b'],
+        bookmarks: [[bookmarked], [{ ...bookmarked, words: 'It is' }]],
       },
     )
   })

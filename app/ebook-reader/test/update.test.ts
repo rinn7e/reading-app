@@ -4539,6 +4539,7 @@ describe('a share link of a book of the web', () => {
           layout: null,
           counting: null,
           neighbours: [],
+          onScreen: [],
         },
       },
     })

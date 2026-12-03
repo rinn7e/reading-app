@@ -102,6 +102,12 @@ export interface ChapterContent {
 export const ChapterContentEq: EqClass.Eq<ChapterContent> =
   EqClass.struct<ChapterContent>({ html: S.Eq, base: S.Eq })
 
+// Where a bookmark is made, read from the reader: the page shown and its
+// first words, in Swipe mode, or the place of the scroll and the first
+// words of the first line at the top, in Scroll mode
+export type BookmarkPlace =
+  { page: number; words: string } | { progress: number; words: string }
+
 // The book open: its package and contents read once, then one chapter at a
 // time with its images
 export interface OpenBook {
@@ -142,6 +148,11 @@ export interface OpenBook {
   // read ahead once it shows, which the reader lays out beside it so a
   // turn across chapters slides as any other; none in Scroll mode
   neighbours: readonly Neighbour[]
+  // In Scroll mode, the bookmarks of the chapter on screen whose words are
+  // within the text shown, by id, as the reader measured them
+  // (`BookmarksOnScreen`): the bookmark button is on while there is one;
+  // none in Swipe mode, whose pages say it (`pages`)
+  onScreen: readonly string[]
 }
 
 // A chapter beside the one on screen: being read, read with its content
@@ -624,17 +635,22 @@ export type Msg =
   // The tabs of the header of the Table of contents panel
   | { _tag: 'ShowTocTab'; tab: TocTab }
   // The ribbon of a page and the bookmark button of the Reader: the
-  // bookmark of the page shown removed, or else one made there, with the
-  // first words read from the page and an id made at random
+  // bookmark of the page shown (or, in Scroll mode, of the text on screen)
+  // removed, or else one made there, with the first words read from the
+  // page (or the first line at the top) and an id made at random
   | { _tag: 'ToggleBookmark' }
   | {
       _tag: 'BookmarkMade'
       book: string
       id: string
       chapter: number
-      // The page it was read from, and its words; none with no text on it
-      place: { page: number; words: string } | null
+      // The page it was read from, Swipe mode, or the place of the
+      // scroll, Scroll mode, and its words; none with no text there
+      place: BookmarkPlace | null
     }
+  // The bookmarks of the chapter on screen whose words are within the text
+  // shown, Scroll mode, measured by the reader after each move and scroll
+  | { _tag: 'BookmarksOnScreen'; id: string; chapter: number; ids: string[] }
   // A bookmark of the book open: gone to (a move of the URL), renamed in a
   // dialog that opens with its name, or removed
   | { _tag: 'GoToBookmark'; id: string }
