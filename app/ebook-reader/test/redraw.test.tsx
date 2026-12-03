@@ -75,6 +75,7 @@ const entry = (
   path,
   fragment: null,
   children,
+  added: false,
 })
 
 // Three chapters, and their contents: a heading over the last two

@@ -144,6 +144,7 @@ const library = {
     book('drive:x', 'Zebra Perfect', null),
   ],
   unreadable: { locked: 'Bought in Apple Books' },
+  sections: [],
 }
 
 describe('the books a search goes through', () => {
@@ -166,15 +167,28 @@ describe('the books a search goes through', () => {
 describe('the labels of each chapter', () => {
   it('are the entries of the contents that name it, several sharing a file', async () => {
     const epub: Epub = await openEpub(zipSource(BOOK))
+    // The first chapter, which the contents skip, has an entry added for
+    // it: untitled until its heading is read, it names nothing yet
     expect(chapterLabels(epub)).toEqual([
       [],
       ['The Dating Game'],
       ['Café Nights', 'Later'],
     ])
     expect(contentsEntries(epub)).toEqual([
-      { label: 'The Dating Game', chapter: 1, fragment: null },
-      { label: 'Café Nights', chapter: 2, fragment: null },
-      { label: 'Later', chapter: 2, fragment: 'late' },
+      {
+        label: 'Untitled section',
+        chapter: 0,
+        fragment: null,
+        untitled: true,
+      },
+      {
+        label: 'The Dating Game',
+        chapter: 1,
+        fragment: null,
+        untitled: false,
+      },
+      { label: 'Café Nights', chapter: 2, fragment: null, untitled: false },
+      { label: 'Later', chapter: 2, fragment: 'late', untitled: false },
     ])
   })
 })
@@ -290,6 +304,41 @@ describe('a book searched', () => {
       'OEBPS/one.xhtml',
       'OEBPS/two.xhtml',
     ])
+  })
+
+  it('names a chapter the contents skip by its entry added, labelled once read', async () => {
+    const api = fakeApi([{ chapter: 0, excerpt: 'a perfect cover' }])
+    // Untitled until its heading is read: named by its number, and not
+    // found by the word untitled
+    const untitled = await bookHits(api, perfectDays!, request(['perfect']))
+    expect(
+      untitled.hits.map((hit) => hit.title.map((s) => s.text).join('')),
+    ).toEqual(['Perfect Days', 'Chapter 1'])
+    expect(
+      (await bookHits(api, perfectDays!, request(['untitled'], 'title'))).hits,
+    ).toEqual([])
+    // With its heading read and kept on this device
+    const [, labelled] = searchedBooks(
+      {
+        ...library,
+        sections: [
+          {
+            book: 'a',
+            modifiedAt: 0,
+            labels: { 'OEBPS/cover.xhtml': 'A Perfect Cover' },
+          },
+        ],
+      },
+      null,
+    )
+    const found = await bookHits(api, labelled!, request(['cover']))
+    expect(targets(found.hits)).toEqual([
+      { id: 'a', at: { _tag: 'Entry', chapter: 0, fragment: null } },
+      { id: 'a', at: { _tag: 'Text', chapter: 0 } },
+    ])
+    expect(found.hits[1]?.title.map((s) => s.text).join('')).toBe(
+      'A Perfect Cover',
+    )
   })
 
   it('keeps its title found when its file cannot be read, and counts it left out', async () => {

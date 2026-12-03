@@ -39,6 +39,7 @@ const ITEM: TocItem = {
   current: false,
   unread: true,
   lastRead: false,
+  added: false,
 }
 
 let root: Root

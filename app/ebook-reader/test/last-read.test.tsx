@@ -43,6 +43,7 @@ const item = (label: string, chapter: number, lastRead = false): TocItem => ({
   current: false,
   unread: true,
   lastRead,
+  added: false,
 })
 
 const contents = (book: string, scroll: number): TocContents => ({

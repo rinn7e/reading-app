@@ -61,6 +61,7 @@ const entry = (
   path,
   fragment,
   children,
+  added: false,
 })
 
 describe('the chapters read', () => {

@@ -125,6 +125,8 @@ describe('convertingReads', () => {
       ['The Harbour', 'OEBPS/text/part0000.xhtml', ['The Tide Table']],
       ['The Storm', 'OEBPS/text/part0001.xhtml', []],
       ['The Letter', 'OEBPS/text/part0002.xhtml', []],
+      // The last file, which the contents skip, added by the app
+      ['Untitled section', 'OEBPS/text/part0003.xhtml', []],
     ])
   })
 

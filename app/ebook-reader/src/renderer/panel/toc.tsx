@@ -92,6 +92,8 @@ export interface TocItem {
   // Holds the place reached in the book (`entryOfPlace`): marked Last
   // read, and picked, it goes on at that place
   lastRead: boolean
+  // Added by the app for a chapter the contents skip: its label muted
+  added: boolean
 }
 
 export const TocItemEq: EqClass.Eq<TocItem> = EqClass.struct<TocItem>({
@@ -103,6 +105,7 @@ export const TocItemEq: EqClass.Eq<TocItem> = EqClass.struct<TocItem>({
   current: B.Eq,
   unread: B.Eq,
   lastRead: B.Eq,
+  added: B.Eq,
 })
 
 // An entry and the entries under it
@@ -145,9 +148,10 @@ export const TocRowPropsEq: EqClass.Eq<TocRowProps> =
     dispatch: EqAlways,
   })
 
-// The label of an entry with the bold and italic the book gives it
-const tocLabelView = (runs: LabelRun[]) => (
-  <span className='min-w-0 flex-1'>
+// The label of an entry with the bold and italic the book gives it; muted
+// for an entry the app added
+const tocLabelView = (runs: LabelRun[], added = false) => (
+  <span className={clsx('min-w-0 flex-1', added && 'text-theme-text-muted')}>
     {runs.map((run, index) => (
       <span
         key={index}
@@ -176,7 +180,17 @@ const tocDotView = (unread: boolean, size: string) => (
 // of this entry and not of the entries under it
 const TocRowView = ({
   book,
-  item: { label, runs, path, fragment, chapter, current, unread, lastRead },
+  item: {
+    label,
+    runs,
+    path,
+    fragment,
+    chapter,
+    current,
+    unread,
+    lastRead,
+    added,
+  },
   index,
   depth,
   markable,
@@ -247,7 +261,7 @@ const TocRowView = ({
         >
           {tocDotView(unread, '0.5em')}
           {number}
-          {tocLabelView(runs)}
+          {tocLabelView(runs, added)}
           {lastRead && lastReadBadgeView('self-center text-[0.75em]')}
         </button>
       )}
@@ -953,6 +967,7 @@ const tocNodesOf = (
         current: chapter >= 0 && chapter === chapterOnScreen,
         unread: isEntryUnread(epub, read, entry),
         lastRead: here && lastRead.length === 1,
+        added: entry.added,
       },
       children: tocNodesOf(
         epub,
