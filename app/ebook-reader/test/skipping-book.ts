@@ -41,7 +41,9 @@ export const skippingBook = (nav = true) =>
     <li><a href="rambling.xhtml">Rambling</a></li>
   </ol></nav>
 </body></html>`),
-    'OEBPS/cover.xhtml': strToU8(chapter('Cover', '<p>A picture</p>')),
+    'OEBPS/cover.xhtml': strToU8(
+      chapter('Cover', '<div><img src="cover.png" alt="A picture"/></div>'),
+    ),
     'OEBPS/opening.xhtml': strToU8(
       chapter('Gaps', '<h1>Opening</h1><p>One.</p>'),
     ),

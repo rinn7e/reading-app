@@ -450,7 +450,7 @@ export const fillContents = (
 }
 
 // The labels read for the chapters the contents skip, by the file of each
-// chapter: its first heading, its title, or empty for none
+// chapter: its first heading, its first line, its title, or empty for none
 export type SectionLabels = Record<string, string>
 
 // The contents with the labels read for the entries added: an entry with no
@@ -492,8 +492,126 @@ const parseChapter = (text: string): Document => {
     : doc
 }
 
+// The elements that hold a block of text: the first one with text is the
+// first line of a chapter
+const BLOCKS = new Set([
+  'p',
+  'div',
+  'li',
+  'dt',
+  'dd',
+  'blockquote',
+  'figcaption',
+  'pre',
+  'td',
+  'th',
+  'center',
+  'section',
+  'article',
+  'header',
+  'footer',
+  'aside',
+  'figure',
+])
+
+// The text of an element as a line, a line break inside it parting its
+// words (`CHAPTER 1<br/>The Garden Gate`)
+const lineText = (element: Element): string => {
+  const parts: string[] = []
+  const walk = (node: Node) => {
+    if (node.nodeType === 3) {
+      parts.push(node.textContent ?? '')
+    } else if (node.nodeType === 1) {
+      if ((node as Element).localName.toLowerCase() === 'br') {
+        parts.push(' ')
+      }
+      for (const child of Array.from(node.childNodes)) {
+        walk(child)
+      }
+    }
+  }
+  walk(element)
+  return cleanText(parts.join(''))
+}
+
+// A first line short enough to be the title of its chapter: a chapter that
+// starts with its text instead (a long paragraph) has none
+const TITLE_CHARS = 80
+const TITLE_WORDS = 12
+// A first line set apart as a title (centred, bold, larger, or with a class
+// naming a title or a heading) may be longer, and end with a stop
+const SET_APART_CHARS = 120
+const SET_APART_WORDS = 20
+
+// Whether a block sets its text apart as a title: the block itself, or an
+// element inside it that holds its whole line (not a bold word or a drop
+// cap of a sentence)
+const setApart = (block: Element, line: string): boolean =>
+  [block, ...Array.from(block.getElementsByTagNameNS('*', '*'))].some(
+    (element) => {
+      if (element !== block && lineText(element) !== line) {
+        return false
+      }
+      const name = element.localName.toLowerCase()
+      const align = element.getAttribute('align')?.toLowerCase()
+      const style = (element.getAttribute('style') ?? '').toLowerCase()
+      const className = (element.getAttribute('class') ?? '').toLowerCase()
+      return (
+        name === 'b' ||
+        name === 'strong' ||
+        name === 'center' ||
+        (name === 'font' && element.hasAttribute('size')) ||
+        align === 'center' ||
+        /text-align\s*:\s*center/.test(style) ||
+        /font-weight\s*:\s*(bold|[6-9]00)/.test(style) ||
+        /title|heading/.test(className)
+      )
+    },
+  )
+
+// The first line of a chapter when it reads as its title: the text of the
+// first block with any text, short, and not ending as a sentence goes on
+// (`.`, `,`, `;`), or a little longer and with a stop when set apart
+const firstLineOf = (body: Element, bookTitle: string): string | null => {
+  const walker = body.ownerDocument.createTreeWalker(body, 4)
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if (cleanText(node.textContent) === '') {
+      continue
+    }
+    let block = node.parentElement
+    while (
+      block !== null &&
+      block !== body &&
+      !BLOCKS.has(block.localName.toLowerCase())
+    ) {
+      block = block.parentElement
+    }
+    const line = lineText(block ?? body)
+    const words = line.split(' ').length
+    // A running head of the book is no title of its chapter
+    if (line === bookTitle) {
+      return null
+    }
+    const apart =
+      block !== null &&
+      block !== body &&
+      line.length <= SET_APART_CHARS &&
+      setApart(block, line)
+    const short = apart
+      ? line.length <= SET_APART_CHARS && words <= SET_APART_WORDS
+      : line.length <= TITLE_CHARS && words <= TITLE_WORDS
+    // The stop of a sentence of dialogue is inside its quotes
+    const end = line.replace(/["'\u201d\u2019)\]]+$/, '')
+    const ends = apart ? /[,;]$/ : /[.,;]$/
+    return short && !ends.test(end) ? line : null
+  }
+  return null
+}
+
 // The label of a chapter the contents skip, from its text: its first
-// heading (`h1` to `h3`) with any text, else its `<title>` unless it is
+// heading (`h1` to `h6`) with any text, else its first line when it reads
+// as a title (`firstLineOf`, a converted Kindle book, whose chapters start
+// with their title as a centred paragraph), else its `<title>` unless it is
 // only the title of the book (which many books give every file), else
 // empty
 export const sectionLabelOf = (text: string, bookTitle: string): string => {
@@ -504,11 +622,15 @@ export const sectionLabelOf = (text: string, bookTitle: string): string => {
       ? undefined
       : Array.from(body.getElementsByTagNameNS('*', '*')).find(
           (element) =>
-            ['h1', 'h2', 'h3'].includes(element.localName.toLowerCase()) &&
-            cleanText(element.textContent) !== '',
+            /^h[1-6]$/.test(element.localName.toLowerCase()) &&
+            lineText(element) !== '',
         )
   if (heading !== undefined) {
-    return cleanText(heading.textContent)
+    return lineText(heading)
+  }
+  const line = body === undefined ? null : firstLineOf(body, bookTitle)
+  if (line !== null) {
+    return line
   }
   const title = cleanText(byTag(doc, 'title')[0]?.textContent)
   return title === bookTitle ? '' : title

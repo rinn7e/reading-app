@@ -2,11 +2,14 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { memoryStore } from 'reader-ui/store'
 import { describe, expect, it } from 'vitest'
 
 import {
   KEPT_SECTION_BOOKS,
   decodeKeptSections,
+  loadKeptSections,
+  saveKeptSections,
   sectionLabelsOf,
   withSectionLabelsKept,
 } from '../src/renderer/sections'
@@ -47,5 +50,18 @@ describe('the labels kept of the chapters the contents skip', () => {
     expect(decodeKeptSections(null)).toEqual([])
     expect(decodeKeptSections('{"not": "a list"}')).toEqual([])
     expect(decodeKeptSections('not json')).toEqual([])
+  })
+
+  it('read again the labels of the first release, whose rule named fewer chapters', () => {
+    const store = memoryStore()
+    const old = [{ book: 'a', modifiedAt: 0, labels: { 'c.xhtml': '' } }]
+    store.write('sections:v1', old)
+    expect(loadKeptSections(store)).toEqual([])
+    const kept = withSectionLabelsKept([], 'a', 0, {
+      'c.xhtml': 'The Garden Gate',
+    })
+    saveKeptSections(store, kept)
+    expect(loadKeptSections(store)).toEqual(kept)
+    expect(store.read('sections:v1')).toBeNull()
   })
 })
