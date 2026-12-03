@@ -63,6 +63,11 @@ export interface ChapterProps {
   // The chapter shown, and how many the book has, for the way on
   chapter: number
   chapters: number
+  // The names of the chapters before and after it, as the Table of
+  // contents panel names them (`chapterNameOf`), under Previous and Next;
+  // none at the first or the last chapter, whose button is not drawn
+  previous: string | null
+  next: string | null
   // The bookmarks of the chapter, in reading order: the reader tells which
   // of them are within the text shown (`BookmarksOnScreen`)
   bookmarks: PageBookmark[]
@@ -81,47 +86,84 @@ export const ChapterPropsEq: EqClass.Eq<ChapterProps> =
     author: NullableEq(S.Eq),
     chapter: N.Eq,
     chapters: N.Eq,
+    previous: NullableEq(S.Eq),
+    next: NullableEq(S.Eq),
     bookmarks: A.getEq(PageBookmarkEq),
     dispatch: EqAlways,
   })
 
-// Previous and Next, under the chapter
+// A button of the way on: its label with its arrow, and under it the name
+// of the chapter it goes to, on one line cut with an ellipsis, aligned to
+// its own side, so the two mirror each other
+const wayOnButtonView = (
+  side: 'previous' | 'next',
+  name: string,
+  onClick: () => void,
+) => (
+  <button
+    type='button'
+    onClick={onClick}
+    aria-label={`${side === 'previous' ? 'Previous' : 'Next'} chapter: ${name}`}
+    className={clsx(
+      BUTTON,
+      'max-w-full min-w-0 flex-col gap-0.5',
+      side === 'previous'
+        ? 'items-start justify-self-start text-left'
+        : 'items-end justify-self-end text-right',
+    )}
+  >
+    <span className='flex items-center gap-1.5'>
+      {side === 'previous' && <IconArrowLeft size='0.875rem' />}
+      {side === 'previous' ? 'Previous' : 'Next'}
+      {side === 'next' && <IconArrowRight size='0.875rem' />}
+    </span>
+    {/* The whole name for a mouse when it is cut, on the line itself, as a
+        title on the button would make a screen reader hear it twice */}
+    <span
+      title={name}
+      className='text-theme-text-muted block max-w-full truncate'
+    >
+      {name}
+    </span>
+  </button>
+)
+
+// Previous and Next, under the chapter, each with the name of its chapter,
+// the place in the book between them: three columns, the two of the
+// buttons sharing the room the place leaves, so each takes at most about
+// half the width and the two never meet; a button with no chapter that way
+// leaves its column empty
 const chapterNavView = ({
   chapter,
   chapters,
+  previous,
+  next,
   dispatch,
-}: Pick<ChapterProps, 'chapter' | 'chapters' | 'dispatch'>) => (
+}: Pick<
+  ChapterProps,
+  'chapter' | 'chapters' | 'previous' | 'next' | 'dispatch'
+>) => (
   <nav
     aria-label='Chapters'
-    className='border-theme-line flex items-center justify-between gap-2 border-t pt-4'
+    className='border-theme-line grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t pt-4'
   >
-    <button
-      type='button'
-      disabled={chapter <= 0}
-      onClick={() =>
-        dispatch({
-          _tag: 'ShowChapter',
-          chapter: chapter - 1,
-          target: { _tag: 'Top' },
-        })
-      }
-      className={BUTTON}
-    >
-      <IconArrowLeft size='0.875rem' />
-      Previous
-    </button>
-    <span className='text-theme-text-muted text-xs'>
+    <div className='grid min-w-0'>
+      {previous !== null &&
+        wayOnButtonView('previous', previous, () =>
+          dispatch({
+            _tag: 'ShowChapter',
+            chapter: chapter - 1,
+            target: { _tag: 'Top' },
+          }),
+        )}
+    </div>
+    <span className='text-theme-text-muted text-xs whitespace-nowrap'>
       {chapter + 1} of {chapters}
     </span>
-    <button
-      type='button'
-      disabled={chapter >= chapters - 1}
-      onClick={() => dispatch({ _tag: 'NextChapter' })}
-      className={BUTTON}
-    >
-      Next
-      <IconArrowRight size='0.875rem' />
-    </button>
+    <div className='grid min-w-0'>
+      {next !== null &&
+        wayOnButtonView('next', next, () => dispatch({ _tag: 'NextChapter' }))}
+    </div>
   </nav>
 )
 
@@ -153,6 +195,8 @@ const ChapterView = ({
   author,
   chapter,
   chapters,
+  previous,
+  next,
   bookmarks,
   dispatch,
 }: ChapterProps) => {
@@ -424,7 +468,7 @@ const ChapterView = ({
             options={{ book: true }}
             marks={target._tag === 'Match' ? target.words : undefined}
           />
-          {chapterNavView({ chapter, chapters, dispatch })}
+          {chapterNavView({ chapter, chapters, previous, next, dispatch })}
         </div>
       </article>
     </div>

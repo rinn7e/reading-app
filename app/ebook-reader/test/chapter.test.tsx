@@ -64,10 +64,23 @@ afterEach(() => {
 
 const TOP: Target = { _tag: 'Top' }
 
+// The way on at the end of a chapter: where it is, and the chapters either
+// side
+interface WayOn {
+  chapter: number
+  chapters: number
+  previous: string | null
+  next: string | null
+}
+
+// The only chapter of its book: no way on either side
+const ALONE: WayOn = { chapter: 0, chapters: 1, previous: null, next: null }
+
 const shown = (
   html: string,
   target: Target = TOP,
   bookmarks: PageBookmark[] = [],
+  way: WayOn = ALONE,
 ) => {
   const onShownWhole = vi.fn()
   const onScrolled = vi.fn()
@@ -100,8 +113,7 @@ const shown = (
         focused={false}
         title='A book'
         author={null}
-        chapter={0}
-        chapters={1}
+        {...way}
         dispatch={dispatch}
       />,
     ),
@@ -390,5 +402,85 @@ describe('a tap on a chapter', () => {
     expect(tapped(sent)).toBe(1)
     selection.mockRestore()
     act(() => root.unmount())
+  })
+})
+
+describe('the way on at the end of a chapter', () => {
+  const buttonsOf = (container: HTMLElement) =>
+    Array.from(
+      container.querySelectorAll<HTMLButtonElement>(
+        'nav[aria-label=Chapters] button',
+      ),
+    )
+
+  it('names the chapters before and after it, mirrored, for a screen reader too', () => {
+    const { container, sent } = shown('<p>Two.</p>', TOP, [], {
+      chapter: 1,
+      chapters: 3,
+      previous: 'The Dating Game',
+      next: 'Café Nights',
+    })
+    const [previous, next] = buttonsOf(container)
+    expect(previous?.textContent).toBe('PreviousThe Dating Game')
+    expect(previous?.getAttribute('aria-label')).toBe(
+      'Previous chapter: The Dating Game',
+    )
+    expect(previous?.className).toContain('items-start')
+    expect(next?.textContent).toBe('NextCafé Nights')
+    expect(next?.getAttribute('aria-label')).toBe('Next chapter: Café Nights')
+    expect(next?.className).toContain('items-end')
+    expect(container.querySelector('nav')?.textContent).toContain('2 of 3')
+    act(() => previous?.click())
+    act(() => next?.click())
+    expect(sent).toContainEqual({
+      _tag: 'ShowChapter',
+      chapter: 0,
+      target: TOP,
+    })
+    expect(sent).toContainEqual({ _tag: 'NextChapter' })
+  })
+
+  it('gives a long name whole to its label and title, drawn in a cut line in a half-width column', () => {
+    const long = 'A very long name of an article '.repeat(8).trim()
+    const { container } = shown('<p>Two.</p>', TOP, [], {
+      chapter: 1,
+      chapters: 3,
+      previous: long,
+      next: long,
+    })
+    for (const button of buttonsOf(container)) {
+      expect(button.getAttribute('aria-label')).toContain(long)
+      const name = button.lastElementChild
+      expect(name?.textContent).toBe(long)
+      expect(name?.getAttribute('title')).toBe(long)
+      expect(name?.className).toContain('truncate')
+      expect(button.className).toContain('max-w-full')
+    }
+    // Each button in its own column, which shares what the place leaves
+    expect(container.querySelector('nav')?.className).toContain(
+      'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]',
+    )
+  })
+
+  it('has no Previous at the first chapter and no Next at the last', () => {
+    const first = shown('<p>One.</p>', TOP, [], {
+      chapter: 0,
+      chapters: 3,
+      previous: null,
+      next: 'Two',
+    })
+    expect(buttonsOf(first.container).map((each) => each.ariaLabel)).toEqual([
+      'Next chapter: Two',
+    ])
+    const last = shown('<p>Three.</p>', TOP, [], {
+      chapter: 2,
+      chapters: 3,
+      previous: 'Two',
+      next: null,
+    })
+    expect(buttonsOf(last.container).map((each) => each.ariaLabel)).toEqual([
+      'Previous chapter: Two',
+    ])
+    expect(buttonsOf(shown('<p>Only.</p>').container)).toEqual([])
   })
 })
