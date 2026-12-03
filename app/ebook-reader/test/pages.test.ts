@@ -4,10 +4,12 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 
+import { type PageCounts } from '../src/renderer/book-pages'
 import { NO_BOOKMARKS, shownBookmarks } from '../src/renderer/bookmark'
 import { type Epub } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
 import { pageOfProgress, progressOfPage } from '../src/renderer/pages'
+import { readerPanelProps } from '../src/renderer/panel/reader'
 import { pageKey } from '../src/renderer/subscription'
 import {
   type Model,
@@ -15,7 +17,7 @@ import {
   type OpenBook,
   openBookOf,
 } from '../src/renderer/type'
-import { modelWith, update } from '../src/renderer/update'
+import { COUNT_IDLE_MS, modelWith, update } from '../src/renderer/update'
 import { type LibraryState } from '../src/shared/api'
 
 const step = (model: Model, msg: Msg): Model => update(msg, model)[0]
@@ -72,21 +74,29 @@ const loaded = (chapter: number): Msg => ({
   images: [],
 })
 
+const BOX = { width: 300, height: 500 }
+
 type Paginated = Extract<Msg, { _tag: 'Paginated' }>
 
 const paginated = (chapter: number, count: number, page = 0): Paginated => ({
   _tag: 'Paginated',
   id: 'a',
   chapter,
+  box: BOX,
   count,
+  settled: true,
   page,
   marks: {},
 })
 
 // The book A open on its first chapter, read in pages (Swipe mode, the
 // default) and laid out in `count` pages
-const opened = (count = 3, books = [book('a')]): Model => {
-  const asked = step(modelWith(books), { _tag: 'Rescan' })
+const opened = (
+  count = 3,
+  books = [book('a')],
+  pageCounts: PageCounts = [],
+): Model => {
+  const asked = step({ ...modelWith(books), pageCounts }, { _tag: 'Rescan' })
   const scanned = step(asked, {
     _tag: 'Scanned',
     state: state(books.map((each) => each.id)),
@@ -340,5 +350,222 @@ describe('the bookmarks of the pages', () => {
     expect(kept(renaming)?.bookmarks.kept['b1']?.name).toBe('The storm')
     const removed = step(renaming, { _tag: 'RemoveBookmark', id: 'b1' })
     expect(shownBookmarks(kept(removed)?.bookmarks ?? NO_BOOKMARKS)).toEqual([])
+  })
+})
+
+describe('the pages of the whole book', () => {
+  // The model and what the reader shows of it
+  const bookPage = (model: Model) => {
+    const shown = readerPanelProps(model, { draggable: true }, () => {}).shown
+    return shown._tag === 'Book'
+      ? (shown.chapter?.pages?.bookPage ?? null)
+      : null
+  }
+  const counter = (model: Model) => {
+    const shown = readerPanelProps(model, { draggable: true }, () => {}).shown
+    return shown._tag === 'Book' ? shown.counter : null
+  }
+  const layoutOf = (model: Model): string => openOf(model).layout?.key ?? ''
+
+  // The chapter waiting to be counted, read, laid out and counted
+  const count = (model: Model, pages: number): Model => {
+    const counting = openOf(model).counting
+    if (counting === null) {
+      throw new Error('Nothing being counted')
+    }
+    const { chapter, layout } = counting
+    const msgs: Msg[] = [
+      { _tag: 'CountDue', id: 'a', chapter, layout },
+      {
+        _tag: 'CountRead',
+        id: 'a',
+        chapter,
+        layout,
+        content: { html: '<p>Text.</p>', base: 'https://b.invalid/' },
+        images: [],
+      },
+      { _tag: 'PagesCounted', id: 'a', chapter, layout, count: pages },
+    ]
+    return msgs.reduce(step, model)
+  }
+
+  it('count the other chapters one at a time once the reader is idle, then number the pages of the book', () => {
+    const model = opened(3)
+    // Nothing numbered yet: the footer says the page of the chapter
+    expect(bookPage(model)).toBeNull()
+    expect(openOf(model).counting).toMatchObject({
+      chapter: 1,
+      step: { _tag: 'Waiting' },
+    })
+    // Laid out off screen only once read
+    expect(counter(model)).toBeNull()
+    const due = step(model, {
+      _tag: 'CountDue',
+      id: 'a',
+      chapter: 1,
+      layout: layoutOf(model),
+    })
+    expect(openOf(due).counting?.step).toEqual({ _tag: 'Reading' })
+    const read = step(due, {
+      _tag: 'CountRead',
+      id: 'a',
+      chapter: 1,
+      layout: layoutOf(model),
+      content: { html: '<p>One.</p>', base: 'https://b.invalid/' },
+      images: [],
+    })
+    expect(counter(read)).toMatchObject({ chapter: 1, box: BOX })
+    const counted = [4, 2].reduce(
+      count,
+      step(read, {
+        _tag: 'PagesCounted',
+        id: 'a',
+        chapter: 1,
+        layout: layoutOf(model),
+        count: 5,
+      }),
+    )
+    expect(openOf(counted).counting).toBeNull()
+    // 3 + 5 + 4 + 2 pages, on the first page of the first chapter
+    expect(bookPage(counted)).toEqual({ page: 1, count: 14, left: 2 })
+    const turned = step(counted, { _tag: 'TurnPage', by: 1 })
+    expect(bookPage(turned)).toEqual({ page: 2, count: 14, left: 1 })
+    // In another chapter, after the pages of the chapters before it
+    const third = [
+      { _tag: 'ShowChapter', chapter: 2, target: { _tag: 'Top' } },
+      loaded(2),
+      paginated(2, 4, 3),
+    ] satisfies Msg[]
+    expect(bookPage(third.reduce(step, counted))).toEqual({
+      page: 12,
+      count: 14,
+      left: 0,
+    })
+  })
+
+  it('count again in a new layout, dropping the chapter counted in the one before', () => {
+    const model = step(opened(3), {
+      _tag: 'CountDue',
+      id: 'a',
+      chapter: 1,
+      layout: layoutOf(opened(3)),
+    })
+    const before = layoutOf(model)
+    const resized = step(model, {
+      ...paginated(0, 4),
+      box: { width: 400, height: 500 },
+    })
+    expect(layoutOf(resized)).not.toBe(before)
+    expect(openOf(resized).counting).toMatchObject({
+      chapter: 1,
+      layout: layoutOf(resized),
+      step: { _tag: 'Waiting' },
+    })
+    // A chapter read for the layout before is not laid out
+    const late = step(resized, {
+      _tag: 'CountRead',
+      id: 'a',
+      chapter: 1,
+      layout: before,
+      content: { html: '<p>One.</p>', base: 'https://b.invalid/' },
+      images: [],
+    })
+    expect(counter(late)).toBeNull()
+    // A new text size is a new layout too
+    const bigger = step(resized, {
+      _tag: 'Reading',
+      msg: { _tag: 'FontSizeBy', step: 1 },
+    })
+    // Not laid out in the layout before while the reader lays out anew
+    expect(counter(bigger)).toBeNull()
+    const relaid = step(bigger, {
+      ...paginated(0, 6),
+      box: { width: 400, height: 500 },
+    })
+    expect(layoutOf(relaid)).not.toBe(layoutOf(resized))
+    expect(relaid.pageCounts[0]?.layouts.map((each) => each.counts[0])).toEqual(
+      [6, 4, 3],
+    )
+  })
+
+  it('come back at once for a book opened again in a layout counted before', () => {
+    const all = [5, 4, 2].reduce(count, opened(3))
+    expect(bookPage(all)).not.toBeNull()
+    const again = opened(3, [book('a')], all.pageCounts)
+    expect(openOf(again).counting).toBeNull()
+    expect(bookPage(again)).toEqual({ page: 1, count: 14, left: 2 })
+  })
+
+  it('count a chapter that cannot be read as none, and go on', () => {
+    const model = opened(3)
+    const failed = step(
+      step(model, {
+        _tag: 'CountDue',
+        id: 'a',
+        chapter: 1,
+        layout: layoutOf(model),
+      }),
+      { _tag: 'CountFailed', id: 'a', chapter: 1, layout: layoutOf(model) },
+    )
+    expect(failed.pageCounts[0]?.layouts[0]?.counts).toEqual([3, 0, null, null])
+    expect(openOf(failed).counting).toMatchObject({ chapter: 2 })
+  })
+
+  it('skip a chapter counted meanwhile on screen', () => {
+    const model = opened(3)
+    const shown = [
+      { _tag: 'ShowChapter', chapter: 1, target: { _tag: 'Top' } },
+      loaded(1),
+      paginated(1, 7),
+    ] satisfies Msg[]
+    const onScreen = shown.reduce(step, model)
+    const due = step(onScreen, {
+      _tag: 'CountDue',
+      id: 'a',
+      chapter: 1,
+      layout: layoutOf(model),
+    })
+    expect(openOf(due).counting).toMatchObject({
+      chapter: 2,
+      step: { _tag: 'Waiting' },
+    })
+  })
+
+  it('keep the count of the chapter on screen only once its images loaded', () => {
+    const model = opened(3)
+    const loading = step(model, { ...paginated(0, 2), settled: false })
+    // Its page is shown, but the count stays the one of a whole layout
+    expect(openOf(loading).pages?.count).toBe(2)
+    expect(loading.pageCounts[0]?.layouts[0]?.counts[0]).toBe(3)
+    const settled = step(loading, paginated(0, 5))
+    expect(settled.pageCounts[0]?.layouts[0]?.counts[0]).toBe(5)
+  })
+
+  it('count nothing in Scroll mode', () => {
+    const scroll = step(opened(3), {
+      _tag: 'Reading',
+      msg: { _tag: 'SetMode', mode: 'scroll' },
+    })
+    expect(openOf(scroll).counting).toBeNull()
+    expect(openOf(scroll).layout).toBeNull()
+  })
+
+  it('wait for the reader to be idle before counting', () => {
+    vi.useFakeTimers()
+    try {
+      const sent: Msg[] = []
+      // A new size: the chapter waiting in the layout before is dropped
+      const [, cmd] = update(
+        { ...paginated(0, 3), box: { width: 400, height: 500 } },
+        opened(3),
+      )
+      cmd.execute((msg) => sent.push(msg))
+      const due = () => sent.filter((msg) => msg._tag === 'CountDue')
+      expect(due()).toEqual([])
+      vi.advanceTimersByTime(COUNT_IDLE_MS)
+      expect(due()).toMatchObject([{ _tag: 'CountDue', chapter: 1 }])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type Epub, type TocEntry } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
-import { type Model, type Msg } from '../src/renderer/type'
+import { type Model, type Msg, openBookOf } from '../src/renderer/type'
 import { modelWith, update } from '../src/renderer/update'
 import { appView } from '../src/renderer/view'
 import { EMPTY_WEB, copiedAbout, withWebBook } from '../src/renderer/web'
@@ -704,7 +704,9 @@ describe('a message redraws only the views whose props it changes', () => {
       _tag: 'Paginated',
       id: 'a',
       chapter: 0,
+      box: { width: 300, height: 500 },
       count: 3,
+      settled: true,
       page: 0,
       marks: {},
     })
@@ -717,6 +719,71 @@ describe('a message redraws only the views whose props it changes', () => {
     expect(redrawn).toEqual({ ReaderPanelView: 1, PagedChapterView: 1 })
   })
 
+  // The chapter waiting to be counted, read for the counter
+  const counting = (model: Model): [Model, Msg] => {
+    const waiting = openBookOf(model)?.counting
+    if (waiting == null) {
+      throw new Error('Nothing being counted')
+    }
+    const { chapter, layout } = waiting
+    const read = [
+      { _tag: 'CountDue', id: 'a', chapter, layout },
+      {
+        _tag: 'CountRead',
+        id: 'a',
+        chapter,
+        layout,
+        content: { html: '<p>Next.</p>', base: 'https://b.invalid/' },
+        images: [],
+      },
+    ] satisfies Msg[]
+    return [
+      read.reduce(step, model),
+      { _tag: 'PagesCounted', id: 'a', chapter, layout, count: 4 },
+    ]
+  }
+
+  it('in pages, a chapter laid out off screen to count it redraws the reader alone, not the page shown', () => {
+    const model = paged()
+    const waiting = openBookOf(model)?.counting
+    const { redrawn } = run(model, [
+      {
+        _tag: 'CountDue',
+        id: 'a',
+        chapter: waiting?.chapter ?? -1,
+        layout: waiting?.layout ?? '',
+      },
+      {
+        _tag: 'CountRead',
+        id: 'a',
+        chapter: waiting?.chapter ?? -1,
+        layout: waiting?.layout ?? '',
+        content: { html: '<p>Next.</p>', base: 'https://b.invalid/' },
+        images: [],
+      },
+    ])
+    // The counter, and the text it lays out, drawn
+    expect(redrawn).toEqual({
+      ReaderPanelView: 1,
+      PageCounterView: 1,
+      ArticleContentView: 1,
+    })
+  })
+
+  it('in pages, a page turned while a chapter is counted redraws the reader alone', () => {
+    const [model] = counting(paged())
+    show(model)
+    const { redrawn } = run(model, [{ _tag: 'TurnPage', by: 1 }])
+    expect(redrawn).toEqual({ ReaderPanelView: 1, PagedChapterView: 1 })
+  })
+
+  it('in pages, a chapter counted redraws the reader alone', () => {
+    const [model, counted] = counting(paged())
+    show(model)
+    const { redrawn } = run(model, [counted])
+    expect(redrawn).toEqual({ ReaderPanelView: 1 })
+  })
+
   it('in pages, the same layout told again redraws nothing', () => {
     const model = paged()
     expect(
@@ -725,7 +792,9 @@ describe('a message redraws only the views whose props it changes', () => {
           _tag: 'Paginated',
           id: 'a',
           chapter: 0,
+          box: { width: 300, height: 500 },
           count: 3,
+          settled: true,
           page: 0,
           marks: {},
         },
