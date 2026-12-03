@@ -20,7 +20,7 @@ import { toastRequests } from 'reader-ui/toast/toast'
 import { tooltipSubscriptions } from 'reader-ui/tooltip/tooltip'
 import { Sub, Time } from 'tea-cup-fp'
 
-import { LAYOUT, ON_WEB } from './app'
+import { APP_READING_DEFAULTS, LAYOUT, ON_WEB } from './app'
 import { LIBRARY_KEY, decodeLibrary } from './library'
 import { CHAPTER_AREA } from './pages'
 import { CURRENT_SCHEMA_VERSION, STORAGE_PREFIX } from './storage/schema'
@@ -215,7 +215,11 @@ export const subscriptions = (model: Model): Sub<Msg> =>
       ? Sub.none()
       : windowEvents.on('storage', (event) =>
           storageMsg(
-            readingDefaultsOf(model.settingsSync, model.startKind),
+            readingDefaultsOf(
+              model.settingsSync,
+              model.startKind,
+              APP_READING_DEFAULTS,
+            ),
             event.key,
             event.newValue,
           ),

@@ -5,6 +5,7 @@
 import * as t from 'io-ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { READING_DEFAULTS } from '../src/reading/reading'
 import { memoryStore } from '../src/store'
 import {
   backupFileName,
@@ -21,7 +22,7 @@ import {
   settingsSyncUpdate,
 } from '../src/sync/settings'
 
-const COMPUTER_SETTINGS = newSettingsOf('computer')
+const COMPUTER_SETTINGS = newSettingsOf('computer', READING_DEFAULTS)
 
 // The parts of a backup file every app shares: its name, the settings of
 // this device apart from the account, and when the settings of the device
@@ -75,6 +76,7 @@ describe('a backup file', () => {
       model,
       COMPUTER_SETTINGS,
       memoryStore(),
+      READING_DEFAULTS,
     )
     expect(step.model).toMatchObject({ own: ['scheme'], at: 70, device: HERE })
     expect(step.settings?.theme.scheme).toBe('dark')
@@ -95,6 +97,7 @@ describe('the device of a file', () => {
       { ...EMPTY_SETTINGS_SYNC, device: HERE },
       COMPUTER_SETTINGS,
       memoryStore(),
+      READING_DEFAULTS,
     )
 
   it('gives this device the reading settings it kept, when of the same kind', () => {

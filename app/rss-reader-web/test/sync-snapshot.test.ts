@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import * as t from 'io-ts'
+import { READING_DEFAULTS } from 'reader-ui/reading/reading'
 import {
   EMPTY_SETTINGS_BOX,
   EMPTY_SETTINGS_SYNC,
@@ -29,7 +30,7 @@ import {
 import format3 from './fixture/sync-snapshot-format-3.json'
 import format4 from './fixture/sync-snapshot-format-4.json'
 
-const COMPUTER_SETTINGS = newSettingsOf('computer')
+const COMPUTER_SETTINGS = newSettingsOf('computer', READING_DEFAULTS)
 
 const feed = (url: string, addedAt: number): Feed => ({
   url,
@@ -570,6 +571,7 @@ describe('the settings in a synced snapshot', () => {
         { ...EMPTY_SETTINGS_SYNC, device },
         COMPUTER_SETTINGS,
         snapshot.settings,
+        READING_DEFAULTS,
       )
       expect(applied.settings.reading.fontSize).toBe(17)
       expect(applied.settings.reading.font).toBe('iowan')
@@ -622,11 +624,13 @@ describe('the settings in a synced snapshot', () => {
         theme: { ...COMPUTER_SETTINGS.theme, scheme: 'dark' },
       },
       LAYOUT_HERE,
+      READING_DEFAULTS,
     )
     const there = settingsBoxOf(
       { ...EMPTY_SETTINGS_SYNC, device: phone, at: at(6) },
       COMPUTER_SETTINGS,
       null,
+      READING_DEFAULTS,
     )
     const merged = mergeSnapshots(withSettings(here), withSettings(there), NOW)
     expect(merged.settings.devices[laptop.id]).toEqual({
@@ -641,6 +645,7 @@ describe('the settings in a synced snapshot', () => {
       { ...EMPTY_SETTINGS_SYNC, device: phone },
       COMPUTER_SETTINGS,
       merged.settings,
+      READING_DEFAULTS,
     )
     expect(onPhone.settings.theme.scheme).toBe('auto')
     expect(Object.keys(onPhone.model.devices).sort()).toEqual([
@@ -669,19 +674,21 @@ describe('the settings in a synced snapshot', () => {
       theme: { ...COMPUTER_SETTINGS.theme, scheme: 'light' as const },
     }
     // Kept here: the account changes nothing
-    expect(applySettingsBox(kept, shownLight, box).settings.theme.scheme).toBe(
-      'light',
-    )
+    expect(
+      applySettingsBox(kept, shownLight, box, READING_DEFAULTS).settings.theme
+        .scheme,
+    ).toBe('light')
     // Not kept: the account value
     expect(
-      applySettingsBox({ ...kept, own: [] }, shownLight, box).settings.theme
-        .scheme,
+      applySettingsBox({ ...kept, own: [] }, shownLight, box, READING_DEFAULTS)
+        .settings.theme.scheme,
     ).toBe('dark')
     // What it keeps goes in its entry, never in the account
     const sent = settingsBoxOf(
       { ...kept, account: box.account },
       shownLight,
       null,
+      READING_DEFAULTS,
     )
     expect(sent.account).toEqual({ scheme: ['dark', at(9)] })
     expect(sent.devices[phone.id]?.own).toEqual({ scheme: 'light' })

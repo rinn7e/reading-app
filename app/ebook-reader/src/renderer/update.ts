@@ -37,7 +37,6 @@ import {
 } from 'reader-ui/profile/profile'
 import { profileEntryOf, syncedProfileMsg } from 'reader-ui/profile/sync'
 import {
-  READING_DEFAULTS,
   ReadingEq,
   initReading,
   readingUpdate,
@@ -93,6 +92,7 @@ import {
   settingsBoxOf,
   settingsSyncUpdate,
   startKindOf,
+  withUnpicked,
 } from 'reader-ui/sync/settings'
 import {
   type SyncModel,
@@ -125,6 +125,7 @@ import {
 } from './actions'
 import {
   APP_NAME,
+  APP_READING_DEFAULTS,
   LAYOUT,
   ON_PHONE,
   PROFILE_ENV,
@@ -299,7 +300,7 @@ export const modelWith = (
   startKind: DeviceKind = 'computer',
 ): Model => ({
   layout: initLayout(LAYOUT, STORE, readScreen()),
-  reading: initReading(STORE, READING_DEFAULTS[startKind]),
+  reading: initReading(STORE, APP_READING_DEFAULTS[startKind]),
   theme: loadTheme(STORE),
   profile,
   settingsSync: EMPTY_SETTINGS_SYNC,
@@ -355,21 +356,29 @@ export const init = (): [Model, Cmd<Msg>] => {
   // The kind of this device, decided once: a new reader starts from the
   // reading settings of its kind, and its id is made with it
   const startKind = startKindOf(settingsSync)
+  const fresh = modelWith(
+    loadLibrary(STORE),
+    sync,
+    drive,
+    // The profile of the sync account, none without one
+    loadProfile(PROFILE_ENV, sync._tag === 'KeyOn'),
+    web,
+    startKind,
+  )
   const [model, cmd] = toLibrary(
     {
-      ...modelWith(
-        loadLibrary(STORE),
-        sync,
-        drive,
-        // The profile of the sync account, none without one
-        loadProfile(PROFILE_ENV, sync._tag === 'KeyOn'),
-        web,
-        startKind,
-      ),
+      ...fresh,
       closedGroups: loadClosedGroups(STORE),
       pageCounts: loadPageCounts(STORE),
       sections: loadKeptSections(STORE),
       settingsSync,
+      // A mode kept here that no user picked, the default of an earlier
+      // release, shows the default of this one
+      reading: withUnpicked(
+        settingsSync,
+        fresh.reading,
+        APP_READING_DEFAULTS[startKind],
+      ),
       // What the clearing of this device left to say (the account of its
       // sync key deleted on another device)
       notice: takeStartNotice(EBOOK_SCHEMA),
@@ -2270,7 +2279,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         msg.msg,
         model.reading,
         STORE,
-        readingDefaultsOf(model.settingsSync, model.startKind),
+        readingDefaultsOf(
+          model.settingsSync,
+          model.startKind,
+          APP_READING_DEFAULTS,
+        ),
       )
       const [moved, moveCmd] =
         reading.mode === model.reading.mode
@@ -2307,6 +2320,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           model.settingsSync,
           settingsOf(model),
           STORE,
+          APP_READING_DEFAULTS,
         ),
       )
     case 'Profile': {
@@ -3905,6 +3919,7 @@ const settingsBoxHere = (model: Model, replace: boolean): SettingsBox =>
     model.settingsSync,
     settingsOf(model),
     storedLayoutOf(model.layout),
+    APP_READING_DEFAULTS,
     replace,
   )
 
@@ -3968,6 +3983,7 @@ const settingsChanged = (
             after.settingsSync,
             settingsOf(after),
             STORE,
+            APP_READING_DEFAULTS,
           ),
         ),
       )
@@ -3987,6 +4003,7 @@ const applySettings = (
     freshSettingsSync(model.settingsSync, STORE),
     settingsOf(model),
     box,
+    APP_READING_DEFAULTS,
     replace,
   )
   return showSettings(

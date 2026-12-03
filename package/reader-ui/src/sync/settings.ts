@@ -8,8 +8,8 @@ import { Cmd, Task } from 'tea-cup-fp'
 
 import { PHONE_QUERY } from '../overlay/overlay'
 import {
-  READING_DEFAULTS,
   type Reading,
+  type ReadingDefaults,
   ReadingFontCodec,
   ReadingModeCodec,
   ReadingWidthCodec,
@@ -449,7 +449,46 @@ export const kindHere = (
 export const readingDefaultsOf = (
   model: SettingsSyncModel,
   startKind: DeviceKind,
-): Reading => READING_DEFAULTS[kindHere(model, startKind)]
+  // The reading settings of a new reader of each kind, in this app
+  defaults: ReadingDefaults,
+): Reading => defaults[kindHere(model, startKind)]
+
+// The settings a device shares only once a user picked them: settings
+// that came after the settings sync, so every value picked was stamped
+// (`ChangedAt`), and one with no stamp was never picked. Their defaults
+// may differ between apps of one kind of device (the mode is Scroll in a
+// browser and Swipe in the apps), so one never picked is never sent,
+// nor taken from a box (stamped 0, as an older release sends a value that
+// is not its default), and shows the default of the app here
+// (`withUnpicked`)
+const PICKED_ONLY: SettingName[] = ['reading.mode']
+
+// Whether a user picked the value of a setting shown here: here (stamped),
+// on another device (taken from the box), or kept for this device alone
+const isPicked = (model: SettingsSyncModel, name: SettingName): boolean =>
+  model.account[name] !== undefined || isOwn(model, name)
+
+// The reading settings kept here, with each setting no user picked
+// (`PICKED_ONLY`) at the default of the app: a reading setting is kept
+// whole, so the mode kept may be the default of an earlier release, which
+// a user never picked
+export const withUnpicked = (
+  model: SettingsSyncModel,
+  reading: Reading,
+  // The reading settings of a new reader of this kind, in this app
+  defaults: Reading,
+): Reading => {
+  // Only reading settings are shared only once picked: the theme of these
+  // settings is never read
+  const fresh: Settings = { theme: DEFAULT_THEME, reading: defaults }
+  return PICKED_ONLY.reduce(
+    (shown, name) =>
+      isPicked(model, name)
+        ? shown
+        : withSetting(shown, name, settingValue(fresh, name)),
+    { ...fresh, reading },
+  ).reading
+}
 
 // Whether this device shares a setting with the box: every account
 // setting, and the reading settings once it has its id and kind (made on
@@ -459,9 +498,12 @@ const shares = (model: SettingsSyncModel, name: string): boolean =>
 
 // The settings a new device of a kind starts from: the theme of every
 // device, and the reading settings of its kind
-export const newSettingsOf = (kind: DeviceKind): Settings => ({
+export const newSettingsOf = (
+  kind: DeviceKind,
+  defaults: ReadingDefaults,
+): Settings => ({
   theme: DEFAULT_THEME,
-  reading: READING_DEFAULTS[kind],
+  reading: defaults[kind],
 })
 
 // The default of a shared setting on this device: the one of every device
@@ -469,11 +511,15 @@ export const newSettingsOf = (kind: DeviceKind): Settings => ({
 // a reading setting. None for a reading setting before the device has its
 // kind, as it shares none then (`shares`), so a step that goes back to it
 // leaves the value shown
-const defaultHere = (model: SettingsSyncModel, name: SettingName): unknown => {
+const defaultHere = (
+  model: SettingsSyncModel,
+  name: SettingName,
+  defaults: ReadingDefaults,
+): unknown => {
   const kind = kindOf(model)
   return isPerKind(name) && kind === null
     ? undefined
-    : settingValue(newSettingsOf(kind ?? 'computer'), name)
+    : settingValue(newSettingsOf(kind ?? 'computer', defaults), name)
 }
 
 // The settings of this device in the box. With `replace` (a join with
@@ -483,13 +529,17 @@ const defaultHere = (model: SettingsSyncModel, name: SettingName): unknown => {
 // so it never writes over the choice of another device. One never changed
 // since settings synced goes with the time 0 when it is not the default
 // (of the kind of this device, for a reading setting), so a box with none
-// takes it and any change made since wins over it. The reading settings go
-// under the kind of this device, none before it has its id and kind
+// takes it and any change made since wins over it; but a setting shared
+// only once picked (`PICKED_ONLY`), whose default differs between apps.
+// The reading settings go under the kind of this device, none before it
+// has its id and kind
 export const settingsBoxOf = (
   model: SettingsSyncModel,
   settings: Settings,
   // The layout of the panels as the layout keeps it (`StoredLayout`)
   layout: unknown,
+  // The reading settings of a new reader of each kind, in this app
+  defaults: ReadingDefaults,
   replace = false,
 ): SettingsBox => {
   const account: Record<string, SettingEntry> = {}
@@ -502,7 +552,11 @@ export const settingsBoxOf = (
       const target = isPerKind(name) ? perKind : account
       if (known !== undefined) {
         target[name] = known
-      } else if (!isOwn(model, name) && value !== defaultHere(model, name)) {
+      } else if (
+        !isOwn(model, name) &&
+        !PICKED_ONLY.includes(name) &&
+        value !== defaultHere(model, name, defaults)
+      ) {
         target[name] = [value, 0]
       }
     }
@@ -547,13 +601,14 @@ const backToAccount = (
   model: SettingsSyncModel,
   settings: Settings,
   names: SettingName[],
+  defaults: ReadingDefaults,
 ): Settings =>
   names.reduce(
     (shown, name) =>
       withSetting(
         shown,
         name,
-        model.account[name]?.[0] ?? defaultHere(model, name),
+        model.account[name]?.[0] ?? defaultHere(model, name, defaults),
       ),
     settings,
   )
@@ -571,7 +626,12 @@ const sharedOf = (
   )
   const perKind = Object.entries(
     kind === null ? {} : (box.kinds[kind] ?? {}),
-  ).filter(([name]) => SettingNameCodec.is(name) && isPerKind(name))
+  ).filter(
+    ([name, [, at]]) =>
+      SettingNameCodec.is(name) &&
+      isPerKind(name) &&
+      !(PICKED_ONLY.includes(name) && at === 0),
+  )
   return Object.fromEntries([...account, ...perKind])
 }
 
@@ -593,6 +653,8 @@ export const applySettingsBox = (
   model: SettingsSyncModel,
   settings: Settings,
   box: SettingsBox,
+  // The reading settings of a new reader of each kind, in this app
+  defaults: ReadingDefaults,
   replace = false,
 ): { model: SettingsSyncModel; settings: Settings } => {
   // A later entry known here (another tab stored it since this box was
@@ -615,6 +677,7 @@ export const applySettingsBox = (
             !isOwn(next, name) &&
             next.account[name] === undefined,
         ),
+        defaults,
       )
     : settings
   return { model: next, settings: withAccount(next, base) }
@@ -783,6 +846,8 @@ export const settingsSyncUpdate = (
   known: SettingsSyncModel,
   settings: Settings,
   store: Store,
+  // The reading settings of a new reader of each kind, in this app
+  defaults: ReadingDefaults,
 ): SettingsSyncStep => {
   const model = freshSettingsSync(known, store)
   const none: SettingsSyncStep = {
@@ -827,6 +892,7 @@ export const settingsSyncUpdate = (
           next,
           settings,
           taken.filter((name) => !own.includes(name)),
+          defaults,
         ),
       )
     return saved(next, shown, other.layout)
@@ -894,7 +960,7 @@ export const settingsSyncUpdate = (
         own: model.own.filter((name) => name !== msg.name),
         at: msg.at,
       }
-      return saved(next, backToAccount(next, settings, [msg.name]))
+      return saved(next, backToAccount(next, settings, [msg.name], defaults))
     }
     case 'Rename': {
       const name = msg.name.trim().slice(0, DEVICE_NAME_MAX)

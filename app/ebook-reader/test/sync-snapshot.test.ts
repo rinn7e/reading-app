@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import * as t from 'io-ts'
+import { READING_DEFAULTS } from 'reader-ui/reading/reading'
 import {
   EMPTY_SETTINGS_BOX,
   EMPTY_SETTINGS_SYNC,
@@ -47,7 +48,7 @@ import format3 from './fixture/sync-snapshot-format-3.json'
 import format4 from './fixture/sync-snapshot-format-4.json'
 import format7 from './fixture/sync-snapshot-format-7.json'
 
-const COMPUTER_SETTINGS = newSettingsOf('computer')
+const COMPUTER_SETTINGS = newSettingsOf('computer', READING_DEFAULTS)
 
 const DRIVE = 'drive:1AbC-dEf_2'
 
@@ -365,6 +366,7 @@ describe('the settings in the snapshot of the ebook reader', () => {
         { ...EMPTY_SETTINGS_SYNC, device },
         COMPUTER_SETTINGS,
         snapshot.settings,
+        READING_DEFAULTS,
       )
       expect(applied.settings.reading.fontSize).toBe(17)
       expect(applied.settings.reading.font).toBe('newyork')
@@ -397,6 +399,7 @@ describe('the settings in the snapshot of the ebook reader', () => {
           reading: { ...COMPUTER_SETTINGS.reading, font: 'palatino' },
         },
         { order: ['books', 'content', 'toc'], hidden: ['toc'] },
+        READING_DEFAULTS,
       ),
     )
     const there = snapshotOf([], undefined, null, {

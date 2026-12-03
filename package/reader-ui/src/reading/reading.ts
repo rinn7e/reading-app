@@ -119,10 +119,14 @@ export const ReadingEq: EqClass.Eq<Reading> = EqClass.struct<Reading>({
 // `reader-ui/sync/settings`), each with its own defaults
 export type ReadingKind = 'phone' | 'computer'
 
+// The settings of a new reader of each kind, which an app gives the
+// reading settings and the sync of the settings (`reader-ui/sync/settings`)
+export type ReadingDefaults = Record<ReadingKind, Reading>
+
 // The settings of a new reader of each kind: on a computer as the
 // maintainer reads on a wide screen, bigger and near the left edge;
 // on a phone as they always were, in the middle
-export const READING_DEFAULTS: Record<ReadingKind, Reading> = {
+export const READING_DEFAULTS: ReadingDefaults = {
   computer: {
     fontSize: 20,
     lineHeight: 1.7,
@@ -133,7 +137,8 @@ export const READING_DEFAULTS: Record<ReadingKind, Reading> = {
     sentenceLines: false,
     position: 0.1,
     focusPosition: 0.5,
-    // Pages for every reader, as any ebook reader turns them
+    // Pages, as any ebook reader turns them (a browser reads in Scroll
+    // mode, `withReadingMode`)
     mode: 'swipe',
   },
   phone: {
@@ -147,6 +152,16 @@ export const READING_DEFAULTS: Record<ReadingKind, Reading> = {
     mode: 'swipe',
   },
 }
+
+// The defaults with another mode for both kinds: the web release of the
+// ebook reader reads in Scroll mode, as a page in a browser scrolls
+export const withReadingMode = (
+  defaults: ReadingDefaults,
+  mode: ReadingMode,
+): ReadingDefaults => ({
+  computer: { ...defaults.computer, mode },
+  phone: { ...defaults.phone, mode },
+})
 
 export const POSITION = { min: 0, max: 1, step: 0.05 }
 
@@ -190,9 +205,8 @@ export const decodeReading = (
           // Kept before the position existed: in the middle, as they had it
           position: decoded.right.position ?? 0.5,
           focusPosition: decoded.right.focusPosition ?? 0.5,
-          // Kept before the choice existed: pages, the default of every
-          // reader
-          mode: decoded.right.mode ?? 'swipe',
+          // Kept before the choice existed: the mode of a new reader
+          mode: decoded.right.mode ?? defaults.mode,
         })
       : defaults
   } catch {

@@ -350,7 +350,7 @@ describe('two tabs of the RSS reader', () => {
   const told = (tab: Model, key: string) =>
     update(
       storageMsg(
-        readingDefaultsOf(tab.settingsSync, tab.startKind),
+        readingDefaultsOf(tab.settingsSync, tab.startKind, READING_DEFAULTS),
         key,
         localStorage.getItem(key),
       ),
@@ -470,7 +470,11 @@ describe('the reading settings of a new reader in the RSS reader', () => {
     const key = `${STORAGE_PREFIX}reading:v1`
     const followed = update(
       storageMsg(
-        readingDefaultsOf(onPhone.settingsSync, onPhone.startKind),
+        readingDefaultsOf(
+          onPhone.settingsSync,
+          onPhone.startKind,
+          READING_DEFAULTS,
+        ),
         key,
         '{',
       ),
