@@ -7,7 +7,7 @@ import {
   IconBookmark,
   IconBookmarkFilled,
   IconCheck,
-  IconLink,
+  IconFileCode,
   IconShare,
   IconTypography,
 } from '@tabler/icons-react'
@@ -326,7 +326,7 @@ const headerView = ({
         {shown.book.copied ? (
           <IconCheck size='0.875rem' aria-label='Copied' />
         ) : (
-          <IconLink size='0.875rem' />
+          <IconFileCode size='0.875rem' />
         )}
       </button>
     )}

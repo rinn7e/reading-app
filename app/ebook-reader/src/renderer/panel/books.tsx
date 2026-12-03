@@ -20,6 +20,7 @@ import {
   IconRefresh,
   IconShare,
   IconTrash,
+  IconWorldDownload,
   IconX,
 } from '@tabler/icons-react'
 import clsx from 'clsx'
@@ -739,7 +740,7 @@ const BooksPanelView = ({
         onClick={() => dispatch({ _tag: 'OpenAddFromUrl' })}
         className={ICON_BUTTON}
       >
-        <IconLink size='0.875rem' />
+        <IconWorldDownload size='0.875rem' />
       </button>
       {canImport && (
         <button
@@ -831,7 +832,7 @@ const BooksPanelView = ({
             className={clsx(SIDE_ROW, 'text-theme-text-muted')}
           >
             {ON_WEB ? (
-              <IconLink size='0.875rem' />
+              <IconWorldDownload size='0.875rem' />
             ) : (
               <IconPlus size='0.875rem' />
             )}
