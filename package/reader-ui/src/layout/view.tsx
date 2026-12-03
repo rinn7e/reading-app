@@ -754,8 +754,10 @@ const dragHandleOf = <P extends string>(
   locked
     ? { draggable: false }
     : {
+        // No native title: the header holds the buttons of the panel, whose
+        // own tooltips (`reader-ui/tooltip`) would show with it; the grab
+        // cursor says the header moves
         draggable: true,
-        title: 'Drag to move this panel',
         onDragStart: (event) => {
           // A drag that starts on a button or a link of the header is no
           // move
