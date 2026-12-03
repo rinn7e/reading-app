@@ -18,10 +18,12 @@ import * as B from 'fp-ts/boolean'
 import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import { memo } from 'react'
+import { type BarsPhase } from 'reader-ui/layout/bars'
 import {
   floatingSurfaceOf,
   isFloatingOpen,
   isFocused,
+  pageTitleId,
 } from 'reader-ui/layout/layout'
 import {
   type DragHandle,
@@ -215,16 +217,39 @@ export const ReaderShownEq: EqClass.Eq<ReaderShown> = EqClass.fromEquals(
 // desktop), or a page of their own over it (a phone)
 export type ReadingShown = 'closed' | 'card' | 'page'
 
+// The Reader on a page of a phone. In Scroll mode its bar and the header
+// of the reader float over the chapter as bars that hide while reading
+// (`Bars`); in Swipe mode it has no bars at all (`Pages`): the pages take
+// the screen under its safe area, with the page controls in their place
+// (back, the reading settings beside the ribbon), which hide and show as
+// the bars do (`bars`, the phase of the bars of the page), and search and
+// the settings of the app are back in the contents, whose bar has them.
+// `title` names the page for a screen reader, as its bar does
+export type ReaderPhone =
+  | { _tag: 'Bars'; page: PagePhone }
+  | { _tag: 'Pages'; title: string; bars: BarsPhase }
+
+export const ReaderPhoneEq: EqClass.Eq<ReaderPhone> = EqClass.fromEquals(
+  (x, y) => {
+    switch (x._tag) {
+      case 'Bars':
+        return y._tag === 'Bars' && PagePhoneEq.equals(x.page, y.page)
+      case 'Pages':
+        return y._tag === 'Pages' && x.title === y.title && x.bars === y.bars
+    }
+  },
+)
+
 export interface ReaderPanelProps {
   handle: DragHandle
   shown: ReaderShown
   reading: Reading
   readingShown: ReadingShown
   focused: boolean
-  // On a page of a phone: its bar, drawn with the header of the reader as
-  // bars that float over the chapter, and their phase, as they hide while
-  // reading; none in the layout, where the header stays above the chapter
-  phone: PagePhone | null
+  // On a page of a phone: its bars, or none in Swipe mode
+  // (`ReaderPhone`); none in the layout, where the header stays above the
+  // chapter
+  phone: ReaderPhone | null
   dispatch: Dispatcher<Msg>
 }
 
@@ -235,7 +260,7 @@ export const ReaderPanelPropsEq: EqClass.Eq<ReaderPanelProps> =
     reading: ReadingEq,
     readingShown: S.Eq,
     focused: B.Eq,
-    phone: NullableEq(PagePhoneEq),
+    phone: NullableEq(ReaderPhoneEq),
     dispatch: EqAlways,
   })
 
@@ -245,11 +270,21 @@ const ReaderPanelView = (props: ReaderPanelProps) =>
       {headerView(props)}
       {bodyView(props)}
     </>
+  ) : props.phone._tag === 'Pages' ? (
+    // No bars: the pages start right under the safe area of the top, with
+    // back and the reading settings on the page. The page is still named,
+    // for a screen reader
+    <>
+      <h2 id={pageTitleId('content')} className='sr-only'>
+        {props.phone.title}
+      </h2>
+      {bodyView(props)}
+    </>
   ) : (
     // The bars float over the chapter, which takes the whole page and
     // starts under them (`pageBarsView`)
     pageBarsView({
-      phone: props.phone,
+      phone: props.phone.page,
       header: headerView(props),
       body: bodyView(props),
     })
@@ -409,10 +444,19 @@ const bodyView = ({
           focused={focused}
           // On a page of a phone its left edge goes back to the contents
           backEdge={phone === null ? 0 : BACK_EDGE_PX}
+          // With no bars, their controls are on the page
+          controls={
+            phone?._tag !== 'Pages'
+              ? null
+              : {
+                  settings: readingShown === 'closed' ? 'Closed' : 'Open',
+                  bars: phone.bars,
+                }
+          }
           dispatch={dispatch}
         />
       )
-    ) : phone === null ? (
+    ) : phone === null || phone._tag === 'Pages' ? (
       notReadView(shown, dispatch)
     ) : (
       // Under the bars, which show over a book being opened and a chapter
@@ -588,7 +632,7 @@ const readerShownOf = (model: Model): ReaderShown => {
 
 // What the Reader panel shows of the model: in the layout, or on a page of
 // a phone, under its bar (`phoneBar`), where the bars hide while a chapter
-// is read
+// is read, or with no bars in Swipe mode
 export const readerPanelProps = (
   model: Model,
   handle: DragHandle,
@@ -608,7 +652,16 @@ export const readerPanelProps = (
     phone:
       phoneBar === null
         ? null
-        : { bar: phoneBar, bars: model.bars.content.phase },
+        : model.reading.mode === 'swipe'
+          ? {
+              _tag: 'Pages',
+              title: phoneBar.title,
+              bars: model.bars.content.phase,
+            }
+          : {
+              _tag: 'Bars',
+              page: { bar: phoneBar, bars: model.bars.content.phase },
+            },
     dispatch,
   }
 }

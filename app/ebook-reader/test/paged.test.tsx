@@ -49,6 +49,7 @@ const props = (): PagedChapterProps => ({
   bookmarks: [],
   marked: false,
   backEdge: 0,
+  controls: null,
   dispatch: (msg) => {
     sent.push(msg)
   },
@@ -106,13 +107,100 @@ describe('a chapter in pages', () => {
       area().dispatchEvent(pointer('pointerup', 100))
     })
     expect(sent).toEqual([{ _tag: 'TurnPage', by: 1 }])
-    // A browser sends no click after a pan: the next tap is a tap
+    // A browser sends no click after a pan: the next tap is a tap, here
+    // on the side before (jsdom lays nothing out: a page as wide as its
+    // margins, the reader given a width)
     sent = []
+    area().getBoundingClientRect = () => new DOMRect(0, 0, 48, 100)
     act(() => area().dispatchEvent(pointer('pointerdown', 0)))
     act(() => area().click())
+    expect(sent).toEqual([{ _tag: 'TurnPage', by: -1 }])
+  })
+
+  it('shows or hides the page controls on a tap in the middle of a page', () => {
+    act(() => root.render(<PagedChapterMemo {...props()} />))
+    area().getBoundingClientRect = () => new DOMRect(0, 0, 48, 100)
+    act(() =>
+      area().dispatchEvent(
+        new MouseEvent('click', { bubbles: true, clientX: 24 }),
+      ),
+    )
     expect(sent).toEqual([
       { _tag: 'Bars', page: 'content', msg: { _tag: 'Toggle' } },
     ])
+  })
+
+  it('draws the page controls of a phone: back, and the reading settings beside the ribbon', () => {
+    const button = (label: string) =>
+      container.querySelector(`button[aria-label="${label}"]`)
+    const shown = (settings: 'Closed' | 'Open') =>
+      ({ settings, bars: 'Shown' }) as const
+    // A desktop: the ribbon alone
+    act(() => root.render(<PagedChapterMemo {...props()} />))
+    expect(button('Reading settings')).toBeNull()
+    expect(button('Back to the table of contents')).toBeNull()
+    expect(button('Bookmark this page')).not.toBeNull()
+    act(() =>
+      root.render(<PagedChapterMemo {...props()} controls={shown('Closed')} />),
+    )
+    const settings = button('Reading settings')
+    expect(settings?.getAttribute('aria-pressed')).toBe('false')
+    // Beside the ribbon, in the same place at the top right
+    expect(
+      settings?.parentElement?.nextElementSibling
+        ?.querySelector('button')
+        ?.getAttribute('aria-label'),
+    ).toBe('Bookmark this page')
+    // Their presses open the settings and go back, and turn no page
+    act(() => (settings as HTMLElement).click())
+    act(() => (button('Back to the table of contents') as HTMLElement).click())
+    expect(sent).toEqual([
+      { _tag: 'Layout', msg: { _tag: 'ToggleFloating', panel: 'reading' } },
+      { _tag: 'Layout', msg: { _tag: 'PhoneBack' } },
+    ])
+    act(() =>
+      root.render(<PagedChapterMemo {...props()} controls={shown('Open')} />),
+    )
+    expect(button('Reading settings')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+  })
+
+  it('takes the page controls away once hidden, but the ribbon of a page with a bookmark', () => {
+    const button = (label: string) =>
+      container.querySelector(`button[aria-label="${label}"]`)
+    const labels = [
+      'Back to the table of contents',
+      'Reading settings',
+      'Bookmark this page',
+    ]
+    // Fading out: still drawn, out of reach
+    act(() =>
+      root.render(
+        <PagedChapterMemo
+          {...props()}
+          controls={{ settings: 'Closed', bars: 'Hiding' }}
+        />,
+      ),
+    )
+    for (const label of labels) {
+      expect(button(label)?.parentElement?.hasAttribute('inert')).toBe(true)
+    }
+    // Hidden: not drawn at all
+    const hidden = { settings: 'Closed', bars: 'Hidden' } as const
+    act(() => root.render(<PagedChapterMemo {...props()} controls={hidden} />))
+    for (const label of labels) {
+      expect(button(label)).toBeNull()
+    }
+    // The ribbon of a page with a bookmark stays, in reach
+    act(() =>
+      root.render(
+        <PagedChapterMemo {...props()} controls={hidden} marked={true} />,
+      ),
+    )
+    const ribbon = button('Remove the bookmark of this page')
+    expect(ribbon?.parentElement?.hasAttribute('inert')).toBe(false)
+    expect(button('Reading settings')).toBeNull()
   })
 
   it('leaves a swipe from the back edge of a phone to the page behind', () => {

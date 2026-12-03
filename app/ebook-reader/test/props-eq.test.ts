@@ -61,6 +61,7 @@ import {
   ReaderDownloadEq,
   type ReaderPanelProps,
   ReaderPanelPropsEq,
+  ReaderPhoneEq,
   type ReaderShown,
   ReaderShownEq,
 } from '../src/renderer/panel/reader'
@@ -649,6 +650,7 @@ describe('the Eq of the props of each memoized view', () => {
         bookmarks: [],
         marked: false,
         backEdge: 0,
+        controls: null,
         dispatch,
       },
       {
@@ -677,6 +679,11 @@ describe('the Eq of the props of each memoized view', () => {
         ],
         marked: [true],
         backEdge: [30],
+        controls: [
+          { settings: 'Closed', bars: 'Shown' },
+          { settings: 'Open', bars: 'Shown' },
+          { settings: 'Closed', bars: 'Hidden' },
+        ],
       },
     )
     const pagination: Pagination = { count: 3, page: 0, marks: {} }
@@ -728,9 +735,19 @@ describe('the Eq of the props of each memoized view', () => {
         reading: [{ ...COMPUTER_READING, fontSize: 24 }],
         readingShown: ['card', 'page'],
         focused: [true],
-        phone: [phone],
+        phone: [
+          { _tag: 'Bars', page: phone },
+          { _tag: 'Pages', title: 'Reader', bars: 'Shown' },
+        ],
       },
     )
+    checkVariantsDiffer(ReaderPhoneEq, [
+      { _tag: 'Bars', page: phone },
+      { _tag: 'Bars', page: { ...phone, bars: 'Hidden' } },
+      { _tag: 'Pages', title: 'Reader', bars: 'Shown' },
+      { _tag: 'Pages', title: 'Book', bars: 'Shown' },
+      { _tag: 'Pages', title: 'Reader', bars: 'Hidden' },
+    ])
     // The chapter as a scroll, Scroll mode: the pages are the other view's
     const { pages: _pages, ...scrolled } = chapter
     checkPropsEq<ChapterProps>(

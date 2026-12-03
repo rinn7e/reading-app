@@ -1215,11 +1215,19 @@ const layoutStepOf = (
         ),
       )
   // A page that comes on top of a phone, slid in or left on top by the one
-  // over it, shows its bars, so its Back and its header are there
+  // over it, shows its bars, so its Back and its header are there; but the
+  // reader in Swipe mode, whose page controls start hidden, the page all
+  // text, as when a chapter starts
   const top = phonePanelOf(layout, LAYOUT)
   const paged =
     phonePanelOf(model.layout, LAYOUT) !== top
-      ? withBars(screened, top, { _tag: 'Show' })
+      ? withBars(
+          screened,
+          top,
+          top === 'content' && model.reading.mode === 'swipe'
+            ? { _tag: 'Hide' }
+            : { _tag: 'Show' },
+        )
       : screened
   // A phone gone back to the library (back, a swipe) leaves the book once
   // its contents have slid away, so they show the book while they slide,
@@ -1401,13 +1409,17 @@ const barsKeptShown = (model: Model): boolean =>
 // --- Pages (Swipe mode, `pages.ts` and `paged.tsx`)
 
 // Swipe or Scroll chosen: the book open goes on at the place reached, laid
-// out anew
+// out anew. The bars of the reader of a phone show (its page controls in
+// Swipe mode), also with no book open, so Scroll mode starts with them
+// shown
 const modeChanged = (model: Model): [Model, Cmd<Msg>] => {
   const book = openBookOf(model)
   const kept =
     book === null ? undefined : model.books.find((each) => each.id === book.id)
+  const shown = (step: [Model, Cmd<Msg>]) =>
+    withBars(step, 'content', { _tag: 'Show' })
   if (book === null || kept === undefined) {
-    return [model, Cmd.none()]
+    return shown([model, Cmd.none()])
   }
   const [moved, cmd] = moveTo(
     model,
@@ -1415,7 +1427,10 @@ const modeChanged = (model: Model): [Model, Cmd<Msg>] => {
     book.chapter,
     { _tag: 'Progress', progress: kept.position.progress },
   )
-  return [moved, Cmd.batch([cmd, freeImagesCmd(countingImages(book.counting))])]
+  return shown([
+    moved,
+    Cmd.batch([cmd, freeImagesCmd(countingImages(book.counting))]),
+  ])
 }
 
 // The chapter on screen laid out in pages: its count and the page it
@@ -1705,8 +1720,8 @@ const counted = (
 // A page turned: within the chapter it moves the place reached as a scroll
 // does, the last page reading the chapter; past its last page the next
 // chapter opens at its top, the chapter left read, and before its first
-// page the chapter before opens at its last. The bars of a phone hide, as
-// the reader reads on
+// page the chapter before opens at its last. The page controls of a phone
+// hide (the bars of the reader page), as the reader reads on
 const turnPage = (model: Model, by: 1 | -1): [Model, Cmd<Msg>] => {
   const book = openBookOf(model)
   const pages = book?.pages ?? null
@@ -1715,35 +1730,33 @@ const turnPage = (model: Model, by: 1 | -1): [Model, Cmd<Msg>] => {
   }
   const count = pages.count
   const next = pages.page + by
-  const hide = { _tag: 'Hide' } as const
+  const hide = (step: [Model, Cmd<Msg>]) =>
+    withBars(step, 'content', { _tag: 'Hide' })
   if (next >= 0 && next < count) {
-    return withBars(
+    return hide(
       scrolledStep(
         model,
         { _tag: 'Scrolled', progress: progressOfPage(next, count), top: 0 },
         { ...book, pages: { ...pages, page: next } },
       ),
-      'content',
-      hide,
     )
   }
   if (by > 0 && book.chapter < book.epub.chapters.length - 1) {
-    return withBars(
+    return hide(
       moveTo(
         withChapterOnScreenRead(model, book, Date.now()),
         book,
         book.chapter + 1,
         { _tag: 'Top' },
       ),
-      'content',
-      hide,
     )
   }
   if (by < 0 && book.chapter > 0) {
-    return withBars(
-      moveTo(model, book, book.chapter - 1, { _tag: 'Progress', progress: 1 }),
-      'content',
-      hide,
+    return hide(
+      moveTo(model, book, book.chapter - 1, {
+        _tag: 'Progress',
+        progress: 1,
+      }),
     )
   }
   return [model, Cmd.none()]
@@ -2351,7 +2364,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       if (book === null || book.id !== msg.id || book.chapter !== msg.chapter) {
         return [model, freeImagesCmd(msg.images)]
       }
-      return [
+      const loaded: [Model, Cmd<Msg>] = [
         {
           ...model,
           opening: {
@@ -2367,6 +2380,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         // The images of the chapter shown before
         freeImagesCmd(book.images),
       ]
+      // A chapter starts with the page controls of a phone hidden, the
+      // page all text; Scroll mode shows its bars at the top of a chapter
+      return model.reading.mode === 'swipe'
+        ? withBars(loaded, 'content', { _tag: 'Hide' })
+        : loaded
     }
     case 'Bars':
       return withBars([model, Cmd.none()], msg.page, msg.msg)
