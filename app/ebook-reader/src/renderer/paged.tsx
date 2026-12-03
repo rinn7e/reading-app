@@ -87,14 +87,24 @@ interface Sides {
   next: number
 }
 
-const sidesOf = (box: PageBox, reading: Reading, focused: boolean): Sides => {
-  const width = strideOf(box)
-  const column = Math.min(
+// The text column of a page in the reader: where it starts, in px from the
+// left of the reader, and how wide it is, as \`columnsStyle\` places it
+const columnOf = (
+  box: PageBox,
+  reading: Reading,
+  focused: boolean,
+): { left: number; width: number } => {
+  const width = Math.min(
     box.width,
     READING_WIDTH[reading.width] * READING_BASE_PX,
   )
   const position = focused ? reading.focusPosition : reading.position
-  const before = PAGE_MARGIN_PX + (box.width - column) * position
+  return { left: PAGE_MARGIN_PX + (box.width - width) * position, width }
+}
+
+const sidesOf = (box: PageBox, reading: Reading, focused: boolean): Sides => {
+  const width = strideOf(box)
+  const { left: before, width: column } = columnOf(box, reading, focused)
   const least = Math.min(width * SIDE_SHARE, SIDE_MIN_PX)
   return {
     width,
@@ -756,14 +766,26 @@ const PagedChapterView = ({
           </div>
         )}
       </div>
-      {/* Where the reader is in the chapter; above the home indicator of a
-          phone */}
+      {/* Where the reader is in the chapter, centred under the text column
+          wherever its position puts it; above the home indicator of a phone */}
       <footer
-        className='text-theme-text-muted flex shrink-0 justify-center pt-1 pb-2 text-xs'
+        className='text-theme-text-muted flex shrink-0 pt-1 pb-2 text-xs'
         style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
         aria-live='polite'
       >
-        {count === null ? ' ' : `${page + 1} of ${count}`}
+        <span
+          className='text-center'
+          style={
+            box === null
+              ? { width: '100%' }
+              : {
+                  marginLeft: `${columnOf(box, reading, focused).left}px`,
+                  width: `${columnOf(box, reading, focused).width}px`,
+                }
+          }
+        >
+          {count === null ? ' ' : `${page + 1} of ${count}`}
+        </span>
       </footer>
     </div>
   )
