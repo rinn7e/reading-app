@@ -6,6 +6,11 @@ import { type LayoutConfig } from 'reader-ui/layout/layout'
 import { type TitleBar } from 'reader-ui/layout/view'
 import { BACK_EDGE_PX } from 'reader-ui/overlay/overlay'
 import { type ProfileEnv } from 'reader-ui/profile/profile'
+import {
+  READING_DEFAULTS,
+  type ReadingDefaults,
+  withReadingMode,
+} from 'reader-ui/reading/reading'
 import { storeOf } from 'reader-ui/storage/schema'
 
 import { EBOOK_SCHEMA } from './storage/schema'
@@ -83,6 +88,14 @@ export const ON_PHONE =
 // `--mode web`: the browser plays the app (`browser/books.ts`), its library
 // only the books added from a URL, kept in the storage of the browser
 export const ON_WEB = import.meta.env.MODE === 'web'
+
+// The reading settings of a new reader of each kind: Scroll mode in the
+// web release, as a page in a browser scrolls, and pages in the apps. A
+// browser and the desktop app are both a computer, so the sync never sends
+// a mode no user picked (`PICKED_ONLY` of `reader-ui/sync/settings`)
+export const APP_READING_DEFAULTS: ReadingDefaults = ON_WEB
+  ? withReadingMode(READING_DEFAULTS, 'scroll')
+  : READING_DEFAULTS
 
 // The address of the web release the share link of a book opens
 // (`shareLinkOf`): the page itself in the web release (the dev server

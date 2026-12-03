@@ -246,7 +246,11 @@ describe('two windows of the ebook reader', () => {
   const told = (other: Model, key: string) =>
     update(
       storageMsg(
-        readingDefaultsOf(other.settingsSync, other.startKind),
+        readingDefaultsOf(
+          other.settingsSync,
+          other.startKind,
+          READING_DEFAULTS,
+        ),
         key,
         localStorage.getItem(key),
       ),

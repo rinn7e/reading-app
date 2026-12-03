@@ -1087,6 +1087,7 @@ const settingsBoxHere = (model: Model, replace: boolean): SettingsBox =>
     model.settingsSync,
     settingsOf(model),
     storedLayoutOf(model.layout),
+    READING_DEFAULTS,
     replace,
   )
 
@@ -1153,6 +1154,7 @@ const settingsChanged = (
       after.settingsSync,
       settingsOf(after),
       STORE,
+      READING_DEFAULTS,
     ),
   )
   return [stamped, Cmd.batch([cmd, stampCmd])]
@@ -1172,6 +1174,7 @@ const applySettings = (
     freshSettingsSync(model.settingsSync, STORE),
     settingsOf(model),
     box,
+    READING_DEFAULTS,
     replace,
   )
   return showSettings(
@@ -1679,7 +1682,11 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         msg.msg,
         model.reading,
         STORE,
-        readingDefaultsOf(model.settingsSync, model.startKind),
+        readingDefaultsOf(
+          model.settingsSync,
+          model.startKind,
+          READING_DEFAULTS,
+        ),
       )
       const next: [Model, Cmd<Msg>] = [
         { ...model, reading },
@@ -1709,6 +1716,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
           model.settingsSync,
           settingsOf(model),
           STORE,
+          READING_DEFAULTS,
         ),
       )
     case 'Profile': {

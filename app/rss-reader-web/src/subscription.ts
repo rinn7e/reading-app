@@ -5,7 +5,7 @@
 import { DocumentEvents, WindowEvents } from 'react-tea-cup'
 import { floatingSidesOf, openFloatingOf } from 'reader-ui/layout/layout'
 import { overlaySubscriptions, screenChanges } from 'reader-ui/overlay/overlay'
-import { type Reading } from 'reader-ui/reading/reading'
+import { READING_DEFAULTS, type Reading } from 'reader-ui/reading/reading'
 import { type FollowedSetting, followedSetting } from 'reader-ui/storage/follow'
 import { readingDefaultsOf } from 'reader-ui/sync/settings'
 import { toastRequests } from 'reader-ui/toast/toast'
@@ -95,7 +95,11 @@ export const subscriptions = (model: Model): Sub<Msg> =>
       : Sub.batch([
           windowEvents.on('storage', (event) =>
             storageMsg(
-              readingDefaultsOf(model.settingsSync, model.startKind),
+              readingDefaultsOf(
+                model.settingsSync,
+                model.startKind,
+                READING_DEFAULTS,
+              ),
               event.key,
               event.newValue,
             ),

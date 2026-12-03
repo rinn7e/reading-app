@@ -21,7 +21,7 @@ import { DEFAULT_THEME, themeUpdate } from '../src/theme/theme'
 
 const COMPUTER_READING = READING_DEFAULTS.computer
 
-const COMPUTER_SETTINGS = newSettingsOf('computer')
+const COMPUTER_SETTINGS = newSettingsOf('computer', READING_DEFAULTS)
 
 const LAYOUT = {
   panels: ['a', 'b'] as const,
@@ -165,6 +165,7 @@ describe('a setting followed from another tab', () => {
       EMPTY_SETTINGS_SYNC,
       COMPUTER_SETTINGS,
       store,
+      READING_DEFAULTS,
     )
     expect(step.model).toEqual(model)
     expect(step.changed).toBe(false)

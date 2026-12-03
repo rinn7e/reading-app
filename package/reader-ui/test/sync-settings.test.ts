@@ -4,6 +4,12 @@
  */
 import { describe, expect, it } from 'vitest'
 
+import {
+  READING_DEFAULTS,
+  type ReadingDefaults,
+  readingUpdate,
+  withReadingMode,
+} from '../src/reading/reading'
 import { memoryStore } from '../src/store'
 import {
   type Device,
@@ -29,10 +35,11 @@ import {
   settingsBoxOf,
   settingsPerKind,
   settingsSyncUpdate,
+  withUnpicked,
 } from '../src/sync/settings'
 import { type ToastMsg, showToast, toastRequests } from '../src/toast/toast'
 
-const COMPUTER_SETTINGS = newSettingsOf('computer')
+const COMPUTER_SETTINGS = newSettingsOf('computer', READING_DEFAULTS)
 
 const LAPTOP: Device = { id: 'laptop-id', name: 'MacBook', kind: 'computer' }
 const PHONE: Device = { id: 'phone-id', name: 'Phone', kind: 'phone' }
@@ -53,6 +60,9 @@ const run = (
   msgs: SettingsSyncMsg[],
   model: SettingsSyncModel,
   settings: Settings = COMPUTER_SETTINGS,
+  // The reading defaults of the app (`WEB_DEFAULTS` for the web release of
+  // the ebook reader)
+  defaults: ReadingDefaults = READING_DEFAULTS,
 ) =>
   msgs.reduce(
     (state, msg) => {
@@ -61,6 +71,7 @@ const run = (
         state.model,
         state.settings,
         memoryStore(),
+        defaults,
       )
       return {
         model: step.model,
@@ -115,7 +126,12 @@ describe('the account settings in the box', () => {
       devices: {},
     }
     const phone = deviceModel(PHONE, { own: ['scheme'] })
-    const applied = applySettingsBox(phone, withTheme({ scheme: 'light' }), box)
+    const applied = applySettingsBox(
+      phone,
+      withTheme({ scheme: 'light' }),
+      box,
+      READING_DEFAULTS,
+    )
     expect(applied.settings.theme.theme).toBe('cream')
     expect(applied.settings.theme.scheme).toBe('light')
     expect(applied.settings.reading.fontSize).toBe(20)
@@ -129,7 +145,12 @@ describe('the account settings in the box', () => {
       kinds: {},
       devices: {},
     }
-    const applied = applySettingsBox(deviceModel(), COMPUTER_SETTINGS, box)
+    const applied = applySettingsBox(
+      deviceModel(),
+      COMPUTER_SETTINGS,
+      box,
+      READING_DEFAULTS,
+    )
     expect(applied.settings.theme.theme).toBe('plain')
     // Within the limits of the font size of the app
     expect(applied.settings.theme.fontSize).toBe(20)
@@ -140,6 +161,7 @@ describe('the account settings in the box', () => {
       deviceModel(),
       withTheme({ theme: 'cream' }),
       null,
+      READING_DEFAULTS,
     )
     expect(box.account).toEqual({ theme: ['cream', 0] })
     // A change made since wins over it
@@ -154,23 +176,37 @@ describe('the account settings in the box', () => {
   it('go from a device by the defaults of its kind', () => {
     const phoneDefaults: Settings = {
       ...COMPUTER_SETTINGS,
-      reading: readingDefaultsOf(deviceModel(PHONE), 'computer'),
+      reading: readingDefaultsOf(
+        deviceModel(PHONE),
+        'computer',
+        READING_DEFAULTS,
+      ),
     }
     // The defaults of a phone are not sent from a phone
     expect(
-      settingsBoxOf(deviceModel(PHONE), phoneDefaults, null).kinds,
+      settingsBoxOf(deviceModel(PHONE), phoneDefaults, null, READING_DEFAULTS)
+        .kinds,
     ).toEqual({ phone: {} })
     // The default text size of a computer, on a phone, is a choice
     expect(
-      settingsBoxOf(deviceModel(PHONE), COMPUTER_SETTINGS, null).kinds.phone?.[
-        'reading.fontSize'
-      ],
+      settingsBoxOf(
+        deviceModel(PHONE),
+        COMPUTER_SETTINGS,
+        null,
+        READING_DEFAULTS,
+      ).kinds.phone?.['reading.fontSize'],
     ).toEqual([COMPUTER_SETTINGS.reading.fontSize, 0])
   })
 
   it('are not sent by a join with Replace, which takes the ones of the key', () => {
     const model = deviceModel(LAPTOP, { account: { theme: ['cream', 50] } })
-    const box = settingsBoxOf(model, withTheme({ theme: 'cream' }), null, true)
+    const box = settingsBoxOf(
+      model,
+      withTheme({ theme: 'cream' }),
+      null,
+      READING_DEFAULTS,
+      true,
+    )
     expect(box.account).toEqual({})
     expect(Object.keys(box.devices)).toEqual([LAPTOP.id])
   })
@@ -188,7 +224,9 @@ describe('a change of a setting on this device', () => {
       after,
     )
     expect(state.changed).toBe(true)
-    expect(settingsBoxOf(state.model, after, null).account).toEqual({
+    expect(
+      settingsBoxOf(state.model, after, null, READING_DEFAULTS).account,
+    ).toEqual({
       theme: ['cream', 40],
     })
   })
@@ -204,7 +242,7 @@ describe('a change of a setting on this device', () => {
       model,
       after,
     )
-    const box = settingsBoxOf(state.model, after, null)
+    const box = settingsBoxOf(state.model, after, null, READING_DEFAULTS)
     expect(box.account.scheme).toEqual(['light', 10])
     expect(box.devices[LAPTOP.id]).toMatchObject({
       at: 40,
@@ -221,7 +259,7 @@ describe('a setting kept for this device', () => {
       deviceModel(),
       shown,
     )
-    const box = settingsBoxOf(state.model, shown, null)
+    const box = settingsBoxOf(state.model, shown, null, READING_DEFAULTS)
     expect(box.account).toEqual({})
     expect(box.devices[LAPTOP.id]?.own).toEqual({ scheme: 'dark' })
   })
@@ -235,11 +273,16 @@ describe('a setting kept for this device', () => {
     )
     expect(state.model.own).toEqual(['scheme'])
     // Another device turns the account light
-    const applied = applySettingsBox(state.model, state.settings, {
-      account: { scheme: ['light', 20] },
-      kinds: {},
-      devices: {},
-    })
+    const applied = applySettingsBox(
+      state.model,
+      state.settings,
+      {
+        account: { scheme: ['light', 20] },
+        kinds: {},
+        devices: {},
+      },
+      READING_DEFAULTS,
+    )
     expect(applied.settings.theme.scheme).toBe('dark')
     // Back to the account
     state = run(
@@ -258,11 +301,13 @@ describe('the devices of the key', () => {
       deviceModel(LAPTOP, { at: 10 }),
       COMPUTER_SETTINGS,
       { order: ['a', 'b'], hidden: [] },
+      READING_DEFAULTS,
     )
     const phone = settingsBoxOf(
       deviceModel(PHONE, { at: 20 }),
       COMPUTER_SETTINGS,
       null,
+      READING_DEFAULTS,
     )
     const merged = mergeSettingsBox(laptop, phone)
     expect(Object.keys(merged.devices).sort()).toEqual([LAPTOP.id, PHONE.id])
@@ -314,7 +359,12 @@ describe('the devices of the key', () => {
       [{ _tag: 'RenamedAt', name: 'Kitchen tablet', at: 50 }],
       deviceModel(),
     )
-    const box = settingsBoxOf(state.model, COMPUTER_SETTINGS, null)
+    const box = settingsBoxOf(
+      state.model,
+      COMPUTER_SETTINGS,
+      null,
+      READING_DEFAULTS,
+    )
     expect(box.devices[LAPTOP.id]).toMatchObject({
       name: 'Kitchen tablet',
       at: 50,
@@ -363,6 +413,7 @@ describe('the devices of the key', () => {
       desktop,
       COMPUTER_SETTINGS,
       memoryStore(),
+      READING_DEFAULTS,
     )
     const asked: ToastMsg[] = []
     const sub = toastRequests()
@@ -408,8 +459,18 @@ describe('what this device sends back after a sync', () => {
       kinds: {},
       devices: {},
     }
-    const applied = applySettingsBox(deviceModel(), COMPUTER_SETTINGS, box)
-    const sent = settingsBoxOf(applied.model, applied.settings, null)
+    const applied = applySettingsBox(
+      deviceModel(),
+      COMPUTER_SETTINGS,
+      box,
+      READING_DEFAULTS,
+    )
+    const sent = settingsBoxOf(
+      applied.model,
+      applied.settings,
+      null,
+      READING_DEFAULTS,
+    )
     expect(sent.account).toEqual(box.account)
     expect(mergeSettingsBox(sent, box).account).toEqual(box.account)
   })
@@ -420,12 +481,14 @@ describe('what this device sends back after a sync', () => {
       deviceModel(),
       custom,
       { account: { scheme: ['light', 10] }, kinds: {}, devices: {} },
+      READING_DEFAULTS,
       true,
     )
     expect(applied.settings.theme.theme).toBe('plain')
     expect(applied.settings.theme.scheme).toBe('light')
     expect(
-      settingsBoxOf(applied.model, applied.settings, null).account,
+      settingsBoxOf(applied.model, applied.settings, null, READING_DEFAULTS)
+        .account,
     ).toEqual({ scheme: ['light', 10] })
   })
 
@@ -434,6 +497,7 @@ describe('what this device sends back after a sync', () => {
       deviceModel(LAPTOP, { own: ['theme'] }),
       withTheme({ theme: 'cream' }),
       EMPTY_SETTINGS_BOX,
+      READING_DEFAULTS,
       true,
     )
     expect(applied.settings.theme.theme).toBe('cream')
@@ -454,11 +518,16 @@ describe('two tabs of one browser', () => {
     expect(fresh.device?.name).toBe('Work')
     expect(fresh.at).toBe(5)
     // A pull in the stale tab keeps the setting kept here
-    const applied = applySettingsBox(fresh, withTheme({ scheme: 'dark' }), {
-      account: { scheme: ['light', 9] },
-      kinds: {},
-      devices: {},
-    })
+    const applied = applySettingsBox(
+      fresh,
+      withTheme({ scheme: 'dark' }),
+      {
+        account: { scheme: ['light', 9] },
+        kinds: {},
+        devices: {},
+      },
+      READING_DEFAULTS,
+    )
     expect(applied.settings.theme.scheme).toBe('dark')
   })
 
@@ -470,6 +539,7 @@ describe('two tabs of one browser', () => {
       EMPTY_SETTINGS_SYNC,
       COMPUTER_SETTINGS,
       store,
+      READING_DEFAULTS,
     )
     expect(step.model.device).toEqual(PHONE)
   })
@@ -488,6 +558,7 @@ describe('the guards of the steps', () => {
         deviceModel(),
         COMPUTER_SETTINGS,
         memoryStore(),
+        READING_DEFAULTS,
       ).changed
     expect(at('   ')).toBe(false)
     expect(at(' MacBook ')).toBe(false)
@@ -532,11 +603,16 @@ describe('the guards of the steps', () => {
   })
 
   it('drop names this release does not know', () => {
-    const applied = applySettingsBox(deviceModel(), COMPUTER_SETTINGS, {
-      account: { later: [1, 1] },
-      kinds: {},
-      devices: {},
-    })
+    const applied = applySettingsBox(
+      deviceModel(),
+      COMPUTER_SETTINGS,
+      {
+        account: { later: [1, 1] },
+        kinds: {},
+        devices: {},
+      },
+      READING_DEFAULTS,
+    )
     expect(applied.model.account).toEqual({})
     expect(
       decodeSettingsSync(
@@ -563,7 +639,10 @@ describe('a value kept for this device, when the account has none', () => {
       shown,
     )
     expect(state.settings.theme.scheme).toBe('auto')
-    expect(settingsBoxOf(state.model, state.settings, null).account).toEqual({})
+    expect(
+      settingsBoxOf(state.model, state.settings, null, READING_DEFAULTS)
+        .account,
+    ).toEqual({})
   })
 
   it('goes back to the default when set up like a device that keeps none', () => {
@@ -601,11 +680,16 @@ describe('the account settings stored by another tab', () => {
 
   it('stay known after a pull whose box had not seen them yet', () => {
     const model = deviceModel(LAPTOP, { account: { theme: ['cream', 20] } })
-    const applied = applySettingsBox(model, COMPUTER_SETTINGS, {
-      account: { scheme: ['dark', 3] },
-      kinds: {},
-      devices: {},
-    })
+    const applied = applySettingsBox(
+      model,
+      COMPUTER_SETTINGS,
+      {
+        account: { scheme: ['dark', 3] },
+        kinds: {},
+        devices: {},
+      },
+      READING_DEFAULTS,
+    )
     expect(applied.model.account).toEqual({
       theme: ['cream', 20],
       scheme: ['dark', 3],
@@ -648,7 +732,12 @@ describe('the reading settings of each kind of device', () => {
       deviceModel(LAPTOP),
       laptopShown,
     )
-    const sent = settingsBoxOf(laptop.model, laptopShown, null)
+    const sent = settingsBoxOf(
+      laptop.model,
+      laptopShown,
+      null,
+      READING_DEFAULTS,
+    )
     expect(sent.account).toEqual({})
     expect(sent.kinds).toEqual({
       computer: {
@@ -665,15 +754,21 @@ describe('the reading settings of each kind of device', () => {
     )
     const box = mergeSettingsBox(
       sent,
-      settingsBoxOf(phone.model, phoneShown, null),
+      settingsBoxOf(phone.model, phoneShown, null, READING_DEFAULTS),
     )
-    const onPhone = applySettingsBox(phone.model, phoneShown, box)
+    const onPhone = applySettingsBox(
+      phone.model,
+      phoneShown,
+      box,
+      READING_DEFAULTS,
+    )
     expect(onPhone.settings.reading).toEqual(phoneShown.reading)
     // A second computer of the key follows the laptop
     const onDesktop = applySettingsBox(
       deviceModel(DESKTOP),
       COMPUTER_SETTINGS,
       box,
+      READING_DEFAULTS,
     )
     expect(onDesktop.settings.reading.font).toBe('palatino')
     expect(onDesktop.settings.reading.fontSize).toBe(19)
@@ -750,6 +845,7 @@ describe('the reading settings of each kind of device', () => {
         deviceModel(device),
         COMPUTER_SETTINGS,
         after.settings,
+        READING_DEFAULTS,
       )
       expect(applied.settings.reading.fontSize).toBe(20)
       expect(applied.settings.reading.font).toBe('newyork')
@@ -768,12 +864,19 @@ describe('the reading settings of each kind of device', () => {
       ...EMPTY_SETTINGS_SYNC,
       account: { 'reading.font': ['palatino', 40] as [unknown, number] },
     }
-    expect(settingsBoxOf(model, shown, null).kinds).toEqual({})
-    const applied = applySettingsBox(model, shown, {
-      account: {},
-      kinds: { computer: { 'reading.font': ['sans', 50] } },
-      devices: {},
-    })
+    expect(settingsBoxOf(model, shown, null, READING_DEFAULTS).kinds).toEqual(
+      {},
+    )
+    const applied = applySettingsBox(
+      model,
+      shown,
+      {
+        account: {},
+        kinds: { computer: { 'reading.font': ['sans', 50] } },
+        devices: {},
+      },
+      READING_DEFAULTS,
+    )
     expect(applied.settings.reading.font).toBe('palatino')
   })
 
@@ -888,17 +991,17 @@ describe('the reading settings of each kind of device', () => {
 })
 
 describe('the default reading settings of each kind of device', () => {
-  const PHONE_SETTINGS = newSettingsOf('phone')
+  const PHONE_SETTINGS = newSettingsOf('phone', READING_DEFAULTS)
 
   it('are the defaults of the kind kept, or of the kind decided on start before the device has its id', () => {
     expect(kindHere(deviceModel(PHONE), 'computer')).toBe('phone')
     expect(kindHere(EMPTY_SETTINGS_SYNC, 'phone')).toBe('phone')
-    expect(readingDefaultsOf(EMPTY_SETTINGS_SYNC, 'phone')).toEqual(
-      PHONE_SETTINGS.reading,
-    )
-    expect(readingDefaultsOf(deviceModel(LAPTOP), 'phone')).toEqual(
-      COMPUTER_SETTINGS.reading,
-    )
+    expect(
+      readingDefaultsOf(EMPTY_SETTINGS_SYNC, 'phone', READING_DEFAULTS),
+    ).toEqual(PHONE_SETTINGS.reading)
+    expect(
+      readingDefaultsOf(deviceModel(LAPTOP), 'phone', READING_DEFAULTS),
+    ).toEqual(COMPUTER_SETTINGS.reading)
   })
 
   it('come back after a join with Replace whose key has none', () => {
@@ -906,6 +1009,7 @@ describe('the default reading settings of each kind of device', () => {
       deviceModel(PHONE),
       COMPUTER_SETTINGS,
       EMPTY_SETTINGS_BOX,
+      READING_DEFAULTS,
       true,
     )
     expect(applied.settings.reading).toEqual(PHONE_SETTINGS.reading)
@@ -921,7 +1025,9 @@ describe('the default reading settings of each kind of device', () => {
       },
     )
     expect(state.settings.reading.fontSize).toBe(16)
-    expect(settingsBoxOf(state.model, state.settings, null).kinds).toEqual({
+    expect(
+      settingsBoxOf(state.model, state.settings, null, READING_DEFAULTS).kinds,
+    ).toEqual({
       phone: {},
     })
   })
@@ -966,5 +1072,152 @@ describe('the default reading settings of each kind of device', () => {
       _tag: 'DeviceMade',
       device: { kind: 'phone' },
     })
+  })
+})
+
+// A browser and the desktop app are both a computer, with a mode of their
+// own for a new reader (issue #122)
+describe('a reading mode no user picked', () => {
+  const WEB_DEFAULTS = withReadingMode(READING_DEFAULTS, 'scroll')
+  const WEB_SETTINGS = newSettingsOf('computer', WEB_DEFAULTS)
+  const BROWSER: Device = { id: 'browser-id', name: 'Safari', kind: 'computer' }
+  const modeOf = (box: SettingsBox) => box.kinds.computer?.['reading.mode']
+  const withMode = (
+    settings: Settings,
+    mode: 'swipe' | 'scroll',
+  ): Settings => ({
+    ...settings,
+    reading: { ...settings.reading, mode },
+  })
+
+  it('stays the default of each app on one key, untouched on both', () => {
+    const browser = deviceModel(BROWSER)
+    const desktop = deviceModel(DESKTOP)
+    const fromBrowser = settingsBoxOf(browser, WEB_SETTINGS, null, WEB_DEFAULTS)
+    const fromDesktop = settingsBoxOf(
+      desktop,
+      COMPUTER_SETTINGS,
+      null,
+      READING_DEFAULTS,
+    )
+    expect(modeOf(fromBrowser)).toBeUndefined()
+    expect(modeOf(fromDesktop)).toBeUndefined()
+    const merged = mergeSettingsBox(fromBrowser, fromDesktop)
+    expect(
+      applySettingsBox(browser, WEB_SETTINGS, merged, WEB_DEFAULTS).settings
+        .reading.mode,
+    ).toBe('scroll')
+    expect(
+      applySettingsBox(desktop, COMPUTER_SETTINGS, merged, READING_DEFAULTS)
+        .settings.reading.mode,
+    ).toBe('swipe')
+  })
+
+  it('is never sent, also when it is not the default of the app', () => {
+    // A browser that kept Swipe as the default of an earlier release
+    const box = settingsBoxOf(
+      deviceModel(BROWSER),
+      withMode(WEB_SETTINGS, 'swipe'),
+      null,
+      WEB_DEFAULTS,
+    )
+    expect(modeOf(box)).toBeUndefined()
+  })
+
+  it('shows the default of the app, when kept by an earlier release', () => {
+    const kept = { ...WEB_SETTINGS.reading, mode: 'swipe' as const }
+    expect(
+      withUnpicked(deviceModel(BROWSER), kept, WEB_DEFAULTS.computer).mode,
+    ).toBe('scroll')
+    // Picked here, taken from the box, or kept for this device: as it is
+    const picked = deviceModel(BROWSER, {
+      account: { 'reading.mode': ['swipe', 7] },
+    })
+    expect(withUnpicked(picked, kept, WEB_DEFAULTS.computer).mode).toBe('swipe')
+    const own = deviceModel(BROWSER, { own: ['reading.mode'] })
+    expect(withUnpicked(own, kept, WEB_DEFAULTS.computer).mode).toBe('swipe')
+  })
+
+  it('is never taken from a box with no pick, as an older release sends it', () => {
+    // A web tab of the release before, which followed a Scroll no user
+    // picked from a newer tab, sends it stamped 0
+    const box: SettingsBox = {
+      account: {},
+      kinds: { computer: { 'reading.mode': ['scroll', 0] } },
+      devices: {},
+    }
+    const applied = applySettingsBox(
+      deviceModel(DESKTOP),
+      COMPUTER_SETTINGS,
+      box,
+      READING_DEFAULTS,
+    )
+    expect(applied.settings.reading.mode).toBe('swipe')
+    expect(applied.model.account['reading.mode']).toBeUndefined()
+  })
+
+  it('reaches the other computers once picked on one', () => {
+    // Picked on the desktop app
+    const desktop = run(
+      [{ _tag: 'ChangedAt', names: ['reading.mode'], at: 20 }],
+      deviceModel(DESKTOP),
+      withMode(COMPUTER_SETTINGS, 'scroll'),
+    )
+    const fromDesktop = settingsBoxOf(
+      desktop.model,
+      desktop.settings,
+      null,
+      READING_DEFAULTS,
+    )
+    expect(modeOf(fromDesktop)).toEqual(['scroll', 20])
+    // Picked in a browser
+    const browser = run(
+      [{ _tag: 'ChangedAt', names: ['reading.mode'], at: 30 }],
+      deviceModel(BROWSER),
+      withMode(WEB_SETTINGS, 'swipe'),
+      WEB_DEFAULTS,
+    )
+    const fromBrowser = settingsBoxOf(
+      browser.model,
+      browser.settings,
+      null,
+      WEB_DEFAULTS,
+    )
+    // The later pick wins on both
+    const merged = mergeSettingsBox(fromDesktop, fromBrowser)
+    expect(
+      applySettingsBox(
+        desktop.model,
+        desktop.settings,
+        merged,
+        READING_DEFAULTS,
+      ).settings.reading.mode,
+    ).toBe('swipe')
+    // And a desktop app that never picked takes it too
+    expect(
+      applySettingsBox(
+        deviceModel(DESKTOP),
+        withMode(COMPUTER_SETTINGS, 'swipe'),
+        fromDesktop,
+        READING_DEFAULTS,
+      ).settings.reading.mode,
+    ).toBe('scroll')
+  })
+
+  it('goes back to the default of the app with Reset and with no shared value', () => {
+    const reset = readingUpdate(
+      { _tag: 'Reset' },
+      { ...WEB_SETTINGS.reading, mode: 'swipe' },
+      memoryStore(),
+      readingDefaultsOf(deviceModel(BROWSER), 'computer', WEB_DEFAULTS),
+    )[0]
+    expect(reset.mode).toBe('scroll')
+    const back = run(
+      [{ _tag: 'OwnAt', name: 'reading.mode', own: false, at: 9 }],
+      deviceModel(BROWSER, { own: ['reading.mode'] }),
+      withMode(WEB_SETTINGS, 'swipe'),
+      WEB_DEFAULTS,
+    )
+    expect(back.settings.reading.mode).toBe('scroll')
   })
 })
