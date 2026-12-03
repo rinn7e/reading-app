@@ -33,6 +33,7 @@ import format5 from './fixture/storage-format-5.json'
 import format6 from './fixture/storage-format-6.json'
 import format7 from './fixture/storage-format-7.json'
 import format8 from './fixture/storage-format-8.json'
+import format11 from './fixture/storage-format-11.json'
 
 // A storage in memory, with the same API as localStorage
 const storageWith = (entries: Record<string, string> = {}) => {
@@ -85,12 +86,13 @@ describe('the steps of the stored format', () => {
           marks: {},
           chapters: null,
           contentsScroll: { progress: 0, at: 0 },
+          bookmarks: { kept: {}, removed: {} },
         },
       ],
     })
   })
 
-  it('take out the bookmarks a device of format 10 kept, and keep the rest', () => {
+  it('take out the bookmarks a device of format 10 kept, then start every book with none of the pages', () => {
     const book = { id: 'a', read: [1], marks: {}, chapters: 3 }
     const storage = storageWith({
       [schemaKey(EBOOK_SCHEMA)]: '10',
@@ -111,7 +113,7 @@ describe('the steps of the stored format', () => {
       String(CURRENT_SCHEMA_VERSION),
     )
     expect(JSON.parse(storage.getItem(LIBRARY_KEY) ?? '')).toEqual({
-      books: [book],
+      books: [{ ...book, bookmarks: { kept: {}, removed: {} } }],
     })
   })
 
@@ -131,6 +133,7 @@ describe('the steps of the stored format', () => {
           read: [0],
           marks: {},
           contentsScroll: { progress: 0, at: 0 },
+          bookmarks: { kept: {}, removed: {} },
         },
       ],
     })
@@ -201,6 +204,7 @@ describe('the stored data of format 1', () => {
         marks: {},
         chapters: null,
         contentsScroll: { progress: 0, at: 0 },
+        bookmarks: { kept: {}, removed: {} },
       },
       {
         id: '9b8c7d6e5f4a3b2c',
@@ -212,6 +216,7 @@ describe('the stored data of format 1', () => {
         marks: {},
         chapters: null,
         contentsScroll: { progress: 0, at: 0 },
+        bookmarks: { kept: {}, removed: {} },
       },
     ])
   })
@@ -249,6 +254,7 @@ describe('the stored data of format 2', () => {
       sentenceLines: false,
       position: 0.5,
       focusPosition: 0.5,
+      mode: 'swipe',
     })
     expect(decodeLibrary(storage.getItem(LIBRARY_KEY))).toEqual([
       {
@@ -261,6 +267,7 @@ describe('the stored data of format 2', () => {
         marks: {},
         chapters: [0, 1, 2, 3, 4],
         contentsScroll: { progress: 0, at: 0 },
+        bookmarks: { kept: {}, removed: {} },
       },
       {
         id: '9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e',
@@ -272,6 +279,7 @@ describe('the stored data of format 2', () => {
         marks: {},
         chapters: null,
         contentsScroll: { progress: 0, at: 0 },
+        bookmarks: { kept: {}, removed: {} },
       },
     ])
   })
@@ -306,6 +314,7 @@ describe('the stored data of format 3', () => {
         position: { chapter: 3, progress: 0.42, at: 1764633600000 },
         read: [0, 1, 2],
         contentsScroll: { progress: 0, at: 0 },
+        bookmarks: { kept: {}, removed: {} },
       },
       { id: '9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e' },
     ])
@@ -319,6 +328,7 @@ describe('the stored data of format 3', () => {
       sentenceLines: false,
       position: 0.5,
       focusPosition: 0.5,
+      mode: 'swipe',
     })
     expect(storage.getItem(PROFILE_KEY)).toBeNull()
     // Sync stays on with its key
@@ -359,6 +369,7 @@ describe('the stored data of format 4', () => {
       sentenceLines: false,
       position: 0.5,
       focusPosition: 0.5,
+      mode: 'swipe',
     })
     // Written renamed by the step of format 5, not only read as Iowan
     expect(JSON.parse(storage.getItem(READING_KEY) ?? '{}')).toMatchObject({
@@ -526,6 +537,7 @@ describe('the stored data of format 7', () => {
         marks: {},
         chapters: Array.from({ length: 40 }, (_, index) => index),
         contentsScroll: { progress: 0, at: 0 },
+        bookmarks: { kept: {}, removed: {} },
       },
       {
         id: 'short-book-000000000000000000000',
@@ -537,6 +549,7 @@ describe('the stored data of format 7', () => {
         marks: {},
         chapters: [0, 1, 2, 3],
         contentsScroll: { progress: 0, at: 0 },
+        bookmarks: { kept: {}, removed: {} },
       },
     ])
     expect(
@@ -604,6 +617,68 @@ describe('the stored data of format 8', () => {
       storage,
     )
     expect(() => before.write('reading:v1', { fontSize: 12 })).toThrow(
+      OutdatedPageError,
+    )
+  })
+})
+
+// What the release of format 11 stored, with the bookmarks taken out again
+// and no choice of Swipe or Scroll: each book comes with no bookmark, and
+// the reader reads in pages, the default of every reader
+describe('the stored data of format 11', () => {
+  const stored = format11 as Record<string, string>
+
+  it('gives every book no bookmark, and reads in pages, nothing else changed', () => {
+    const storage = storageWith(stored)
+    expect(prepareStorage(storage, EBOOK_SCHEMA)).toEqual({
+      _tag: 'Migrated',
+      from: 11,
+      to: CURRENT_SCHEMA_VERSION,
+    })
+    for (const [key, value] of Object.entries(stored)) {
+      if (key !== schemaKey(EBOOK_SCHEMA) && key !== LIBRARY_KEY) {
+        expect(storage.getItem(key)).toBe(value)
+      }
+    }
+    expect(decodeLibrary(storage.getItem(LIBRARY_KEY))).toEqual([
+      {
+        id: 'drive:1AbC-dEf_2',
+        title: 'A Sample Book',
+        author: 'Ann Author',
+        addedAt: 1796400000000,
+        position: { chapter: 2, progress: 0.35, at: 1796600000000 },
+        read: [0, 1],
+        marks: { 0: 1796500000000, 1: 1796550000000 },
+        chapters: [0, 1, 2, 3],
+        contentsScroll: { progress: 0.2, at: 1796600000001 },
+        bookmarks: { kept: {}, removed: {} },
+      },
+    ])
+    expect(
+      decodeReading(storage.getItem(READING_KEY), READING_DEFAULTS.computer),
+    ).toEqual({
+      fontSize: 19,
+      lineHeight: 1.8,
+      width: 'medium',
+      font: 'iowan',
+      sentenceLines: false,
+      position: 0.1,
+      focusPosition: 0.5,
+      mode: 'swipe',
+    })
+  })
+
+  it('refuses the writes of a window of the release before', () => {
+    const storage = storageWith(stored)
+    prepareStorage(storage, EBOOK_SCHEMA)
+    const before = storeOf(
+      {
+        ...EBOOK_SCHEMA,
+        steps: MIGRATION_STEPS.filter((step) => step.to <= 11),
+      },
+      storage,
+    )
+    expect(() => before.write('library:v1', { books: [] })).toThrow(
       OutdatedPageError,
     )
   })

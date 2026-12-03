@@ -1,0 +1,45 @@
+{
+  "v": 7,
+  "drive": {
+    "token": "1//refresh-token-of-the-test",
+    "at": 1796400000000,
+    "email": null
+  },
+  "books": {
+    "drive:1AbC-dEf_2": {
+      "title": "A Sample Book",
+      "author": "Ann Author",
+      "addedAt": 1796400000000,
+      "chapters": [0, 1, 2, 3],
+      "position": {
+        "chapter": 2,
+        "progress": 0.35,
+        "at": 1796600000000
+      },
+      "read": {
+        "0": [1, 1796500000000],
+        "1": [1, 1796550000000]
+      }
+    }
+  },
+  "profile": {
+    "name": "Happy Squirrel",
+    "seed": 3256838277,
+    "at": 1796400000000
+  },
+  "settings": {
+    "account": {
+      "theme": ["cream", 1796500000000]
+    },
+    "devices": {},
+    "kinds": {
+      "computer": {
+        "reading.fontSize": [19, 1796500000005]
+      }
+    }
+  },
+  "web": {
+    "books": {},
+    "removed": {}
+  }
+}
