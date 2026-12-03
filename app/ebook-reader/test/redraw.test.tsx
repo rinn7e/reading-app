@@ -161,7 +161,7 @@ const run = (model: Model, msgs: Msg[]) => {
 // The library with the book A open on its first chapter, shown
 // A book open in the reader, as a scroll (Scroll mode, the reader of
 // before, which most cases are about) or in pages (Swipe mode)
-const reading = (mode: ReadingMode = 'scroll'): Model => {
+const reading = (mode: ReadingMode = 'scroll', epub: Epub = EPUB): Model => {
   const base = modelWith([book('a', 'A'), book('b', 'B')], SYNC_ON)
   const asked = step(
     { ...base, reading: { ...base.reading, mode } },
@@ -174,7 +174,7 @@ const reading = (mode: ReadingMode = 'scroll'): Model => {
   })
   const open = [
     { _tag: 'OpenBook', id: 'a' },
-    { _tag: 'BookOpened', id: 'a', epub: EPUB },
+    { _tag: 'BookOpened', id: 'a', epub },
     {
       _tag: 'ChapterLoaded',
       id: 'a',
@@ -717,6 +717,56 @@ describe('a message redraws only the views whose props it changes', () => {
       ChapterView: 1,
       TocPanelView: 1,
     })
+  })
+
+  it('the label of the next chapter read redraws the way on of the chapter, the label of another does not', () => {
+    // The contents skip the last two chapters: an entry is added for each,
+    // untitled until its label is read
+    const added = (path: string): TocEntry => ({
+      ...entry('Untitled section', path),
+      added: true,
+    })
+    const skipping = reading('scroll', {
+      ...EPUB,
+      toc: [entry('One', 'c0.xhtml'), added('c1.xhtml'), added('c2.xhtml')],
+    })
+    const labelled = (labels: Record<string, string>) => {
+      show(skipping)
+      return run(skipping, [
+        { _tag: 'SectionsRead', id: 'a', modifiedAt: 0, labels },
+      ]).redrawn
+    }
+    expect(labelled({ 'c1.xhtml': 'Two' })).toEqual({
+      ReaderPanelView: 1,
+      ChapterView: 1,
+      TocPanelView: 1,
+      TocRowView: 1,
+    })
+    expect(labelled({ 'c2.xhtml': 'Three' })).toEqual({
+      TocPanelView: 1,
+      TocRowView: 1,
+    })
+  })
+
+  it('the label of the next chapter read in Swipe mode redraws no reader, which names no chapter there', () => {
+    const added: TocEntry = {
+      ...entry('Untitled section', 'c1.xhtml'),
+      added: true,
+    }
+    const paged = reading('swipe', {
+      ...EPUB,
+      toc: [entry('One', 'c0.xhtml'), added, entry('Three', 'c2.xhtml')],
+    })
+    expect(
+      run(paged, [
+        {
+          _tag: 'SectionsRead',
+          id: 'a',
+          modifiedAt: 0,
+          labels: { 'c1.xhtml': 'Two' },
+        },
+      ]).redrawn,
+    ).toEqual({ TocPanelView: 1, TocRowView: 1 })
   })
 
   it('the next chapter redraws the reader, the entries it moves between and the count', () => {

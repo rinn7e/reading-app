@@ -70,6 +70,7 @@ import {
 } from '../paged'
 import { type PageBox, PageBoxEq } from '../pages'
 import { referenceKey } from '../reference'
+import { chapterNameOf } from '../search'
 import { BUTTON, PANEL_HEADER, emptyView } from '../style'
 import {
   type ChapterContent,
@@ -143,6 +144,10 @@ export interface ReaderChapter {
   moveSeq: number
   chapter: number
   chapters: number
+  // The names of the chapters either side, under Previous and Next of
+  // `ChapterMemo`; none at either end of the book, and none in Swipe mode
+  previous: string | null
+  next: string | null
   pages: ReaderPages | null
   // The bookmarks of the chapter, for `ChapterMemo`, in Scroll mode; none
   // in Swipe mode, whose pages hold them
@@ -156,6 +161,8 @@ export const ReaderChapterEq: EqClass.Eq<ReaderChapter> =
     moveSeq: N.Eq,
     chapter: N.Eq,
     chapters: N.Eq,
+    previous: NullableEq(S.Eq),
+    next: NullableEq(S.Eq),
     pages: NullableEq(ReaderPagesEq),
     bookmarks: A.getEq(PageBookmarkEq),
   })
@@ -465,6 +472,8 @@ const bodyView = ({
           moveSeq={shown.chapter.moveSeq}
           chapter={shown.chapter.chapter}
           chapters={shown.chapter.chapters}
+          previous={shown.chapter.previous}
+          next={shown.chapter.next}
           title={shown.book.title}
           author={shown.book.author}
           reading={reading}
@@ -681,6 +690,16 @@ const readerShownOf = (model: Model): ReaderShown => {
                 moveSeq: book.moveSeq,
                 chapter: book.chapter,
                 chapters: book.epub.chapters.length,
+                // Only `ChapterMemo` draws them: none in Swipe mode, so a
+                // label read there redraws nothing
+                previous:
+                  pages === null
+                    ? chapterNameOf(book.epub, book.chapter - 1)
+                    : null,
+                next:
+                  pages === null
+                    ? chapterNameOf(book.epub, book.chapter + 1)
+                    : null,
                 pages,
                 bookmarks:
                   pages !== null

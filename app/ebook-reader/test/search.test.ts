@@ -6,13 +6,18 @@ import { strToU8, unzipSync, zipSync } from 'fflate'
 import { type SearchHit, type SearchRequest } from 'reader-ui/search/search'
 import { describe, expect, it } from 'vitest'
 
-import { type Epub, openEpub } from '../src/renderer/epub/epub'
+import {
+  type Epub,
+  openEpub,
+  withSectionLabels,
+} from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
 import {
   type Found,
   type SearchApi,
   bookHits,
   chapterLabels,
+  chapterNameOf,
   contentsEntries,
   searchEnvOf,
   searchSources,
@@ -190,6 +195,42 @@ describe('the labels of each chapter', () => {
       { label: 'Café Nights', chapter: 2, fragment: null, untitled: false },
       { label: 'Later', chapter: 2, fragment: 'late', untitled: false },
     ])
+  })
+})
+
+describe('the name of a chapter, under Previous and Next', () => {
+  it('is the label of its first entry, as the Table of contents panel names it', async () => {
+    const epub: Epub = await openEpub(zipSource(BOOK))
+    // A chapter the contents skip: its added entry, untitled until read,
+    // then named by its heading
+    expect(chapterNameOf(epub, 0)).toBe('Untitled section')
+    const labelled = {
+      ...epub,
+      toc: withSectionLabels(epub.toc, {
+        'OEBPS/cover.xhtml': 'A Perfect Cover',
+      }),
+    }
+    expect(chapterNameOf(labelled, 0)).toBe('A Perfect Cover')
+    expect(chapterNameOf(epub, 1)).toBe('The Dating Game')
+    // Several entries share a file: the first names it
+    expect(chapterNameOf(epub, 2)).toBe('Café Nights')
+  })
+
+  it('is none past the first or the last chapter', async () => {
+    const epub: Epub = await openEpub(zipSource(BOOK))
+    expect(chapterNameOf(epub, -1)).toBeNull()
+    expect(chapterNameOf(epub, 3)).toBeNull()
+  })
+
+  it('is the number of a chapter whose entries have no text', async () => {
+    const epub: Epub = await openEpub(zipSource(BOOK))
+    const blank = {
+      ...epub,
+      toc: epub.toc.map((entry) =>
+        entry.path === 'OEBPS/one.xhtml' ? { ...entry, label: '' } : entry,
+      ),
+    }
+    expect(chapterNameOf(blank, 1)).toBe('Chapter 2')
   })
 })
 

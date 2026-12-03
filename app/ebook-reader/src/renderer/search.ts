@@ -167,6 +167,33 @@ export const chapterLabels = (epub: Epub): string[][] => {
   return labels
 }
 
+// The name of a chapter as the Table of contents panel names it, for the
+// way on at the end of a chapter: the label of its first entry, the entry
+// added for a chapter the contents skip included (Untitled section until
+// its label is read), or its number when no entry of it has text; none
+// past either end of the book. It walks the contents once, comparing
+// paths, as the reader names the chapters either side of the one on
+// screen each time it is drawn
+export const chapterNameOf = (epub: Epub, chapter: number): string | null => {
+  const path = epub.chapters[chapter]
+  if (path === undefined) {
+    return null
+  }
+  const find = (toc: TocEntry[]): string | null => {
+    for (const entry of toc) {
+      if (entry.path === path && entry.label !== '') {
+        return entry.label
+      }
+      const found = find(entry.children)
+      if (found !== null) {
+        return found
+      }
+    }
+    return null
+  }
+  return find(epub.toc) ?? `Chapter ${chapter + 1}`
+}
+
 // The commands of the app the search reads a book with
 export type SearchApi = Pick<BooksApi, 'entries' | 'entry' | 'search'>
 
