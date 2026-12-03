@@ -170,6 +170,7 @@ export const bookmarkOf = (
 ): Bookmark | null =>
   isShown(bookmarks, id) ? (bookmarks.kept[id] ?? null) : null
 
-// How many bookmarks show, in every book of a list of them (a backup file)
+// How many bookmarks show: of a book (its row of the Books panel), and in
+// every book of a list of them (a backup file)
 export const bookmarkCount = (bookmarks: Bookmarks): number =>
   shownBookmarks(bookmarks).length

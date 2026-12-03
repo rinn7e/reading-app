@@ -52,7 +52,7 @@ The names of the parts of the ebook reader. The parts both apps share (the layou
 | Term                 | Shown as                 | In the code                        | What it is                                                |
 | -------------------- | ------------------------ | ---------------------------------- | --------------------------------------------------------- |
 | Book                 |                          | `Book`, `LibraryFile`              | An EPUB or Kindle book, named by its id                   |
-| Book row             |                          | `BookRow`                          | A row of the Books panel: the title, then a detail line   |
+| Book row             |                          | `BookRow`                          | A Books panel row: title, then detail line with bookmarks |
 | Group                |                          | `BookGroup`, `bookGroupsOf`        | A heading of the Books panel that holds books             |
 | Library folder       |                          | `library.json`, `folders`          | A folder on the computer whose books the app lists        |
 | Google Drive group   | Google Drive             | `DRIVE_GROUP`                      | The books of Google Drive                                 |
