@@ -56,6 +56,7 @@ const CONFIG: LayoutConfig<Panel> = {
   storageKey: 'layout:v1',
   phonePage: 'InPlace',
   phoneFloating: 'InPlace',
+  phoneDragEdge: {},
 }
 // Made once, as an app makes them
 const FEEDS_ICON = <span>F</span>
@@ -134,6 +135,7 @@ describe('the shared views redraw on every change they show', () => {
         { ...CONFIG, storageKey: 'layout:v2' },
         { ...CONFIG, phonePage: 'SidePage' },
         { ...CONFIG, phoneFloating: 'BottomSheet' },
+        { ...CONFIG, phoneDragEdge: { content: 30 } },
       ],
       labels: [
         { ...base.labels, feeds: { label: 'Sources', icon: FEEDS_ICON } },
@@ -232,7 +234,7 @@ describe('the shared views redraw on every change they show', () => {
     const reading = COMPUTER_READING
     checkPropsEq(
       ReadingSettingsPropsEq,
-      { reading, focused: false, dispatch },
+      { reading, focused: false, pages: true, dispatch },
       {
         reading: [
           { ...reading, fontSize: 24 },
@@ -243,8 +245,10 @@ describe('the shared views redraw on every change they show', () => {
           { ...reading, sentenceLines: true },
           { ...reading, position: 0.7 },
           { ...reading, focusPosition: 0.2 },
+          { ...reading, mode: 'scroll' },
         ],
         focused: [true],
+        pages: [false],
       },
     )
   })

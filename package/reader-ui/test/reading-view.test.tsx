@@ -21,7 +21,7 @@ afterEach(() => {
   containers.splice(0).forEach((container) => container.remove())
 })
 
-const render = (sent: ReadingMsg[]) => {
+const render = (sent: ReadingMsg[], pages = false) => {
   const container = document.createElement('div')
   document.body.append(container)
   containers.push(container)
@@ -30,6 +30,7 @@ const render = (sent: ReadingMsg[]) => {
       readingView({
         reading: COMPUTER_READING,
         focused: false,
+        pages,
         send: (msg) => sent.push(msg),
       }),
     )
@@ -59,5 +60,30 @@ describe('the Font row of the reading settings', () => {
     ])
     act(() => buttons[2]?.click())
     expect(sent).toEqual([{ _tag: 'SetFont', font: 'palatino' }])
+  })
+})
+
+describe('the Mode row of the reading settings', () => {
+  it('offers Swipe and Scroll where the app reads in pages, Swipe chosen', () => {
+    const sent: ReadingMsg[] = []
+    const container = render(sent, true)
+    const row = container.querySelector(
+      '[role="radiogroup"][aria-label="Mode"]',
+    )
+    const buttons = Array.from(row?.querySelectorAll('button') ?? [])
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      'Swipe',
+      'Scroll',
+    ])
+    expect(buttons[0]?.getAttribute('aria-checked')).toBe('true')
+    act(() => buttons[1]?.click())
+    expect(sent).toEqual([{ _tag: 'SetMode', mode: 'scroll' }])
+  })
+
+  it('is left out where the app reads every text as a scroll', () => {
+    const container = render([])
+    expect(
+      container.querySelector('[role="radiogroup"][aria-label="Mode"]'),
+    ).toBeNull()
   })
 })

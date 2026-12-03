@@ -18,6 +18,7 @@ const CONFIG: LayoutConfig<Panel> = {
   storageKey: 'layout:v1',
   phonePage: 'InPlace',
   phoneFloating: 'InPlace',
+  phoneDragEdge: {},
 }
 
 const topBar = (titleBar?: TitleBar, navigation?: string) => {

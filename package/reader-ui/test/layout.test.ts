@@ -43,6 +43,7 @@ const CONFIG: LayoutConfig<Panel> = {
   storageKey: 'layout:v1',
   phonePage: 'InPlace',
   phoneFloating: 'InPlace',
+  phoneDragEdge: {},
 }
 const DEFAULT_WIDTHS = CONFIG.defaultWidths
 
@@ -340,6 +341,24 @@ describe('the pages of a phone that slide in', () => {
         ),
       model,
     )
+
+  it('give a page the edge it is dragged back from, as the config of the app says', () => {
+    const edged = layoutWith(
+      null,
+      { ...SLIDING, phoneDragEdge: { content: 30 } },
+      { phone: true, reducedMotion: false },
+    )
+    const shown = layoutUpdate(
+      { _tag: 'ShowOnPhone', panel: 'content' },
+      edged,
+      { ...SLIDING, phoneDragEdge: { content: 30 } },
+      memoryStore(),
+    )[0]
+    const edgeOf = (name: Panel) =>
+      shown.pages.find((page) => page.name === name)?.overlay.config.dragEdge
+    expect(edgeOf('content')).toBe(30)
+    expect(edgeOf('articles')).toBeNull()
+  })
 
   it('close the page on top on back, which shows until it slid away', () => {
     const content = atRest(go(phone, { _tag: 'ShowOnPhone', panel: 'content' }))

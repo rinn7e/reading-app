@@ -60,8 +60,8 @@ importers:
   app/ebook-reader:
     dependencies:
       '@rinn7e/tea-cup-drawer':
-        specifier: 1.0.5
-        version: 1.0.5(@rinn7e/tea-cup-prelude@1.0.4(@devexperts/remote-data-ts@2.1.1(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11)))(clsx@2.1.1)(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tailwind-merge@3.7.1)(tea-cup-fp@1.1.1))(fp-ts@2.16.11)(react-dom@19.3.1(react@19.3.1))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tea-cup-fp@1.1.1)
+        specifier: 1.0.6
+        version: 1.0.6(@rinn7e/tea-cup-prelude@1.0.4(@devexperts/remote-data-ts@2.1.1(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11)))(clsx@2.1.1)(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tailwind-merge@3.7.1)(tea-cup-fp@1.1.1))(fp-ts@2.16.11)(react-dom@19.3.1(react@19.3.1))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tea-cup-fp@1.1.1)
       '@rinn7e/tea-cup-prelude':
         specifier: 1.0.4
         version: 1.0.4(@devexperts/remote-data-ts@2.1.1(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11)))(clsx@2.1.1)(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tailwind-merge@3.7.1)(tea-cup-fp@1.1.1)
@@ -222,8 +222,8 @@ importers:
   package/reader-ui:
     dependencies:
       '@rinn7e/tea-cup-drawer':
-        specifier: 1.0.5
-        version: 1.0.5(@rinn7e/tea-cup-prelude@1.0.4(@devexperts/remote-data-ts@2.1.1(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11)))(clsx@2.1.1)(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tailwind-merge@3.7.1)(tea-cup-fp@1.1.1))(fp-ts@2.16.11)(react-dom@19.3.1(react@19.3.1))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tea-cup-fp@1.1.1)
+        specifier: 1.0.6
+        version: 1.0.6(@rinn7e/tea-cup-prelude@1.0.4(@devexperts/remote-data-ts@2.1.1(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11)))(clsx@2.1.1)(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tailwind-merge@3.7.1)(tea-cup-fp@1.1.1))(fp-ts@2.16.11)(react-dom@19.3.1(react@19.3.1))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tea-cup-fp@1.1.1)
       '@rinn7e/tea-cup-prelude':
         specifier: 1.0.4
         version: 1.0.4(@devexperts/remote-data-ts@2.1.1(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11)))(clsx@2.1.1)(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tailwind-merge@3.7.1)(tea-cup-fp@1.1.1)
@@ -837,8 +837,8 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
-  '@rinn7e/tea-cup-drawer@1.0.5':
-    resolution: {integrity: sha512-AoUgzEfVDbVJeK/iqxWEjdV4ulSr/HqqlhxJH2925Ftg7WNOo686zObRg5G9y0oKtz+yxvDr4WMZNx7zIa6h1w==, tarball: https://npm.pkg.github.com/download/@rinn7e/tea-cup-drawer/1.0.5/018478058298185554bfbe5e5818ae6d40df1686}
+  '@rinn7e/tea-cup-drawer@1.0.6':
+    resolution: {integrity: sha512-axfZ77NE7degm17QtdV1QU0TaO8vhxKQKM86DEZK6hnfenJGTFLKkCbDeDBPyaOlL/BplghCGyu1Y56PL4xuww==, tarball: https://npm.pkg.github.com/download/@rinn7e/tea-cup-drawer/1.0.6/23df56df6f3c2c57c2ac30aecf84da310a72f266}
     peerDependencies:
       '@rinn7e/tea-cup-prelude': ^1.0.2
       fp-ts: ^2.16.11
@@ -3449,7 +3449,7 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
-  '@rinn7e/tea-cup-drawer@1.0.5(@rinn7e/tea-cup-prelude@1.0.4(@devexperts/remote-data-ts@2.1.1(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11)))(clsx@2.1.1)(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tailwind-merge@3.7.1)(tea-cup-fp@1.1.1))(fp-ts@2.16.11)(react-dom@19.3.1(react@19.3.1))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tea-cup-fp@1.1.1)':
+  '@rinn7e/tea-cup-drawer@1.0.6(@rinn7e/tea-cup-prelude@1.0.4(@devexperts/remote-data-ts@2.1.1(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11)))(clsx@2.1.1)(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tailwind-merge@3.7.1)(tea-cup-fp@1.1.1))(fp-ts@2.16.11)(react-dom@19.3.1(react@19.3.1))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tea-cup-fp@1.1.1)':
     dependencies:
       '@rinn7e/tea-cup-prelude': 1.0.4(@devexperts/remote-data-ts@2.1.1(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11)))(clsx@2.1.1)(fp-ts@2.16.11)(io-ts-types@0.5.19(fp-ts@2.16.11)(io-ts@2.2.22(fp-ts@2.16.11))(monocle-ts@2.3.13(fp-ts@2.16.11))(newtype-ts@0.3.5(fp-ts@2.16.11)(monocle-ts@2.3.13(fp-ts@2.16.11))))(io-ts@2.2.22(fp-ts@2.16.11))(react-tea-cup@5.1.3(react@19.3.1)(tea-cup-fp@1.1.1))(react@19.3.1)(tailwind-merge@3.7.1)(tea-cup-fp@1.1.1)
       fp-ts: 2.16.11

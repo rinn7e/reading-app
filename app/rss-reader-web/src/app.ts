@@ -25,6 +25,7 @@ export const LAYOUT: LayoutConfig<NormalPanel> = {
   // On a phone each panel takes the place of the one before
   phonePage: 'InPlace',
   phoneFloating: 'InPlace',
+  phoneDragEdge: {},
 }
 
 // The settings of the shared components, kept as `rss-reader:<key>`

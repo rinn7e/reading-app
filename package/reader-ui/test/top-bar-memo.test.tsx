@@ -28,6 +28,7 @@ const CONFIG: LayoutConfig<Panel> = {
   storageKey: 'layout:v1',
   phonePage: 'InPlace',
   phoneFloating: 'InPlace',
+  phoneDragEdge: {},
 }
 const LABELS = {
   feeds: { label: 'Feeds', icon: 'F' },

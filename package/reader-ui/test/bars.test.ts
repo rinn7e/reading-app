@@ -91,6 +91,16 @@ describe('the bars that hide while reading', () => {
     expect(kept).toEqual(BARS_SHOWN)
   })
 
+  it('hide on a page turned, stay hidden on the next, but not under what keeps them shown', () => {
+    const hide: BarsMsg = { _tag: 'Hide' }
+    const hidden = settled(run([hide]))
+    expect(hidden.phase).toBe('Hidden')
+    expect(run([hide], false, hidden)).toEqual(hidden)
+    expect(
+      barsUpdate(hide, BARS_SHOWN, { reducedMotion: false, kept: true })[0],
+    ).toEqual(BARS_SHOWN)
+  })
+
   it('stay as they are on a jump that is not to the top', () => {
     const hidden = settled(run([scrolled(100), scrolled(300)]))
     expect(run([{ _tag: 'Placed', top: 50 }], false, hidden).phase).toBe(

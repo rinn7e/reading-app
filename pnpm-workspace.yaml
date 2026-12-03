@@ -11,4 +11,4 @@ allowBuilds:
 # release age of pnpm
 minimumReleaseAgeExclude:
   - '@rinn7e/tea-cup-prelude@1.0.4'
-  - '@rinn7e/tea-cup-drawer@1.0.4 || 1.0.5'
+  - '@rinn7e/tea-cup-drawer@1.0.4 || 1.0.5 || 1.0.6'

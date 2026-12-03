@@ -39,6 +39,9 @@ export type BarsMsg =
   // A tap on the text read: shows them when they are hidden, and hides them
   // when they show, as Apple Books does, but not under what keeps them shown
   | { _tag: 'Toggle' }
+  // A page of the text turned: they hide, as the text moved on, but not
+  // under what keeps them shown
+  | { _tag: 'Hide' }
   | { _tag: 'Settled'; seq: number }
   // Shown at once, with no slide: the window crossed the breakpoint, so
   // they start again on the screen they are drawn on
@@ -129,6 +132,10 @@ export const barsUpdate = (
         : kept
           ? [model, Cmd.none()]
           : slide(model, true, model.from, reducedMotion)
+    case 'Hide':
+      return kept
+        ? [model, Cmd.none()]
+        : slide(model, true, model.from, reducedMotion)
     case 'Reset':
       // A new `seq`, so the end of a slide on the screen before is dropped
       return [{ ...BARS_SHOWN, seq: model.seq + 1 }, Cmd.none()]

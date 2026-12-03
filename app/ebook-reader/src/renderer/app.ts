@@ -4,6 +4,7 @@
  */
 import { type LayoutConfig } from 'reader-ui/layout/layout'
 import { type TitleBar } from 'reader-ui/layout/view'
+import { BACK_EDGE_PX } from 'reader-ui/overlay/overlay'
 import { type ProfileEnv } from 'reader-ui/profile/profile'
 import { storeOf } from 'reader-ui/storage/schema'
 
@@ -33,6 +34,9 @@ export const LAYOUT: LayoutConfig<Panel> = {
   // The reading settings, a sheet over the chapter, which shows each
   // change as it is made
   phoneFloating: 'BottomSheet',
+  // The reader turns its pages with a swipe: it goes back to the contents
+  // only from its left edge, as the back swipe of iOS
+  phoneDragEdge: { content: BACK_EDGE_PX },
 }
 
 // The settings of the shared components, kept as `ebook-reader:<key>`

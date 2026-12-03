@@ -238,6 +238,8 @@ const ReaderPanelView = ({
           <ReadingSettingsMemo
             reading={reading}
             focused={focused}
+            // An article is read as a scroll
+            pages={false}
             dispatch={(msg) => dispatch({ _tag: 'Reading', msg })}
           />
         </section>

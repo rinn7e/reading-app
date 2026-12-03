@@ -13,7 +13,8 @@ import { Cmd, Task } from 'tea-cup-fp'
 import { type Store } from '../store'
 
 // How the reader shows an article: the size of its text, the space between
-// its lines, the width of its column, where the column sits and its font. A child TEA component,
+// its lines, the width of its column, where the column sits, its font and
+// whether it reads in pages or as a scroll. A child TEA component,
 // kept on this device, and in the box of the sync key as settings of the
 // account (`reader-ui/sync/settings`)
 
@@ -36,6 +37,16 @@ export const ReadingFontCodec = t.union([
   t.literal('newyork'),
 ])
 export type ReadingFont = t.TypeOf<typeof ReadingFontCodec>
+
+// How a long text is read: laid out in pages that turn, as in any ebook
+// reader (`swipe`, the default), or as one scroll (`scroll`). Only an app
+// that lays its text out in pages offers the choice (`pages` of the reading
+// settings, the ebook reader); the other reads every text as a scroll
+export const ReadingModeCodec = t.union([
+  t.literal('swipe'),
+  t.literal('scroll'),
+])
+export type ReadingMode = t.TypeOf<typeof ReadingModeCodec>
 
 // The fonts in the order the settings show them
 export const READING_FONTS: ReadingFont[] = ReadingFontCodec.types.map(
@@ -78,6 +89,7 @@ const ReadingCodec = t.intersection([
     sentenceLines: t.boolean,
     position: t.number,
     focusPosition: t.number,
+    mode: ReadingModeCodec,
   }),
 ])
 export type Reading = Omit<t.TypeOf<typeof ReadingFieldsCodec>, 'font'> & {
@@ -89,6 +101,7 @@ export type Reading = Omit<t.TypeOf<typeof ReadingFieldsCodec>, 'font'> & {
   position: number
   // The same in focus mode, kept apart, so moving one leaves the other
   focusPosition: number
+  mode: ReadingMode
 }
 
 export const ReadingEq: EqClass.Eq<Reading> = EqClass.struct<Reading>({
@@ -99,6 +112,7 @@ export const ReadingEq: EqClass.Eq<Reading> = EqClass.struct<Reading>({
   sentenceLines: B.Eq,
   position: N.Eq,
   focusPosition: N.Eq,
+  mode: S.Eq,
 })
 
 // The kinds of device the reading settings are kept for (`DeviceKind` of
@@ -119,6 +133,8 @@ export const READING_DEFAULTS: Record<ReadingKind, Reading> = {
     sentenceLines: false,
     position: 0.1,
     focusPosition: 0.5,
+    // Pages for every reader, as any ebook reader turns them
+    mode: 'swipe',
   },
   phone: {
     fontSize: 16,
@@ -128,6 +144,7 @@ export const READING_DEFAULTS: Record<ReadingKind, Reading> = {
     sentenceLines: false,
     position: 0.5,
     focusPosition: 0.5,
+    mode: 'swipe',
   },
 }
 
@@ -173,6 +190,9 @@ export const decodeReading = (
           // Kept before the position existed: in the middle, as they had it
           position: decoded.right.position ?? 0.5,
           focusPosition: decoded.right.focusPosition ?? 0.5,
+          // Kept before the choice existed: pages, the default of every
+          // reader
+          mode: decoded.right.mode ?? 'swipe',
         })
       : defaults
   } catch {
@@ -206,6 +226,7 @@ export type ReadingMsg =
   | { _tag: 'SetWidth'; width: ReadingWidth }
   | { _tag: 'SetFont'; font: ReadingFont }
   | { _tag: 'SetSentenceLines'; on: boolean }
+  | { _tag: 'SetMode'; mode: ReadingMode }
   // The position of normal mode, or of focus mode
   | { _tag: 'SetPosition'; position: number; focus: boolean }
   | { _tag: 'Reset' }
@@ -250,6 +271,8 @@ export const readingUpdate = (
       return changed({ ...model, font: msg.font })
     case 'SetSentenceLines':
       return changed({ ...model, sentenceLines: msg.on })
+    case 'SetMode':
+      return changed({ ...model, mode: msg.mode })
     case 'SetPosition':
       return changed(
         msg.focus

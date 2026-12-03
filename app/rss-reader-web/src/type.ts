@@ -292,6 +292,7 @@ export const DIALOG_OVERLAY: OverlayConfig<Dialog> = {
   },
   desktop: 'Dialog',
   phone: 'BottomSheet',
+  dragEdge: null,
 }
 
 // The dialog open, none while it slides away

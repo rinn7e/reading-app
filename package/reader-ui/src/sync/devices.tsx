@@ -127,9 +127,13 @@ const deviceRowView = (
 
 export const devicesView = ({
   shown,
+  pages,
   dispatch,
 }: {
   shown: DevicesShown
+  // Whether the app reads in pages: an app that reads every text as a
+  // scroll offers no Mode, so it has no switch to keep one here
+  pages: boolean
   dispatch: Dispatcher<SettingsSyncMsg>
 }) => {
   // The kind of this device, listed first: the reading settings it shares
@@ -173,15 +177,18 @@ export const devicesView = ({
               <h4 className='text-theme-text-muted text-xs font-semibold'>
                 {title}
               </h4>
-              {group.names.map((name) => (
-                <div key={name}>
-                  {switchView({
-                    label: settingLabel(name),
-                    on: shown.own.includes(name),
-                    onChange: (own) => dispatch({ _tag: 'SetOwn', name, own }),
-                  })}
-                </div>
-              ))}
+              {group.names
+                .filter((name) => pages || name !== 'reading.mode')
+                .map((name) => (
+                  <div key={name}>
+                    {switchView({
+                      label: settingLabel(name),
+                      on: shown.own.includes(name),
+                      onChange: (own) =>
+                        dispatch({ _tag: 'SetOwn', name, own }),
+                    })}
+                  </div>
+                ))}
             </div>
           )
         })}
