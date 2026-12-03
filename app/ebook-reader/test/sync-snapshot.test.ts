@@ -13,6 +13,14 @@ import {
 import { readSnapshotOf } from 'reader-ui/sync/snapshot'
 import { describe, expect, it } from 'vitest'
 
+import {
+  type Bookmarks,
+  NO_BOOKMARKS,
+  shownBookmarks,
+  withBookmark,
+  withBookmarkName,
+  withoutBookmark,
+} from '../src/renderer/bookmark'
 import { DriveConnectionCodec } from '../src/renderer/drive'
 import { type Book, CONTENTS_TOP, START } from '../src/renderer/library'
 import {
@@ -37,6 +45,7 @@ import {
 import format2 from './fixture/sync-snapshot-format-2.json'
 import format3 from './fixture/sync-snapshot-format-3.json'
 import format4 from './fixture/sync-snapshot-format-4.json'
+import format7 from './fixture/sync-snapshot-format-7.json'
 
 const COMPUTER_SETTINGS = newSettingsOf('computer')
 
@@ -52,6 +61,7 @@ const bookWith = (change: Partial<Book> = {}): Book => ({
   marks: {},
   chapters: [0, 1, 2, 3],
   contentsScroll: CONTENTS_TOP,
+  bookmarks: { kept: {}, removed: {} },
   ...change,
 })
 
@@ -83,9 +93,9 @@ describe('the snapshot of the ebook reader', () => {
       _tag: 'Read',
       snapshot,
     })
-    expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":8,"books":{}}')).toEqual({
+    expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":9,"books":{}}')).toEqual({
       _tag: 'Newer',
-      version: 8,
+      version: 9,
     })
     expect(readSnapshotOf(SNAPSHOT_FORMAT, '{"v":1}')._tag).toBe('Broken')
   })
@@ -320,6 +330,12 @@ describe('the settings in the snapshot of the ebook reader', () => {
       v: SNAPSHOT_VERSION,
       settings: EMPTY_SETTINGS_BOX,
       web: EMPTY_WEB,
+      books: {
+        'drive:1AbCdEf': {
+          ...format2.books['drive:1AbCdEf'],
+          bookmarks: NO_BOOKMARKS,
+        },
+      },
     })
   })
 
@@ -419,7 +435,17 @@ describe('the books of the web in the snapshot of the ebook reader', () => {
     const read = readSnapshotOf(SNAPSHOT_FORMAT, JSON.stringify(format4))
     expect(read).toEqual({
       _tag: 'Read',
-      snapshot: { ...format4, v: SNAPSHOT_VERSION, web: EMPTY_WEB },
+      snapshot: {
+        ...format4,
+        v: SNAPSHOT_VERSION,
+        web: EMPTY_WEB,
+        books: Object.fromEntries(
+          Object.entries(format4.books).map(([id, book]) => [
+            id,
+            { ...(book as object), bookmarks: NO_BOOKMARKS },
+          ]),
+        ),
+      },
     })
   })
 
@@ -491,5 +517,79 @@ describe('the books of the web in the snapshot of the ebook reader', () => {
       _tag: 'Read',
       snapshot,
     })
+  })
+})
+
+describe('the bookmarks in the snapshot of the ebook reader', () => {
+  const mark = (at: number, name: string | null = null) => ({
+    chapter: 2,
+    progress: 0.4,
+    words: 'It was a dark and stormy night',
+    name,
+    at,
+  })
+  const withMarks = (bookmarks: Bookmarks) =>
+    snapshotOf([bookWith({ bookmarks })])
+
+  it('come as none for each book of a box of format 7, as the release before wrote it', () => {
+    const read = readSnapshotOf(SNAPSHOT_FORMAT, JSON.stringify(format7))
+    expect(read._tag).toBe('Read')
+    const snapshot = read._tag === 'Read' ? read.snapshot : EMPTY_SNAPSHOT
+    expect(snapshot).toEqual({
+      ...format7,
+      v: SNAPSHOT_VERSION,
+      books: Object.fromEntries(
+        Object.entries(format7.books).map(([id, book]) => [
+          id,
+          { ...book, bookmarks: NO_BOOKMARKS },
+        ]),
+      ),
+    })
+  })
+
+  it('carry the bookmarks of a synced book, not of a book of a library folder', () => {
+    const bookmarks = withBookmark(NO_BOOKMARKS, 'b1', mark(10))
+    const snapshot = snapshotOf([
+      bookWith({ bookmarks }),
+      bookWith({ id: '3fbfc531324635dbec7d027a4fd8553e', bookmarks }),
+    ])
+    expect(Object.keys(snapshot.books)).toEqual([DRIVE])
+    expect(snapshot.books[DRIVE]?.bookmarks).toEqual(bookmarks)
+    // And come back on the other device
+    expect(booksOf(snapshot, [])[0]?.bookmarks).toEqual(bookmarks)
+  })
+
+  it('take the later change of each, and keep a removal, the same whichever device merges', () => {
+    const made = withBookmark(NO_BOOKMARKS, 'b1', mark(10))
+    const renamed = withBookmarkName(made, 'b1', 'The storm', 20)
+    const removed = withoutBookmark(made, 'b1', 15)
+    const other = withBookmark(NO_BOOKMARKS, 'b2', mark(12))
+    const merge = (a: Bookmarks, b: Bookmarks) => {
+      const ab = mergeSnapshots(withMarks(a), withMarks(b))
+      expect(sameSnapshot(ab, mergeSnapshots(withMarks(b), withMarks(a)))).toBe(
+        true,
+      )
+      return ab.books[DRIVE]?.bookmarks ?? NO_BOOKMARKS
+    }
+    // A bookmark made on one device reaches the other
+    expect(shownBookmarks(merge(made, other)).map(({ id }) => id)).toEqual([
+      'b1',
+      'b2',
+    ])
+    // Removed after it was made: it leaves every device, its removal kept
+    const gone = merge(made, removed)
+    expect(shownBookmarks(gone)).toEqual([])
+    expect(gone.removed).toEqual({ b1: 15 })
+    // Renamed later than its removal: the later change wins
+    expect(shownBookmarks(merge(renamed, removed))).toEqual([
+      { id: 'b1', bookmark: mark(20, 'The storm') },
+    ])
+  })
+
+  it('start again with none for a book only here, on a join with Replace', () => {
+    const bookmarks = withBookmark(NO_BOOKMARKS, 'b1', mark(10))
+    expect(booksOf(EMPTY_SNAPSHOT, [bookWith({ bookmarks })])).toEqual([
+      bookWith(),
+    ])
   })
 })

@@ -1,0 +1,11 @@
+{
+  "ebook-reader:groups:v1": "[]",
+  "ebook-reader:last-open:v1": "{\"book\":\"drive:1AbC-dEf_2\",\"page\":\"reader\"}",
+  "ebook-reader:library:v1": "{\"books\":[{\"id\":\"drive:1AbC-dEf_2\",\"title\":\"A Sample Book\",\"author\":\"Ann Author\",\"addedAt\":1796400000000,\"position\":{\"chapter\":2,\"progress\":0.35,\"at\":1796600000000},\"read\":[0,1],\"marks\":{\"0\":1796500000000,\"1\":1796550000000},\"chapters\":[0,1,2,3],\"contentsScroll\":{\"progress\":0.2,\"at\":1796600000001}}]}",
+  "ebook-reader:profile:v1": "{\"name\":\"Happy Squirrel\",\"seed\":3256838277,\"changedAt\":0}",
+  "ebook-reader:reading:v1": "{\"fontSize\":19,\"lineHeight\":1.8,\"width\":\"medium\",\"font\":\"iowan\",\"sentenceLines\":false,\"position\":0.1,\"focusPosition\":0.5}",
+  "ebook-reader:schema": "11",
+  "ebook-reader:settings-sync:v1": "{\"device\":{\"id\":\"16b4e384-711b-41f8-a0eb-9b7a86bd1f46\",\"name\":\"Mac\",\"kind\":\"computer\"},\"account\":{\"theme\":[\"cream\",1796500000000],\"reading.fontSize\":[19,1796500000000]},\"own\":[],\"at\":1796500000001,\"devices\":{}}",
+  "ebook-reader:sync:v1": "{\"key\":\"circular-litigate-spoken-vending-unclad-balmy\"}",
+  "ebook-reader:theme:v1": "{\"theme\":\"cream\",\"scheme\":\"auto\",\"fontSize\":16,\"darkerText\":false}"
+}
