@@ -209,11 +209,9 @@ describe('the Not in contents mark', () => {
 
   it('shows after Last read on a row with both', () => {
     const [row] = rowsOf(item('The Opener', 1, true, true))
-    expect(shown(row as Element)).toBe('1.The Opener')
-    expect(marksOf(row as Element)).toEqual([
-      'Last read',
-      'not in the contents of the book',
-    ])
+    // Last read in words, then the icon of an added entry
+    expect(shown(row as Element)).toBe('1.The Opener Last read')
+    expect(marksOf(row as Element)).toEqual(['not in the contents of the book'])
   })
 })
 

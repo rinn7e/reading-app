@@ -5,6 +5,8 @@
 import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
 import {
   IconBookmarkFilled,
+  IconCheck,
+  IconCircleFilled,
   IconCurrentLocation,
   IconPencil,
   IconTrash,
@@ -70,7 +72,7 @@ import {
   TOUCH_ROW,
   addedIconView,
   emptyView,
-  lastReadIconView,
+  lastReadBadgeView,
 } from '../style'
 import { type Model, type Msg, type TocTab, openBookOf } from '../type'
 
@@ -164,12 +166,6 @@ const tocLabelView = (runs: LabelRun[]) => (
       </span>
     ))}
   </span>
-)
-
-// What the mark of the entry of the place reached says, on a desktop
-export const LAST_READ_TIP = tip(
-  'Last read',
-  'The place you reached in this book is in this entry. Picking it goes on from there.',
 )
 
 // Why an entry is marked Not in contents, on a desktop
@@ -280,18 +276,7 @@ const TocRowView = ({
           {tocDotView(unread, '0.5em')}
           {number}
           {tocLabelView(runs)}
-          {lastRead && (
-            <>
-              {/* A space, so a screen reader says the mark apart */}{' '}
-              <TooltipTrigger
-                id={`entry:${chapter}:${label}:last-read`}
-                content={LAST_READ_TIP}
-                className='inline-flex self-center'
-              >
-                {lastReadIconView()}
-              </TooltipTrigger>
-            </>
-          )}
+          {lastRead && lastReadBadgeView('self-center text-[0.75em]')}
           {added && (
             <>
               {' '}
@@ -332,10 +317,20 @@ const TocRowView = ({
             onClick={() =>
               dispatch({ _tag: 'MarkChapter', chapter, read: unread })
             }
-            // Sized from the text of the contents, as its rows are
-            className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-[0.2em] right-1 flex h-[1.75em] w-[1.75em] items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+            // Sized from the text of the contents, as its rows are, and in
+            // the middle of the row; its icons sized from that text too, the
+            // dot of Mark as unread the dot of an entry not read
+            className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-1/2 right-1 flex h-[1.5em] w-[1.5em] -translate-y-1/2 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
           >
-            {markIconView(!unread)}
+            {unread ? (
+              <IconCheck size='0.75em' aria-hidden='true' />
+            ) : (
+              <IconCircleFilled
+                size='0.5em'
+                aria-hidden='true'
+                className='text-theme-accent'
+              />
+            )}
           </button>
         </TooltipTrigger>
       )}
