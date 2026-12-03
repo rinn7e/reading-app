@@ -138,6 +138,22 @@ export interface OpenBook {
   layout: PageLayout | null
   // A chapter whose pages are being counted off screen, in that layout
   counting: Counting | null
+  // In Swipe mode, the chapters just before and after the one on screen,
+  // read ahead once it shows, which the reader lays out beside it so a
+  // turn across chapters slides as any other; none in Scroll mode
+  neighbours: readonly Neighbour[]
+}
+
+// A chapter beside the one on screen: being read, read with its content
+// and the `blob:` addresses of its images (freed once it is no longer
+// beside the chapter on screen), or not read (a turn to it then reads it
+// as a move of before)
+export interface Neighbour {
+  chapter: number
+  step:
+    | { _tag: 'Reading' }
+    | { _tag: 'Read'; content: ChapterContent; images: string[] }
+    | { _tag: 'Failed' }
 }
 
 export interface PageLayout {
@@ -516,6 +532,15 @@ export type Msg =
       // The `blob:` addresses of its images
       images: string[]
     }
+  // A chapter beside the one on screen read ahead, Swipe mode, or not
+  | {
+      _tag: 'NeighbourRead'
+      id: string
+      chapter: number
+      content: ChapterContent
+      images: string[]
+    }
+  | { _tag: 'NeighbourFailed'; id: string; chapter: number }
   // A chapter that could not be read, and the Retry of the Reader
   | { _tag: 'ChapterFailed'; id: string; chapter: number; error: string }
   | { _tag: 'RetryChapter' }

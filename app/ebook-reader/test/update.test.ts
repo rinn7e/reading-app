@@ -2350,13 +2350,35 @@ describe('the download of a book of Drive', () => {
     const [first] = loaded(open, 0, ['blob:one'])
     expect(openBookOf(first)?.images).toEqual(['blob:one'])
     const moved = step(first, { _tag: 'NextChapter' })
+    // The chapter left stays beside the next one, with its images, for a
+    // turn back (Swipe mode)
+    const left = [
+      {
+        chapter: 0,
+        step: {
+          _tag: 'Read',
+          content: { html: '', base: '' },
+          images: ['blob:one'],
+        },
+      },
+    ]
+    expect(openBookOf(moved)?.images).toEqual([])
+    expect(openBookOf(moved)?.neighbours).toEqual(left)
     // A chapter left before it was read: its images are freed, not kept
     const [stale, freeStale] = loaded(moved, 0, ['blob:late'])
-    expect(openBookOf(stale)?.images).toEqual(['blob:one'])
+    expect(openBookOf(stale)?.images).toEqual([])
     expect(freeStale).not.toEqual(Cmd.none())
-    const [second, freeFirst] = loaded(moved, 1, ['blob:two'])
+    const [second] = loaded(moved, 1, ['blob:two'])
     expect(openBookOf(second)?.images).toEqual(['blob:two'])
-    expect(freeFirst).not.toEqual(Cmd.none())
+    expect(openBookOf(second)?.neighbours).toEqual(left)
+    // In Scroll mode the chapter left is freed at once
+    const scroll = step(first, {
+      _tag: 'Reading',
+      msg: { _tag: 'SetMode', mode: 'scroll' },
+    })
+    const [scrolled, freeLeft] = update({ _tag: 'NextChapter' }, scroll)
+    expect(openBookOf(scrolled)?.neighbours).toEqual([])
+    expect(freeLeft).not.toEqual(Cmd.none())
   })
 })
 
@@ -4516,6 +4538,7 @@ describe('a share link of a book of the web', () => {
           pages: null,
           layout: null,
           counting: null,
+          neighbours: [],
         },
       },
     })
