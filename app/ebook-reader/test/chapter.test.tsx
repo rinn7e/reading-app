@@ -257,6 +257,32 @@ describe('a jump to a place of the contents', () => {
   })
 })
 
+describe('a jump to a bookmark in Scroll mode', () => {
+  it('goes to its words, or else to its progress', () => {
+    size.client = 100
+    size.scroll = 500
+    const jumps: number[] = []
+    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(
+      (top: number) => {
+        jumps.push(top)
+      },
+    )
+    // jsdom lays out nothing: the words found are at the top of the area
+    Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 10, 10)
+    shown('<p>It was a dark and stormy night.</p>', {
+      _tag: 'Text',
+      progress: 0.5,
+      words: 'dark and stormy',
+    })
+    shown('<p>Another text.</p>', {
+      _tag: 'Text',
+      progress: 0.5,
+      words: 'dark and stormy',
+    })
+    expect(jumps).toEqual([0, 200])
+  })
+})
+
 describe('a tap on a chapter', () => {
   const tapped = (sent: Msg[]) =>
     sent.filter((msg) => msg._tag === 'Bars' && msg.msg._tag === 'Toggle')

@@ -9,6 +9,8 @@ import {
   floatingSurfaceOf,
   layoutSubscriptions,
   openFloatingOf,
+  phonePanelOf,
+  screenOf,
 } from 'reader-ui/layout/layout'
 import { overlaySubscriptions, screenChanges } from 'reader-ui/overlay/overlay'
 import { type Reading } from 'reader-ui/reading/reading'
@@ -19,8 +21,9 @@ import { Sub, Time } from 'tea-cup-fp'
 
 import { LAYOUT, ON_WEB } from './app'
 import { LIBRARY_KEY, decodeLibrary } from './library'
+import { CHAPTER_AREA } from './pages'
 import { CURRENT_SCHEMA_VERSION, STORAGE_PREFIX } from './storage/schema'
-import { type Dialog, type Model, type Msg, dialogOf } from './type'
+import { type Dialog, type Model, type Msg, dialogOf, openBookOf } from './type'
 import { SYNC_EVERY_MS } from './update'
 import { decodeAppUrl, readEntryState } from './url'
 import { WEB_KEY, decodeWeb } from './web'
@@ -96,6 +99,70 @@ export const historyKey = (
         : { _tag: 'NoOp' }
     : { _tag: 'NoOp' }
 
+// The keys that turn a page in Swipe mode, as in any ebook reader: the
+// arrows, Page Up and Down, and Space (with Shift, back), pressed in the
+// reader or with the focus on nothing (a press on the page leaves it on the
+// body). Not with Command, Control or Alt (Command [ goes back), not a key
+// a control took already (the arrows of the tabs of the contents), and a
+// key pressed in another panel keeps its own move (a list scrolls), as
+// Space on a button presses it
+export const pageKey = (
+  event: Pick<
+    KeyboardEvent,
+    | 'key'
+    | 'metaKey'
+    | 'ctrlKey'
+    | 'altKey'
+    | 'shiftKey'
+    | 'target'
+    | 'defaultPrevented'
+  >,
+): 1 | -1 | null => {
+  const target = event.target instanceof Element ? event.target : null
+  const inReader =
+    target === null ||
+    target === target.ownerDocument.body ||
+    target === target.ownerDocument.documentElement ||
+    (target.closest(`[${CHAPTER_AREA}]`) ?? null) !== null
+  if (
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.defaultPrevented ||
+    !inReader
+  ) {
+    return null
+  }
+  switch (event.key) {
+    case 'ArrowRight':
+    case 'ArrowDown':
+    case 'PageDown':
+      return 1
+    case 'ArrowLeft':
+    case 'ArrowUp':
+    case 'PageUp':
+      return -1
+    case ' ':
+      return (target?.closest('button, a, summary') ?? null) !== null
+        ? null
+        : event.shiftKey
+          ? -1
+          : 1
+    default:
+      return null
+  }
+}
+
+// Whether the keys turn the pages of the book open: in Swipe mode, with
+// the reader on screen (the page of a phone on top) and nothing over it
+const turnsPages = (model: Model): boolean =>
+  model.reading.mode === 'swipe' &&
+  (openBookOf(model)?.pages ?? null) !== null &&
+  dialogOf(model) === null &&
+  !Drawer.isOpen(model.actions.animate) &&
+  (!screenOf(model.layout).phone ||
+    phonePanelOf(model.layout, LAYOUT) === 'content')
+
 // The side buttons of a mouse: back (3) and forward (4)
 export const historyButton = (button: number): Msg =>
   button === 3
@@ -160,6 +227,18 @@ export const subscriptions = (model: Model): Sub<Msg> =>
     ON_WEB
       ? Sub.none()
       : documentEvents.on('mouseup', (event) => historyButton(event.button)),
+    // The keys turn the pages; a key taken keeps its own move (Space and
+    // the arrows scroll nothing in Swipe mode)
+    turnsPages(model)
+      ? documentEvents.on('keydown', (event): Msg => {
+          const by = pageKey(event)
+          if (by === null) {
+            return { _tag: 'NoOp' }
+          }
+          event.preventDefault()
+          return { _tag: 'TurnPage', by }
+        })
+      : Sub.none(),
     // Books put in a library folder outside the app show when it comes back
     windowEvents.on('focus', (): Msg => ({ _tag: 'Rescan' })),
     // With sync on, now and then and when the window comes back, the

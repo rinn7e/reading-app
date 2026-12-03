@@ -16,7 +16,7 @@ import * as t from 'io-ts'
 // A page of a chapter: how far into it (0 at its first page to 1 at its
 // last), and the first words of the page, which the reader finds again
 // whatever the size of the pages, the text size or the font (`findText` of
-// `place.ts`), so it lands on the same text after a new layout
+// `pages.ts`), so it lands on the same text after a new layout
 export const BookmarkCodec = t.type({
   chapter: t.number,
   progress: t.number,

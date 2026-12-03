@@ -123,6 +123,7 @@ const book = (id: string): Book => ({
   marks: {},
   chapters: [0, 1, 2, 3, 4],
   contentsScroll: { progress: 0, at: 0 },
+  bookmarks: { kept: {}, removed: {} },
 })
 
 afterEach(() => {
@@ -4356,6 +4357,8 @@ describe('a share link of a book of the web', () => {
           target: { _tag: 'Top' },
           moveTarget: { _tag: 'Top' },
           moveSeq: 0,
+          pages: null,
+          counting: null,
         },
       },
     })

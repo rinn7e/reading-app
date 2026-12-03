@@ -3,7 +3,12 @@
  * SPDX-License-Identifier: MIT
  */
 import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
-import { IconCurrentLocation } from '@tabler/icons-react'
+import {
+  IconBookmarkFilled,
+  IconCurrentLocation,
+  IconPencil,
+  IconTrash,
+} from '@tabler/icons-react'
 import clsx from 'clsx'
 import * as A from 'fp-ts/Array'
 import * as EqClass from 'fp-ts/Eq'
@@ -35,6 +40,7 @@ import {
   pageBarsView,
   underBars,
 } from '../bars'
+import { NO_BOOKMARKS, shownBookmarks } from '../bookmark'
 import {
   type ShownDownload,
   ShownDownloadEq,
@@ -50,11 +56,13 @@ import {
 } from '../epub/epub'
 import {
   contentsTargetOf,
+  entryLabelOf,
   isEntryUnread,
   lastReadEntryOf,
   unreadCount,
 } from '../library'
 import { useLongPress } from '../long-press'
+import { pageOfProgress } from '../pages'
 import {
   ICON_BUTTON,
   PANEL_HEADER,
@@ -63,7 +71,7 @@ import {
   emptyView,
   lastReadBadgeView,
 } from '../style'
-import { type Model, type Msg, openBookOf } from '../type'
+import { type Model, type Msg, type TocTab, openBookOf } from '../type'
 
 // The Table of contents panel: the entries of the book open, each row a
 // memo component, so a chapter marked read redraws its rows alone
@@ -85,7 +93,22 @@ export interface TocItem {
   // Holds the place reached in the book (`entryOfPlace`): marked Last
   // read, and picked, it goes on at that place
   lastRead: boolean
+  // In Swipe mode, the pages of its chapter once counted, listed under the
+  // first entry of the chapter, and the page on screen when the chapter is
+  // the one on screen; none for every other entry
+  pages: EntryPages | null
 }
+
+// The pages of a chapter, as its first entry lists them
+export interface EntryPages {
+  count: number
+  current: number | null
+}
+
+const EntryPagesEq: EqClass.Eq<EntryPages> = EqClass.struct<EntryPages>({
+  count: N.Eq,
+  current: NullableEq(N.Eq),
+})
 
 export const TocItemEq: EqClass.Eq<TocItem> = EqClass.struct<TocItem>({
   label: S.Eq,
@@ -96,6 +119,7 @@ export const TocItemEq: EqClass.Eq<TocItem> = EqClass.struct<TocItem>({
   current: B.Eq,
   unread: B.Eq,
   lastRead: B.Eq,
+  pages: NullableEq(EntryPagesEq),
 })
 
 // An entry and the entries under it
@@ -169,7 +193,17 @@ const tocDotView = (unread: boolean, size: string) => (
 // of this entry and not of the entries under it
 const TocRowView = ({
   book,
-  item: { label, runs, path, fragment, chapter, current, unread, lastRead },
+  item: {
+    label,
+    runs,
+    path,
+    fragment,
+    chapter,
+    current,
+    unread,
+    lastRead,
+    pages,
+  },
   index,
   depth,
   markable,
@@ -197,87 +231,322 @@ const TocRowView = ({
     </span>
   )
   return (
-    <div
-      {...longPress}
-      className={clsx('group relative', touch && marks && TOUCH_ROW)}
+    <>
+      <div
+        {...longPress}
+        className={clsx('group relative', touch && marks && TOUCH_ROW)}
+      >
+        {path === null ? (
+          // A heading that only groups the entries under it
+          <span
+            style={indent}
+            className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-[calc(1em*0.65)] font-semibold max-md:text-[calc(1em*15/18)]'
+          >
+            {tocDotView(unread, `${(0.5 * 0.75) / 0.65}em`)}
+            {number}
+            {tocLabelView(runs)}
+          </span>
+        ) : (
+          <button
+            type='button'
+            aria-current={current ? 'location' : undefined}
+            onClick={() =>
+              dispatch(
+                lastRead
+                  ? { _tag: 'ContinueReading' }
+                  : { _tag: 'GoTo', path, fragment, via: 'contents' },
+              )
+            }
+            style={indent}
+            // The number on the first line of a long title
+            className={clsx(
+              TOC_ROW,
+              // Room for the mark control, or the actions button on touch,
+              // which is 44pt on a phone (`reader.css`). The control is
+              // 1.75em of the panel from `right-1`, and the row is 0.75 of
+              // the panel (`TOC_ROW`), so its room is counted in the em of
+              // the panel, with a little more as a gap
+              chapter >= 0 &&
+                'pr-[calc(2em/0.75+0.25rem)] max-md:pr-[calc(44px+0.25rem)]',
+              current && 'bg-theme-hover',
+              // One weight: not read wins over the chapter on screen
+              unread ? UNREAD_TITLE : current && 'font-medium',
+            )}
+          >
+            {tocDotView(unread, '0.5em')}
+            {number}
+            {tocLabelView(runs)}
+            {lastRead && lastReadBadgeView('self-center text-[0.75em]')}
+          </button>
+        )}
+        {marks &&
+          touch &&
+          actionsButtonView({
+            title: label,
+            onClick: openActions,
+            // Sized from the text of the contents, as the mark control, and
+            // in the middle of the row on a phone, where it taps on 44pt
+            // (`reader.css`)
+            className:
+              'absolute top-[0.2em] right-1 h-[1.75em] w-[1.75em] max-md:top-1/2 max-md:-translate-y-1/2',
+          })}
+        {marks && !touch && (
+          // As the control of an article of the RSS reader; the entries in
+          // one chapter mark it together
+          <button
+            type='button'
+            // Named with its chapter, as a screen reader goes from one row to
+            // the next
+            aria-label={`${markLabel(!unread)}: ${label}`}
+            title={markLabel(!unread)}
+            onClick={() =>
+              dispatch({ _tag: 'MarkChapter', chapter, read: unread })
+            }
+            // Sized from the text of the contents, as its rows are
+            className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-[0.2em] right-1 flex h-[1.75em] w-[1.75em] items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+          >
+            {markIconView(!unread)}
+          </button>
+        )}
+      </div>
+      {/* Under the row, apart from it, so the controls of the row stay in
+        the middle of the row and not of its pages */}
+      {pages !== null &&
+        entryPagesView({ chapter, label, pages, indent, dispatch })}
+    </>
+  )
+}
+
+// The pages of a chapter under its entry, folded behind their count, each
+// a button that opens its page; the page on screen is marked
+const entryPagesView = ({
+  chapter,
+  label,
+  pages,
+  indent,
+  dispatch,
+}: {
+  chapter: number
+  label: string
+  pages: EntryPages
+  indent: { paddingLeft: string }
+  dispatch: Dispatcher<Msg>
+}) => (
+  <details
+    style={indent}
+    className='text-theme-text-muted px-2 pb-1 text-[0.75em] max-md:text-[calc(1em*15/18)]'
+  >
+    <summary className='hover:text-theme-text-main w-fit cursor-pointer rounded-md py-0.5 pl-[calc(1.5em+0.5rem)]'>
+      {pages.count === 1 ? '1 page' : `${pages.count} pages`}
+    </summary>
+    <ul
+      aria-label={`Pages of ${label}`}
+      className='flex flex-wrap gap-1 pt-1 pl-[calc(1.5em+0.5rem)]'
     >
-      {path === null ? (
-        // A heading that only groups the entries under it
-        <span
-          style={indent}
-          className='text-theme-text-muted flex items-baseline gap-2 px-2 pt-2 pb-1 text-[calc(1em*0.65)] font-semibold max-md:text-[calc(1em*15/18)]'
-        >
-          {tocDotView(unread, `${(0.5 * 0.75) / 0.65}em`)}
-          {number}
-          {tocLabelView(runs)}
+      {Array.from({ length: pages.count }, (_, page) => (
+        <li key={page}>
+          <button
+            type='button'
+            aria-current={page === pages.current ? 'page' : undefined}
+            aria-label={`Page ${page + 1} of ${pages.count}`}
+            onClick={() => dispatch({ _tag: 'GoToPage', chapter, page })}
+            className={clsx(
+              'min-w-[2.25em] rounded-md border px-1 py-0.5 tabular-nums',
+              page === pages.current
+                ? 'bg-theme-accent text-theme-bg border-transparent'
+                : 'border-theme-line hover:bg-theme-hover',
+            )}
+          >
+            {page + 1}
+          </button>
+        </li>
+      ))}
+    </ul>
+  </details>
+)
+
+export const TocRowMemo = memo(TocRowView, TocRowPropsEq.equals)
+
+// --- The bookmarks of the book open
+
+// A bookmark as its row shows it
+export interface BookmarkItem {
+  id: string
+  // Its name, or else the words of its place
+  title: string
+  named: boolean
+  // The entry of the contents its chapter belongs to, or else the number
+  // of its chapter
+  entry: string
+  // Its page in the layout on screen, once its chapter is counted
+  page: number | null
+  // The bookmark of the place on screen
+  current: boolean
+}
+
+export const BookmarkItemEq: EqClass.Eq<BookmarkItem> =
+  EqClass.struct<BookmarkItem>({
+    id: S.Eq,
+    title: S.Eq,
+    named: B.Eq,
+    entry: S.Eq,
+    page: NullableEq(N.Eq),
+    current: B.Eq,
+  })
+
+export interface BookmarkRowProps {
+  // The book open, whose bookmark this is
+  book: string
+  item: BookmarkItem
+  // The device has no hover (`TocRowProps`)
+  touch: boolean
+  dispatch: Dispatcher<Msg>
+}
+
+export const BookmarkRowPropsEq: EqClass.Eq<BookmarkRowProps> =
+  EqClass.struct<BookmarkRowProps>({
+    book: S.Eq,
+    item: BookmarkItemEq,
+    touch: B.Eq,
+    dispatch: EqAlways,
+  })
+
+// The hover buttons of a bookmark: sized from the text of the contents, as
+// the mark control of an entry
+const BOOKMARK_ACTION =
+  'text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg flex h-[1.75em] w-[1.75em] items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+
+// A bookmark: a pick goes there, and its actions rename or remove it, from
+// its buttons on hover or, with no hover, from the drawer
+const BookmarkRowView = ({
+  book,
+  item: { id, title, named, entry, page, current },
+  touch,
+  dispatch,
+}: BookmarkRowProps) => {
+  const openActions = () =>
+    dispatch(openActionsMsg({ _tag: 'Bookmark', book, id, title }))
+  const longPress = useLongPress(touch ? openActions : null)
+  return (
+    <div {...longPress} className={clsx('group relative', touch && TOUCH_ROW)}>
+      <button
+        type='button'
+        aria-current={current ? 'location' : undefined}
+        onClick={() => dispatch({ _tag: 'GoToBookmark', id })}
+        className={clsx(
+          TOC_ROW,
+          // Room for the two buttons on hover, or the actions button
+          'pr-[calc(4em/0.75+0.5rem)] max-md:pr-[calc(44px+0.25rem)]',
+          current && 'bg-theme-hover',
+        )}
+      >
+        <IconBookmarkFilled
+          aria-hidden='true'
+          size='0.875em'
+          className='text-theme-accent shrink-0 self-center'
+        />
+        <span className='flex min-w-0 flex-1 flex-col gap-0.5'>
+          <span className={clsx('line-clamp-2', !named && 'italic')}>
+            {named ? title : `“${title}…”`}
+          </span>
+          <span className='text-theme-text-muted truncate text-[0.85em]'>
+            {page === null ? entry : `${entry} · page ${page + 1}`}
+          </span>
         </span>
-      ) : (
-        <button
-          type='button'
-          aria-current={current ? 'location' : undefined}
-          onClick={() =>
-            dispatch(
-              lastRead
-                ? { _tag: 'ContinueReading' }
-                : { _tag: 'GoTo', path, fragment, via: 'contents' },
-            )
-          }
-          style={indent}
-          // The number on the first line of a long title
-          className={clsx(
-            TOC_ROW,
-            // Room for the mark control, or the actions button on touch,
-            // which is 44pt on a phone (`reader.css`). The control is
-            // 1.75em of the panel from `right-1`, and the row is 0.75 of
-            // the panel (`TOC_ROW`), so its room is counted in the em of
-            // the panel, with a little more as a gap
-            chapter >= 0 &&
-              'pr-[calc(2em/0.75+0.25rem)] max-md:pr-[calc(44px+0.25rem)]',
-            current && 'bg-theme-hover',
-            // One weight: not read wins over the chapter on screen
-            unread ? UNREAD_TITLE : current && 'font-medium',
-          )}
-        >
-          {tocDotView(unread, '0.5em')}
-          {number}
-          {tocLabelView(runs)}
-          {lastRead && lastReadBadgeView('self-center text-[0.75em]')}
-        </button>
-      )}
-      {marks &&
-        touch &&
+      </button>
+      {touch ? (
         actionsButtonView({
-          title: label,
+          title,
           onClick: openActions,
-          // Sized from the text of the contents, as the mark control, and
-          // in the middle of the row on a phone, where it taps on 44pt
-          // (`reader.css`)
           className:
             'absolute top-[0.2em] right-1 h-[1.75em] w-[1.75em] max-md:top-1/2 max-md:-translate-y-1/2',
-        })}
-      {marks && !touch && (
-        // As the control of an article of the RSS reader; the entries in
-        // one chapter mark it together
-        <button
-          type='button'
-          // Named with its chapter, as a screen reader goes from one row to
-          // the next
-          aria-label={`${markLabel(!unread)}: ${label}`}
-          title={markLabel(!unread)}
-          onClick={() =>
-            dispatch({ _tag: 'MarkChapter', chapter, read: unread })
-          }
-          // Sized from the text of the contents, as its rows are
-          className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-[0.2em] right-1 flex h-[1.75em] w-[1.75em] items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-        >
-          {markIconView(!unread)}
-        </button>
+        })
+      ) : (
+        <span className='absolute top-[0.2em] right-1 flex gap-0.5'>
+          <button
+            type='button'
+            aria-label={`Rename the bookmark: ${title}`}
+            title='Rename'
+            onClick={() => dispatch({ _tag: 'RenameBookmark', id })}
+            className={BOOKMARK_ACTION}
+          >
+            <IconPencil size='0.875em' />
+          </button>
+          <button
+            type='button'
+            aria-label={`Remove the bookmark: ${title}`}
+            title='Remove'
+            onClick={() => dispatch({ _tag: 'RemoveBookmark', id })}
+            className={BOOKMARK_ACTION}
+          >
+            <IconTrash size='0.875em' />
+          </button>
+        </span>
       )}
     </div>
   )
 }
 
-export const TocRowMemo = memo(TocRowView, TocRowPropsEq.equals)
+export const BookmarkRowMemo = memo(BookmarkRowView, BookmarkRowPropsEq.equals)
+
+// The tabs of the header: the entries of the book, or its bookmarks
+const TOC_TABS: { tab: TocTab; label: string }[] = [
+  { tab: 'contents', label: 'Contents' },
+  { tab: 'bookmarks', label: 'Bookmarks' },
+]
+
+// The ids that tie each tab to the list it shows
+const tabId = (tab: TocTab): string => `toc-tab-${tab}`
+const tabPanelId = (tab: TocTab): string => `toc-panel-${tab}`
+
+// One tab in the order of the keys, the Left and Right arrows moving
+// between them as the tabs of a system do
+const tocTabsView = (tab: TocTab, dispatch: Dispatcher<Msg>) => (
+  <div
+    role='tablist'
+    aria-label='Table of contents'
+    className='flex gap-1'
+    onKeyDown={(event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+        return
+      }
+      event.preventDefault()
+      const at = TOC_TABS.findIndex((each) => each.tab === tab)
+      const next =
+        TOC_TABS[
+          (at + (event.key === 'ArrowRight' ? 1 : -1) + TOC_TABS.length) %
+            TOC_TABS.length
+        ]
+      if (next !== undefined) {
+        event.currentTarget
+          .querySelector<HTMLElement>(`#${tabId(next.tab)}`)
+          ?.focus()
+        dispatch({ _tag: 'ShowTocTab', tab: next.tab })
+      }
+    }}
+  >
+    {TOC_TABS.map((each) => (
+      <button
+        key={each.tab}
+        id={tabId(each.tab)}
+        type='button'
+        role='tab'
+        aria-selected={each.tab === tab}
+        aria-controls={tabPanelId(each.tab)}
+        tabIndex={each.tab === tab ? 0 : -1}
+        onClick={() => dispatch({ _tag: 'ShowTocTab', tab: each.tab })}
+        className={clsx(
+          'rounded-md px-2 py-1 text-sm font-semibold',
+          each.tab === tab
+            ? 'bg-theme-hover'
+            : 'text-theme-text-muted hover:bg-theme-hover',
+        )}
+      >
+        {each.label}
+      </button>
+    ))}
+  </div>
+)
 
 // The path of an entry in the tree, as an attribute of its item, so the
 // button of the header finds the row to scroll to
@@ -348,6 +617,8 @@ export interface TocContents {
   // The last press of that button in this book, by its count: the
   // contents scroll to its entry once, when it changes
   jump: number | null
+  // The bookmarks of the book, in reading order
+  bookmarks: BookmarkItem[]
 }
 
 export const TocContentsEq: EqClass.Eq<TocContents> =
@@ -360,10 +631,16 @@ export const TocContentsEq: EqClass.Eq<TocContents> =
     scroll: N.Eq,
     target: NullableEq(A.getEq(N.Eq)),
     jump: NullableEq(N.Eq),
+    bookmarks: A.getEq(BookmarkItemEq),
   })
 
 export interface TocPanelProps {
   handle: DragHandle
+  // The entries of the book, or its bookmarks
+  tab: TocTab
+  // Swipe mode: the book is read in pages, which have bookmarks, so the
+  // Bookmarks tab shows
+  pages: boolean
   // None with no book open
   contents: TocContents | null
   // On a phone, the download of the book being opened: its page slides in
@@ -385,6 +662,8 @@ export interface TocPanelProps {
 export const TocPanelPropsEq: EqClass.Eq<TocPanelProps> =
   EqClass.struct<TocPanelProps>({
     handle: DragHandleEq,
+    tab: S.Eq,
+    pages: B.Eq,
     contents: NullableEq(TocContentsEq),
     download: NullableEq(ShownDownloadEq),
     fontSize: N.Eq,
@@ -396,6 +675,8 @@ export const TocPanelPropsEq: EqClass.Eq<TocPanelProps> =
 
 const TocPanelView = ({
   handle,
+  tab,
+  pages,
   contents,
   download,
   fontSize,
@@ -554,8 +835,18 @@ const TocPanelView = ({
   }
   const header = (
     <header {...handle} className={PANEL_HEADER}>
-      <h2 className='flex-1 text-sm font-semibold'>Table of contents</h2>
-      {contents !== null && (
+      <h2
+        className={clsx(
+          'flex-1 text-sm font-semibold',
+          contents !== null && pages && 'sr-only',
+        )}
+      >
+        Table of contents
+      </h2>
+      {contents !== null && pages && (
+        <span className='flex-1'>{tocTabsView(tab, dispatch)}</span>
+      )}
+      {contents !== null && tab === 'contents' && (
         <>
           <button
             type='button'
@@ -591,9 +882,77 @@ const TocPanelView = ({
       )}
     </header>
   )
+  const bookmarks = contents !== null && tab === 'bookmarks' && (
+    <div
+      role='tabpanel'
+      id={tabPanelId('bookmarks')}
+      aria-labelledby={tabId('bookmarks')}
+      // The bars of a phone hide while the list scrolls, as the contents
+      onScroll={
+        phone === null
+          ? undefined
+          : (event) => {
+              const element = event.currentTarget
+              const room = element.scrollHeight - element.clientHeight
+              dispatch({
+                _tag: 'Bars',
+                page: 'toc',
+                msg: {
+                  _tag: 'Scrolled',
+                  top: Math.min(Math.max(element.scrollTop, 0), room),
+                },
+              })
+            }
+      }
+      onClick={
+        phone === null
+          ? undefined
+          : (event) => {
+              if (isBareTap(event.target)) {
+                dispatch({ _tag: 'Bars', page: 'toc', msg: { _tag: 'Show' } })
+              }
+            }
+      }
+      style={{ fontSize: `${fontSize}px`, paddingTop: underBars('0.5rem') }}
+      className={clsx(
+        'reading-font flex min-h-0 flex-1 flex-col p-2',
+        readingFontClass(font),
+        SCROLLBAR,
+      )}
+    >
+      {contents.bookmarks.length === 0 ? (
+        emptyView(
+          'No bookmarks in this book yet. The ribbon at the top corner of a page, or the bookmark button of the Reader, adds one on the page shown.',
+        )
+      ) : (
+        <ul className='flex flex-col gap-0.5'>
+          {contents.bookmarks.map((item) => (
+            <li key={item.id}>
+              <BookmarkRowMemo
+                book={contents.book}
+                item={item}
+                touch={touch}
+                dispatch={dispatch}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
   const body = (
     <nav
       ref={area}
+      // Kept while the bookmarks show, so the contents keep their scroll
+      hidden={bookmarks !== false}
+      // With a book open in pages, the list of the Contents tab
+      {...(contents === null || !pages
+        ? {}
+        : {
+            role: 'tabpanel',
+            id: tabPanelId('contents'),
+            'aria-labelledby': tabId('contents'),
+          })}
       onScroll={onScroll}
       // A tap beside the entries shows the bars of a phone
       onClick={
@@ -634,13 +993,49 @@ const TocPanelView = ({
     <>
       {header}
       {body}
+      {bookmarks}
     </>
   ) : (
-    pageBarsView({ phone, header, body })
+    pageBarsView({
+      phone,
+      header,
+      body: (
+        <>
+          {body}
+          {bookmarks}
+        </>
+      ),
+    })
   )
 }
 
 export const TocPanelMemo = memo(TocPanelView, TocPanelPropsEq.equals)
+
+// The pages of each chapter under the first entry of it, in reading order
+// (`firstEntries`); none in Scroll mode
+interface ChapterPages {
+  counts: Record<number, number>
+  // The chapter on screen and its page
+  page: number
+  firsts: Set<TocEntry>
+}
+
+// The first entry of each chapter, in the order the contents list them
+const firstEntriesOf = (epub: Epub, entries: TocEntry[]): Set<TocEntry> => {
+  const seen = new Set<number>()
+  const firsts = new Set<TocEntry>()
+  const walk = (level: TocEntry[]) =>
+    level.forEach((entry) => {
+      const chapter = entry.path === null ? -1 : chapterOf(epub, entry.path)
+      if (chapter >= 0 && !seen.has(chapter)) {
+        seen.add(chapter)
+        firsts.add(entry)
+      }
+      walk(entry.children)
+    })
+  walk(entries)
+  return firsts
+}
 
 const tocNodesOf = (
   epub: Epub,
@@ -649,10 +1044,15 @@ const tocNodesOf = (
   read: number[],
   // The path of the entry that holds the place reached, under this level
   lastRead: number[] | null,
+  pages: ChapterPages | null,
 ): TocNode[] =>
   entries.map((entry, index) => {
     const chapter = entry.path === null ? -1 : chapterOf(epub, entry.path)
     const here = lastRead !== null && lastRead[0] === index
+    const count =
+      pages !== null && pages.firsts.has(entry)
+        ? pages.counts[chapter]
+        : undefined
     return {
       item: {
         label: entry.label,
@@ -664,6 +1064,14 @@ const tocNodesOf = (
         current: chapter >= 0 && chapter === chapterOnScreen,
         unread: isEntryUnread(epub, read, entry),
         lastRead: here && lastRead.length === 1,
+        // A chapter that could not be counted (0) lists none
+        pages:
+          pages === null || count === undefined || count <= 0
+            ? null
+            : {
+                count,
+                current: chapter === chapterOnScreen ? pages.page : null,
+              },
       },
       children: tocNodesOf(
         epub,
@@ -671,6 +1079,7 @@ const tocNodesOf = (
         chapterOnScreen,
         read,
         here ? lastRead.slice(1) : null,
+        pages,
       ),
     }
   })
@@ -690,8 +1099,25 @@ export const tocPanelProps = (
     book === null ? undefined : model.books.find((each) => each.id === book.id)
   // A book the reader has not moved in has no place to mark
   const lastRead = book === null ? null : lastReadEntryOf(book.epub, kept)
+  // The pages of Swipe mode, once the chapter on screen is laid out
+  const pagination =
+    model.reading.mode === 'swipe' ? (book?.pages ?? null) : null
+  const pageOf = (id: string, chapter: number, progress: number) => {
+    if (pagination === null || book === null) {
+      return null
+    }
+    const count = pagination.counts[chapter]
+    return chapter === book.chapter && id in pagination.marks
+      ? (pagination.marks[id] ?? null)
+      : count === undefined || count <= 0
+        ? null
+        : pageOfProgress(progress, count)
+  }
   return {
     handle,
+    // Bookmarks are pages: Scroll mode shows the contents alone
+    tab: model.reading.mode === 'swipe' ? model.tocTab : 'contents',
+    pages: model.reading.mode === 'swipe',
     contents:
       book === null
         ? null
@@ -703,6 +1129,13 @@ export const tocPanelProps = (
               book.chapter,
               kept?.read ?? [],
               lastRead,
+              pagination === null
+                ? null
+                : {
+                    counts: pagination.counts,
+                    page: pagination.page,
+                    firsts: firstEntriesOf(book.epub, book.epub.toc),
+                  },
             ),
             markable: kept !== undefined,
             canMarkRead: kept !== undefined && unreadCount(kept) !== 0,
@@ -713,6 +1146,21 @@ export const tocPanelProps = (
               model.contentsJump?.book === book.id
                 ? model.contentsJump.seq
                 : null,
+            bookmarks: shownBookmarks(kept?.bookmarks ?? NO_BOOKMARKS).map(
+              ({ id, bookmark }) => ({
+                id,
+                title: bookmark.name ?? bookmark.words,
+                named: bookmark.name !== null,
+                entry:
+                  entryLabelOf(book.epub, bookmark.chapter) ??
+                  `Chapter ${bookmark.chapter + 1}`,
+                page: pageOf(id, bookmark.chapter, bookmark.progress),
+                current:
+                  pagination !== null &&
+                  bookmark.chapter === book.chapter &&
+                  pagination.marks[id] === pagination.page,
+              }),
+            ),
           },
     download: screenOf(model.layout).phone ? shownDownloadOf(model) : null,
     fontSize: model.reading.fontSize,
