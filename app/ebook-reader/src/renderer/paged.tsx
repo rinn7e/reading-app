@@ -3,7 +3,12 @@
  * SPDX-License-Identifier: MIT
  */
 import { EqAlways, NullableEq } from '@rinn7e/tea-cup-prelude'
-import { IconBookmark, IconBookmarkFilled } from '@tabler/icons-react'
+import {
+  IconBookmark,
+  IconBookmarkFilled,
+  IconChevronLeft,
+  IconChevronRight,
+} from '@tabler/icons-react'
 import clsx from 'clsx'
 import * as EqClass from 'fp-ts/Eq'
 import * as A from 'fp-ts/ReadonlyArray'
@@ -12,6 +17,7 @@ import * as N from 'fp-ts/number'
 import * as S from 'fp-ts/string'
 import {
   type CSSProperties,
+  type PointerEvent,
   memo,
   useEffect,
   useLayoutEffect,
@@ -460,11 +466,39 @@ const PagedChapterView = ({
 
   const turn = (by: 1 | -1) => dispatch({ _tag: 'TurnPage', by })
 
+  // The side of the page a mouse is over, whose click turns the page: drawn
+  // as an arrow at that edge with a hand cursor, so the turns can be found.
+  // A look of the mouse alone, never of a finger, kept in the view as it
+  // changes nothing of the model
+  const [hovered, setHovered] = useState<'before' | 'next' | null>(null)
+  const hoverAt = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'mouse') {
+      return
+    }
+    const rect = event.currentTarget.getBoundingClientRect()
+    const at = rect.width <= 0 ? 0.5 : (event.clientX - rect.left) / rect.width
+    const pressed = event.target instanceof Element ? event.target : null
+    const side =
+      pressed?.closest('a[href], button') != null
+        ? null
+        : at < SIDE_SHARE
+          ? 'before'
+          : at > 1 - SIDE_SHARE
+            ? 'next'
+            : null
+    if (side !== hovered) {
+      setHovered(side)
+    }
+  }
+
   return (
     <div
       ref={area}
       {...{ [CHAPTER_AREA]: '' }}
-      className='relative flex min-h-0 flex-1 flex-col overflow-hidden'
+      className={clsx(
+        'relative flex min-h-0 flex-1 flex-col overflow-hidden',
+        hovered !== null && 'cursor-pointer',
+      )}
       // The pages take every swipe; the reader never scrolls
       style={{ touchAction: 'none' }}
       onPointerDown={(event) => {
@@ -488,7 +522,9 @@ const PagedChapterView = ({
           decided: null,
         }
       }}
+      onPointerLeave={() => setHovered(null)}
       onPointerMove={(event) => {
+        hoverAt(event)
         const current = swipe.current
         if (current === null || current.pointer !== event.pointerId) {
           return
@@ -590,6 +626,25 @@ const PagedChapterView = ({
         }
       }}
     >
+      {/* The arrows of the sides of the page, shown while a mouse is over
+          one: a click there turns the page that way */}
+      {(['before', 'next'] as const).map((side) => (
+        <span
+          key={side}
+          aria-hidden='true'
+          className={clsx(
+            'text-theme-text-muted pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 transition-opacity duration-150 motion-reduce:transition-none',
+            side === 'before' ? 'left-2' : 'right-2',
+            hovered === side ? 'opacity-70' : 'opacity-0',
+          )}
+        >
+          {side === 'before' ? (
+            <IconChevronLeft size='1.75rem' stroke={1.5} />
+          ) : (
+            <IconChevronRight size='1.75rem' stroke={1.5} />
+          )}
+        </span>
+      ))}
       {/* The ribbon of the page: on while the page holds a bookmark, and a
           press adds one there or takes it away */}
       <button
