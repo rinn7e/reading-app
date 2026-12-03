@@ -444,8 +444,9 @@ const controlClass = (bars: BarsPhase): string =>
 // in the middle of the page shows or hides them; the ribbon of a page with
 // a bookmark stays, as the mark of the page. Once hidden they are not
 // drawn at all: WebKit kept painting the A of a holder hidden and faded
-// out, its computed style hidden. On a desktop the ribbon alone shows
-// (`controls` none), the header of the reader holding the rest
+// out, its computed style hidden. On a desktop (`controls` none) none is
+// drawn, not even the ribbon: the bookmark button of the header of the
+// reader holds it, filled while the page has a bookmark
 const pageControlsView = ({
   controls,
   marked,
@@ -455,12 +456,15 @@ const pageControlsView = ({
   marked: boolean
   dispatch: Dispatcher<Msg>
 }) => {
-  const hiding = controls !== null && isBarsHidden(controls.bars)
-  const drawn = controls === null || controls.bars !== 'Hidden'
-  const faded = controls === null ? '' : controlClass(controls.bars)
+  if (controls === null) {
+    return null
+  }
+  const hiding = isBarsHidden(controls.bars)
+  const drawn = controls.bars !== 'Hidden'
+  const faded = controlClass(controls.bars)
   return (
     <>
-      {controls !== null && drawn && (
+      {drawn && (
         <div
           inert={hiding}
           className={clsx('absolute top-0 left-[8px] z-10', faded)}
@@ -483,7 +487,7 @@ const pageControlsView = ({
         </div>
       )}
       <div className='absolute top-0 right-[8px] z-10 flex items-center'>
-        {controls !== null && drawn && (
+        {drawn && (
           <div inert={hiding} className={faded}>
             <button
               type='button'
