@@ -51,11 +51,10 @@ export const BookCodec = t.type({
   // chapter read before has none
   marks: t.record(t.string, t.number),
   // The chapters the count of the ones not read is over: the ones its
-  // table of contents names, which show a dot (every chapter of a book
-  // with none), so a book read through its contents shows as finished
-  // although it has pages the contents skip (a cover, the second file of a
-  // long chapter); none for a book kept before format 2 until it is read
-  // again
+  // table of contents names, which show a dot, the entries added for the
+  // chapters the book leaves out of its contents included (every chapter
+  // of a book with none); none for a book kept before format 2 until it is
+  // read again
   chapters: t.union([t.array(t.number), t.null]),
   contentsScroll: ContentsScrollCodec,
   // The pages kept to come back to (since app data format 12)
@@ -122,8 +121,7 @@ export const withChapterRead = (
   }
 }
 
-// The book with every one of its chapters read, the ones the contents
-// skip too, or none, at `at`
+// The book with every one of its chapters read, or none, at `at`
 export const withBookRead = (
   book: Book,
   chapters: number,
@@ -284,11 +282,11 @@ export const lastReadOf = (books: Book[]): string | null =>
 
 // The entry of the contents that holds a place: the entries in reading
 // order, the last one whose chapter is not after the chapter of the place
-// (a chapter the contents skip, such as the second file of a long chapter,
-// belongs to the entry before it), and of those in that chapter the
-// deepest, the first of them in reading order. Its path in the tree, by
-// the index of each entry within its level; none when every entry comes
-// after the place or names no chapter
+// (a chapter with no entry would belong to the entry before it, but the
+// contents of a book opened have an entry for each, `fillContents`), and
+// of those in that chapter the deepest, the first of them in reading
+// order. Its path in the tree, by the index of each entry within its
+// level; none when every entry comes after the place or names no chapter
 export const entryOfPlace = (
   epub: Epub,
   entries: TocEntry[],
@@ -370,7 +368,9 @@ export const contentsTargetOf = (
 }
 
 // The chapters the table of contents names, by their index in the spine,
-// in order; every chapter of a book whose contents name none
+// in order: with the entries added for the chapters the book leaves out of
+// its contents (`fillContents`), every chapter; every chapter of a book
+// whose contents name none either way
 export const countedChapters = (epub: Epub): number[] => {
   const named = (entries: TocEntry[]): number[] =>
     entries.flatMap((entry) => [

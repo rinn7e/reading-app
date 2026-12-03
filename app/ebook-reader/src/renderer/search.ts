@@ -22,12 +22,16 @@ import { type SearchSource } from 'reader-ui/search/view'
 import { type BooksApi, type LibraryFile } from '../shared/api'
 import {
   type Epub,
+  type SectionLabels,
   type TocEntry,
+  UNTITLED_SECTION,
   chapterOf,
   openEpub,
   sourceOf,
+  withSectionLabels,
 } from './epub/epub'
 import { type Book } from './library'
+import { type KeptSections, sectionLabelsOf } from './sections'
 
 // The search of the ebook reader: the books of the library one by one,
 // each read from its file in the app, which searches its chapters one
@@ -76,6 +80,9 @@ interface SearchedBook {
   file: LibraryFile
   title: string
   author: string | null
+  // The labels read of the chapters its contents skip, which name their
+  // entries
+  sections: SectionLabels
 }
 
 // The books of the library a search goes through, by title: every book the
@@ -85,6 +92,7 @@ export const searchedBooks = (
     library: { files: LibraryFile[] } | null
     books: Book[]
     unreadable: Record<string, string>
+    sections: KeptSections
   },
   scope: string | null,
 ): SearchedBook[] =>
@@ -99,6 +107,7 @@ export const searchedBooks = (
         file,
         title: book?.title ?? file.fileName.replace(/\.epub$/i, ''),
         author: book?.author ?? null,
+        sections: sectionLabelsOf(model.sections, file.id, file.modifiedAt),
       }
     })
     .sort((a, b) => a.title.localeCompare(b.title))
@@ -118,6 +127,9 @@ export interface ContentsEntry {
   label: string
   chapter: number
   fragment: string | null
+  // Added by the app for a chapter the contents skip, with no label read:
+  // it names the chapter, but is no title to find
+  untitled: boolean
 }
 
 // The entries of the table of contents that name a chapter, in order
@@ -128,7 +140,12 @@ export const contentsEntries = (epub: Epub): ContentsEntry[] => {
       const chapter = entry.path === null ? -1 : chapterOf(epub, entry.path)
       // An entry with no text (an image only) names nothing to find
       if (chapter >= 0 && entry.label !== '') {
-        entries.push({ label: entry.label, chapter, fragment: entry.fragment })
+        entries.push({
+          label: entry.label,
+          chapter,
+          fragment: entry.fragment,
+          untitled: entry.added && entry.label === UNTITLED_SECTION,
+        })
       }
       walk(entry.children)
     }
@@ -137,12 +154,15 @@ export const contentsEntries = (epub: Epub): ContentsEntry[] => {
   return entries
 }
 
-// The labels of the entries of each chapter, none for a chapter the table
-// of contents does not name
+// The labels of the entries of each chapter, the entry added for a chapter
+// the contents skip included; none for a chapter whose only entry is added
+// and still untitled, which its number names better
 export const chapterLabels = (epub: Epub): string[][] => {
   const labels: string[][] = epub.chapters.map(() => [])
   for (const entry of contentsEntries(epub)) {
-    labels[entry.chapter]?.push(entry.label)
+    if (!entry.untitled) {
+      labels[entry.chapter]?.push(entry.label)
+    }
   }
   return labels
 }
@@ -201,12 +221,16 @@ const chapterHits = async (
   { words, field }: SearchRequest,
 ): Promise<SearchHit<Found>[]> => {
   const id = book.file.id
-  const epub = await openEpub(await sourceOf(api, id))
+  const opened = await openEpub(await sourceOf(api, id))
+  const epub = {
+    ...opened,
+    toc: withSectionLabels(opened.toc, book.sections),
+  }
   const byLabel: SearchHit<Found>[] =
     field === 'content'
       ? []
       : contentsEntries(epub).flatMap((entry, index) =>
-          hasEveryWord(foldText(entry.label), words)
+          !entry.untitled && hasEveryWord(foldText(entry.label), words)
             ? [
                 {
                   key: `${id}#entry-${index}`,

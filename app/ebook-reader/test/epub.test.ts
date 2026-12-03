@@ -6,13 +6,21 @@ import { strToU8, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 
 import {
+  type TocEntry,
+  UNTITLED_SECTION,
+  addedChapters,
   chapterContent,
   chapterOf,
+  fillContents,
   labelRuns,
   openEpub,
+  readSectionLabels,
   resolvePath,
+  sectionLabelOf,
+  withSectionLabels,
 } from '../src/renderer/epub/epub'
 import { zipSource } from './book-source'
+import { skippingBook } from './skipping-book'
 
 const CONTAINER = `<?xml version="1.0"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
@@ -107,6 +115,7 @@ describe('opening an EPUB book', () => {
         path: 'OEBPS/text/one.xhtml',
         fragment: null,
         children: [],
+        added: false,
       },
       {
         label: 'Part two',
@@ -120,8 +129,10 @@ describe('opening an EPUB book', () => {
             path: 'OEBPS/text/two b.xhtml',
             fragment: 'later',
             children: [],
+            added: false,
           },
         ],
+        added: false,
       },
     ])
   })
@@ -329,5 +340,189 @@ describe('a path inside a book', () => {
       path: 'OEBPS/Text/c 1.xhtml',
       fragment: 'p2',
     })
+  })
+})
+
+const entry = (
+  label: string,
+  path: string | null,
+  children: TocEntry[] = [],
+): TocEntry => ({
+  label,
+  runs: [{ text: label, bold: false, italic: false }],
+  path,
+  fragment: null,
+  children,
+  added: false,
+})
+
+// The labels and files of the contents, `+` before an entry added, a level
+// deeper indented
+const outline = (toc: TocEntry[], depth = 0): string[] =>
+  toc.flatMap((each) => [
+    `${'  '.repeat(depth)}${each.added ? '+' : ''}${each.label} ${each.path ?? '-'}`,
+    ...outline(each.children, depth + 1),
+  ])
+
+describe('the chapters the contents skip', () => {
+  it('get an entry each, after the entries of the chapter before them', async () => {
+    const book = await openEpub(zipSource(skippingBook()))
+    expect(outline(book.toc)).toEqual([
+      `+${UNTITLED_SECTION} OEBPS/cover.xhtml`,
+      'Opening OEBPS/opening.xhtml',
+      `+${UNTITLED_SECTION} OEBPS/opener.xhtml`,
+      'Rambling OEBPS/rambling.xhtml',
+      `+${UNTITLED_SECTION} OEBPS/end.xhtml`,
+    ])
+    expect(addedChapters(book.toc)).toEqual([
+      'OEBPS/cover.xhtml',
+      'OEBPS/opener.xhtml',
+      'OEBPS/end.xhtml',
+    ])
+  })
+
+  it('are every chapter of a book with no contents', async () => {
+    const book = await openEpub(zipSource(skippingBook(false)))
+    expect(book.toc.every((each) => each.added)).toBe(true)
+    expect(book.toc.map((each) => each.path)).toEqual(book.chapters)
+  })
+
+  it('go at the level of the entry before them, or first under it when it has entries under it', () => {
+    const chapters = [
+      'part.xhtml',
+      'epigraph.xhtml',
+      'one.xhtml',
+      'one-b.xhtml',
+      'two.xhtml',
+    ]
+    const toc = [
+      entry('Part', 'part.xhtml', [
+        entry('Group', null, [entry('One', 'one.xhtml')]),
+        entry('Two', 'two.xhtml'),
+      ]),
+    ]
+    expect(outline(fillContents(chapters, toc))).toEqual([
+      'Part part.xhtml',
+      `  +${UNTITLED_SECTION} epigraph.xhtml`,
+      '  Group -',
+      '    One one.xhtml',
+      `    +${UNTITLED_SECTION} one-b.xhtml`,
+      '  Two two.xhtml',
+    ])
+    // Entries under the chapter before it that point into its own file
+    // (its sections) leave the added entry at the level of the chapter
+    const sections = [
+      entry('Opening', 'one.xhtml', [
+        { ...entry('Section', 'one.xhtml'), fragment: 's1' },
+      ]),
+      entry('Rambling', 'two.xhtml'),
+    ]
+    expect(
+      outline(
+        fillContents(['one.xhtml', 'opener.xhtml', 'two.xhtml'], sections),
+      ),
+    ).toEqual([
+      'Opening one.xhtml',
+      '  Section one.xhtml',
+      `+${UNTITLED_SECTION} opener.xhtml`,
+      'Rambling two.xhtml',
+    ])
+    // Under a part with sections of its own file and later chapters: after
+    // its sections, before its chapters
+    const part = [
+      entry('Part', 'part.xhtml', [
+        { ...entry('Intro', 'part.xhtml'), fragment: 'intro' },
+        entry('One', 'one.xhtml'),
+      ]),
+    ]
+    expect(
+      outline(
+        fillContents(['part.xhtml', 'epigraph.xhtml', 'one.xhtml'], part),
+      ),
+    ).toEqual([
+      'Part part.xhtml',
+      '  Intro part.xhtml',
+      `  +${UNTITLED_SECTION} epigraph.xhtml`,
+      '  One one.xhtml',
+    ])
+    // A section followed by a chapter it skips, then a later chapter
+    const nested = [
+      entry('Part', 'part.xhtml', [
+        entry('One', 'one.xhtml'),
+        entry('Three', 'three.xhtml'),
+      ]),
+    ]
+    expect(
+      outline(
+        fillContents(
+          [
+            'part.xhtml',
+            'epigraph.xhtml',
+            'one.xhtml',
+            'two.xhtml',
+            'three.xhtml',
+          ],
+          nested,
+        ),
+      ),
+    ).toEqual([
+      'Part part.xhtml',
+      `  +${UNTITLED_SECTION} epigraph.xhtml`,
+      '  One one.xhtml',
+      `  +${UNTITLED_SECTION} two.xhtml`,
+      '  Three three.xhtml',
+    ])
+    // A file the spine lists twice is named once
+    expect(
+      fillContents(
+        ['one.xhtml', 'two.xhtml', 'one.xhtml'],
+        [entry('One', 'one.xhtml'), entry('Two', 'two.xhtml')],
+      ),
+    ).toHaveLength(2)
+    // Contents that skip nothing stay as they are
+    const whole = [entry('One', 'one.xhtml')]
+    expect(fillContents(['one.xhtml'], whole)).toBe(whole)
+  })
+
+  it('are labelled by their first heading, else their title, else untitled', () => {
+    expect(
+      sectionLabelOf(
+        chapter('T', '<h4>No</h4><h3></h3><h2>The  Two</h2><h1>One</h1>'),
+        'Book',
+      ),
+    ).toBe('The Two')
+    expect(sectionLabelOf(chapter('Its Title', '<p>Text</p>'), 'Book')).toBe(
+      'Its Title',
+    )
+    // The title of the book, which many books give every file, is no label
+    expect(sectionLabelOf(chapter('Book', '<p>Text</p>'), 'Book')).toBe('')
+    // HTML that is not well formed XHTML
+    expect(sectionLabelOf('<html><body><h1>Loose<br></h1>', 'Book')).toBe(
+      'Loose',
+    )
+  })
+
+  it('read their labels from their files only, one that cannot be read left for later', async () => {
+    const source = zipSource(skippingBook())
+    const book = await openEpub(source)
+    source.asked.length = 0
+    const paths = [...addedChapters(book.toc), 'OEBPS/gone.xhtml']
+    const labels = await readSectionLabels(book, source.read, paths)
+    expect(labels).toEqual({
+      'OEBPS/cover.xhtml': 'Cover',
+      'OEBPS/opener.xhtml': 'The Opener',
+      'OEBPS/end.xhtml': '',
+    })
+    expect(source.asked).toEqual(addedChapters(book.toc))
+    const labelled = withSectionLabels(book.toc, labels)
+    expect(outline(labelled)).toEqual([
+      '+Cover OEBPS/cover.xhtml',
+      'Opening OEBPS/opening.xhtml',
+      '+The Opener OEBPS/opener.xhtml',
+      'Rambling OEBPS/rambling.xhtml',
+      `+${UNTITLED_SECTION} OEBPS/end.xhtml`,
+    ])
+    // The same labels again change nothing
+    expect(withSectionLabels(labelled, labels)).toBe(labelled)
   })
 })

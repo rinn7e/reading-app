@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { unzipSync } from 'fflate'
 import {
   floatingSurfaceOf,
   openFloatingOf,
@@ -21,11 +22,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { LAYOUT, STORE } from '../src/renderer/app'
 import { NO_DRIVE } from '../src/renderer/drive'
-import { type Epub } from '../src/renderer/epub/epub'
-import { type Book, START } from '../src/renderer/library'
+import { type Epub, openEpub } from '../src/renderer/epub/epub'
+import { type Book, START, unreadCount } from '../src/renderer/library'
 import { bookDetailOf, booksPanelProps } from '../src/renderer/panel/books'
 import { readerPanelProps } from '../src/renderer/panel/reader'
-import { tocPanelProps } from '../src/renderer/panel/toc'
+import {
+  type TocItem,
+  type TocNode,
+  tocPanelProps,
+} from '../src/renderer/panel/toc'
 import { CURRENT_SCHEMA_VERSION } from '../src/renderer/storage/schema'
 import { type Snapshot, snapshotOf } from '../src/renderer/sync/snapshot'
 import {
@@ -76,6 +81,8 @@ import {
   type DownloadProgress,
   type LibraryState,
 } from '../src/shared/api'
+import { zipSource } from './book-source'
+import { skippingBook } from './skipping-book'
 
 const step = (model: Model, msg: Msg): Model => update(msg, model)[0]
 
@@ -3306,6 +3313,7 @@ describe('where the reader left off', () => {
     path,
     fragment: null,
     children,
+    added: false,
   })
   const epub: Epub = {
     title: 'A',
@@ -3657,6 +3665,123 @@ describe('where the reader left off', () => {
         top: 0,
       }),
     ).toBe(open)
+  })
+})
+
+describe('the chapters a book leaves out of its contents', () => {
+  const handle = { draggable: true, title: 'Drag' }
+  const dispatch = () => undefined
+  // The book open, its contents skipping a cover, "The Opener" between
+  // "Opening" and "Rambling", and a last page
+  const opened = async (kept: Book) => {
+    const asked = step(modelWith([kept]), { _tag: 'Rescan' })
+    const listed = step(asked, {
+      _tag: 'Scanned',
+      state: state([kept.id]),
+      seq: asked.scanSeq,
+    })
+    const epub = await openEpub(zipSource(skippingBook()))
+    return update(
+      { _tag: 'BookOpened', id: kept.id, epub },
+      step(listed, { _tag: 'OpenBook', id: kept.id }),
+    )
+  }
+  const rows = (model: Model) => {
+    const flat = (nodes: TocNode[]): TocItem[] =>
+      nodes.flatMap((node) => [node.item, ...flat(node.children)])
+    return flat(tocPanelProps(model, handle, dispatch).contents?.nodes ?? [])
+  }
+  const onOpener = {
+    ...book('a'),
+    position: { chapter: 2, progress: 0.5, at: 5 },
+  }
+
+  it('counts them, shows the one on screen, and marks it Last read', async () => {
+    const [open] = await opened(onOpener)
+    expect(open.books[0]?.chapters).toEqual([0, 1, 2, 3, 4])
+    expect(unreadCount(open.books[0]!)).toBe(5)
+    const opener = rows(open)[2]!
+    expect(opener).toMatchObject({
+      label: 'Untitled section',
+      chapter: 2,
+      added: true,
+      current: true,
+      unread: true,
+      lastRead: true,
+    })
+    expect(rows(open).filter((row) => row.current)).toEqual([opener])
+    // The button of the header goes to it
+    expect(tocPanelProps(open, handle, dispatch).contents?.target).toEqual([2])
+    // Read, it loses its dot
+    const read = step(open, { _tag: 'MarkChapter', chapter: 2, read: true })
+    expect(rows(read)[2]?.unread).toBe(false)
+    expect(unreadCount(read.books[0]!)).toBe(4)
+  })
+
+  it('reads their labels once the reader is idle, and keeps them for the next opening', async () => {
+    const files = unzipSync(skippingBook())
+    const asked: string[] = []
+    vi.stubGlobal('books', {
+      entry: (_id: string, path: string) => {
+        asked.push(path)
+        return Promise.resolve(files[path]!)
+      },
+    })
+    try {
+      const [open, cmd] = await opened(onOpener)
+      // Nothing read on opening: the labels wait for the reader to be idle
+      expect(asked).toEqual([])
+      expect(cmd).not.toEqual(Cmd.none())
+      const [due, read] = update({ _tag: 'SectionsDue', id: 'a' }, open)
+      const [labels] = await messagesOf(read)
+      expect(asked).toEqual([
+        'OEBPS/cover.xhtml',
+        'OEBPS/opener.xhtml',
+        'OEBPS/end.xhtml',
+      ])
+      const labelled = step(due, labels!)
+      expect(rows(labelled).map((row) => row.label)).toEqual([
+        'Cover',
+        'Opening',
+        'The Opener',
+        'Rambling',
+        'Untitled section',
+      ])
+      expect(labelled.sections).toEqual([
+        {
+          book: 'a',
+          modifiedAt: 0,
+          labels: {
+            'OEBPS/cover.xhtml': 'Cover',
+            'OEBPS/opener.xhtml': 'The Opener',
+            'OEBPS/end.xhtml': '',
+          },
+        },
+      ])
+      // Opened again, the labels show at once and nothing is read again
+      const closed = { ...labelled, opening: { _tag: 'None' as const } }
+      const [again] = update(
+        {
+          _tag: 'BookOpened',
+          id: 'a',
+          epub: await openEpub(zipSource(skippingBook())),
+        },
+        step(closed, { _tag: 'OpenBook', id: 'a' }),
+      )
+      expect(rows(again)[2]?.label).toBe('The Opener')
+      expect(update({ _tag: 'SectionsDue', id: 'a' }, again)[1]).toEqual(
+        Cmd.none(),
+      )
+      // Another book opened meanwhile takes no labels of this one
+      expect(
+        step(
+          { ...open, opening: { _tag: 'None' } },
+          { ...(labels as Extract<Msg, { _tag: 'SectionsRead' }>), id: 'b' },
+        ).sections[0]?.book,
+      ).toBe('b')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

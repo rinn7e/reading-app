@@ -17,6 +17,7 @@ const entry = (
   path,
   fragment: null,
   children,
+  added: false,
 })
 
 const epub: Epub = {

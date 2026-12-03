@@ -162,11 +162,14 @@ import {
 import { addDropped, readDropped } from './drop'
 import {
   type Epub,
+  addedChapters,
   chapterContent,
   chapterOf,
   freeImages as freeImagesOf,
   openEpub,
+  readSectionLabels,
   sourceOf,
+  withSectionLabels,
 } from './epub/epub'
 import { loadClosedGroups, saveClosedGroups, toggledGroups } from './group'
 import {
@@ -190,6 +193,13 @@ import {
 import { pageOnScreen, progressOfPage } from './pages'
 import { referenceKey, referenceText } from './reference'
 import { type Found, type FoundAt, searchEnvOf } from './search'
+import {
+  type KeptSections,
+  loadKeptSections,
+  saveKeptSections,
+  sectionLabelsOf,
+  withSectionLabelsKept,
+} from './sections'
 import { EBOOK_SCHEMA } from './storage/schema'
 import { type EbookBackup, readEbookBackup } from './sync/backup'
 import {
@@ -296,6 +306,7 @@ export const modelWith = (
   books,
   closedGroups: [],
   pageCounts: [],
+  sections: [],
   unreadable: {},
   opening: { _tag: 'None' },
   dialog: initOverlay(DIALOG_OVERLAY),
@@ -354,6 +365,7 @@ export const init = (): [Model, Cmd<Msg>] => {
       ),
       closedGroups: loadClosedGroups(STORE),
       pageCounts: loadPageCounts(STORE),
+      sections: loadKeptSections(STORE),
       settingsSync,
       // What the clearing of this device left to say (the account of its
       // sync key deleted on another device)
@@ -1564,6 +1576,109 @@ class IdleCmd extends Cmd<Msg> {
   }
 }
 
+// --- The chapters the contents skip
+
+// The file of a book as the last scan found it changed, for the labels of
+// its chapters (`sections.ts`); 0 for a book not listed
+const modifiedAtOf = (model: Model, id: string): number =>
+  model.library?.files.find((file) => file.id === id)?.modifiedAt ?? 0
+
+// A book with the labels kept of the chapters its contents skip
+const withKeptSections = (model: Model, id: string, epub: Epub): Epub => {
+  const toc = withSectionLabels(
+    epub.toc,
+    sectionLabelsOf(model.sections, id, modifiedAtOf(model, id)),
+  )
+  return toc === epub.toc ? epub : { ...epub, toc }
+}
+
+// The chapters added to the contents of a book whose label is not read yet
+const unlabelled = (model: Model, book: OpenBook): string[] => {
+  const kept = sectionLabelsOf(
+    model.sections,
+    book.id,
+    modifiedAtOf(model, book.id),
+  )
+  return addedChapters(book.epub.toc).filter((path) => !(path in kept))
+}
+
+// Reads the labels of the chapters the contents of the book opened skip,
+// once the reader is idle, when some are not read yet: opening a book is
+// no slower
+const withSectionsDue = (
+  [model, cmd]: [Model, Cmd<Msg>],
+  book: OpenBook,
+): [Model, Cmd<Msg>] =>
+  unlabelled(model, book).length === 0
+    ? [model, cmd]
+    : [
+        model,
+        Cmd.batch([cmd, new IdleCmd({ _tag: 'SectionsDue', id: book.id })]),
+      ]
+
+// The reader idle: the labels not read yet of the book still open are read
+// from its files, one file at a time
+const sectionsDue = (model: Model, id: string): [Model, Cmd<Msg>] => {
+  const book = openBookOf(model)
+  if (book === null || book.id !== id) {
+    return [model, Cmd.none()]
+  }
+  const paths = unlabelled(model, book)
+  const modifiedAt = modifiedAtOf(model, id)
+  return paths.length === 0
+    ? [model, Cmd.none()]
+    : [
+        model,
+        Task.attempt(
+          Task.fromPromise(() =>
+            readSectionLabels(
+              book.epub,
+              (path) => window.books.entry(id, path),
+              paths,
+            ),
+          ),
+          (result) =>
+            result.match<Msg>(
+              (labels) => ({ _tag: 'SectionsRead', id, modifiedAt, labels }),
+              (): Msg => ({ _tag: 'NoOp' }),
+            ),
+        ),
+      ]
+}
+
+// The labels read, kept on this device and shown in the contents of the
+// book, when it is still open
+const sectionsRead = (
+  model: Model,
+  msg: Extract<Msg, { _tag: 'SectionsRead' }>,
+): [Model, Cmd<Msg>] => {
+  if (Object.keys(msg.labels).length === 0) {
+    return [model, Cmd.none()]
+  }
+  const sections = withSectionLabelsKept(
+    model.sections,
+    msg.id,
+    msg.modifiedAt,
+    msg.labels,
+  )
+  const kept = { ...model, sections }
+  const book = openBookOf(kept)
+  const shown =
+    book === null || book.id !== msg.id
+      ? kept
+      : withOpenBook(kept, {
+          ...book,
+          epub: withKeptSections(kept, book.id, book.epub),
+        })
+  return [shown, saveKeptSectionsCmd(sections)]
+}
+
+const saveKeptSectionsCmd = (sections: KeptSections): Cmd<Msg> =>
+  Task.attempt(
+    Task.fromLambda(() => saveKeptSections(STORE, sections)),
+    (): Msg => ({ _tag: 'NoOp' }),
+  )
+
 // The next chapter whose pages are not counted in the layout on screen,
 // one at a time, once the reader is idle
 const countNext = ([model, cmd]: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] => {
@@ -2269,7 +2384,8 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       }
       const book: OpenBook = {
         id: msg.id,
-        epub: msg.epub,
+        // The chapters the contents skip, with the labels read before
+        epub: withKeptSections(model, msg.id, msg.epub),
         images: [],
         chapter: -1,
         content: null,
@@ -2307,7 +2423,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
               },
             ],
           }
-      const moved = moveTo(counted, book, at.chapter, at.target)
+      const moved = withSectionsDue(
+        moveTo(counted, book, at.chapter, at.target),
+        book,
+      )
       // On a desktop the book shows in the reader, which a window made
       // narrow then shows as its page
       return screenOf(model.layout).phone
@@ -2474,6 +2593,10 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return countRead(model, msg)
     case 'CountFailed':
       return counted(model, msg.id, msg.chapter, msg.layout, 0)
+    case 'SectionsDue':
+      return sectionsDue(model, msg.id)
+    case 'SectionsRead':
+      return sectionsRead(model, msg)
     case 'PagesCounted':
       return counted(model, msg.id, msg.chapter, msg.layout, msg.count)
     case 'Paginated':

@@ -166,6 +166,7 @@ const item: TocItem = {
   current: true,
   unread: false,
   lastRead: false,
+  added: false,
 }
 const node: TocNode = { item, children: [] }
 const contents: TocContents = {
@@ -354,6 +355,7 @@ describe('the Eq of the props of each memoized view', () => {
       current: [false],
       unread: [true],
       lastRead: [true],
+      added: [true],
     })
     checkPropsEq(TocNodeEq, node, {
       item: [{ ...item, unread: true }],

@@ -46,6 +46,11 @@ export interface TocEntry {
   path: string | null
   fragment: string | null
   children: TocEntry[]
+  // Added by the app for a chapter of the spine the contents of the book
+  // skip (`fillContents`), shown a little muted: labelled by the heading of
+  // the chapter once read (`withSectionLabels`), "Untitled section" until
+  // then or when it has none
+  added: boolean
 }
 
 // Reads one file of a book by its name from the root of the zip
@@ -204,6 +209,7 @@ const navToc = (text: string, navPath: string) => {
                   path: null,
                   fragment: null,
                   children,
+                  added: false,
                 },
               ]
         }
@@ -213,6 +219,7 @@ const navToc = (text: string, navPath: string) => {
             runs: labelRuns(link),
             ...resolvePath(navPath, href),
             children,
+            added: false,
           },
         ]
       })
@@ -240,6 +247,7 @@ const ncxToc = (text: string, ncxPath: string): TocEntry[] => {
                   path: null,
                   fragment: null,
                   children,
+                  added: false,
                 },
               ]
         }
@@ -249,6 +257,7 @@ const ncxToc = (text: string, ncxPath: string): TocEntry[] => {
             runs: plainRuns(cleanText(label)),
             ...resolvePath(ncxPath, src),
             children,
+            added: false,
           },
         ]
       })
@@ -321,10 +330,209 @@ export const openEpub = async (source: BookSource): Promise<Epub> => {
     title: title === '' ? 'Untitled' : title,
     author: author === '' ? null : author,
     chapters,
-    toc,
+    toc: fillContents(chapters, toc),
     names: source.names,
     mediaTypes,
   }
+}
+
+// --- The chapters the contents skip
+
+// The label of an entry added for a chapter whose heading is not read yet,
+// or that has none
+export const UNTITLED_SECTION = 'Untitled section'
+
+const addedEntry = (path: string, label: string): TocEntry => ({
+  label,
+  runs: plainRuns(label),
+  path,
+  fragment: null,
+  children: [],
+  added: true,
+})
+
+// The contents of a book as it writes them, with an entry added for each
+// chapter of the spine that no entry points to (a book with no contents
+// gets one for every chapter), so every chapter has a row of its own. An
+// added entry goes right after the entries of the chapter before it in the
+// spine, at the level of the first of its shallowest entries: after that
+// entry and the entries under it, or as the first entry under it when an
+// entry under it names a later chapter (a part whose chapters come after
+// the chapter added). One before every chapter named goes first
+export const fillContents = (
+  chapters: string[],
+  toc: TocEntry[],
+): TocEntry[] => {
+  // A file the spine lists twice is the chapter of its first place, as
+  // `chapterOf` reads it
+  const indexOf = new Map<string, number>()
+  chapters.forEach((path, index) => {
+    if (!indexOf.has(path)) {
+      indexOf.set(path, index)
+    }
+  })
+  const chapterOfEntry = (entry: TocEntry): number =>
+    entry.path === null ? -1 : (indexOf.get(entry.path) ?? -1)
+  // The entry each chapter named is anchored at, and the latest chapter
+  // each entry and the entries under it name
+  const anchors = new Map<number, { entry: TocEntry; depth: number }>()
+  const latestIn = new Map<TocEntry, number>()
+  const walk = (level: TocEntry[], depth: number): number =>
+    level.reduce((latest, entry) => {
+      const chapter = chapterOfEntry(entry)
+      const kept = anchors.get(chapter)
+      if (chapter >= 0 && (kept === undefined || depth < kept.depth)) {
+        anchors.set(chapter, { entry, depth })
+      }
+      const own = Math.max(chapter, walk(entry.children, depth + 1))
+      latestIn.set(entry, own)
+      return Math.max(latest, own)
+    }, -1)
+  walk(toc, 0)
+  // The chapters added after or under each entry (with the chapter of the
+  // entry, before the first entry under it that names a later one), and
+  // the ones before every entry, in one pass over the spine
+  const after = new Map<TocEntry, TocEntry[]>()
+  const under = new Map<TocEntry, { chapter: number; added: TocEntry[] }>()
+  const first: TocEntry[] = []
+  let anchor: { entry: TocEntry; chapter: number } | null = null
+  chapters.forEach((path, index) => {
+    const named = anchors.get(index)
+    if (named !== undefined) {
+      anchor = { entry: named.entry, chapter: index }
+      return
+    }
+    if (indexOf.get(path) !== index) {
+      return
+    }
+    const added = addedEntry(path, UNTITLED_SECTION)
+    const at: { entry: TocEntry; chapter: number } | null = anchor
+    if (at === null) {
+      first.push(added)
+    } else if (
+      at.entry.children.some(
+        (child) => (latestIn.get(child) ?? -1) > at.chapter,
+      )
+    ) {
+      const kept = under.get(at.entry)
+      under.set(at.entry, {
+        chapter: at.chapter,
+        added: [...(kept?.added ?? []), added],
+      })
+    } else {
+      after.set(at.entry, [...(after.get(at.entry) ?? []), added])
+    }
+  })
+  if (first.length === 0 && after.size === 0 && under.size === 0) {
+    return toc
+  }
+  const rebuild = (level: TocEntry[]): TocEntry[] =>
+    level.flatMap((entry) => {
+      const inside = under.get(entry)
+      const at =
+        inside === undefined
+          ? -1
+          : entry.children.findIndex(
+              (child) => (latestIn.get(child) ?? -1) > inside.chapter,
+            )
+      return [
+        {
+          ...entry,
+          children: entry.children.flatMap((child, index) => [
+            ...(index === at ? (inside?.added ?? []) : []),
+            ...rebuild([child]),
+          ]),
+        },
+        ...(after.get(entry) ?? []),
+      ]
+    })
+  return [...first, ...rebuild(toc)]
+}
+
+// The labels read for the chapters the contents skip, by the file of each
+// chapter: its first heading, its title, or empty for none
+export type SectionLabels = Record<string, string>
+
+// The contents with the labels read for the entries added: an entry with no
+// label read keeps the one it has. The same contents when nothing changes
+export const withSectionLabels = (
+  toc: TocEntry[],
+  labels: SectionLabels,
+): TocEntry[] => {
+  const label = (level: TocEntry[]): TocEntry[] => {
+    const labelled = level.map((entry) => {
+      const children = label(entry.children)
+      const read =
+        entry.added && entry.path !== null ? labels[entry.path] : undefined
+      const text =
+        read === undefined ? entry.label : read === '' ? UNTITLED_SECTION : read
+      return text === entry.label && children === entry.children
+        ? entry
+        : { ...entry, label: text, runs: plainRuns(text), children }
+    })
+    return labelled.every((entry, index) => entry === level[index])
+      ? level
+      : labelled
+  }
+  return label(toc)
+}
+
+// The files of the chapters added to the contents, in reading order
+export const addedChapters = (toc: TocEntry[]): string[] =>
+  toc.flatMap((entry) => [
+    ...(entry.added && entry.path !== null ? [entry.path] : []),
+    ...addedChapters(entry.children),
+  ])
+
+const parseChapter = (text: string): Document => {
+  const doc = new DOMParser().parseFromString(text, 'application/xhtml+xml')
+  // Not well formed XHTML: read it as HTML, which forgives
+  return doc.getElementsByTagName('parsererror').length > 0
+    ? new DOMParser().parseFromString(text, 'text/html')
+    : doc
+}
+
+// The label of a chapter the contents skip, from its text: its first
+// heading (`h1` to `h3`) with any text, else its `<title>` unless it is
+// only the title of the book (which many books give every file), else
+// empty
+export const sectionLabelOf = (text: string, bookTitle: string): string => {
+  const doc = parseChapter(text)
+  const body = byTag(doc, 'body')[0]
+  const heading =
+    body === undefined
+      ? undefined
+      : Array.from(body.getElementsByTagNameNS('*', '*')).find(
+          (element) =>
+            ['h1', 'h2', 'h3'].includes(element.localName.toLowerCase()) &&
+            cleanText(element.textContent) !== '',
+        )
+  if (heading !== undefined) {
+    return cleanText(heading.textContent)
+  }
+  const title = cleanText(byTag(doc, 'title')[0]?.textContent)
+  return title === bookTitle ? '' : title
+}
+
+// Reads the labels of the chapters given, one file at a time; a file that
+// cannot be read gets none, so it is read again next time
+export const readSectionLabels = async (
+  epub: Epub,
+  read: ReadFile,
+  paths: string[],
+): Promise<SectionLabels> => {
+  const labels: SectionLabels = {}
+  for (const path of paths) {
+    try {
+      labels[path] = sectionLabelOf(
+        await textOf({ names: epub.names, read }, path),
+        epub.title,
+      )
+    } catch {
+      // Left for the next time the book opens
+    }
+  }
+  return labels
 }
 
 // The chapter a place of the table of contents is in
@@ -356,12 +564,7 @@ export const chapterContent = async (
   if (path === undefined) {
     return { html: '', base: BOOK_ORIGIN, images: [] }
   }
-  const text = await textOf({ names: epub.names, read }, path)
-  let doc = new DOMParser().parseFromString(text, 'application/xhtml+xml')
-  // Not well formed XHTML: read it as HTML, which forgives
-  if (doc.getElementsByTagName('parsererror').length > 0) {
-    doc = new DOMParser().parseFromString(text, 'text/html')
-  }
+  const doc = parseChapter(await textOf({ names: epub.names, read }, path))
   const body = byTag(doc, 'body')[0]
   if (body === undefined) {
     return { html: '', base: `${BOOK_ORIGIN}${path}`, images: [] }

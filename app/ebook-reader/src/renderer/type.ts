@@ -48,10 +48,11 @@ import { type Panel } from './app'
 import { type PageCounts } from './book-pages'
 import { type Download } from './download'
 import { type DriveConnection } from './drive'
-import { type Epub } from './epub/epub'
+import { type Epub, type SectionLabels } from './epub/epub'
 import { type Book } from './library'
 import { type PageBox, type Pagination } from './pages'
 import { type Found, FoundEq } from './search'
+import { type KeptSections } from './sections'
 import { type EbookBackup } from './sync/backup'
 import { type Snapshot } from './sync/snapshot'
 import { type AppUrl, type HistoryPlace } from './url'
@@ -342,6 +343,9 @@ export interface Model {
   // The pages of each chapter of the books read in Swipe mode, by book and
   // by layout (`book-pages.ts`), kept on this device, never synced
   pageCounts: PageCounts
+  // The labels of the chapters each book leaves out of its contents, read
+  // in the background (`sections.ts`), kept on this device, never synced
+  sections: KeptSections
   // Why a book found cannot be read (a book bought in Apple Books, locked
   // to it), by its id, so it is not read again on every scan
   unreadable: Record<string, string>
@@ -566,6 +570,15 @@ export type Msg =
       images: string[]
     }
   | { _tag: 'CountFailed'; id: string; chapter: number; layout: string }
+  // The labels of the chapters the contents skip: the reader idle, then
+  // the labels read from the files of the book as it was at `modifiedAt`
+  | { _tag: 'SectionsDue'; id: string }
+  | {
+      _tag: 'SectionsRead'
+      id: string
+      modifiedAt: number
+      labels: SectionLabels
+    }
   | {
       _tag: 'PagesCounted'
       id: string
