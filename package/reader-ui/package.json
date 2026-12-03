@@ -36,6 +36,8 @@
     "./unread": "./src/unread.tsx",
     "./toast/toast": "./src/toast/toast.ts",
     "./toast/view": "./src/toast/view.tsx",
+    "./tooltip/tooltip": "./src/tooltip/tooltip.ts",
+    "./tooltip/view": "./src/tooltip/view.tsx",
     "./search/match": "./src/search/match.ts",
     "./search/search": "./src/search/search.ts",
     "./search/view": "./src/search/view.tsx",
