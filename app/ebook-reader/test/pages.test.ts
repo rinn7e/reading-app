@@ -5,7 +5,7 @@
 import { Cmd } from 'tea-cup-fp'
 import { describe, expect, it, vi } from 'vitest'
 
-import { type PageCounts } from '../src/renderer/book-pages'
+import { BIG_BOOK_CHAPTERS, type PageCounts } from '../src/renderer/book-pages'
 import { NO_BOOKMARKS, shownBookmarks } from '../src/renderer/bookmark'
 import { type Epub } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
@@ -103,6 +103,7 @@ const opened = (
   count = 3,
   books = [book('a')],
   pageCounts: PageCounts = [],
+  epub: Epub = EPUB,
 ): Model => {
   const asked = step({ ...modelWith(books), pageCounts }, { _tag: 'Rescan' })
   const scanned = step(asked, {
@@ -112,7 +113,7 @@ const opened = (
   })
   const msgs: Msg[] = [
     { _tag: 'OpenBook', id: 'a' },
-    { _tag: 'BookOpened', id: 'a', epub: EPUB },
+    { _tag: 'BookOpened', id: 'a', epub },
     loaded(0),
     paginated(0, count),
   ]
@@ -844,6 +845,47 @@ describe('the pages of the whole book', () => {
     expect(loading.pageCounts[0]?.layouts[0]?.counts[0]).toBe(3)
     const settled = step(loading, paginated(0, 5))
     expect(settled.pageCounts[0]?.layouts[0]?.counts[0]).toBe(5)
+  })
+
+  it('count none of a big book, keep none of its counts, and number no page of it', () => {
+    const big = (chapters: number): Model =>
+      opened(3, [book('a')], [], {
+        ...EPUB,
+        chapters: Array.from({ length: chapters }, (_, i) => `c${i}.xhtml`),
+      })
+    // At the threshold the book is still counted
+    expect(openOf(big(BIG_BOOK_CHAPTERS)).counting).not.toBeNull()
+    const model = big(BIG_BOOK_CHAPTERS + 1)
+    // Nothing waits to be laid out off screen
+    expect(openOf(model).counting).toBeNull()
+    expect(model.pageCounts).toEqual([])
+    expect(bookPage(model)).toBeNull()
+    // Nor after a new size, a turn, or counts kept before it was a big one
+    const resized = step(model, {
+      ...paginated(0, 4),
+      box: { width: 400, height: 500 },
+    })
+    expect(openOf(resized).counting).toBeNull()
+    expect(resized.pageCounts).toEqual([])
+    const turned = step(resized, { _tag: 'TurnPage', by: 1 })
+    expect(openOf(turned).counting).toBeNull()
+    const keptBefore = opened(
+      3,
+      [book('a')],
+      [
+        {
+          book: 'a',
+          layouts: [
+            {
+              layout: layoutOf(model),
+              counts: Array.from({ length: BIG_BOOK_CHAPTERS + 1 }, () => 3),
+            },
+          ],
+        },
+      ],
+      openOf(model).epub,
+    )
+    expect(bookPage(keptBefore)).toBeNull()
   })
 
   it('count nothing in Scroll mode', () => {

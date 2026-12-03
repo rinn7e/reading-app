@@ -382,9 +382,15 @@ describe('the chapters beside the one on screen', () => {
 describe('the footer of a page', () => {
   const footer = () => container.querySelector('footer')?.textContent
 
-  it('says the page of the chapter until the pages of the book are counted', () => {
-    act(() => root.render(<PagedChapterMemo {...props()} page={1} />))
-    expect(footer()).toBe('2 of 3')
+  it('says the pages left in the chapter until the pages of the book are counted, never the page of the chapter alone', () => {
+    const at = (page: number) => {
+      act(() => root.render(<PagedChapterMemo {...props()} page={page} />))
+      return footer()
+    }
+    // A chapter of 3 pages
+    expect(at(0)).toBe('2 pages left in chapter')
+    expect(at(1)).toBe('1 page left in chapter')
+    expect(at(2)).toBe('Last page of chapter')
   })
 
   it('says the page of the book and the pages left in the chapter once counted', () => {

@@ -7,12 +7,16 @@ import { memoryStore } from 'reader-ui/store'
 import { describe, expect, it } from 'vitest'
 
 import {
+  BIG_BOOK_CHAPTERS,
   KEPT_BOOKS,
   KEPT_LAYOUTS,
   type PageCounts,
   bookPageOf,
+  bookPageText,
+  chapterLeftText,
   countsOf,
   decodePageCounts,
+  isBigBook,
   layoutKeyOf,
   loadPageCounts,
   savePageCounts,
@@ -21,6 +25,36 @@ import {
 } from '../src/renderer/book-pages'
 
 const BOX = { width: 300, height: 500 }
+
+describe('a big book', () => {
+  it('is one of more than BIG_BOOK_CHAPTERS chapters', () => {
+    expect(BIG_BOOK_CHAPTERS).toBe(200)
+    expect(isBigBook(1)).toBe(false)
+    expect(isBigBook(BIG_BOOK_CHAPTERS)).toBe(false)
+    expect(isBigBook(BIG_BOOK_CHAPTERS + 1)).toBe(true)
+    expect(isBigBook(1108)).toBe(true)
+  })
+})
+
+describe('the footer texts', () => {
+  it('say the pages left in the chapter, and its last page', () => {
+    expect(chapterLeftText(5)).toBe('5 pages left in chapter')
+    expect(chapterLeftText(1)).toBe('1 page left in chapter')
+    expect(chapterLeftText(0)).toBe('Last page of chapter')
+  })
+
+  it('say the page of the book once counted, with the pages left in the chapter', () => {
+    expect(bookPageText({ page: 118, count: 232, left: 5 })).toBe(
+      'Page 118 of 232 · 5 pages left in chapter',
+    )
+    expect(bookPageText({ page: 122, count: 232, left: 1 })).toBe(
+      'Page 122 of 232 · 1 page left in chapter',
+    )
+    expect(bookPageText({ page: 123, count: 232, left: 0 })).toBe(
+      'Page 123 of 232',
+    )
+  })
+})
 
 describe('the layout the pages are counted in', () => {
   it('is new for a new size or a setting that moves the text, not for another', () => {

@@ -136,6 +136,7 @@ import {
 import {
   type PageCounts,
   countsOf,
+  isBigBook,
   layoutKeyOf,
   loadPageCounts,
   savePageCounts,
@@ -1614,16 +1615,18 @@ const paginated = (
   }
   // A count before the images of the chapter loaded may be short: kept
   // only once they did, as a chapter left meanwhile is never laid out again
-  const [counted, countedCmd] = msg.settled
-    ? keepCount(
-        model,
-        book.id,
-        key,
-        book.epub.chapters.length,
-        msg.chapter,
-        msg.count,
-      )
-    : [model, Cmd.none<Msg>()]
+  // A big book keeps no counts
+  const [counted, countedCmd] =
+    msg.settled && !isBigBook(book.epub.chapters.length)
+      ? keepCount(
+          model,
+          book.id,
+          key,
+          book.epub.chapters.length,
+          msg.chapter,
+          msg.count,
+        )
+      : [model, Cmd.none<Msg>()]
   const freed: Cmd<Msg> = stale
     ? freeImagesCmd(countingImages(book.counting))
     : Cmd.none()
@@ -1821,14 +1824,15 @@ const saveKeptSectionsCmd = (sections: KeptSections): Cmd<Msg> =>
   )
 
 // The next chapter whose pages are not counted in the layout on screen,
-// one at a time, once the reader is idle
+// one at a time, once the reader is idle; none of a big book
 const countNext = ([model, cmd]: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] => {
   const book = openBookOf(model)
   if (
     book === null ||
     book.layout === null ||
     book.counting !== null ||
-    model.reading.mode !== 'swipe'
+    model.reading.mode !== 'swipe' ||
+    isBigBook(book.epub.chapters.length)
   ) {
     return [model, cmd]
   }

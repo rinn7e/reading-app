@@ -49,6 +49,7 @@ import {
   BookPageEq,
   bookPageOf,
   countsOf,
+  isBigBook,
   layoutKeyOf,
 } from '../book-pages'
 import { NO_BOOKMARKS, shownBookmarks } from '../bookmark'
@@ -588,7 +589,9 @@ const readerPagesOf = (model: Model, book: OpenBook): ReaderPages | null => {
     page: pages?.page ?? 0,
     count,
     bookPage:
-      pages === null || book.layout === null
+      pages === null ||
+      book.layout === null ||
+      isBigBook(book.epub.chapters.length)
         ? null
         : bookPageOf(
             countsOf(

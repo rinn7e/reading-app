@@ -37,7 +37,12 @@ import {
 import { firstMatchOf } from 'reader-ui/search/match'
 import { type Dispatcher } from 'tea-cup-fp'
 
-import { type BookPage, BookPageEq, bookPageText } from './book-pages'
+import {
+  type BookPage,
+  BookPageEq,
+  bookPageText,
+  chapterLeftText,
+} from './book-pages'
 import { BOOK_ORIGIN, resolvePath } from './epub/epub'
 import {
   CHAPTER_AREA,
@@ -1128,9 +1133,10 @@ const PagedChapterView = ({
           </div>
         )}
       </div>
-      {/* Where the reader is in the book once its pages are counted, else in
-          the chapter, centred under the text column wherever its position
-          puts it; above the home indicator of a phone */}
+      {/* Where the reader is in the book once its pages are counted, else
+          the pages left in the chapter (always in a big book), centred
+          under the text column wherever its position puts it; above the
+          home indicator of a phone */}
       <footer
         className='text-theme-text-muted flex shrink-0 pt-1 pb-2 text-xs'
         style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
@@ -1156,7 +1162,7 @@ const PagedChapterView = ({
             ? bookPageText(bookPage)
             : count === null
               ? ' '
-              : `${page + 1} of ${count}`}
+              : chapterLeftText(count - page - 1)}
         </span>
       </footer>
     </div>
