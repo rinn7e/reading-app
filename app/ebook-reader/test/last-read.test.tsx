@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type BookRow, BookRowMemo } from '../src/renderer/panel/books'
 import {
+  ADDED_TIP,
   type TocContents,
   type TocItem,
   TocPanelMemo,
@@ -15,8 +16,9 @@ import {
 } from '../src/renderer/panel/toc'
 import { type Msg } from '../src/renderer/type'
 
-// The Last read marks of the Books panel and of the table of contents, and
-// the scroll of the contents, kept and restored
+// The Last read marks of the Books panel and of the table of contents, the
+// Not in contents mark of an entry the app added, and the scroll of the
+// contents, kept and restored
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -34,7 +36,12 @@ const ROW: BookRow = {
   lastRead: false,
 }
 
-const item = (label: string, chapter: number, lastRead = false): TocItem => ({
+const item = (
+  label: string,
+  chapter: number,
+  lastRead = false,
+  added = false,
+): TocItem => ({
   label,
   runs: [{ text: label, bold: false, italic: false }],
   path: `c${chapter}.xhtml`,
@@ -43,7 +50,7 @@ const item = (label: string, chapter: number, lastRead = false): TocItem => ({
   current: false,
   unread: true,
   lastRead,
-  added: false,
+  added,
 })
 
 const contents = (book: string, scroll: number): TocContents => ({
@@ -150,6 +157,52 @@ describe('the Last read marks', () => {
       { _tag: 'ContinueReading' },
       { _tag: 'GoTo', path: 'c0.xhtml', fragment: null, via: 'contents' },
     ])
+  })
+})
+
+describe('the Not in contents mark', () => {
+  const rowsOf = (...items: TocItem[]) => {
+    act(() =>
+      root.render(
+        <TocPanelMemo
+          {...panel({
+            ...contents('a', 0),
+            nodes: items.map((each) => ({ item: each, children: [] })),
+          })}
+        />,
+      ),
+    )
+    return [...container.querySelectorAll('nav button:not([aria-label])')]
+  }
+  // What a row shows, without what only a screen reader hears
+  const shown = (row: Element) => {
+    const copy = row.cloneNode(true) as Element
+    copy.querySelectorAll('.sr-only').forEach((each) => each.remove())
+    return copy.textContent?.replace(/\s+/g, ' ').trim()
+  }
+
+  it('marks an entry the app added, and none of the book', () => {
+    const rows = rowsOf(item('One', 0), item('The Opener', 1, false, true))
+    expect(rows.map(shown)).toEqual(['1.One', '2.The Opener Not in contents'])
+    // Its name in the colour of any entry: only read or not read changes it
+    expect(rows[1]?.querySelector('.text-theme-text-muted.flex-1')).toBeNull()
+  })
+
+  it('is said in full to a screen reader, and explained on a desktop', () => {
+    const [row] = rowsOf(item('The Opener', 1, false, true))
+    expect(row?.textContent).toContain('not in the contents of the book')
+    expect(
+      row?.querySelector('[aria-hidden="true"]:not(:has(svg))')?.textContent,
+    ).toBe('Not in contents')
+    expect(row?.querySelector('[data-tooltip-trigger]')?.textContent).toContain(
+      'Not in contents',
+    )
+    expect(ADDED_TIP.text).toContain('leaves it out')
+  })
+
+  it('shows after Last read on a row with both', () => {
+    const [row] = rowsOf(item('The Opener', 1, true, true))
+    expect(shown(row as Element)).toBe('1.The Opener Last read Not in contents')
   })
 })
 
