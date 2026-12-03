@@ -108,6 +108,7 @@ import {
   showToast,
   toastUpdate,
 } from 'reader-ui/toast/toast'
+import { NO_TOOLTIP, tooltipUpdate } from 'reader-ui/tooltip/tooltip'
 import { Cmd, type Dispatcher, Task, Time } from 'tea-cup-fp'
 
 import {
@@ -317,6 +318,7 @@ export const modelWith = (
   notice: null,
   copiedReference: null,
   toast: NO_TOAST,
+  tooltip: NO_TOOLTIP,
   positionSeq: 0,
   contentsSeq: 0,
   contentsJump: null,
@@ -2867,6 +2869,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return [model, copyLinkCmd('ShareLink', msg.url)]
     case 'Toast':
       return toastStep(model, msg.msg)
+    case 'Tooltip': {
+      const [tooltip, cmd] = tooltipUpdate(msg.msg, model.tooltip)
+      return [
+        { ...model, tooltip },
+        cmd.map((sub): Msg => ({ _tag: 'Tooltip', msg: sub })),
+      ]
+    }
     case 'SharedLinkRead':
       return sharedLinkRead(model, msg.url, msg.id)
     case 'OpenAddFromUrl':

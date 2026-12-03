@@ -9,6 +9,7 @@ import * as S from 'fp-ts/string'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { type DialogParts } from '../layout/view'
+import { TooltipTrigger, tip } from '../tooltip/view'
 import { type Segment } from './match'
 import {
   MAX_HITS,
@@ -269,19 +270,23 @@ export const searchButtonView = ({
   open: boolean
   onClick: () => void
 }) => (
-  <button
-    type='button'
-    aria-label='Search'
-    title='Search the titles and the text'
-    aria-pressed={open}
-    onClick={onClick}
-    className={clsx(
-      'flex h-8 w-8 items-center justify-center rounded-md border border-transparent',
-      open
-        ? 'bg-theme-accent text-theme-bg'
-        : 'text-theme-text-main hover:bg-theme-hover',
-    )}
+  <TooltipTrigger
+    id='bar:search'
+    content={tip('Search', 'The titles and the text')}
   >
-    <IconSearch size='1rem' />
-  </button>
+    <button
+      type='button'
+      aria-label='Search'
+      aria-pressed={open}
+      onClick={onClick}
+      className={clsx(
+        'flex h-8 w-8 items-center justify-center rounded-md border border-transparent',
+        open
+          ? 'bg-theme-accent text-theme-bg'
+          : 'text-theme-text-main hover:bg-theme-hover',
+      )}
+    >
+      <IconSearch size='1rem' />
+    </button>
+  </TooltipTrigger>
 )

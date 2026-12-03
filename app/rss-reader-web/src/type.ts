@@ -33,6 +33,7 @@ import {
 } from 'reader-ui/sync/settings'
 import { type ThemeModel, type ThemeMsg } from 'reader-ui/theme/theme'
 import { type ToastModel, type ToastMsg } from 'reader-ui/toast/toast'
+import { type TooltipModel, type TooltipMsg } from 'reader-ui/tooltip/tooltip'
 
 import { type NormalPanel } from './app'
 import { type LoadedFeed } from './common/feed/fetch'
@@ -340,6 +341,8 @@ export interface Model {
   // A short message that answers a press with no result on screen of its
   // own (an article copied, or why not)
   toast: ToastModel
+  // The tooltip of a button of a desktop, one at a time
+  tooltip: TooltipModel
   // Counts the changes to sync, so only the last of a burst starts a sync
   // (`SyncDue`)
   syncSeq: number
@@ -378,6 +381,7 @@ export type Msg =
   | { _tag: 'CopyArticle'; id: string }
   | { _tag: 'ArticleCopied'; id: string }
   | { _tag: 'Toast'; msg: ToastMsg }
+  | { _tag: 'Tooltip'; msg: TooltipMsg }
   // The favicon of a site did not load (`iconOf`)
   | { _tag: 'IconFailed'; icon: string }
   | { _tag: 'OpenDialog'; dialog: DialogRequest }

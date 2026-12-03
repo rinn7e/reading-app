@@ -11,6 +11,7 @@ import * as S from 'fp-ts/string'
 import { memo } from 'react'
 import { type Dispatcher } from 'tea-cup-fp'
 
+import { TooltipTrigger, tip } from '../tooltip/view'
 import {
   NAME_MAX_LENGTH,
   PICTURE_SIZE,
@@ -160,7 +161,7 @@ export interface SettingsButton {
   // None without a sync account
   profile: ProfileState
   appName: string
-  // What the settings hold, as the title of the button
+  // What the settings hold, the text of the tooltip of the button
   title: string
   // Whether the settings are open
   open: boolean
@@ -187,31 +188,34 @@ export const profileSettingsButtonView = ({
 }: {
   model: ProfileState
   appName: string
-  // What the settings hold, as the title of the button
+  // What the settings hold, the text of the tooltip of the button
   title: string
   // Whether the settings are open
   open: boolean
   onClick: () => void
 }) => (
-  <button
-    type='button'
-    aria-label={
-      model === null ? 'Settings' : `Settings of ${displayName(model, appName)}`
-    }
-    title={title}
-    onClick={onClick}
-    className={clsx(
-      'flex h-8 max-w-48 items-center gap-2 rounded-md pr-2 pl-1',
-      open ? 'bg-theme-hover' : 'hover:bg-theme-hover',
-    )}
-  >
-    {model === null ? (
-      <IconSettings size='1rem' className='mx-1 shrink-0' />
-    ) : (
-      profilePictureView({ seed: model.seed, size: '1.5rem' })
-    )}
-    <span className='hidden truncate text-xs font-medium sm:inline'>
-      {model === null ? 'Settings' : displayName(model, appName)}
-    </span>
-  </button>
+  <TooltipTrigger id='bar:settings' content={tip('Settings', title)}>
+    <button
+      type='button'
+      aria-label={
+        model === null
+          ? 'Settings'
+          : `Settings of ${displayName(model, appName)}`
+      }
+      onClick={onClick}
+      className={clsx(
+        'flex h-8 max-w-48 items-center gap-2 rounded-md pr-2 pl-1',
+        open ? 'bg-theme-hover' : 'hover:bg-theme-hover',
+      )}
+    >
+      {model === null ? (
+        <IconSettings size='1rem' className='mx-1 shrink-0' />
+      ) : (
+        profilePictureView({ seed: model.seed, size: '1.5rem' })
+      )}
+      <span className='hidden truncate text-xs font-medium sm:inline'>
+        {model === null ? 'Settings' : displayName(model, appName)}
+      </span>
+    </button>
+  </TooltipTrigger>
 )

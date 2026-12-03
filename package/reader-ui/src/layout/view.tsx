@@ -29,6 +29,7 @@ import {
 } from '../profile/view'
 import { searchButtonView } from '../search/view'
 import { SCROLLBAR_SMALL } from '../style'
+import { TooltipTrigger, tip } from '../tooltip/view'
 import {
   type LayoutConfig,
   LayoutConfigEq,
@@ -104,92 +105,107 @@ const normalIconView = <P extends string>({
     ? panel === config.content || floatingSidesOf(model).includes(panel)
     : !model.hidden.includes(panel)
   return (
-    <button
+    <TooltipTrigger
       key={panel}
-      type='button'
-      draggable={!model.locked && !isFocused(model)}
-      aria-pressed={shown}
-      // In focus it toggles a floating panel, so it is not a press outside
-      data-floating={isFocused(model) ? '' : undefined}
-      aria-label={label.label}
-      title={`${shown ? 'Hide' : 'Show'} ${label.label}${model.locked ? '' : ' (drag to move it)'}`}
-      onClick={() => dispatch({ _tag: 'TogglePanel', panel })}
-      onKeyDown={(event) => {
-        if (
-          event.altKey &&
-          (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
-        ) {
-          event.preventDefault()
-          dispatch({
-            _tag: 'MoveBy',
-            panel,
-            step: event.key === 'ArrowLeft' ? -1 : 1,
-          })
-        }
-      }}
-      onDragStart={(event) => {
-        event.dataTransfer.effectAllowed = 'move'
-        // Firefox starts a drag only with some data
-        event.dataTransfer.setData('text/plain', panel)
-        dispatch({ _tag: 'DragStart', panel })
-      }}
-      onDragOver={(event) => {
-        if (model.dragging !== null && model.dragging !== panel) {
-          event.preventDefault()
-        }
-      }}
-      onDrop={(event) => {
-        event.preventDefault()
-        dispatch({ _tag: 'DropOn', panel })
-      }}
-      onDragEnd={() => dispatch({ _tag: 'DragEnd' })}
-      className={clsx(
-        ICON,
-        iconState(shown),
-        model.dragging === panel && 'opacity-60',
+      id={`top-bar:${panel}`}
+      content={tip(
+        `${shown ? 'Hide' : 'Show'} ${label.label}`,
+        model.locked ? null : 'Drag it to move the panel',
       )}
     >
-      {label.icon}
-    </button>
+      <button
+        type='button'
+        draggable={!model.locked && !isFocused(model)}
+        aria-pressed={shown}
+        // In focus it toggles a floating panel, so it is not a press outside
+        data-floating={isFocused(model) ? '' : undefined}
+        aria-label={label.label}
+        onClick={() => dispatch({ _tag: 'TogglePanel', panel })}
+        onKeyDown={(event) => {
+          if (
+            event.altKey &&
+            (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+          ) {
+            event.preventDefault()
+            dispatch({
+              _tag: 'MoveBy',
+              panel,
+              step: event.key === 'ArrowLeft' ? -1 : 1,
+            })
+          }
+        }}
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = 'move'
+          // Firefox starts a drag only with some data
+          event.dataTransfer.setData('text/plain', panel)
+          dispatch({ _tag: 'DragStart', panel })
+        }}
+        onDragOver={(event) => {
+          if (model.dragging !== null && model.dragging !== panel) {
+            event.preventDefault()
+          }
+        }}
+        onDrop={(event) => {
+          event.preventDefault()
+          dispatch({ _tag: 'DropOn', panel })
+        }}
+        onDragEnd={() => dispatch({ _tag: 'DragEnd' })}
+        className={clsx(
+          ICON,
+          iconState(shown),
+          model.dragging === panel && 'opacity-60',
+        )}
+      >
+        {label.icon}
+      </button>
+    </TooltipTrigger>
   )
 }
 
 // The lock of the layout: while it is locked (a solid square, like a panel
 // shown) no panel is dragged to another place or resized
 const lockView = <P extends string>({ bar: model, dispatch }: BarProps<P>) => (
-  <button
-    type='button'
-    aria-pressed={model.locked}
-    aria-label='Lock the layout'
-    title={
+  <TooltipTrigger
+    id='top-bar:lock'
+    content={
       model.locked
-        ? 'The layout is locked: unlock it to move or resize the panels'
-        : 'Lock the layout, so no panel is moved or resized'
+        ? tip('Unlock the layout', 'It is locked: no panel is moved or resized')
+        : tip('Lock the layout', 'So no panel is moved or resized')
     }
-    onClick={() => dispatch({ _tag: 'ToggleLock' })}
-    className={clsx(ICON, iconState(model.locked))}
   >
-    {model.locked ? <IconLock size='1rem' /> : <IconLockOpen size='1rem' />}
-  </button>
+    <button
+      type='button'
+      aria-pressed={model.locked}
+      aria-label='Lock the layout'
+      onClick={() => dispatch({ _tag: 'ToggleLock' })}
+      className={clsx(ICON, iconState(model.locked))}
+    >
+      {model.locked ? <IconLock size='1rem' /> : <IconLockOpen size='1rem' />}
+    </button>
+  </TooltipTrigger>
 )
 
 // Focus: the reader takes the page, and the other panels float over it
 // from their icons
 const focusView = <P extends string>({ bar: model, dispatch }: BarProps<P>) => (
-  <button
-    type='button'
-    aria-pressed={isFocused(model)}
-    aria-label='Focus on the reader'
-    title={
+  <TooltipTrigger
+    id='top-bar:focus'
+    content={
       isFocused(model)
-        ? 'Leave focus: the panels go back to their places'
-        : 'Focus on the reader: the other panels float from their icons'
+        ? tip('Leave focus', 'The panels go back to their places')
+        : tip('Focus on the reader', 'The other panels float from their icons')
     }
-    onClick={() => dispatch({ _tag: 'ToggleFocus' })}
-    className={clsx(ICON, iconState(isFocused(model)))}
   >
-    <IconFocusCentered size='1rem' />
-  </button>
+    <button
+      type='button'
+      aria-pressed={isFocused(model)}
+      aria-label='Focus on the reader'
+      onClick={() => dispatch({ _tag: 'ToggleFocus' })}
+      className={clsx(ICON, iconState(isFocused(model)))}
+    >
+      <IconFocusCentered size='1rem' />
+    </button>
+  </TooltipTrigger>
 )
 
 // The top bar. On a desktop its icons follow the order of the panels,
@@ -488,26 +504,42 @@ export const navigationView = ({
   onMove: (by: -1 | 1) => void
 }) => (
   <>
-    <button
-      type='button'
-      aria-label='Back'
-      title={navigation.backTitle}
-      disabled={!navigation.canBack}
-      onClick={() => onMove(-1)}
-      className={HISTORY_BUTTON}
+    <TooltipTrigger
+      id='top-bar:back'
+      className='flex'
+      content={tip(
+        navigation.backTitle,
+        navigation.canBack ? null : 'No place before this one',
+      )}
     >
-      <IconChevronLeft size='1rem' />
-    </button>
-    <button
-      type='button'
-      aria-label='Forward'
-      title={navigation.forwardTitle}
-      disabled={!navigation.canForward}
-      onClick={() => onMove(1)}
-      className={HISTORY_BUTTON}
+      <button
+        type='button'
+        aria-label='Back'
+        disabled={!navigation.canBack}
+        onClick={() => onMove(-1)}
+        className={HISTORY_BUTTON}
+      >
+        <IconChevronLeft size='1rem' />
+      </button>
+    </TooltipTrigger>
+    <TooltipTrigger
+      id='top-bar:forward'
+      className='flex'
+      content={tip(
+        navigation.forwardTitle,
+        navigation.canForward ? null : 'No place after this one',
+      )}
     >
-      <IconChevronRight size='1rem' />
-    </button>
+      <button
+        type='button'
+        aria-label='Forward'
+        disabled={!navigation.canForward}
+        onClick={() => onMove(1)}
+        className={HISTORY_BUTTON}
+      >
+        <IconChevronRight size='1rem' />
+      </button>
+    </TooltipTrigger>
   </>
 )
 

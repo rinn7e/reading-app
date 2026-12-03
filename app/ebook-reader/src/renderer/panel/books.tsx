@@ -38,6 +38,7 @@ import {
 } from 'reader-ui/layout/view'
 import { KINDLE_DRM } from 'reader-ui/mobi/mobi'
 import { SCROLLBAR } from 'reader-ui/style'
+import { TooltipTrigger, tip } from 'reader-ui/tooltip/view'
 import { unreadCountView } from 'reader-ui/unread'
 import { type Dispatcher } from 'tea-cup-fp'
 
@@ -422,93 +423,113 @@ const BookRowView = ({ row, touch, dispatch }: BookRowProps) => {
             'absolute top-1 right-1 p-1.5 max-md:top-0.5 max-md:text-[1.375rem]',
         })}
       {hoverable && url !== null && (
-        <button
-          type='button'
-          aria-label={`Copy the share link of ${name}`}
-          title='Copy a link of the web release that adds this book and opens it'
-          onClick={() => dispatch({ _tag: 'CopyShareLink', url })}
-          className={clsx(
-            ICON_BUTTON,
-            // Left of the copy of the link, 44pt each on a phone, and before it,
-            // so the focus goes from left to right
-            'text-theme-text-muted bg-theme-hover absolute top-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5',
-            failed
-              ? 'right-22 max-md:right-[calc(132px+0.75rem)]'
-              : 'right-15 max-md:right-[calc(88px+0.5rem)]',
+        <TooltipTrigger
+          id={`book:${id}:share`}
+          content={tip(
+            'Copy share link',
+            'A link of the web release that adds this book and opens it',
           )}
         >
-          {copied === 'ShareLink' ? (
-            <IconCheck size='0.875rem' aria-label='Copied' />
-          ) : (
-            <IconShare size='0.875rem' />
-          )}
-        </button>
+          <button
+            type='button'
+            aria-label={`Copy the share link of ${name}`}
+            onClick={() => dispatch({ _tag: 'CopyShareLink', url })}
+            className={clsx(
+              ICON_BUTTON,
+              // Left of the copy of the link, 44pt each on a phone, and before it,
+              // so the focus goes from left to right
+              'text-theme-text-muted bg-theme-hover absolute top-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5',
+              failed
+                ? 'right-22 max-md:right-[calc(132px+0.75rem)]'
+                : 'right-15 max-md:right-[calc(88px+0.5rem)]',
+            )}
+          >
+            {copied === 'ShareLink' ? (
+              <IconCheck size='0.875rem' aria-label='Copied' />
+            ) : (
+              <IconShare size='0.875rem' />
+            )}
+          </button>
+        </TooltipTrigger>
       )}
       {hoverable && url !== null && (
-        <button
-          type='button'
-          aria-label={`Copy the link of ${name}`}
-          title={`Copy the link: ${url}`}
-          onClick={() => dispatch({ _tag: 'CopyBookUrl', url })}
-          className={clsx(
-            ICON_BUTTON,
-            // Beside the remove button, 44pt each on a phone
-            'text-theme-text-muted bg-theme-hover absolute top-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5',
-            failed
-              ? 'right-15 max-md:right-[calc(88px+0.5rem)]'
-              : 'right-8 max-md:right-[calc(44px+0.25rem)]',
-          )}
-        >
-          {copied === 'Link' ? (
-            <IconCheck size='0.875rem' aria-label='Copied' />
-          ) : (
-            <IconLink size='0.875rem' />
-          )}
-        </button>
+        <TooltipTrigger id={`book:${id}:link`} content={tip('Copy link', url)}>
+          <button
+            type='button'
+            aria-label={`Copy the link of ${name}`}
+            onClick={() => dispatch({ _tag: 'CopyBookUrl', url })}
+            className={clsx(
+              ICON_BUTTON,
+              // Beside the remove button, 44pt each on a phone
+              'text-theme-text-muted bg-theme-hover absolute top-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5',
+              failed
+                ? 'right-15 max-md:right-[calc(88px+0.5rem)]'
+                : 'right-8 max-md:right-[calc(44px+0.25rem)]',
+            )}
+          >
+            {copied === 'Link' ? (
+              <IconCheck size='0.875rem' aria-label='Copied' />
+            ) : (
+              <IconLink size='0.875rem' />
+            )}
+          </button>
+        </TooltipTrigger>
       )}
       {!touch && movable && download === null && (
-        <button
-          type='button'
-          aria-label={`Move ${name} to Google Drive`}
-          title='Move the book to Google Drive, to read it on every device'
-          onClick={() =>
-            dispatch({
-              _tag: 'OpenDialog',
-              dialog: { _tag: 'MoveToDrive', id },
-            })
-          }
-          className={clsx(
-            ICON_BUTTON,
-            // Beside the remove button, 44pt each on a phone
-            'text-theme-text-muted bg-theme-hover absolute top-1 right-8 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5 max-md:right-[calc(44px+0.25rem)]',
-          )}
+        <TooltipTrigger
+          id={`book:${id}:move`}
+          content={tip('Move to Google Drive', 'To read it on every device')}
         >
-          <IconCloudUpload size='0.875rem' />
-        </button>
+          <button
+            type='button'
+            aria-label={`Move ${name} to Google Drive`}
+            onClick={() =>
+              dispatch({
+                _tag: 'OpenDialog',
+                dialog: { _tag: 'MoveToDrive', id },
+              })
+            }
+            className={clsx(
+              ICON_BUTTON,
+              // Beside the remove button, 44pt each on a phone
+              'text-theme-text-muted bg-theme-hover absolute top-1 right-8 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5 max-md:right-[calc(44px+0.25rem)]',
+            )}
+          >
+            <IconCloudUpload size='0.875rem' />
+          </button>
+        </TooltipTrigger>
       )}
       {hoverable && (
-        <button
-          type='button'
-          aria-label={`Remove ${name}`}
-          title={
+        <TooltipTrigger
+          id={`book:${id}:remove`}
+          content={tip(
+            'Remove',
             inDrive
-              ? 'Move the book to the trash of Google Drive'
+              ? 'Moves the book to the trash of Google Drive'
               : url !== null
-                ? 'Remove the book from the library of every device'
-                : 'Move the book to the Trash'
-          }
-          onClick={() =>
-            dispatch({ _tag: 'OpenDialog', dialog: { _tag: 'RemoveBook', id } })
-          }
-          className={clsx(
-            ICON_BUTTON,
-            'text-theme-text-muted bg-theme-hover absolute top-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5',
-            // Left of the Retry of a failed download
-            failed ? 'right-8 max-md:right-[calc(44px+0.25rem)]' : 'right-1',
+                ? 'Removes the book from the library of every device'
+                : 'Moves the book to the Trash',
           )}
         >
-          <IconTrash size='0.875rem' />
-        </button>
+          <button
+            type='button'
+            aria-label={`Remove ${name}`}
+            onClick={() =>
+              dispatch({
+                _tag: 'OpenDialog',
+                dialog: { _tag: 'RemoveBook', id },
+              })
+            }
+            className={clsx(
+              ICON_BUTTON,
+              'text-theme-text-muted bg-theme-hover absolute top-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-md:top-0.5',
+              // Left of the Retry of a failed download
+              failed ? 'right-8 max-md:right-[calc(44px+0.25rem)]' : 'right-1',
+            )}
+          >
+            <IconTrash size='0.875rem' />
+          </button>
+        </TooltipTrigger>
       )}
     </li>
   )
@@ -532,28 +553,32 @@ const downloadActionView = ({
 }) => {
   const cancel = download._tag === 'Downloading'
   return (
-    <button
-      type='button'
-      aria-label={
-        cancel
-          ? `Cancel the download of ${title}`
-          : `Retry the download of ${title}`
-      }
-      title={cancel ? 'Cancel the download' : 'Try the download again'}
-      onClick={() =>
-        dispatch({ _tag: cancel ? 'CancelDownload' : 'RetryDownload', id })
-      }
-      className={clsx(
-        ICON_BUTTON,
-        // At the height of the actions button of a device with no hover,
-        // beside it, and on a phone, where both are 44pt (`reader.css`),
-        // centred on the line of the title
-        'text-theme-text-muted absolute top-1 max-md:top-0.5',
-        touch ? 'right-10 max-md:right-[calc(44px+0.25rem)]' : 'right-1',
-      )}
+    <TooltipTrigger
+      id={`book:${id}:download`}
+      content={tip(cancel ? 'Cancel the download' : 'Try the download again')}
     >
-      {cancel ? <IconX size='0.875rem' /> : <IconRefresh size='0.875rem' />}
-    </button>
+      <button
+        type='button'
+        aria-label={
+          cancel
+            ? `Cancel the download of ${title}`
+            : `Retry the download of ${title}`
+        }
+        onClick={() =>
+          dispatch({ _tag: cancel ? 'CancelDownload' : 'RetryDownload', id })
+        }
+        className={clsx(
+          ICON_BUTTON,
+          // At the height of the actions button of a device with no hover,
+          // beside it, and on a phone, where both are 44pt (`reader.css`),
+          // centred on the line of the title
+          'text-theme-text-muted absolute top-1 max-md:top-0.5',
+          touch ? 'right-10 max-md:right-[calc(44px+0.25rem)]' : 'right-1',
+        )}
+      >
+        {cancel ? <IconX size='0.875rem' /> : <IconRefresh size='0.875rem' />}
+      </button>
+    </TooltipTrigger>
   )
 }
 
@@ -634,16 +659,26 @@ const groupView = (
         ...(group.kind === 'drive' &&
           driveImport.canImport && {
             children: (
-              <button
-                type='button'
-                aria-label='Import from Google Drive'
-                title='Import from Google Drive: pick EPUB and Kindle books anywhere in your Drive, read where they are'
-                onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
-                disabled={driveImport.busy}
-                className={clsx(ICON_BUTTON, 'shrink-0')}
+              <TooltipTrigger
+                id='books:drive-import'
+                content={tip(
+                  'Import from Google Drive',
+                  driveImport.busy
+                    ? 'An import is on its way'
+                    : 'Pick EPUB and Kindle books anywhere in your Drive, read where they are',
+                )}
+                className='flex shrink-0'
               >
-                <IconPlus size='0.875rem' />
-              </button>
+                <button
+                  type='button'
+                  aria-label='Import from Google Drive'
+                  onClick={() => dispatch({ _tag: 'ImportFromDrive' })}
+                  disabled={driveImport.busy}
+                  className={ICON_BUTTON}
+                >
+                  <IconPlus size='0.875rem' />
+                </button>
+              </TooltipTrigger>
             ),
           }),
         // A library folder is on this computer, a subfolder is a folder,
@@ -742,50 +777,73 @@ const BooksPanelView = ({
       )}
       {/* The browser keeps only books added from a URL */}
       {!ON_WEB && (
-        <button
-          type='button'
-          aria-label='Add books'
-          title={
+        <TooltipTrigger
+          id='books:add'
+          content={tip(
+            'Add books',
             takesBooks
-              ? 'Add EPUB and Kindle books: uploaded to Google Drive'
-              : 'Add EPUB and Kindle books: copied into the folder new books go to'
-          }
-          onClick={() => dispatch({ _tag: 'AddBooks', from: 'file' })}
-          className={ICON_BUTTON}
+              ? 'EPUB and Kindle books, uploaded to Google Drive'
+              : 'EPUB and Kindle books, copied into the folder new books go to',
+          )}
         >
-          <IconPlus size='0.875rem' />
-        </button>
+          <button
+            type='button'
+            aria-label='Add books'
+            onClick={() => dispatch({ _tag: 'AddBooks', from: 'file' })}
+            className={ICON_BUTTON}
+          >
+            <IconPlus size='0.875rem' />
+          </button>
+        </TooltipTrigger>
       )}
-      <button
-        type='button'
-        aria-label='Add a book from a URL'
-        title='Add a book from the https address of an EPUB or Kindle file: every device of your sync key gets it'
-        onClick={() => dispatch({ _tag: 'OpenAddFromUrl' })}
-        className={ICON_BUTTON}
+      <TooltipTrigger
+        id='books:add-from-url'
+        content={tip(
+          'Add from URL',
+          'The https address of an EPUB or Kindle file: every device of your sync key gets it',
+        )}
       >
-        <IconWorldDownload size='0.875rem' />
-      </button>
-      {!ON_WEB && (
         <button
           type='button'
-          aria-label='Look for new books'
-          title='Look for new books in the library folders'
-          onClick={() => dispatch({ _tag: 'LookForBooks' })}
+          aria-label='Add a book from a URL'
+          onClick={() => dispatch({ _tag: 'OpenAddFromUrl' })}
           className={ICON_BUTTON}
         >
-          <IconRefresh size='0.875rem' />
+          <IconWorldDownload size='0.875rem' />
         </button>
+      </TooltipTrigger>
+      {!ON_WEB && (
+        <TooltipTrigger
+          id='books:look'
+          content={tip('Look for new books', 'In the library folders')}
+        >
+          <button
+            type='button'
+            aria-label='Look for new books'
+            onClick={() => dispatch({ _tag: 'LookForBooks' })}
+            className={ICON_BUTTON}
+          >
+            <IconRefresh size='0.875rem' />
+          </button>
+        </TooltipTrigger>
       )}
       {!ON_PHONE && !ON_WEB && (
-        <button
-          type='button'
-          aria-label='Add the Apple Books folder'
-          title='Add the folder of Apple Books to the library: its books are read where they are (not the ones bought in its store, which only Apple Books can open)'
-          onClick={() => dispatch({ _tag: 'AddFolder', from: 'apple-books' })}
-          className={ICON_BUTTON}
+        <TooltipTrigger
+          id='books:apple-books'
+          content={tip(
+            'Add the Apple Books folder',
+            'Its books are read where they are (not the ones bought in its store, which only Apple Books can open)',
+          )}
         >
-          <IconBrandApple size='0.875rem' />
-        </button>
+          <button
+            type='button'
+            aria-label='Add the Apple Books folder'
+            onClick={() => dispatch({ _tag: 'AddFolder', from: 'apple-books' })}
+            className={ICON_BUTTON}
+          >
+            <IconBrandApple size='0.875rem' />
+          </button>
+        </TooltipTrigger>
       )}
     </header>
   )

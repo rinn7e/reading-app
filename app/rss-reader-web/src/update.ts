@@ -104,6 +104,7 @@ import {
   showToast,
   toastUpdate,
 } from 'reader-ui/toast/toast'
+import { NO_TOOLTIP, tooltipUpdate } from 'reader-ui/tooltip/tooltip'
 import { Cmd, Task, Time } from 'tea-cup-fp'
 
 import { APP_NAME, LAYOUT, type NormalPanel, PROFILE_ENV, STORE } from './app'
@@ -214,6 +215,7 @@ export const modelWith = (
   refreshing: null,
   notice: null,
   toast: NO_TOAST,
+  tooltip: NO_TOOLTIP,
   syncSeq: 0,
   outdated: false,
   workerVersion: { _tag: 'Unknown' },
@@ -1771,6 +1773,13 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       )
     case 'Toast':
       return toastStep(model, msg.msg)
+    case 'Tooltip': {
+      const [tooltip, cmd] = tooltipUpdate(msg.msg, model.tooltip)
+      return [
+        { ...model, tooltip },
+        cmd.map((sub): Msg => ({ _tag: 'Tooltip', msg: sub })),
+      ]
+    }
     case 'OpenDialog': {
       const [opened, openCmd] = openDialog(
         { ...model, feedsPanel: FEEDS_PANEL_IDLE },

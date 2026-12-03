@@ -33,6 +33,7 @@ import {
 import { BACK_EDGE_PX } from 'reader-ui/overlay/overlay'
 import { type Reading, ReadingEq } from 'reader-ui/reading/reading'
 import { ReadingSettingsMemo } from 'reader-ui/settings/view'
+import { TooltipTrigger, tip } from 'reader-ui/tooltip/view'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { ON_PHONE, ON_WEB } from '../app'
@@ -319,87 +320,112 @@ const headerView = ({
       // an AI agent that reads the files of this computer; done (a check)
       // while the reader stays on the chapter it was copied for. A phone
       // has no such agent, and a browser no path to give it
-      <button
-        type='button'
-        aria-label='Copy a reference to this chapter'
-        title='Copy a reference to this chapter for an AI agent: the book file, and the chapter inside it'
-        onClick={() => dispatch({ _tag: 'CopyReference' })}
-        className='hover:bg-theme-hover rounded-md p-1.5'
-      >
-        {shown.book.copied ? (
-          <IconCheck size='0.875rem' aria-label='Copied' />
-        ) : (
-          <IconFileCode size='0.875rem' />
+      <TooltipTrigger
+        id='reader:reference'
+        content={tip(
+          'Copy reference',
+          'For an AI agent: the book file, and the chapter inside it',
         )}
-      </button>
+      >
+        <button
+          type='button'
+          aria-label='Copy a reference to this chapter'
+          onClick={() => dispatch({ _tag: 'CopyReference' })}
+          className='hover:bg-theme-hover rounded-md p-1.5'
+        >
+          {shown.book.copied ? (
+            <IconCheck size='0.875rem' aria-label='Copied' />
+          ) : (
+            <IconFileCode size='0.875rem' />
+          )}
+        </button>
+      </TooltipTrigger>
     )}
     {shown._tag === 'Book' && shown.book.url !== null && (
       // Copy share link: a link of the web release that adds this book of
       // the web and opens it, for someone else
-      <button
-        type='button'
-        aria-label='Copy share link'
-        title='Copy a link of the web release that adds this book and opens it'
-        onClick={() => {
-          if (shown.book.url !== null) {
-            dispatch({ _tag: 'CopyShareLink', url: shown.book.url })
-          }
-        }}
-        className='hover:bg-theme-hover rounded-md p-1.5'
-      >
-        {shown.book.shareCopied ? (
-          <IconCheck size='0.875rem' aria-label='Copied' />
-        ) : (
-          <IconShare size='0.875rem' />
+      <TooltipTrigger
+        id='reader:share'
+        content={tip(
+          'Copy share link',
+          'A link of the web release that adds this book and opens it',
         )}
-      </button>
+      >
+        <button
+          type='button'
+          aria-label='Copy share link'
+          onClick={() => {
+            if (shown.book.url !== null) {
+              dispatch({ _tag: 'CopyShareLink', url: shown.book.url })
+            }
+          }}
+          className='hover:bg-theme-hover rounded-md p-1.5'
+        >
+          {shown.book.shareCopied ? (
+            <IconCheck size='0.875rem' aria-label='Copied' />
+          ) : (
+            <IconShare size='0.875rem' />
+          )}
+        </button>
+      </TooltipTrigger>
     )}
     {shown._tag === 'Book' && (
       // A bookmark on the page shown, or the one there taken away, as the
       // ribbon of the page does; in Scroll mode, of the text on screen
-      <button
-        type='button'
-        aria-label='Bookmark'
-        title={
+      <TooltipTrigger
+        id='reader:bookmark'
+        content={
           shown.book.bookmark === 'Present'
-            ? 'Remove the bookmark of this page'
-            : 'Bookmark this page'
+            ? tip('Remove the bookmark of this page')
+            : tip(
+                'Bookmark this page',
+                shown.book.bookmark === 'Unavailable'
+                  ? 'Once the chapter is on screen'
+                  : null,
+              )
         }
-        aria-pressed={shown.book.bookmark === 'Present'}
-        disabled={shown.book.bookmark === 'Unavailable'}
-        onClick={() => dispatch({ _tag: 'ToggleBookmark' })}
-        className='enabled:hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-40'
+        className='flex'
       >
-        {shown.book.bookmark === 'Present' ? (
-          <IconBookmarkFilled size='0.875rem' />
-        ) : (
-          <IconBookmark size='0.875rem' />
-        )}
-      </button>
+        <button
+          type='button'
+          aria-label='Bookmark'
+          aria-pressed={shown.book.bookmark === 'Present'}
+          disabled={shown.book.bookmark === 'Unavailable'}
+          onClick={() => dispatch({ _tag: 'ToggleBookmark' })}
+          className='enabled:hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-40'
+        >
+          {shown.book.bookmark === 'Present' ? (
+            <IconBookmarkFilled size='0.875rem' />
+          ) : (
+            <IconBookmark size='0.875rem' />
+          )}
+        </button>
+      </TooltipTrigger>
     )}
     {/* The settings of the reader belong to it: a floating panel it
           opens itself, closed like the others */}
-    <button
-      type='button'
-      aria-label='Reading settings'
-      title='Reading settings'
-      aria-pressed={readingShown !== 'closed'}
-      data-floating=''
-      onClick={() =>
-        dispatch({
-          _tag: 'Layout',
-          msg: { _tag: 'ToggleFloating', panel: 'reading' },
-        })
-      }
-      className={clsx(
-        'rounded-md p-1.5',
-        readingShown !== 'closed'
-          ? 'bg-theme-accent text-theme-bg'
-          : 'hover:bg-theme-hover',
-      )}
-    >
-      <IconTypography size='0.875rem' />
-    </button>
+    <TooltipTrigger id='reader:reading' content={tip('Reading settings')}>
+      <button
+        type='button'
+        aria-label='Reading settings'
+        aria-pressed={readingShown !== 'closed'}
+        data-floating=''
+        onClick={() =>
+          dispatch({
+            _tag: 'Layout',
+            msg: { _tag: 'ToggleFloating', panel: 'reading' },
+          })
+        }
+        className={clsx(
+          'rounded-md p-1.5',
+          readingShown !== 'closed'
+            ? 'bg-theme-accent text-theme-bg'
+            : 'hover:bg-theme-hover',
+        )}
+      >
+        <IconTypography size='0.875rem' />
+      </button>
+    </TooltipTrigger>
   </header>
 )
 

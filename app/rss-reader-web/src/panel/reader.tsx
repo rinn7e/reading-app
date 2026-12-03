@@ -26,6 +26,7 @@ import {
 import { firstMatchOf } from 'reader-ui/search/match'
 import { ReadingSettingsMemo } from 'reader-ui/settings/view'
 import { SCROLLBAR } from 'reader-ui/style'
+import { TooltipTrigger, tip } from 'reader-ui/tooltip/view'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { articleContent } from '../common/type/feed'
@@ -188,43 +189,51 @@ const ReaderPanelView = ({
       <header {...handle} className={PANEL_HEADER}>
         <h2 className='flex-1 text-sm font-semibold'>Reader</h2>
         {selected !== null && (
-          <button
-            type='button'
-            aria-label='Copy the article'
-            title='Copy the whole article'
-            onClick={() => dispatch({ _tag: 'CopyArticle', id: selected.id })}
-            className='hover:bg-theme-hover rounded-md p-1.5'
-          >
-            {selected.copied ? (
-              <IconCheck size='0.875rem' aria-label='Copied' />
-            ) : (
-              <IconCopy size='0.875rem' />
+          <TooltipTrigger
+            id='reader:copy'
+            content={tip(
+              'Copy the article',
+              'The whole article, as text and as HTML',
             )}
-          </button>
+          >
+            <button
+              type='button'
+              aria-label='Copy the article'
+              onClick={() => dispatch({ _tag: 'CopyArticle', id: selected.id })}
+              className='hover:bg-theme-hover rounded-md p-1.5'
+            >
+              {selected.copied ? (
+                <IconCheck size='0.875rem' aria-label='Copied' />
+              ) : (
+                <IconCopy size='0.875rem' />
+              )}
+            </button>
+          </TooltipTrigger>
         )}
         {/* The settings of the reader belong to it: a floating panel it
           opens itself, closed like the others */}
-        <button
-          type='button'
-          aria-label='Reading settings'
-          title='Reading settings'
-          aria-pressed={readingOpen}
-          data-floating=''
-          onClick={() =>
-            dispatch({
-              _tag: 'Layout',
-              msg: { _tag: 'ToggleFloating', panel: 'reading' },
-            })
-          }
-          className={clsx(
-            'rounded-md p-1.5',
-            readingOpen
-              ? 'bg-theme-accent text-theme-bg'
-              : 'hover:bg-theme-hover',
-          )}
-        >
-          <IconTypography size='0.875rem' />
-        </button>
+        <TooltipTrigger id='reader:reading' content={tip('Reading settings')}>
+          <button
+            type='button'
+            aria-label='Reading settings'
+            aria-pressed={readingOpen}
+            data-floating=''
+            onClick={() =>
+              dispatch({
+                _tag: 'Layout',
+                msg: { _tag: 'ToggleFloating', panel: 'reading' },
+              })
+            }
+            className={clsx(
+              'rounded-md p-1.5',
+              readingOpen
+                ? 'bg-theme-accent text-theme-bg'
+                : 'hover:bg-theme-hover',
+            )}
+          >
+            <IconTypography size='0.875rem' />
+          </button>
+        </TooltipTrigger>
       </header>
       {readingOpen && (
         <section

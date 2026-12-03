@@ -13,6 +13,7 @@ import { memo } from 'react'
 import { isPrivateUrl, servedLocally } from 'reader-ui/html/address'
 import { type DragHandle, DragHandleEq } from 'reader-ui/layout/view'
 import { SCROLLBAR } from 'reader-ui/style'
+import { TooltipTrigger, tip } from 'reader-ui/tooltip/view'
 import {
   UNREAD_TITLE,
   markIconView,
@@ -262,15 +263,20 @@ const ArticleRowView = ({ item, selected, dispatch }: ArticleRowProps) => (
         </span>
       )}
     </button>
-    <button
-      type='button'
-      aria-label={markLabel(item.article.read)}
-      title={markLabel(item.article.read)}
-      onClick={() => dispatch({ _tag: 'ToggleRead', id: item.article.id })}
-      className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-2.5 right-2 flex h-7 w-7 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:right-0'
+    <TooltipTrigger
+      id={`article:${item.article.id}:mark`}
+      content={tip(markLabel(item.article.read))}
+      className='absolute top-2.5 right-2 flex max-md:right-0'
     >
-      {markIconView(item.article.read)}
-    </button>
+      <button
+        type='button'
+        aria-label={markLabel(item.article.read)}
+        onClick={() => dispatch({ _tag: 'ToggleRead', id: item.article.id })}
+        className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg flex h-7 w-7 items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+      >
+        {markIconView(item.article.read)}
+      </button>
+    </TooltipTrigger>
   </li>
 )
 
@@ -342,31 +348,45 @@ const ArticlesPanelView = ({
         </h2>
         {feed !== null && feedLinkView(feed)}
       </div>
-      <button
-        type='button'
-        aria-label='Mark all read'
-        title='Mark every article here read'
-        onClick={() => dispatch({ _tag: 'MarkAllRead' })}
-        disabled={!items.some((item) => !item.article.read)}
-        className='hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-50'
+      <TooltipTrigger
+        id='articles:mark-all'
+        content={tip(
+          'Mark all read',
+          items.some((item) => !item.article.read)
+            ? 'Every article here'
+            : 'Every article here is read already',
+        )}
+        className='flex'
       >
-        <IconCheck size='0.875rem' />
-      </button>
-      {feed !== null && (
         <button
           type='button'
-          aria-label={`Stop following ${feed.title}`}
-          title='Stop following this feed'
-          onClick={() =>
-            dispatch({
-              _tag: 'OpenDialog',
-              dialog: { _tag: 'RemoveFeed', url: feed.url },
-            })
-          }
-          className='hover:bg-theme-hover rounded-md p-1.5'
+          aria-label='Mark all read'
+          onClick={() => dispatch({ _tag: 'MarkAllRead' })}
+          disabled={!items.some((item) => !item.article.read)}
+          className='hover:bg-theme-hover rounded-md p-1.5 disabled:opacity-50'
         >
-          <IconTrash size='0.875rem' />
+          <IconCheck size='0.875rem' />
         </button>
+      </TooltipTrigger>
+      {feed !== null && (
+        <TooltipTrigger
+          id='articles:remove-feed'
+          content={tip('Stop following this feed')}
+        >
+          <button
+            type='button'
+            aria-label={`Stop following ${feed.title}`}
+            onClick={() =>
+              dispatch({
+                _tag: 'OpenDialog',
+                dialog: { _tag: 'RemoveFeed', url: feed.url },
+              })
+            }
+            className='hover:bg-theme-hover rounded-md p-1.5'
+          >
+            <IconTrash size='0.875rem' />
+          </button>
+        </TooltipTrigger>
       )}
     </header>
     {/* Why the feed could not be read, under the header */}

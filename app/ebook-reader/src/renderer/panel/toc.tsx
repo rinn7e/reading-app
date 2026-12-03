@@ -24,6 +24,7 @@ import {
 } from 'reader-ui/layout/view'
 import { type ReadingFont, readingFontClass } from 'reader-ui/reading/reading'
 import { SCROLLBAR } from 'reader-ui/style'
+import { TooltipTrigger, tip } from 'reader-ui/tooltip/view'
 import {
   UNREAD_TITLE,
   markIconView,
@@ -279,20 +280,24 @@ const TocRowView = ({
       {marks && !touch && (
         // As the control of an article of the RSS reader; the entries in
         // one chapter mark it together
-        <button
-          type='button'
-          // Named with its chapter, as a screen reader goes from one row to
-          // the next
-          aria-label={`${markLabel(!unread)}: ${label}`}
-          title={markLabel(!unread)}
-          onClick={() =>
-            dispatch({ _tag: 'MarkChapter', chapter, read: unread })
-          }
-          // Sized from the text of the contents, as its rows are
-          className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-[0.2em] right-1 flex h-[1.75em] w-[1.75em] items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+        <TooltipTrigger
+          id={`entry:${chapter}:${label}:mark`}
+          content={tip(markLabel(!unread))}
         >
-          {markIconView(!unread)}
-        </button>
+          <button
+            type='button'
+            // Named with its chapter, as a screen reader goes from one row to
+            // the next
+            aria-label={`${markLabel(!unread)}: ${label}`}
+            onClick={() =>
+              dispatch({ _tag: 'MarkChapter', chapter, read: unread })
+            }
+            // Sized from the text of the contents, as its rows are
+            className='text-theme-text-muted hover:text-theme-text-main hover:bg-theme-bg absolute top-[0.2em] right-1 flex h-[1.75em] w-[1.75em] items-center justify-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+          >
+            {markIconView(!unread)}
+          </button>
+        </TooltipTrigger>
       )}
     </div>
   )
@@ -398,24 +403,26 @@ const BookmarkRowView = ({
         })
       ) : (
         <span className='absolute top-[0.2em] right-1 flex gap-0.5'>
-          <button
-            type='button'
-            aria-label={`Rename the bookmark: ${title}`}
-            title='Rename'
-            onClick={() => dispatch({ _tag: 'RenameBookmark', id })}
-            className={BOOKMARK_ACTION}
-          >
-            <IconPencil size='0.875em' />
-          </button>
-          <button
-            type='button'
-            aria-label={`Remove the bookmark: ${title}`}
-            title='Remove'
-            onClick={() => dispatch({ _tag: 'RemoveBookmark', id })}
-            className={BOOKMARK_ACTION}
-          >
-            <IconTrash size='0.875em' />
-          </button>
+          <TooltipTrigger id={`bookmark:${id}:rename`} content={tip('Rename')}>
+            <button
+              type='button'
+              aria-label={`Rename the bookmark: ${title}`}
+              onClick={() => dispatch({ _tag: 'RenameBookmark', id })}
+              className={BOOKMARK_ACTION}
+            >
+              <IconPencil size='0.875em' />
+            </button>
+          </TooltipTrigger>
+          <TooltipTrigger id={`bookmark:${id}:remove`} content={tip('Remove')}>
+            <button
+              type='button'
+              aria-label={`Remove the bookmark: ${title}`}
+              onClick={() => dispatch({ _tag: 'RemoveBookmark', id })}
+              className={BOOKMARK_ACTION}
+            >
+              <IconTrash size='0.875em' />
+            </button>
+          </TooltipTrigger>
         </span>
       )}
     </div>
@@ -784,36 +791,66 @@ const TocPanelView = ({
       )}
       {contents !== null && tab === 'contents' && (
         <>
-          <button
-            type='button'
-            aria-label='Scroll to the current entry'
-            title='Scroll to the current entry'
-            disabled={contents.target === null}
-            onClick={() => dispatch({ _tag: 'ShowCurrentEntry' })}
-            className={ICON_BUTTON}
+          <TooltipTrigger
+            id='toc:current'
+            content={tip(
+              'Scroll to the current entry',
+              contents.target === null
+                ? 'No entry holds the place reached yet'
+                : null,
+            )}
+            className='flex'
           >
-            <IconCurrentLocation size='0.875rem' />
-          </button>
-          <button
-            type='button'
-            aria-label='Mark the book read'
-            title='Mark every chapter of the book read'
-            disabled={!contents.canMarkRead}
-            onClick={() => dispatch({ _tag: 'MarkBook', read: true })}
-            className={ICON_BUTTON}
+            <button
+              type='button'
+              aria-label='Scroll to the current entry'
+              disabled={contents.target === null}
+              onClick={() => dispatch({ _tag: 'ShowCurrentEntry' })}
+              className={ICON_BUTTON}
+            >
+              <IconCurrentLocation size='0.875rem' />
+            </button>
+          </TooltipTrigger>
+          <TooltipTrigger
+            id='toc:mark-read'
+            content={tip(
+              'Mark the book read',
+              contents.canMarkRead
+                ? 'Every chapter of the book'
+                : 'Every chapter is read already',
+            )}
+            className='flex'
           >
-            {markIconView(false)}
-          </button>
-          <button
-            type='button'
-            aria-label='Mark the book unread'
-            title='Mark every chapter of the book not read'
-            disabled={!contents.canMarkUnread}
-            onClick={() => dispatch({ _tag: 'MarkBook', read: false })}
-            className={ICON_BUTTON}
+            <button
+              type='button'
+              aria-label='Mark the book read'
+              disabled={!contents.canMarkRead}
+              onClick={() => dispatch({ _tag: 'MarkBook', read: true })}
+              className={ICON_BUTTON}
+            >
+              {markIconView(false)}
+            </button>
+          </TooltipTrigger>
+          <TooltipTrigger
+            id='toc:mark-unread'
+            content={tip(
+              'Mark the book not read',
+              contents.canMarkUnread
+                ? 'Every chapter of the book'
+                : 'No chapter is read yet',
+            )}
+            className='flex'
           >
-            {markIconView(true)}
-          </button>
+            <button
+              type='button'
+              aria-label='Mark the book unread'
+              disabled={!contents.canMarkUnread}
+              onClick={() => dispatch({ _tag: 'MarkBook', read: false })}
+              className={ICON_BUTTON}
+            >
+              {markIconView(true)}
+            </button>
+          </TooltipTrigger>
         </>
       )}
     </header>

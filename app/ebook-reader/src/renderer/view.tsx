@@ -43,6 +43,8 @@ import {
 } from 'reader-ui/settings/view'
 import { SCROLLBAR_SMALL } from 'reader-ui/style'
 import { ToastMemo } from 'reader-ui/toast/view'
+import { shownTooltipOf, tooltipIdOf } from 'reader-ui/tooltip/tooltip'
+import { TooltipMemo, TooltipProvider } from 'reader-ui/tooltip/view'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { ActionsDrawerMemo } from './actions'
@@ -84,7 +86,7 @@ const PANEL_LABELS: Record<Panel, PanelLabel> = {
 const LOGO = logoView()
 
 const SETTINGS_TITLE =
-  'Settings: profile and sync, library folders, and customize the look'
+  'Profile and sync, library folders, and customize the look'
 
 // A page of a phone is dragged by itself, not by the header of its panel
 const NO_DRAG: DragHandle = { draggable: false }
@@ -256,133 +258,141 @@ export const appView = ({ model, dispatch }: Props) => {
   // On a phone the library is the first page, which draws its own bar
   const phone = screenOf(model.layout).phone
   return (
-    <div className='flex h-full flex-col'>
-      {!phone && (
-        <TopBarMemo
-          bar={topBarStateOf(model.layout, LAYOUT)}
-          config={LAYOUT}
-          labels={PANEL_LABELS}
-          logo={LOGO}
-          searchOpen={dialogOf(model)?._tag === 'Search'}
-          settings={settings}
-          // Back and forward through the history of the window, as Command [
-          // and ] and the side buttons of a mouse do, each disabled with no
-          // entry that way
-          navigation={{
-            canBack: canGoBack(model.history),
-            canForward: canGoForward(model.history),
-            backTitle: `Back (${HISTORY_KEY} [)`,
-            forwardTitle: `Forward (${HISTORY_KEY} ])`,
-          }}
-          titleBar={TITLE_BAR ?? null}
-          dispatch={topBarDispatch}
-        />
-      )}
-      {model.notice !== null && (
-        <div
-          role='status'
-          // On a phone it stays at the bottom of the screen, above the
-          // pages that slide over the library, and under a sheet, whose
-          // buttons are there
-          className={clsx(
-            'bg-theme-panel border-theme-line flex items-center gap-2 border-b px-4 py-2 text-xs max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:border-t max-md:border-b-0 max-md:pb-[max(env(safe-area-inset-bottom),0.5rem)]',
-            isOverlayClosed(model.dialog) &&
-              !Drawer.isOpen(model.actions.animate)
-              ? 'max-md:z-[60]'
-              : 'max-md:z-40',
-          )}
-        >
-          <IconAlertCircle size='0.875rem' className='text-theme-danger' />
-          <span className='flex-1'>{model.notice}</span>
-          <button
-            type='button'
-            aria-label='Close the notice'
-            onClick={() => dispatch({ _tag: 'CloseNotice' })}
-            className={ICON_BUTTON}
+    // The triggers of the tooltips send through the root `dispatch`
+    <TooltipProvider dispatch={dispatch} openId={tooltipIdOf(model.tooltip)}>
+      <div className='flex h-full flex-col'>
+        {!phone && (
+          <TopBarMemo
+            bar={topBarStateOf(model.layout, LAYOUT)}
+            config={LAYOUT}
+            labels={PANEL_LABELS}
+            logo={LOGO}
+            searchOpen={dialogOf(model)?._tag === 'Search'}
+            settings={settings}
+            // Back and forward through the history of the window, as Command [
+            // and ] and the side buttons of a mouse do, each disabled with no
+            // entry that way
+            navigation={{
+              canBack: canGoBack(model.history),
+              canForward: canGoForward(model.history),
+              backTitle: `Back (${HISTORY_KEY} [)`,
+              forwardTitle: `Forward (${HISTORY_KEY} ])`,
+            }}
+            titleBar={TITLE_BAR ?? null}
+            dispatch={topBarDispatch}
+          />
+        )}
+        {model.notice !== null && (
+          <div
+            role='status'
+            // On a phone it stays at the bottom of the screen, above the
+            // pages that slide over the library, and under a sheet, whose
+            // buttons are there
+            className={clsx(
+              'bg-theme-panel border-theme-line flex items-center gap-2 border-b px-4 py-2 text-xs max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:border-t max-md:border-b-0 max-md:pb-[max(env(safe-area-inset-bottom),0.5rem)]',
+              isOverlayClosed(model.dialog) &&
+                !Drawer.isOpen(model.actions.animate)
+                ? 'max-md:z-[60]'
+                : 'max-md:z-40',
+            )}
           >
-            <IconX size='0.75rem' />
-          </button>
-        </div>
-      )}
-      <ToastMemo {...model.toast} />
-      {model.outdated &&
-        dialogView({
-          title: 'This window is out of date',
-          description:
-            'The reader was updated, or this device was cleared, in another window. Reload to keep going: until then, nothing more is saved here.',
-          onClose: () => undefined,
-          actions: (
+            <IconAlertCircle size='0.875rem' className='text-theme-danger' />
+            <span className='flex-1'>{model.notice}</span>
             <button
               type='button'
-              autoFocus
-              onClick={() => dispatch({ _tag: 'ReloadPage' })}
-              className={BUTTON}
+              aria-label='Close the notice'
+              onClick={() => dispatch({ _tag: 'CloseNotice' })}
+              className={ICON_BUTTON}
             >
-              Reload
+              <IconX size='0.75rem' />
             </button>
-          ),
+          </div>
+        )}
+        <ToastMemo {...model.toast} />
+        {model.outdated &&
+          dialogView({
+            title: 'This window is out of date',
+            description:
+              'The reader was updated, or this device was cleared, in another window. Reload to keep going: until then, nothing more is saved here.',
+            onClose: () => undefined,
+            actions: (
+              <button
+                type='button'
+                autoFocus
+                onClick={() => dispatch({ _tag: 'ReloadPage' })}
+                className={BUTTON}
+              >
+                Reload
+              </button>
+            ),
+          })}
+        <div className='relative min-h-0 flex-1'>
+          {panelsView({
+            model: model.layout,
+            dispatch: layoutDispatch,
+            config: LAYOUT,
+            render: (panel, handle) => {
+              switch (panel) {
+                case 'books':
+                  // On a phone the library draws its bar itself, with its
+                  // header, as bars that hide while it scrolls
+                  return (
+                    <BooksPanelMemo
+                      {...booksPanelProps(
+                        model,
+                        handle,
+                        dispatch,
+                        phone
+                          ? phoneBarOf(
+                              model,
+                              dispatch,
+                              settings,
+                              'books',
+                              PANEL_LABELS.books.label,
+                              false,
+                            )
+                          : null,
+                      )}
+                    />
+                  )
+                case 'toc':
+                  return (
+                    <TocPanelMemo {...tocPanelProps(model, handle, dispatch)} />
+                  )
+                case 'content':
+                  return (
+                    <ReaderPanelMemo
+                      {...readerPanelProps(model, handle, dispatch)}
+                    />
+                  )
+              }
+            },
+          })}
+        </div>
+        {phonePagesView(model, dispatch, settings)}
+        {/* A dialog on a desktop, a sheet from the bottom on a phone */}
+        {overlayView<Dialog, never, DialogShown | null>({
+          model: model.dialog,
+          dispatch: (msg) => dispatch({ _tag: 'DialogOverlay', msg }),
+          itemEq: DialogEq,
+          parent: dialogShown(model),
+          parentEq: NullableEq(DialogShownEq),
+          render: (_dialog, surface, _send, shown) =>
+            shown === null ? null : (
+              <DialogMemo
+                dialog={shown}
+                surface={surface}
+                dispatch={dispatch}
+              />
+            ),
         })}
-      <div className='relative min-h-0 flex-1'>
-        {panelsView({
-          model: model.layout,
-          dispatch: layoutDispatch,
-          config: LAYOUT,
-          render: (panel, handle) => {
-            switch (panel) {
-              case 'books':
-                // On a phone the library draws its bar itself, with its
-                // header, as bars that hide while it scrolls
-                return (
-                  <BooksPanelMemo
-                    {...booksPanelProps(
-                      model,
-                      handle,
-                      dispatch,
-                      phone
-                        ? phoneBarOf(
-                            model,
-                            dispatch,
-                            settings,
-                            'books',
-                            PANEL_LABELS.books.label,
-                            false,
-                          )
-                        : null,
-                    )}
-                  />
-                )
-              case 'toc':
-                return (
-                  <TocPanelMemo {...tocPanelProps(model, handle, dispatch)} />
-                )
-              case 'content':
-                return (
-                  <ReaderPanelMemo
-                    {...readerPanelProps(model, handle, dispatch)}
-                  />
-                )
-            }
-          },
-        })}
+        {/* The actions of a row on a device with no hover, from a long press */}
+        <ActionsDrawerMemo
+          model={model.actions}
+          dispatch={(msg) => dispatch({ _tag: 'Actions', msg })}
+        />
+        <TooltipMemo tooltip={shownTooltipOf(model.tooltip)} />
       </div>
-      {phonePagesView(model, dispatch, settings)}
-      {/* A dialog on a desktop, a sheet from the bottom on a phone */}
-      {overlayView<Dialog, never, DialogShown | null>({
-        model: model.dialog,
-        dispatch: (msg) => dispatch({ _tag: 'DialogOverlay', msg }),
-        itemEq: DialogEq,
-        parent: dialogShown(model),
-        parentEq: NullableEq(DialogShownEq),
-        render: (_dialog, surface, _send, shown) =>
-          shown === null ? null : (
-            <DialogMemo dialog={shown} surface={surface} dispatch={dispatch} />
-          ),
-      })}
-      {/* The actions of a row on a device with no hover, from a long press */}
-      <ActionsDrawerMemo
-        model={model.actions}
-        dispatch={(msg) => dispatch({ _tag: 'Actions', msg })}
-      />
-    </div>
+    </TooltipProvider>
   )
 }
