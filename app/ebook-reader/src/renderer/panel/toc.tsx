@@ -68,6 +68,7 @@ import {
   PANEL_HEADER,
   TOC_ROW,
   TOUCH_ROW,
+  addedBadgeView,
   emptyView,
   lastReadBadgeView,
 } from '../style'
@@ -93,7 +94,8 @@ export interface TocItem {
   // Holds the place reached in the book (`entryOfPlace`): marked Last
   // read, and picked, it goes on at that place
   lastRead: boolean
-  // Added by the app for a chapter the contents skip: its label muted
+  // Added by the app for a chapter the contents skip: marked Not in
+  // contents
   added: boolean
 }
 
@@ -149,10 +151,10 @@ export const TocRowPropsEq: EqClass.Eq<TocRowProps> =
     dispatch: EqAlways,
   })
 
-// The label of an entry with the bold and italic the book gives it; muted
-// for an entry the app added
-const tocLabelView = (runs: LabelRun[], added = false) => (
-  <span className={clsx('min-w-0 flex-1', added && 'text-theme-text-muted')}>
+// The label of an entry with the bold and italic the book gives it. A long
+// word breaks, so it never runs under the badges of a narrow row
+const tocLabelView = (runs: LabelRun[]) => (
+  <span className='min-w-0 flex-1 [overflow-wrap:anywhere]'>
     {runs.map((run, index) => (
       <span
         key={index}
@@ -162,6 +164,12 @@ const tocLabelView = (runs: LabelRun[], added = false) => (
       </span>
     ))}
   </span>
+)
+
+// Why an entry is marked Not in contents, on a desktop
+export const ADDED_TIP = tip(
+  'Not in contents',
+  'This chapter is in the book, but the table of contents of the book leaves it out. The app added the entry and named it from the chapter itself.',
 )
 
 // The dot of an entry not read yet, on the first line of a long title and
@@ -262,8 +270,19 @@ const TocRowView = ({
         >
           {tocDotView(unread, '0.5em')}
           {number}
-          {tocLabelView(runs, added)}
+          {tocLabelView(runs)}
           {lastRead && lastReadBadgeView('self-center text-[0.75em]')}
+          {added && (
+            <>
+              {/* A space, so a screen reader says the mark apart */}{' '}
+              <TooltipTrigger
+                id={`entry:${chapter}:${label}:added`}
+                content={ADDED_TIP}
+              >
+                {addedBadgeView('self-center text-[0.75em]')}
+              </TooltipTrigger>
+            </>
+          )}
         </button>
       )}
       {marks &&

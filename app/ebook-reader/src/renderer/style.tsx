@@ -53,19 +53,27 @@ export const emptyView = (text: string) => (
   <p className='text-theme-text-muted px-4 py-6 text-center text-sm'>{text}</p>
 )
 
+// A badge after the name of a row: a plain outline in the muted text, sized
+// by the row it is in
+const BADGE =
+  'border-theme-line text-theme-text-muted shrink-0 rounded border px-1 leading-normal font-normal whitespace-nowrap'
+
 // The mark of what was read last: the book read most recently in the
-// Books panel, and the entry of its contents that holds the place reached.
-// A plain outline in the muted text, sized by the row it is in
+// Books panel, and the entry of its contents that holds the place reached
 export const lastReadBadgeView = (className: string) => (
   <>
     {/* A space, so a screen reader says the mark as a word of its own */}{' '}
-    <span
-      className={clsx(
-        'border-theme-line text-theme-text-muted shrink-0 rounded border px-1 leading-normal font-normal whitespace-nowrap',
-        className,
-      )}
-    >
-      Last read
-    </span>
+    <span className={clsx(BADGE, className)}>Last read</span>
   </>
+)
+
+// The mark of an entry the app added to the contents for a chapter they
+// skip: dashed, as a note of the app and not of the book. Short on screen,
+// in full for a screen reader. The space before it, so a screen reader says
+// it apart, is left to the row, which may wrap the badge in a tooltip
+export const addedBadgeView = (className: string) => (
+  <span className={clsx(BADGE, 'border-dashed', className)}>
+    <span aria-hidden='true'>Not in contents</span>
+    <span className='sr-only'>not in the contents of the book</span>
+  </span>
 )

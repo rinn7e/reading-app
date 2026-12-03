@@ -47,7 +47,7 @@ export interface TocEntry {
   fragment: string | null
   children: TocEntry[]
   // Added by the app for a chapter of the spine the contents of the book
-  // skip (`fillContents`), shown a little muted: labelled by the heading of
+  // skip (`fillContents`), marked Not in contents: labelled by the heading of
   // the chapter once read (`withSectionLabels`), "Untitled section" until
   // then or when it has none
   added: boolean
