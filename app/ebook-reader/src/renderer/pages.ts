@@ -63,6 +63,9 @@ export const BOOKMARK_WORDS = 12
 // shown (`data-page`), for a command that reads the page shown
 export const CHAPTER_AREA = 'data-chapter-area'
 export const PAGE_COLUMNS = 'data-page-columns'
+// The slot of the chapter on screen, among the chapters beside it laid out
+// for a turn across chapters, which carry the columns too
+export const PAGE_SHOWN = 'data-page-shown'
 
 // A word of the text, and where it is
 interface Word {
@@ -245,7 +248,9 @@ export const findText = (
 // bookmark made there; none with no chapter in pages on screen or no text
 // on its page
 export const pageOnScreen = (): { page: number; words: string } | null => {
-  const columns = document.querySelector(`[${CHAPTER_AREA}] [${PAGE_COLUMNS}]`)
+  const columns = document.querySelector(
+    `[${CHAPTER_AREA}] [${PAGE_SHOWN}] [${PAGE_COLUMNS}]`,
+  )
   if (!(columns instanceof HTMLElement)) {
     return null
   }

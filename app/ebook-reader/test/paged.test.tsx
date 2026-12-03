@@ -50,6 +50,7 @@ const props = (): PagedChapterProps => ({
   marked: false,
   backEdge: 0,
   controls: null,
+  neighbours: [],
   dispatch: (msg) => {
     sent.push(msg)
   },
@@ -87,6 +88,7 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const area = (): HTMLElement => {
@@ -212,6 +214,165 @@ describe('a chapter in pages', () => {
       area().dispatchEvent(pointer('pointerup', 200))
     })
     expect(sent).toEqual([])
+  })
+})
+
+describe('the chapters beside the one on screen', () => {
+  // A reader given room: a page 300 px wide, its text 252 px and its
+  // margins; jsdom lays no text out, so a chapter is one page
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500)
+    // jsdom measures no range of the text
+    Range.prototype.getBoundingClientRect = () => new DOMRect()
+  })
+
+  const chapterOf = (chapter: number) => ({
+    chapter,
+    content: { html: `<p>Chapter ${chapter}.</p>`, base: content.base },
+  })
+
+  // The columns of each chapter laid out, in the order of the pages
+  const slots = (): HTMLElement[] =>
+    Array.from(container.querySelectorAll(`[${PAGE_COLUMNS}]`)).map(
+      (columns) => columns.parentElement as HTMLElement,
+    )
+
+  const placed = () =>
+    slots().map((slot) => ({
+      left: slot.style.left,
+      hidden: slot.hasAttribute('inert'),
+      shown: slot.hasAttribute('data-page-shown'),
+    }))
+
+  // The pages, moved as one
+  const track = (): HTMLElement => {
+    const found = slots()[0]?.parentElement
+    if (!(found instanceof HTMLElement)) {
+      throw new Error('No pages')
+    }
+    return found
+  }
+
+  // Every place the pages were moved to while `act` ran
+  const movesDuring = (act: () => void): string[] => {
+    const pages = track()
+    const moves = new MutationObserver(() => {})
+    moves.observe(pages, {
+      attributeFilter: ['style'],
+      attributeOldValue: true,
+    })
+    act()
+    return [
+      ...moves.takeRecords().map((record) => record.oldValue ?? ''),
+      pages.getAttribute('style') ?? '',
+    ].flatMap((style) => /transform: ([^;]+)/.exec(style)?.[1] ?? [])
+  }
+
+  it('are laid out beside its pages, out of reach, and a turn onto the next one slides from where the pages are', () => {
+    act(() =>
+      root.render(
+        <PagedChapterMemo {...props()} neighbours={[chapterOf(1)]} />,
+      ),
+    )
+    expect(placed()).toEqual([
+      { left: '0px', hidden: false, shown: true },
+      { left: '300px', hidden: true, shown: false },
+    ])
+    expect(track().style.transform).toBe('translateX(0px)')
+    // Its images load ahead, though far out of sight, so it is laid out
+    // with their heights before a turn shows it
+    act(() =>
+      root.render(
+        <PagedChapterMemo
+          {...props()}
+          neighbours={[
+            {
+              chapter: 1,
+              content: {
+                html: '<p>One.</p><img src="blob:https://book.invalid/1" alt="">',
+                base: content.base,
+              },
+            },
+          ]}
+        />,
+      ),
+    )
+    expect(slots()[1]?.querySelector('img')?.getAttribute('loading')).toBe(
+      'eager',
+    )
+    // The turn: the next chapter on screen, the one left beside it
+    const moves = movesDuring(() =>
+      act(() =>
+        root.render(
+          <PagedChapterMemo
+            {...props()}
+            content={chapterOf(1).content}
+            chapter={1}
+            moveSeq={2}
+            count={null}
+            neighbours={[chapterOf(0)]}
+          />,
+        ),
+      ),
+    )
+    // It starts where the next chapter was, a page to the right, and
+    // slides to its first page
+    expect(moves).toContain('translateX(300px)')
+    expect(track().style.transform).toBe('translateX(0px)')
+    expect(placed()).toEqual([
+      { left: '-300px', hidden: true, shown: false },
+      { left: '0px', hidden: false, shown: true },
+    ])
+    expect(sent).toContainEqual(
+      expect.objectContaining({ _tag: 'Paginated', chapter: 1, page: 0 }),
+    )
+  })
+
+  it('slide back onto the last page of the chapter before, which ends right before the first page', () => {
+    const second = { ...props(), content: chapterOf(1).content, chapter: 1 }
+    act(() =>
+      root.render(<PagedChapterMemo {...second} neighbours={[chapterOf(0)]} />),
+    )
+    expect(placed()[0]).toEqual({ left: '-300px', hidden: true, shown: false })
+    const moves = movesDuring(() =>
+      act(() =>
+        root.render(
+          <PagedChapterMemo
+            {...props()}
+            moveTarget={{ _tag: 'Progress', progress: 1 }}
+            moveSeq={2}
+            count={null}
+            neighbours={[chapterOf(1)]}
+          />,
+        ),
+      ),
+    )
+    // From a page to the left of its last page, the only one here
+    expect(moves).toContain('translateX(-300px)')
+    expect(track().style.transform).toBe('translateX(0px)')
+  })
+
+  it('leave the pages under the finger when a swipe turns them, and take them back when the turn is refused', async () => {
+    act(() =>
+      root.render(
+        <PagedChapterMemo {...props()} neighbours={[chapterOf(1)]} />,
+      ),
+    )
+    act(() => {
+      area().dispatchEvent(pointer('pointerdown', 300))
+      area().dispatchEvent(pointer('pointermove', 200))
+      area().dispatchEvent(pointer('pointermove', 100))
+      area().dispatchEvent(pointer('pointerup', 100))
+    })
+    expect(sent.filter((msg) => msg._tag === 'TurnPage')).toEqual([
+      { _tag: 'TurnPage', by: 1 },
+    ])
+    // Where the finger let go, for the turn to slide on from
+    expect(track().style.transform).toBe('translateX(-200px)')
+    // The turn never came: back to the page shown
+    await act(() => new Promise((done) => setTimeout(done, 0)))
+    expect(track().style.transform).toBe('translateX(0px)')
   })
 })
 

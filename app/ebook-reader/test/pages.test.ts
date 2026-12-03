@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
+import { Cmd } from 'tea-cup-fp'
 import { describe, expect, it, vi } from 'vitest'
 
 import { type PageCounts } from '../src/renderer/book-pages'
@@ -19,6 +20,12 @@ import {
 } from '../src/renderer/type'
 import { COUNT_IDLE_MS, modelWith, update } from '../src/renderer/update'
 import { type LibraryState } from '../src/shared/api'
+
+// The chapter in pages the Reader panel shows of a model
+const readerPanelPropsOf = (model: Model) => {
+  const shown = readerPanelProps(model, { draggable: true }, () => {}).shown
+  return shown._tag === 'Book' ? (shown.chapter?.pages ?? null) : null
+}
 
 const step = (model: Model, msg: Msg): Model => update(msg, model)[0]
 
@@ -182,6 +189,116 @@ describe('the pages of the book open', () => {
     // The first chapter of the book has no page before it
     const first = opened(2)
     expect(step(first, { _tag: 'TurnPage', by: -1 })).toBe(first)
+  })
+
+  it('read the chapters beside the one on screen ahead, and turn onto one read with no reading of it', () => {
+    const neighbourRead = (chapter: number): Msg => ({
+      _tag: 'NeighbourRead',
+      id: 'a',
+      chapter,
+      content: {
+        html: `<p>Chapter ${chapter}.</p>`,
+        base: 'https://b.invalid/',
+      },
+      images: [`blob:${chapter}`],
+    })
+    // Once the first chapter shows, the one after it is read ahead
+    const model = opened(2)
+    expect(openOf(model).neighbours).toEqual([
+      { chapter: 1, step: { _tag: 'Reading' } },
+    ])
+    const ahead = step(model, neighbourRead(1))
+    expect(readerPanelPropsOf(ahead)?.neighbours).toEqual([
+      {
+        chapter: 1,
+        content: expect.objectContaining({ html: '<p>Chapter 1.</p>' }),
+      },
+    ])
+    // A turn past the last page shows it at once, the chapter left read
+    // and kept beside it, and the one after it read ahead in turn
+    const last = step(ahead, { _tag: 'TurnPage', by: 1 })
+    const [next, cmd] = update({ _tag: 'TurnPage', by: 1 }, last)
+    const book = openOf(next)
+    expect(book.chapter).toBe(1)
+    expect(book.content?.html).toBe('<p>Chapter 1.</p>')
+    expect(book.images).toEqual(['blob:1'])
+    expect(book.moveTarget).toEqual({ _tag: 'Top' })
+    expect(book.pages).toBeNull()
+    expect(kept(next)?.read).toEqual([0])
+    expect(kept(next)?.position).toMatchObject({ chapter: 1, progress: 0 })
+    expect(book.neighbours).toEqual([
+      {
+        chapter: 0,
+        step: {
+          _tag: 'Read',
+          content: { html: '<p>Chapter 0.</p>', base: 'https://b.invalid/' },
+          images: [],
+        },
+      },
+      { chapter: 2, step: { _tag: 'Reading' } },
+    ])
+    expect(cmd).not.toEqual(Cmd.none())
+    // And back, onto the last page of the chapter left, also at once
+    const shown = step(next, paginated(1, 4))
+    const back = openOf(step(shown, { _tag: 'TurnPage', by: -1 }))
+    expect(back.chapter).toBe(0)
+    expect(back.content?.html).toBe('<p>Chapter 0.</p>')
+    expect(back.moveTarget).toEqual({ _tag: 'Progress', progress: 1 })
+    // The chapter two away is no longer beside it: not read, and freed
+    expect(back.neighbours.map((each) => each.chapter)).toEqual([1])
+  })
+
+  it('start a chapter read ahead with the page controls of a phone hidden, as a chapter read now', () => {
+    const phone = step(opened(2), {
+      _tag: 'Layout',
+      msg: {
+        _tag: 'ScreenChanged',
+        screen: { phone: true, reducedMotion: true },
+      },
+    })
+    const ahead = step(phone, {
+      _tag: 'NeighbourRead',
+      id: 'a',
+      chapter: 1,
+      content: { html: '<p>Chapter 1.</p>', base: 'https://b.invalid/' },
+      images: [],
+    })
+    const shown = step(ahead, {
+      _tag: 'Bars',
+      page: 'content',
+      msg: { _tag: 'Show' },
+    })
+    expect(shown.bars.content.phase).toBe('Shown')
+    // A move that is no turn: a link, the history, a bookmark
+    const moved = step(shown, {
+      _tag: 'ShowChapter',
+      chapter: 1,
+      target: { _tag: 'Top' },
+    })
+    expect(openOf(moved).content?.html).toBe('<p>Chapter 1.</p>')
+    expect(moved.bars.content.phase).toBe('Hidden')
+  })
+
+  it('turn across chapters as a move of before while a neighbour is not read, or could not be', () => {
+    const last = step(opened(2), { _tag: 'TurnPage', by: 1 })
+    // Still being read: the next chapter is read as a move
+    const reading = openOf(step(last, { _tag: 'TurnPage', by: 1 }))
+    expect(reading.chapter).toBe(1)
+    expect(reading.content).toBeNull()
+    // One that could not be read is read as a move too
+    const failed = step(last, { _tag: 'NeighbourFailed', id: 'a', chapter: 1 })
+    expect(openOf(failed).neighbours).toEqual([
+      { chapter: 1, step: { _tag: 'Failed' } },
+    ])
+    const moved = openOf(step(failed, { _tag: 'TurnPage', by: 1 }))
+    expect(moved.chapter).toBe(1)
+    expect(moved.content).toBeNull()
+    // In Scroll mode nothing is read ahead
+    const scroll = step(opened(2), {
+      _tag: 'Reading',
+      msg: { _tag: 'SetMode', mode: 'scroll' },
+    })
+    expect(openOf(scroll).neighbours).toEqual([])
   })
 
   it('turn none before the chapter is laid out, nor in Scroll mode', () => {
