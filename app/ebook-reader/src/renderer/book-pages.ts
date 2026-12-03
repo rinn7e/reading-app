@@ -18,6 +18,16 @@ import { type PageBox } from './pages'
 // in the sync key: a phone and a computer have pages of their own, and the
 // place reached stays `Position`
 
+// A book of more chapters than this is a big book (an archive of articles
+// may hold a thousand): it is never counted, as its count would take long
+// and start again with each layout, and its footer says only the pages
+// left in the chapter. Told by the size of its spine, the cost of the
+// count, never by its title
+export const BIG_BOOK_CHAPTERS = 200
+
+export const isBigBook = (chapters: number): boolean =>
+  chapters > BIG_BOOK_CHAPTERS
+
 // The layout the pages of a chapter are counted in: the box of a page and
 // every reading setting that moves the text. Two chapters counted in one
 // layout are counted alike, so the pages of a book never mix two layouts
@@ -167,12 +177,16 @@ export const bookPageOf = (
 
 // What the footer of a page says of the book
 export const bookPageText = ({ page, count, left }: BookPage): string =>
-  `Page ${page} of ${count}` +
-  (left === 0
-    ? ''
-    : left === 1
-      ? ' · 1 page left in chapter'
-      : ` · ${left} pages left in chapter`)
+  `Page ${page} of ${count}` + (left === 0 ? '' : ` · ${leftText(left)}`)
+
+const leftText = (left: number): string =>
+  left === 1 ? '1 page left in chapter' : `${left} pages left in chapter`
+
+// What the footer of a page says before the book is counted, and always in
+// a big book: the pages left in the chapter, never the page of the chapter
+// alone
+export const chapterLeftText = (left: number): string =>
+  left <= 0 ? 'Last page of chapter' : leftText(left)
 
 // --- Kept on this device (`ebook-reader:pages:v1`): a key missing reads as
 // nothing counted, so it needs no step of the app data format
