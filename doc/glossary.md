@@ -51,7 +51,7 @@ When the code and the screen disagree (the Reader panel is `content` in the code
 | Sheet           |                          | `BottomSheet`                         | A panel from the bottom of a phone, closed by a swipe down                                                       |
 | Settings dialog | Settings, or the profile | `Settings`, `SettingsTab`             | The settings of the app, with its tabs                                                                           |
 | Profile tab     | Profile                  | `profile`                             | Who this reader is, Import and export, Sync, About                                                               |
-| Customize tab   | Customize                | `customize`                           | Theme, darker text, font size of the app                                                                         |
+| Customize tab   | Customize                | `customize`                           | Theme, darker text, font size of the app; in the ebook reader, Add chapters missing from the contents            |
 | Actions drawer  |                          | `ActionsDrawerMemo`, `RowActions`     | The drawer of the actions of a row on a touch screen, opened by its `...` button or a long press                 |
 | Hover buttons   |                          |                                       | The buttons a row shows under the mouse on a desktop                                                             |
 | Toast           |                          | `reader-ui/toast`, `showToastCmd`     | The short message at the bottom centre that answers a press                                                      |
@@ -70,15 +70,15 @@ When the code and the screen disagree (the Reader panel is `content` in the code
 
 ## Sync and data
 
-| Term             | Shown as                     | In the code                         | What it is                                                                   |
-| ---------------- | ---------------------------- | ----------------------------------- | ---------------------------------------------------------------------------- |
-| Sync key         |                              | `SyncKey`                           | The 6 words that are the account                                             |
-| Sync account     | Create sync account          |                                     | What a sync key holds; there is no login                                     |
-| Box              |                              |                                     | The encrypted data of an account on the Worker                               |
-| Snapshot         |                              | `snapshot.ts`, `SNAPSHOT_VERSION`   | What a box holds, with its own format                                        |
-| App data format  |                              | `CURRENT_SCHEMA_VERSION`            | The format of what an app keeps on the device                                |
-| Step             |                              | `MIGRATION_STEPS`, `SNAPSHOT_STEPS` | One change of a format; a shipped step is never edited                       |
-| Profile          |                              | `reader-ui/profile`                 | The name and picture of a sync account                                       |
-| Device           |                              | `devices`                           | One browser or app of a sync key, with its name and kind                     |
-| Account settings |                              | `account`                           | The settings the same on every device: theme, scheme, font size, darker text |
-| Backup file      | Export backup, Import backup | `reader-ui/sync/backup`             | The offline way to what a box carries                                        |
+| Term             | Shown as                     | In the code                         | What it is                                                                                                                                   |
+| ---------------- | ---------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sync key         |                              | `SyncKey`                           | The 6 words that are the account                                                                                                             |
+| Sync account     | Create sync account          |                                     | What a sync key holds; there is no login                                                                                                     |
+| Box              |                              |                                     | The encrypted data of an account on the Worker                                                                                               |
+| Snapshot         |                              | `snapshot.ts`, `SNAPSHOT_VERSION`   | What a box holds, with its own format                                                                                                        |
+| App data format  |                              | `CURRENT_SCHEMA_VERSION`            | The format of what an app keeps on the device                                                                                                |
+| Step             |                              | `MIGRATION_STEPS`, `SNAPSHOT_STEPS` | One change of a format; a shipped step is never edited                                                                                       |
+| Profile          |                              | `reader-ui/profile`                 | The name and picture of a sync account                                                                                                       |
+| Device           |                              | `devices`                           | One browser or app of a sync key, with its name and kind                                                                                     |
+| Account settings |                              | `account`                           | The settings the same on every device: theme, scheme, font size, darker text, and in the ebook reader the chapters missing from the contents |
+| Backup file      | Export backup, Import backup | `reader-ui/sync/backup`             | The offline way to what a box carries                                                                                                        |

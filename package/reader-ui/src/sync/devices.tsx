@@ -128,12 +128,16 @@ const deviceRowView = (
 export const devicesView = ({
   shown,
   pages,
+  contents,
   dispatch,
 }: {
   shown: DevicesShown
   // Whether the app reads in pages: an app that reads every text as a
   // scroll offers no Mode, so it has no switch to keep one here
   pages: boolean
+  // Whether the app shows the contents of a book: an app with none offers
+  // no switch of the chapters missing from them, so it has none here
+  contents: boolean
   dispatch: Dispatcher<SettingsSyncMsg>
 }) => {
   // The kind of this device, listed first: the reading settings it shares
@@ -178,7 +182,11 @@ export const devicesView = ({
                 {title}
               </h4>
               {group.names
-                .filter((name) => pages || name !== 'reading.mode')
+                .filter(
+                  (name) =>
+                    (pages || name !== 'reading.mode') &&
+                    (contents || name !== 'addMissingChapters'),
+                )
                 .map((name) => (
                   <div key={name}>
                     {switchView({

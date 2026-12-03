@@ -23,13 +23,18 @@ afterEach(() => {
   containers.splice(0).forEach((container) => container.remove())
 })
 
-const render = (theme: ThemeModel, sent: ThemeMsg[]) => {
+const render = (theme: ThemeModel, sent: ThemeMsg[], contents = false) => {
   const container = document.createElement('div')
   document.body.append(container)
   containers.push(container)
   act(() => {
     createRoot(container).render(
-      themeView({ theme, systemDark: false, send: (msg) => sent.push(msg) }),
+      themeView({
+        theme,
+        systemDark: false,
+        contents,
+        send: (msg) => sent.push(msg),
+      }),
     )
   })
   return container
@@ -92,5 +97,37 @@ describe('the Darker text switch of the Customize tab', () => {
     expect(reset?.disabled).toBe(false)
     act(() => reset?.click())
     expect(sent).toEqual([{ _tag: 'Reset' }])
+  })
+})
+
+describe('the switch of the chapters missing from the contents', () => {
+  const missingOf = (container: HTMLElement) =>
+    container.querySelector<HTMLButtonElement>(
+      '[role="switch"][aria-label="Add chapters missing from the contents"]',
+    )
+
+  it('shows only in an app with contents, on by default', () => {
+    expect(missingOf(render(DEFAULT_THEME, []))).toBeNull()
+    const sent: ThemeMsg[] = []
+    const toggle = missingOf(render(DEFAULT_THEME, sent, true))
+    expect(toggle?.getAttribute('aria-checked')).toBe('true')
+    act(() => toggle?.click())
+    expect(sent).toEqual([{ _tag: 'SetAddMissingChapters', on: false }])
+  })
+
+  it('turns on again, and lets Reset bring it back', () => {
+    const sent: ThemeMsg[] = []
+    const off = { ...DEFAULT_THEME, addMissingChapters: false }
+    const container = render(off, sent, true)
+    const toggle = missingOf(container)
+    expect(toggle?.getAttribute('aria-checked')).toBe('false')
+    act(() => toggle?.click())
+    const reset = resetOf(container)
+    expect(reset?.disabled).toBe(false)
+    act(() => reset?.click())
+    expect(sent).toEqual([
+      { _tag: 'SetAddMissingChapters', on: true },
+      { _tag: 'Reset' },
+    ])
   })
 })

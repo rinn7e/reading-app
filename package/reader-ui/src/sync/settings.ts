@@ -17,6 +17,7 @@ import {
 } from '../reading/reading'
 import { type Store } from '../store'
 import {
+  ADD_MISSING_CHAPTERS,
   ColorSchemeCodec,
   DEFAULT_THEME,
   ThemeIdCodec,
@@ -29,8 +30,9 @@ import { showToastCmd } from '../toast/toast'
 // carries the whole account (`doc/account-model.md`):
 //
 // - the settings of the account, the same on every device: the theme, its
-//   scheme, the font size of the app and the darker text, each with when it
-//   last changed, so the later change wins per setting;
+//   scheme, the font size of the app, the darker text and, in the ebook
+//   reader, the chapters missing from the contents, each with when it last
+//   changed, so the later change wins per setting;
 // - the settings of each kind of device (`DeviceKind`, phones and
 //   computers): each reading setting, the same on every device of that
 //   kind, merged per kind as the account settings are;
@@ -62,6 +64,7 @@ export const SettingNameCodec = t.keyof({
   scheme: null,
   fontSize: null,
   darkerText: null,
+  addMissingChapters: null,
   'reading.fontSize': null,
   'reading.lineHeight': null,
   'reading.width': null,
@@ -116,6 +119,11 @@ const SETTINGS: Record<SettingName, Setting<unknown>> = {
   scheme: themeSetting('Appearance', 'scheme', ColorSchemeCodec),
   fontSize: themeSetting('Font size', 'fontSize', t.number, clampFontSize),
   darkerText: themeSetting('Darker text', 'darkerText', t.boolean),
+  addMissingChapters: themeSetting(
+    ADD_MISSING_CHAPTERS,
+    'addMissingChapters',
+    t.boolean,
+  ),
   'reading.fontSize': readingSetting('Text size', 'fontSize', t.number),
   'reading.lineHeight': readingSetting('Line spacing', 'lineHeight', t.number),
   'reading.width': readingSetting('Width', 'width', ReadingWidthCodec),

@@ -63,7 +63,7 @@ The key is the key of the whole account:
 
 - the data of the app (feeds and read marks, books, places and chapters read, later highlights);
 - the profile (a name and picture, made at random when the account is created, so several readers can be told apart);
-- the settings every device shares (theme, scheme, font size of the app, darker text);
+- the settings every device shares (theme, scheme, font size of the app, darker text, and in the ebook reader whether the contents of a book get an entry for each chapter they skip);
 - the settings every device of one kind shares, phones or computers (the reading settings: text size, line spacing, width, position, font, sentences), since a phone and a computer want other values;
 - the settings each device keeps for itself (layout, overrides), under a random id per device with a name the user gives, so a new or cleared device can take the settings of another;
 - the credential of connected storage, when there is any.

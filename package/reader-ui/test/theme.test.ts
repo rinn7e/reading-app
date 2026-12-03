@@ -46,6 +46,7 @@ describe('the color theme', () => {
       scheme: 'auto',
       fontSize: 16,
       darkerText: false,
+      addMissingChapters: true,
     })
   })
 
@@ -73,6 +74,7 @@ describe('the color theme', () => {
       scheme: 'dark',
       fontSize: 16,
       darkerText: false,
+      addMissingChapters: true,
     })
   })
 
@@ -84,6 +86,7 @@ describe('the color theme', () => {
       scheme: 'light',
       fontSize: 16,
       darkerText: false,
+      addMissingChapters: true,
     })
     expect(
       decodeTheme(JSON.stringify({ theme: 'neon', scheme: 'light' })),
@@ -116,6 +119,7 @@ describe('the font size of the app', () => {
       scheme: 'dark',
       fontSize: FONT_SIZE_PX.default,
       darkerText: false,
+      addMissingChapters: true,
     })
   })
 
@@ -145,6 +149,7 @@ describe('resetting the look', () => {
       scheme: 'dark',
       fontSize: 19,
       darkerText: true,
+      addMissingChapters: false,
     } as const
     const [reset] = themeUpdate({ _tag: 'Reset' }, changed, memoryStore())
     expect(reset).toEqual(DEFAULT_THEME)
@@ -260,6 +265,7 @@ describe('the darker text', () => {
       scheme: 'dark',
       fontSize: 18,
       darkerText: false,
+      addMissingChapters: true,
     })
     expect(
       decodeTheme(
@@ -273,13 +279,49 @@ describe('the theme of the sync account', () => {
   it('is taken whole, its font size within the limits', () => {
     const synced = step(DEFAULT_THEME, {
       _tag: 'Synced',
-      theme: { theme: 'gray', scheme: 'dark', fontSize: 40, darkerText: true },
+      theme: {
+        theme: 'gray',
+        scheme: 'dark',
+        fontSize: 40,
+        darkerText: true,
+        addMissingChapters: false,
+      },
     })
     expect(synced).toEqual({
       theme: 'gray',
       scheme: 'dark',
       fontSize: 20,
       darkerText: true,
+      addMissingChapters: false,
     })
+  })
+})
+
+describe('the chapters missing from the contents', () => {
+  it('reads added from a theme kept before it was a choice', () => {
+    expect(
+      decodeTheme('{"theme":"gray","scheme":"dark","darkerText":true}')
+        .addMissingChapters,
+    ).toBe(true)
+    expect(
+      decodeTheme('{"theme":"gray","scheme":"dark","addMissingChapters":false}')
+        .addMissingChapters,
+    ).toBe(false)
+  })
+
+  it('is turned off and on, and kept', () => {
+    const store = memoryStore()
+    const [off] = themeUpdate(
+      { _tag: 'SetAddMissingChapters', on: false },
+      DEFAULT_THEME,
+      store,
+    )
+    expect(off).toEqual({ ...DEFAULT_THEME, addMissingChapters: false })
+    const [on] = themeUpdate(
+      { _tag: 'SetAddMissingChapters', on: true },
+      off,
+      store,
+    )
+    expect(on).toEqual(DEFAULT_THEME)
   })
 })

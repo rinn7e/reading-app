@@ -227,6 +227,7 @@ describe('the stored data of format 1', () => {
       fontSize: 16,
       // Kept before the darker text was a choice: off
       darkerText: false,
+      addMissingChapters: true,
     })
     expect(
       decodeLayout(storage.getItem('rss-reader:layout:v1'), LAYOUT)?.locked,
@@ -453,6 +454,7 @@ describe('the stored data of format 6', () => {
       scheme: 'dark',
       fontSize: 16,
       darkerText: true,
+      addMissingChapters: true,
     })
     expect(
       decodeReading(
