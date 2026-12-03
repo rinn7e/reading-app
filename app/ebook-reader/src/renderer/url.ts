@@ -321,7 +321,6 @@ const MOVES: Msg['_tag'][] = [
   'GoTo',
   'ContinueReading',
   'GoToBookmark',
-  'GoToPage',
   'DownloadBook',
   'RetryDownload',
 ]

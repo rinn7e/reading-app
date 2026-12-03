@@ -2,18 +2,12 @@
  * Copyright (C) 2026 Moremi Vannak
  * SPDX-License-Identifier: MIT
  */
-import { READING_DEFAULTS } from 'reader-ui/reading/reading'
 import { describe, expect, it, vi } from 'vitest'
 
 import { NO_BOOKMARKS, shownBookmarks } from '../src/renderer/bookmark'
 import { type Epub } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
-import {
-  layoutKeyOf,
-  pageOfProgress,
-  progressOfPage,
-  uncountedChapter,
-} from '../src/renderer/pages'
+import { pageOfProgress, progressOfPage } from '../src/renderer/pages'
 import { pageKey } from '../src/renderer/subscription'
 import {
   type Model,
@@ -70,8 +64,6 @@ const EPUB: Epub = {
   mediaTypes: {},
 }
 
-const BOX = { width: 300, height: 500 }
-
 const loaded = (chapter: number): Msg => ({
   _tag: 'ChapterLoaded',
   id: 'a',
@@ -86,7 +78,6 @@ const paginated = (chapter: number, count: number, page = 0): Paginated => ({
   _tag: 'Paginated',
   id: 'a',
   chapter,
-  box: BOX,
   count,
   page,
   marks: {},
@@ -134,30 +125,6 @@ describe('a chapter in pages', () => {
     expect(pageOfProgress(0.6, 5)).toBe(2)
     expect(pageOfProgress(2, 5)).toBe(4)
   })
-
-  it('is counted again for a new size or a setting that moves the text, not for another', () => {
-    const reading = READING_DEFAULTS.computer
-    const key = layoutKeyOf(BOX, reading, false)
-    expect(layoutKeyOf({ ...BOX }, { ...reading }, false)).toBe(key)
-    for (const other of [
-      layoutKeyOf({ ...BOX, width: 301 }, reading, false),
-      layoutKeyOf({ ...BOX, height: 499 }, reading, false),
-      layoutKeyOf(BOX, { ...reading, fontSize: 21 }, false),
-      layoutKeyOf(BOX, { ...reading, lineHeight: 2 }, false),
-      layoutKeyOf(BOX, { ...reading, font: 'sans' }, false),
-      layoutKeyOf(BOX, { ...reading, width: 'wide' }, false),
-      layoutKeyOf(BOX, { ...reading, sentenceLines: true }, false),
-      layoutKeyOf(BOX, { ...reading, position: 0.5 }, false),
-      layoutKeyOf(BOX, reading, true),
-    ]) {
-      expect(other).not.toBe(key)
-    }
-  })
-
-  it('counts the chapters in reading order, the next one still to count first', () => {
-    expect(uncountedChapter({ 0: 3, 2: 5 }, 4)).toBe(1)
-    expect(uncountedChapter({ 0: 3, 1: 1, 2: 5, 3: 0 }, 4)).toBeNull()
-  })
 })
 
 describe('the pages of the book open', () => {
@@ -165,7 +132,7 @@ describe('the pages of the book open', () => {
     const model = opened(5)
     expect(model.reading.mode).toBe('swipe')
     const moved = step(model, paginated(0, 5, 2))
-    expect(openOf(moved).pages).toMatchObject({ counts: { 0: 5 }, page: 2 })
+    expect(openOf(moved).pages).toMatchObject({ count: 5, page: 2 })
     expect(kept(moved)?.position).toMatchObject({ chapter: 0, progress: 0.5 })
   })
 
@@ -188,8 +155,8 @@ describe('the pages of the book open', () => {
     expect(openOf(next).chapter).toBe(1)
     expect(openOf(next).moveTarget).toEqual({ _tag: 'Top' })
     expect(kept(next)?.read).toEqual([0])
-    // The counts of the layout stay, the page is found once laid out
-    expect(openOf(next).pages).toMatchObject({ counts: { 0: 2 }, page: 0 })
+    // Its pages are found once it is laid out
+    expect(openOf(next).pages).toBeNull()
   })
 
   it('go back before the first page into the end of the chapter before', () => {
@@ -240,61 +207,9 @@ describe('the pages of the book open', () => {
     expect(openOf(swipe).moveTarget).toEqual({ _tag: 'Progress', progress: 1 })
   })
 
-  it('keep the counts of one layout, and count them all again in a new one', () => {
-    const counted = step(opened(3), {
-      _tag: 'PagesCounted',
-      id: 'a',
-      chapter: 1,
-      layout: openOf(opened(3)).pages?.layout ?? '',
-      count: 7,
-    })
-    expect(openOf(counted).pages?.counts).toEqual({ 0: 3, 1: 7 })
-    // The next chapter to count is read
-    expect(openOf(counted).counting).toMatchObject({ chapter: 2 })
-    const resized = step(counted, {
-      ...paginated(0, 4),
-      box: { width: 400, height: 500 },
-    })
-    expect(openOf(resized).pages?.counts).toEqual({ 0: 4 })
-  })
-
-  it('count a chapter that cannot be read as none, and go on', () => {
-    const failed = step(opened(3), { _tag: 'CountFailed', id: 'a', chapter: 1 })
-    expect(openOf(failed).pages?.counts).toEqual({ 0: 3, 1: 0 })
-    expect(openOf(failed).counting).toMatchObject({ chapter: 2 })
-  })
-
-  it('take a count of another layout as none, and go on in this one', () => {
-    const model = opened(3)
-    const stale = step(model, {
-      _tag: 'PagesCounted',
-      id: 'a',
-      chapter: 1,
-      layout: 'another',
-      count: 9,
-    })
-    expect(openOf(stale).pages?.counts).toEqual({ 0: 3 })
-  })
-
   it('read a chapter of one page, shown whole', () => {
     expect(kept(opened(1))?.read).toEqual([0])
     expect(kept(opened(2))?.read).toEqual([])
-  })
-
-  it('open a page picked in the contents, as a move', () => {
-    const counted = step(opened(3), {
-      _tag: 'PagesCounted',
-      id: 'a',
-      chapter: 1,
-      layout: openOf(opened(3)).pages?.layout ?? '',
-      count: 5,
-    })
-    const picked = step(counted, { _tag: 'GoToPage', chapter: 1, page: 3 })
-    expect(openOf(picked).chapter).toBe(1)
-    expect(openOf(picked).moveTarget).toEqual({
-      _tag: 'Progress',
-      progress: 0.75,
-    })
   })
 })
 

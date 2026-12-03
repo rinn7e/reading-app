@@ -704,7 +704,6 @@ describe('a message redraws only the views whose props it changes', () => {
       _tag: 'Paginated',
       id: 'a',
       chapter: 0,
-      box: { width: 300, height: 500 },
       count: 3,
       page: 0,
       marks: {},
@@ -713,15 +712,9 @@ describe('a message redraws only the views whose props it changes', () => {
     return model
   }
 
-  it('in pages, a page turned redraws the reader and the entry that lists the pages, nothing else', () => {
+  it('in pages, a page turned redraws the reader alone', () => {
     const { redrawn } = run(paged(), [{ _tag: 'TurnPage', by: 1 }])
-    expect(redrawn).toEqual({
-      ReaderPanelView: 1,
-      PagedChapterView: 1,
-      TocPanelView: 1,
-      // One lists the pages of its chapter, the page on screen marked
-      TocRowView: 1,
-    })
+    expect(redrawn).toEqual({ ReaderPanelView: 1, PagedChapterView: 1 })
   })
 
   it('in pages, the same layout told again redraws nothing', () => {
@@ -732,7 +725,6 @@ describe('a message redraws only the views whose props it changes', () => {
           _tag: 'Paginated',
           id: 'a',
           chapter: 0,
-          box: { width: 300, height: 500 },
           count: 3,
           page: 0,
           marks: {},

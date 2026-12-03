@@ -12,7 +12,6 @@ import {
 import {
   type LayoutMsg,
   initLayout,
-  isFocused,
   isPageShown,
   layoutSaved,
   layoutUpdate,
@@ -178,13 +177,7 @@ import {
   withFollowedBooks,
   withPlace,
 } from './library'
-import {
-  type Pagination,
-  layoutKeyOf,
-  pageOnScreen,
-  progressOfPage,
-  uncountedChapter,
-} from './pages'
+import { pageOnScreen, progressOfPage } from './pages'
 import { referenceKey, referenceText } from './reference'
 import { type Found, type FoundAt, searchEnvOf } from './search'
 import { EBOOK_SCHEMA } from './storage/schema'
@@ -952,12 +945,8 @@ const moveTo = (
     target,
     moveTarget: target,
     moveSeq: book.moveSeq + 1,
-    // Another chapter: its page and its bookmarks are found once it is laid
-    // out, the counts of the layout kept
-    pages:
-      book.pages === null || index === book.chapter
-        ? book.pages
-        : { ...book.pages, page: 0, marks: {} },
+    // Another chapter: its pages are found once it is laid out
+    pages: index === book.chapter ? book.pages : null,
   }
   const placed = withPosition(
     { ...model, opening: { _tag: 'Open', book: moved } },
@@ -980,14 +969,8 @@ const moveTo = (
   ])
 }
 
-// The images of the chapter on screen, and of the chapter being counted
-const freeImages = (model: Model) => {
-  const book = openBookOf(model)
-  return freeImagesCmd([
-    ...(book?.images ?? []),
-    ...(book?.counting?.images ?? []),
-  ])
-}
+const freeImages = (model: Model) =>
+  freeImagesCmd(openBookOf(model)?.images ?? [])
 
 // A book the app can read: found by the last scan, and not
 // locked to another app
@@ -1398,13 +1381,8 @@ const barsKeptShown = (model: Model): boolean =>
 
 // --- Pages (Swipe mode, `pages.ts` and `paged.tsx`)
 
-const withOpenBook = (model: Model, book: OpenBook): Model => ({
-  ...model,
-  opening: { _tag: 'Open', book },
-})
-
 // Swipe or Scroll chosen: the book open goes on at the place reached, laid
-// out anew; the pages counted for the other mode are dropped
+// out anew
 const modeChanged = (model: Model): [Model, Cmd<Msg>] => {
   const book = openBookOf(model)
   const kept =
@@ -1412,19 +1390,14 @@ const modeChanged = (model: Model): [Model, Cmd<Msg>] => {
   if (book === null || kept === undefined) {
     return [model, Cmd.none()]
   }
-  const [moved, cmd] = moveTo(
-    model,
-    { ...book, pages: null, counting: null },
-    book.chapter,
-    { _tag: 'Progress', progress: kept.position.progress },
-  )
-  return [moved, Cmd.batch([cmd, freeImagesCmd(book.counting?.images ?? [])])]
+  return moveTo(model, { ...book, pages: null }, book.chapter, {
+    _tag: 'Progress',
+    progress: kept.position.progress,
+  })
 }
 
-// The chapter on screen laid out in pages: its count kept with the counts
-// of its layout (a new layout starts them again), the page it shows kept
-// as the place reached, as the jump of a move keeps it, and the next
-// chapter to count started
+// The chapter on screen laid out in pages: its count and the page it
+// shows, kept as the place reached, as the jump of a move keeps it
 const paginated = (
   model: Model,
   msg: Extract<Msg, { _tag: 'Paginated' }>,
@@ -1439,21 +1412,10 @@ const paginated = (
   ) {
     return [model, Cmd.none()]
   }
-  const layout = layoutKeyOf(msg.box, model.reading, isFocused(model.layout))
-  const sameLayout = book.pages?.layout === layout
-  const pages: Pagination = {
-    layout,
-    box: msg.box,
-    counts: {
-      ...(sameLayout ? (book.pages?.counts ?? {}) : {}),
-      [msg.chapter]: msg.count,
-    },
-    page: msg.page,
-    marks: msg.marks,
+  const laidOut: OpenBook = {
+    ...book,
+    pages: { count: msg.count, page: msg.page, marks: msg.marks },
   }
-  // A chapter counted in another layout is counted again in this one
-  const stale = book.counting !== null && book.counting.layout !== layout
-  const laidOut = { ...book, pages, counting: stale ? null : book.counting }
   const [placed, placeCmd] = scrolledStep(
     model,
     {
@@ -1464,19 +1426,16 @@ const paginated = (
     laidOut,
   )
   const kept = placed.books.find((each) => each.id === book.id)
-  const freed: Cmd<Msg> = stale
-    ? freeImagesCmd(book.counting?.images ?? [])
-    : Cmd.none()
   // A chapter of one page is shown whole: read, as one that fits the
   // screen of Scroll mode
-  const [read, readCmd] =
-    msg.count === 1 && kept !== undefined && !isChapterRead(kept, msg.chapter)
-      ? syncSoonFor(book.id, placed, [
-          withChapterOnScreenRead(placed, laidOut, Date.now()),
-          Cmd.batch<Msg>([placeCmd, freed]),
-        ])
-      : [placed, Cmd.batch<Msg>([placeCmd, freed])]
-  return countNext([read, readCmd])
+  return msg.count === 1 &&
+    kept !== undefined &&
+    !isChapterRead(kept, msg.chapter)
+    ? syncSoonFor(book.id, placed, [
+        withChapterOnScreenRead(placed, laidOut, Date.now()),
+        placeCmd,
+      ])
+    : [placed, placeCmd]
 }
 
 // A page turned: within the chapter it moves the place reached as a scroll
@@ -1487,15 +1446,10 @@ const paginated = (
 const turnPage = (model: Model, by: 1 | -1): [Model, Cmd<Msg>] => {
   const book = openBookOf(model)
   const pages = book?.pages ?? null
-  const count = book === null ? undefined : pages?.counts[book.chapter]
-  if (
-    book === null ||
-    pages === null ||
-    count === undefined ||
-    book.content === null
-  ) {
+  if (book === null || pages === null || book.content === null) {
     return [model, Cmd.none()]
   }
+  const count = pages.count
   const next = pages.page + by
   const hide = { _tag: 'Hide' } as const
   if (next >= 0 && next < count) {
@@ -1529,91 +1483,6 @@ const turnPage = (model: Model, by: 1 | -1): [Model, Cmd<Msg>] => {
     )
   }
   return [model, Cmd.none()]
-}
-
-// Reads a chapter for the counter of the pages
-const countCmd = (book: OpenBook, chapter: number): Cmd<Msg> =>
-  Task.attempt(
-    Task.fromPromise(() =>
-      chapterContent(book.epub, chapter, (path) =>
-        window.books.entry(book.id, path),
-      ),
-    ),
-    (result) =>
-      result.match<Msg>(
-        ({ html, base, images }) => ({
-          _tag: 'CountRead',
-          id: book.id,
-          chapter,
-          content: { html, base },
-          images,
-        }),
-        (): Msg => ({ _tag: 'CountFailed', id: book.id, chapter }),
-      ),
-  )
-
-// The next chapter whose pages the contents do not know yet, read for the
-// counter, one at a time
-const countNext = ([model, cmd]: [Model, Cmd<Msg>]): [Model, Cmd<Msg>] => {
-  const book = openBookOf(model)
-  if (
-    book === null ||
-    book.pages === null ||
-    book.counting !== null ||
-    model.reading.mode !== 'swipe'
-  ) {
-    return [model, cmd]
-  }
-  const chapter = uncountedChapter(book.pages.counts, book.epub.chapters.length)
-  return chapter === null
-    ? [model, cmd]
-    : [
-        withOpenBook(model, {
-          ...book,
-          counting: {
-            chapter,
-            layout: book.pages.layout,
-            content: null,
-            images: [],
-          },
-        }),
-        Cmd.batch([cmd, countCmd(book, chapter)]),
-      ]
-}
-
-// A chapter counted, in a layout (none: it could not be read): kept while
-// the pages are still of that layout, its images freed, and the next one
-// started
-const counted = (
-  model: Model,
-  id: string,
-  chapter: number,
-  layout: string | null,
-  count: number,
-): [Model, Cmd<Msg>] => {
-  const book = openBookOf(model)
-  const counting = book?.counting ?? null
-  if (
-    book === null ||
-    book.id !== id ||
-    counting === null ||
-    counting.chapter !== chapter
-  ) {
-    return [model, Cmd.none()]
-  }
-  const pages =
-    book.pages !== null &&
-    book.pages.layout === counting.layout &&
-    (layout === null || layout === book.pages.layout)
-      ? {
-          ...book.pages,
-          counts: { ...book.pages.counts, [chapter]: count },
-        }
-      : book.pages
-  return countNext([
-    withOpenBook(model, { ...book, pages, counting: null }),
-    freeImagesCmd(counting.images),
-  ])
 }
 
 // --- Bookmarks (`bookmark.ts`), of the pages of Swipe mode
@@ -1696,13 +1565,7 @@ const bookmarkMade = (
 ): [Model, Cmd<Msg>] => {
   const book = openBookOf(model)
   const pages = book?.pages ?? null
-  const count = book === null ? undefined : pages?.counts[book.chapter]
-  if (
-    book?.id !== msg.book ||
-    book.chapter !== msg.chapter ||
-    pages === null ||
-    count === undefined
-  ) {
+  if (book?.id !== msg.book || book.chapter !== msg.chapter || pages === null) {
     return [model, Cmd.none()]
   }
   const place = msg.place
@@ -1724,7 +1587,7 @@ const bookmarkMade = (
     : changeBookmarks(model, msg.book, (bookmarks) =>
         withBookmark(bookmarks, msg.id, {
           chapter: msg.chapter,
-          progress: progressOfPage(place.page, count),
+          progress: progressOfPage(place.page, pages.count),
           words: place.words,
           name: null,
           at: Date.now(),
@@ -2138,7 +2001,6 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
         moveTarget: { _tag: 'Top' },
         moveSeq: 0,
         pages: null,
-        counting: null,
       }
       // The chapters counted, from the book as it is now: for a book kept
       // before they were, and for a file changed since it was first read
@@ -2326,45 +2188,6 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       return paginated(model, msg)
     case 'TurnPage':
       return turnPage(model, msg.by)
-    case 'GoToPage': {
-      const book = openBookOf(model)
-      const count = book?.pages?.counts[msg.chapter]
-      return book === null
-        ? [model, Cmd.none()]
-        : readOnPhone(
-            moveTo(model, book, msg.chapter, {
-              _tag: 'Progress',
-              progress:
-                count === undefined ? 0 : progressOfPage(msg.page, count),
-            }),
-          )
-    }
-    case 'CountRead': {
-      const book = openBookOf(model)
-      const counting = book?.counting ?? null
-      // Counted no more (another book, layout or mode): not shown
-      if (
-        book === null ||
-        book.id !== msg.id ||
-        counting === null ||
-        counting.chapter !== msg.chapter ||
-        counting.content !== null
-      ) {
-        return [model, freeImagesCmd(msg.images)]
-      }
-      return [
-        withOpenBook(model, {
-          ...book,
-          counting: { ...counting, content: msg.content, images: msg.images },
-        }),
-        Cmd.none(),
-      ]
-    }
-    case 'CountFailed':
-      // A chapter that cannot be read has no pages to list
-      return counted(model, msg.id, msg.chapter, null, 0)
-    case 'PagesCounted':
-      return counted(model, msg.id, msg.chapter, msg.layout, msg.count)
     case 'ShowTocTab':
       return [{ ...model, tocTab: msg.tab }, Cmd.none()]
     case 'ToggleBookmark':

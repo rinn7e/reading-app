@@ -34,8 +34,6 @@ import {
 import { type LabelRun, LabelRunEq } from '../src/renderer/epub/epub'
 import { type BookGroup, getBookGroupEq } from '../src/renderer/group'
 import {
-  type PageCounterProps,
-  PageCounterPropsEq,
   type PagedChapterProps,
   PagedChapterPropsEq,
 } from '../src/renderer/paged'
@@ -165,7 +163,6 @@ const item: TocItem = {
   current: true,
   unread: false,
   lastRead: false,
-  pages: null,
 }
 const node: TocNode = { item, children: [] }
 const contents: TocContents = {
@@ -354,11 +351,6 @@ describe('the Eq of the props of each memoized view', () => {
       current: [false],
       unread: [true],
       lastRead: [true],
-      pages: [
-        { count: 3, current: null },
-        { count: 4, current: null },
-        { count: 3, current: 1 },
-      ],
     })
     checkPropsEq(TocNodeEq, node, {
       item: [{ ...item, unread: true }],
@@ -568,19 +560,12 @@ describe('the Eq of the props of each memoized view', () => {
         { ...pages, marked: true },
       ],
     })
-    const counter = {
-      chapter: 2,
-      layout: '[1]',
-      box: { width: 300, height: 500 },
-      content,
-    }
     const open: Extract<ReaderShown, { _tag: 'Book' }> = {
       _tag: 'Book',
       id: 'a',
       book,
       chapter,
       failed: null,
-      counter: null,
     }
     checkPropsEq<Extract<ReaderShown, { _tag: 'Book' }>>(ReaderShownEq, open, {
       _tag: [],
@@ -588,14 +573,6 @@ describe('the Eq of the props of each memoized view', () => {
       book: [{ ...book, copied: true }],
       chapter: [null, { ...chapter, moveSeq: 2 }],
       failed: ['The book has no file c1.xhtml'],
-      counter: [
-        counter,
-        { ...counter, chapter: 3 },
-        { ...counter, layout: '[2]' },
-        { ...counter, box: { width: 301, height: 500 } },
-        { ...counter, box: { width: 300, height: 501 } },
-        { ...counter, content: { ...content, html: '<p>Two.</p>' } },
-      ],
     })
     checkPropsEq<PagedChapterProps>(
       PagedChapterPropsEq,
@@ -638,46 +615,9 @@ describe('the Eq of the props of each memoized view', () => {
         backEdge: [30],
       },
     )
-    checkPropsEq<PageCounterProps>(
-      PageCounterPropsEq,
-      {
-        book: 'a',
-        chapter: 2,
-        layout: '[1]',
-        box: { width: 300, height: 500 },
-        content,
-        reading: READING_DEFAULTS.computer,
-        focused: false,
-        title: 'A',
-        author: null,
-        dispatch,
-      },
-      {
-        book: ['b'],
-        chapter: [3],
-        layout: ['[2]'],
-        box: [
-          { width: 301, height: 500 },
-          { width: 300, height: 501 },
-        ],
-        content: [{ ...content, html: '<p>Two.</p>' }],
-        reading: [{ ...READING_DEFAULTS.computer, font: 'sans' }],
-        focused: [true],
-        title: ['B'],
-        author: ['Someone'],
-      },
-    )
-    const pagination: Pagination = {
-      layout: '[1]',
-      box: { width: 300, height: 500 },
-      counts: { 0: 3 },
-      page: 0,
-      marks: {},
-    }
+    const pagination: Pagination = { count: 3, page: 0, marks: {} }
     checkPropsEq(PaginationEq, pagination, {
-      layout: ['[2]'],
-      box: [{ width: 301, height: 500 }],
-      counts: [{}, { 0: 4 }, { 0: 3, 1: 2 }],
+      count: [4],
       page: [1],
       marks: [{ b1: 0 }],
     })

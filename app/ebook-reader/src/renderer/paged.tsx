@@ -160,10 +160,9 @@ const columnsStyle = (
   }
 }
 
-// The text of a chapter as its pages lay it out, for the reader and for
-// the counter alike, so both count the same pages: the book above the
-// text on the first page, the text, and the mark of its end, whose page is
-// the last one
+// The text of a chapter as its pages lay it out: the book above the text
+// on the first page, the text, and the mark of its end, whose page is the
+// last one
 const pageTextView = ({
   content,
   reading,
@@ -394,7 +393,6 @@ const PagedChapterView = ({
       _tag: 'Paginated',
       id: book,
       chapter,
-      box,
       count: counted,
       page: shown,
       marks: marksOf(element, stride, counted, bookmarks),
@@ -673,115 +671,3 @@ export const PagedChapterMemo = memo(
   PagedChapterView,
   PagedChapterPropsEq.equals,
 )
-
-// --- The counter of the pages of the other chapters
-
-export interface PageCounterProps {
-  book: string
-  chapter: number
-  // The layout the pages are counted in, and its box
-  layout: string
-  box: PageBox
-  content: ChapterContent
-  reading: Reading
-  focused: boolean
-  title: string
-  author: string | null
-  dispatch: Dispatcher<Msg>
-}
-
-export const PageCounterPropsEq: EqClass.Eq<PageCounterProps> =
-  EqClass.struct<PageCounterProps>({
-    book: S.Eq,
-    chapter: N.Eq,
-    layout: S.Eq,
-    box: PageBoxEq,
-    content: ChapterContentEq,
-    reading: ReadingEq,
-    focused: B.Eq,
-    title: S.Eq,
-    author: NullableEq(S.Eq),
-    dispatch: EqAlways,
-  })
-
-// How long the counter waits for the images of a chapter before it counts
-// with what loaded: a broken one never ends its wait
-const IMAGES_WAIT_MS = 3000
-
-// A chapter laid out as the reader would lay it out, out of sight and out
-// of reach, to count its pages once its images loaded (`PagesCounted`)
-const PageCounterView = ({
-  book,
-  chapter,
-  layout,
-  box,
-  content,
-  reading,
-  focused,
-  title,
-  author,
-  dispatch,
-}: PageCounterProps) => {
-  const columns = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const element = columns.current
-    if (element === null) {
-      return
-    }
-    const told = { done: false }
-    const count = () => {
-      if (told.done) {
-        return
-      }
-      told.done = true
-      dispatch({
-        _tag: 'PagesCounted',
-        id: book,
-        chapter,
-        layout,
-        count: countOf(element, strideOf(box)),
-      })
-    }
-    const images = () =>
-      Array.from(element.querySelectorAll('img')).every(
-        (image) => image.complete,
-      )
-    const loaded = () => {
-      if (images()) {
-        count()
-      }
-    }
-    const timer = window.setTimeout(count, IMAGES_WAIT_MS)
-    element.addEventListener('load', loaded, true)
-    element.addEventListener('error', loaded, true)
-    loaded()
-    return () => {
-      window.clearTimeout(timer)
-      element.removeEventListener('load', loaded, true)
-      element.removeEventListener('error', loaded, true)
-    }
-    // Once per chapter and layout
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book, chapter, layout, content.html])
-  return (
-    <div
-      aria-hidden='true'
-      inert
-      className='pointer-events-none invisible absolute top-0 left-0 overflow-hidden'
-      style={{ width: `${strideOf(box)}px`, height: `${box.height}px` }}
-    >
-      <div
-        ref={columns}
-        // The rules of a page (`[data-page-columns]` of `index.css`), as the
-        // reader lays it out
-        {...{ [PAGE_COLUMNS]: '' }}
-        className={readingFontClass(reading.font)}
-        style={columnsStyle(box, reading, focused)}
-      >
-        {pageTextView({ content, reading, title, author, marks: undefined })}
-      </div>
-    </div>
-  )
-}
-
-export const PageCounterMemo = memo(PageCounterView, PageCounterPropsEq.equals)
