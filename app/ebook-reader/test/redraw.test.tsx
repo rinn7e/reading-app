@@ -6,12 +6,14 @@ import type * as React from 'react'
 import { act } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
 import { type ReadingMode } from 'reader-ui/reading/reading'
+import { initSearch } from 'reader-ui/search/search'
 import { type SyncModel, readKey } from 'reader-ui/sync/sync'
 import { showToast } from 'reader-ui/toast/toast'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type Epub, type TocEntry } from '../src/renderer/epub/epub'
 import { type Book, START } from '../src/renderer/library'
+import { type Found } from '../src/renderer/search'
 import { type Model, type Msg, openBookOf } from '../src/renderer/type'
 import { modelWith, update } from '../src/renderer/update'
 import { appView } from '../src/renderer/view'
@@ -443,6 +445,24 @@ describe('a message redraws only the views whose props it changes', () => {
       ReaderPanelView: 1,
     })
     expect(container.textContent).toContain('5.0 of 10 MB')
+  })
+
+  it('a step of the search kept, with its dialog closed, redraws nothing', () => {
+    const request = { words: ['one'], scope: null, field: 'both' as const }
+    const page: Model = {
+      ...reading(),
+      search: {
+        ...initSearch<Found>(null),
+        query: 'one',
+        run: { _tag: 'Done', request, hits: [], total: 1, skipped: 0 },
+      },
+    }
+    show(page)
+    const after = run(page, [
+      { _tag: 'Search', msg: { _tag: 'Scrolled', top: 40, request } },
+    ])
+    expect(after.model.search.scroll).toBe(40)
+    expect(after.redrawn).toEqual({})
   })
 
   it('a saved position redraws nothing', () => {

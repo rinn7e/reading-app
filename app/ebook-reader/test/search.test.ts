@@ -3,7 +3,11 @@
  * SPDX-License-Identifier: MIT
  */
 import { strToU8, unzipSync, zipSync } from 'fflate'
-import { type SearchHit, type SearchRequest } from 'reader-ui/search/search'
+import {
+  type SearchHit,
+  type SearchRequest,
+  initSearch,
+} from 'reader-ui/search/search'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -465,10 +469,9 @@ const opened = (): Model =>
     epub: EPUB,
   })
 
-const searchOf = (model: Model) => {
-  const dialog = dialogOf(model)
-  return dialog?._tag === 'Search' ? dialog.search : null
-}
+// The search kept, while its dialog is open
+const searchOf = (model: Model) =>
+  dialogOf(model)?._tag === 'Search' ? model.search : null
 
 const pick = (target: Found): Msg => ({
   _tag: 'Search',
@@ -542,6 +545,72 @@ describe('the search dialog', () => {
       pick({ id: 'b', at: { _tag: 'Left' } }),
     )
     expect(picked.opening).toEqual({ _tag: 'Opening', id: 'b', at: null })
+  })
+
+  it('opens again as it was left, with the result picked, on another book too', () => {
+    const typed = step(step(opened(), { _tag: 'OpenSearch' }), {
+      _tag: 'Search',
+      msg: { _tag: 'QueryChanged', query: 'night' },
+    })
+    const picked = step(
+      step(typed, {
+        _tag: 'Search',
+        msg: {
+          _tag: 'FieldChanged',
+          field: 'title',
+        },
+      }),
+      pick({ id: 'b', at: { _tag: 'Text', chapter: 1 } }),
+    )
+    const kept = picked.search
+    expect(kept).toMatchObject({
+      query: 'night',
+      scope: 'a',
+      field: 'title',
+      picked: 'k',
+    })
+    const reopened = step(picked, { _tag: 'OpenSearch' })
+    expect(searchOf(reopened)).toEqual(kept)
+  })
+
+  it('searches every book again when the book searched is gone', () => {
+    const gone: Model = {
+      ...scanned(),
+      search: { ...initSearch<Found>('gone'), query: 'night' },
+    }
+    const reopened = searchOf(step(gone, { _tag: 'OpenSearch' }))
+    expect(reopened?.scope).toBeNull()
+    expect(reopened?.run._tag).toBe('Searching')
+  })
+
+  it('searches again when a book of its results is gone, and marks no pick of it', () => {
+    const run = {
+      _tag: 'Done' as const,
+      request: { words: ['night'], scope: null, field: 'both' as const },
+      hits: [
+        {
+          key: 'gone#1',
+          title: [],
+          where: 'Gone',
+          excerpt: null,
+          target: { id: 'gone', at: { _tag: 'Left' as const } },
+        },
+      ],
+      total: 1,
+      skipped: 0,
+    }
+    const kept: Model = {
+      ...scanned(),
+      search: { ...initSearch<Found>(null), query: 'night', run },
+    }
+    const reopened = step(kept, { _tag: 'OpenSearch' })
+    expect(searchOf(reopened)?.run._tag).toBe('Searching')
+    const tapped = step(
+      { ...kept, dialog: reopened.dialog },
+      pick({ id: 'gone', at: { _tag: 'Left' } }),
+    )
+    expect(tapped.search.picked).toBeNull()
+    expect(tapped.opening).toEqual(kept.opening)
   })
 
   it('takes no result once closed', () => {

@@ -129,9 +129,9 @@ export type Dialog =
   // Every feed and folder, asked from the settings
   | { _tag: 'RemoveAllFeeds' }
   | { _tag: 'Settings'; tab: SettingsTab }
-  // The search of the articles kept here: a result opens the article, by
-  // its id
-  | { _tag: 'Search'; search: SearchModel<string> }
+  // The search of the articles kept here (`search` of the model): a result
+  // opens the article, by its id
+  | { _tag: 'Search' }
   // A backup file read, asking Merge or Replace, and whether Replace is
   // being confirmed
   | { _tag: 'ImportBackup'; backup: RssBackup; confirm: boolean }
@@ -251,7 +251,7 @@ export const DialogEq: EqClass.Eq<Dialog> = EqClass.fromEquals((x, y) => {
     case 'Settings':
       return y._tag === 'Settings' && x.tab === y.tab
     case 'Search':
-      return y._tag === 'Search' && SearchEq.equals(x.search, y.search)
+      return y._tag === 'Search'
     case 'ImportBackup':
       return (
         y._tag === 'ImportBackup' &&
@@ -325,6 +325,9 @@ export interface Model {
   selectedArticle: SelectedArticle | null
   // The dialog open, or sliding away (`dialogOf`)
   dialog: OverlayModel<Dialog>
+  // The search, kept as its dialog left it for the life of the page, so it
+  // opens again with its words, results and the result picked
+  search: SearchModel<string>
   feedsPanel: FeedsPanel
   // The folders shown closed in the Feeds panel, kept on this device only
   // (`rss-reader:folders:v1`): the others show their feeds

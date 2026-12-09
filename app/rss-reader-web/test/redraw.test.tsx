@@ -6,6 +6,7 @@ import type * as React from 'react'
 import { act } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
 import { layoutWith } from 'reader-ui/layout/layout'
+import { initSearch } from 'reader-ui/search/search'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LAYOUT } from '../src/app'
@@ -319,6 +320,24 @@ describe('a message redraws only the views whose props it changes', () => {
     expect(
       run(folder.model, [{ _tag: 'FolderNameChanged', name: 'T' }]).redrawn,
     ).toEqual({ DialogView: 1 })
+  })
+
+  it('a step of the search kept, with its dialog closed, redraws nothing', () => {
+    const request = { words: ['item'], scope: null, field: 'both' as const }
+    const page: Model = {
+      ...reading(),
+      search: {
+        ...initSearch<string>(null),
+        query: 'item',
+        run: { _tag: 'Done', request, hits: [], total: 3, skipped: 0 },
+      },
+    }
+    show(page)
+    const after = run(page, [
+      { _tag: 'Search', msg: { _tag: 'Scrolled', top: 40, request } },
+    ])
+    expect(after.model.search.scroll).toBe(40)
+    expect(after.redrawn).toEqual({})
   })
 
   it('typing the name of the profile redraws the profile and the top bar', () => {

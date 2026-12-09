@@ -44,6 +44,7 @@ import {
   type SearchMsg,
   foundWordsOf,
   initSearch,
+  reopenSearch,
   searchUpdate,
 } from 'reader-ui/search/search'
 import {
@@ -209,6 +210,7 @@ export const modelWith = (
   selection: { _tag: 'All' },
   selectedArticle: null,
   dialog: initOverlay(DIALOG_OVERLAY),
+  search: initSearch(null),
   feedsPanel: FEEDS_PANEL_IDLE,
   closedFolders: [],
   fetching: [],
@@ -546,26 +548,64 @@ const selectArticle = (
 
 // --- The search (`reader-ui/search`, `src/search.ts`), in its dialog
 
+// The search goes on while its dialog is closed: a step of a search still
+// running lands in the search kept
 const searchStep = (
   model: Model,
   msg: SearchMsg<string>,
 ): [Model, Cmd<Msg>] => {
-  const dialog = dialogOf(model)
-  if (dialog?._tag !== 'Search') {
+  // A result is picked only from the dialog open, and only one whose
+  // article is still here is marked
+  const picking = msg._tag === 'Pick'
+  if (
+    picking &&
+    (dialogOf(model)?._tag !== 'Search' ||
+      !isArticleHere(model, msg.hit.target))
+  ) {
     return [model, Cmd.none()]
-  }
-  if (msg._tag === 'Pick') {
-    // Marked with the words its results were found with
-    return openFound(model, msg.hit.target, foundWordsOf(dialog.search.run))
   }
   const [search, cmd] = searchUpdate(
     msg,
-    dialog.search,
+    model.search,
     searchEnvOf(libraryOf(model)),
   )
+  const searchCmd = cmd.map((searchMsg): Msg => ({
+    _tag: 'Search',
+    msg: searchMsg,
+  }))
+  if (!picking) {
+    return [{ ...model, search }, searchCmd]
+  }
+  // Marked with the words its results were found with
+  const [opened, openCmd] = openFound(
+    { ...model, search },
+    msg.hit.target,
+    foundWordsOf(search.run),
+  )
+  return [opened, Cmd.batch([searchCmd, openCmd])]
+}
+
+const isArticleHere = (model: Model, id: string): boolean =>
+  libraryOf(model).articles.some((article) => article.id === id)
+
+// The search dialog opens as it was left, or on the feed on screen
+const openSearch = (model: Model): [Model, Cmd<Msg>] => {
+  const [search, cmd] = reopenSearch(
+    model.search,
+    model.selection._tag === 'Feed' ? model.selection.url : null,
+    {
+      isSource: (url) => feedOf(model, url) !== undefined,
+      isFound: (id) => isArticleHere(model, id),
+    },
+    searchEnvOf(libraryOf(model)),
+  )
+  const [opened, openCmd] = openDialog({ ...model, search }, { _tag: 'Search' })
   return [
-    withDialogShown(model, { _tag: 'Search', search }),
-    cmd.map((searchMsg): Msg => ({ _tag: 'Search', msg: searchMsg })),
+    opened,
+    Cmd.batch([
+      openCmd,
+      cmd.map((searchMsg): Msg => ({ _tag: 'Search', msg: searchMsg })),
+    ]),
   ]
 }
 
@@ -659,12 +699,7 @@ const dialogFor = (model: Model, request: DialogRequest): Dialog => {
     case 'Settings':
       return request
     case 'Search':
-      return {
-        _tag: 'Search',
-        search: initSearch(
-          model.selection._tag === 'Feed' ? model.selection.url : null,
-        ),
-      }
+      return request
   }
 }
 
@@ -1789,6 +1824,9 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
       ]
     }
     case 'OpenDialog': {
+      if (msg.dialog._tag === 'Search') {
+        return openSearch({ ...model, feedsPanel: FEEDS_PANEL_IDLE })
+      }
       const [opened, openCmd] = openDialog(
         { ...model, feedsPanel: FEEDS_PANEL_IDLE },
         dialogFor(model, msg.dialog),

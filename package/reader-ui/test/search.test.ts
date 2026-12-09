@@ -26,6 +26,7 @@ import {
   foundWordsOf,
   hitsOf,
   initSearch,
+  reopenSearch,
   requestOf,
   searchUpdate,
   stepOver,
@@ -350,7 +351,7 @@ describe('the search', () => {
     expect(stale).toBe(second)
   })
 
-  it('drops a step of a search of a dialog closed since, though its count starts again', async () => {
+  it('drops a step of another search at the same count', async () => {
     const env = envOf({
       sources: [
         ['s0', ['a1']],
@@ -358,11 +359,11 @@ describe('the search', () => {
         ['s2', ['c1']],
       ],
     })
-    // A search for "one" took its first step, then the dialog closed with
-    // its second step on its way
+    // A search for "one" took its first step, with its second step on its
+    // way
     const one = typedIn(env, 'one')
     const [oneRun] = searchUpdate({ _tag: 'Due', seq: one.seq }, one, env)
-    // The dialog opened again, and "two" is searched, at the same count
+    // Another search, "two", at the same count
     const two = typedIn(env, 'two')
     const [twoRun] = searchUpdate({ _tag: 'Due', seq: two.seq }, two, env)
     expect(twoRun.seq).toBe(oneRun.seq)
@@ -438,6 +439,160 @@ describe('the search', () => {
     expect(done.run._tag).toBe('Done')
     expect(hitsOf(done.run).length).toBe(MAX_HITS)
     expect(env.asked.length).toBe(MAX_HITS)
+  })
+})
+
+// Every source and result still here
+const allHere = { isSource: () => true, isFound: () => true }
+
+describe('the search kept when its dialog closes', () => {
+  const searched = async (env: SearchEnv<string>) => {
+    const typed = typedIn(env, 'perfect')
+    return settle({ _tag: 'Due', seq: typed.seq }, typed, env)
+  }
+
+  it('marks the result picked, and where the list was scrolled', async () => {
+    const env = envOf({ sources: [['s0', ['a1', 'a2']]] })
+    const done = await searched(env)
+    const [picked] = searchUpdate({ _tag: 'Pick', hit: hit('a2') }, done, env)
+    expect(picked.picked).toBe('a2')
+    const [scrolled] = searchUpdate(
+      { _tag: 'Scrolled', top: 300, request: PERFECT },
+      picked,
+      env,
+    )
+    expect(scrolled.scroll).toBe(300)
+    // A scroll of a list of other results is not this one
+    expect(
+      searchUpdate(
+        { _tag: 'Scrolled', top: 10, request: { ...PERFECT, field: 'title' } },
+        scrolled,
+        env,
+      )[0],
+    ).toBe(scrolled)
+  })
+
+  it('opens again as it was left, with no new search', async () => {
+    const env = envOf({ sources: [['s0', ['a1', 'a2']]] })
+    const done = await searched(env)
+    const left = {
+      ...searchUpdate({ _tag: 'Pick', hit: hit('a2') }, done, env)[0],
+      scroll: 300,
+    }
+    const asked = env.asked.length
+    const [opened, cmd] = reopenSearch(left, 'feed-on-screen', allHere, env)
+    expect(opened).toBe(left)
+    expect(await runCmd(cmd)).toEqual([])
+    expect(env.asked.length).toBe(asked)
+  })
+
+  it('opens a new search on the source on screen, and one with no words there too, keeping its field', () => {
+    const env = envOf({ sources: [] })
+    expect(reopenSearch(initSearch(null), 'feed-a', allHere, env)[0]).toEqual(
+      initSearch('feed-a'),
+    )
+    const empty = { ...initSearch<string>(null), field: 'title' as const }
+    expect(reopenSearch(empty, 'feed-a', allHere, env)[0]).toMatchObject({
+      scope: 'feed-a',
+      field: 'title',
+    })
+  })
+
+  it('searches everything again when the source searched is gone', async () => {
+    const env = envOf({ sources: [['s0', ['a1']]] })
+    const typed = typedIn(env, 'perfect')
+    const narrowed = await settle(
+      { _tag: 'ScopeChanged', scope: 'gone' },
+      typed,
+      env,
+    )
+    const [opened, cmd] = reopenSearch(
+      narrowed,
+      null,
+      { isSource: (id) => id !== 'gone', isFound: () => true },
+      env,
+    )
+    expect(opened.scope).toBeNull()
+    expect(opened.run._tag).toBe('Searching')
+    expect((await runCmd(cmd)).map((each) => each._tag)).toEqual(['Found'])
+  })
+
+  it('searches again when a result leads to a target gone meanwhile', async () => {
+    const env = envOf({ sources: [['s0', ['a1', 'a2']]] })
+    const done = await searched(env)
+    const asked = env.asked.length
+    const [opened, cmd] = reopenSearch(
+      done,
+      null,
+      { isSource: () => true, isFound: (target) => target !== 'a2' },
+      env,
+    )
+    expect(opened.run._tag).toBe('Searching')
+    expect(opened.seq).toBe(done.seq + 1)
+    await runCmd(cmd)
+    expect(env.asked.length).toBe(asked + 1)
+  })
+
+  it('goes on with a search still running while its dialog is closed', async () => {
+    const env = envOf({
+      sources: [
+        ['s0', ['a1']],
+        ['s1', ['b1']],
+      ],
+    })
+    const typed = typedIn(env, 'perfect')
+    // The first step on its way when the dialog closed: it lands in the
+    // search kept, and the next steps follow
+    const [running, cmd] = searchUpdate(
+      { _tag: 'Due', seq: typed.seq },
+      typed,
+      env,
+    )
+    const [first] = await runCmd(cmd)
+    if (first === undefined) {
+      throw new Error('no step')
+    }
+    const done = await settle(first, running, env)
+    expect(done.run).toMatchObject({
+      _tag: 'Done',
+      hits: [hit('a1'), hit('b1')],
+    })
+    expect(reopenSearch(done, null, allHere, env)[0]).toBe(done)
+  })
+
+  it('starts afresh, forgetting the result picked and the scroll, on new words or a cleared field', async () => {
+    const env = envOf({ sources: [['s0', ['a1']]] })
+    const left = {
+      ...searchUpdate(
+        { _tag: 'Pick', hit: hit('a1') },
+        await searched(env),
+        env,
+      )[0],
+      scroll: 300,
+    }
+    const [cleared] = searchUpdate(
+      { _tag: 'QueryChanged', query: '' },
+      left,
+      env,
+    )
+    expect(cleared).toMatchObject({
+      run: { _tag: 'Idle' },
+      picked: null,
+      scroll: 0,
+    })
+    const [typed] = searchUpdate(
+      { _tag: 'QueryChanged', query: 'cake' },
+      left,
+      env,
+    )
+    // The results shown stay, picked, until the new search starts
+    expect(typed.picked).toBe('a1')
+    const [started] = searchUpdate({ _tag: 'Due', seq: typed.seq }, typed, env)
+    expect(started).toMatchObject({
+      run: { _tag: 'Searching' },
+      picked: null,
+      scroll: 0,
+    })
   })
 })
 

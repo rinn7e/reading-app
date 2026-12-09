@@ -3,7 +3,11 @@
  * SPDX-License-Identifier: MIT
  */
 import { layoutWith } from 'reader-ui/layout/layout'
-import { type SearchHit, type SearchRequest } from 'reader-ui/search/search'
+import {
+  type SearchHit,
+  type SearchRequest,
+  initSearch,
+} from 'reader-ui/search/search'
 import { type Cmd } from 'tea-cup-fp'
 import { describe, expect, it } from 'vitest'
 
@@ -163,10 +167,9 @@ const messagesOf = async (cmd: Cmd<Msg>): Promise<Msg[]> => {
   return sent
 }
 
-const searchOf = (model: Model) => {
-  const dialog = dialogOf(model)
-  return dialog?._tag === 'Search' ? dialog.search : null
-}
+// The search kept, while its dialog is open
+const searchOf = (model: Model) =>
+  dialogOf(model)?._tag === 'Search' ? model.search : null
 
 describe('the search dialog', () => {
   const step = (model: Model, msg: Msg) => update(msg, model)[0]
@@ -278,6 +281,165 @@ describe('the search dialog', () => {
     })
     expect(picked.selection).toEqual({ _tag: 'All' })
     expect(picked.selectedArticle?.id).toBe(SUMMARY.id)
+  })
+
+  // A search of "perfect" in every feed, done, its first result picked
+  const searchedAndPicked = async () => {
+    const typed = step(open(ready), {
+      _tag: 'Search',
+      msg: { _tag: 'QueryChanged', query: 'perfect' },
+    })
+    const [searching, cmd] = update(
+      { _tag: 'Search', msg: { _tag: 'Due', seq: searchOf(typed)?.seq ?? -1 } },
+      typed,
+    )
+    const done = (await messagesOf(cmd)).reduce(step, searching)
+    const scrolled = step(done, {
+      _tag: 'Search',
+      msg: {
+        _tag: 'Scrolled',
+        top: 120,
+        request: { words: ['perfect'], scope: null, field: 'both' },
+      },
+    })
+    const run = searchOf(scrolled)?.run
+    const hit = run?._tag === 'Done' ? run.hits[1] : undefined
+    if (hit === undefined) {
+      throw new Error('no result')
+    }
+    return {
+      hit,
+      picked: step(scrolled, { _tag: 'Search', msg: { _tag: 'Pick', hit } }),
+    }
+  }
+
+  it('opens again as it was left: its words, results, scroll and the result picked, with no new search', async () => {
+    const { hit, picked } = await searchedAndPicked()
+    expect(dialogOf(picked)).toBeNull()
+    const kept = picked.search
+    const [opened, cmd] = update(
+      { _tag: 'OpenDialog', dialog: { _tag: 'Search' } },
+      // Another feed on screen: the scope chosen stays
+      { ...picked, selection: { _tag: 'Feed', url: OTHER } },
+    )
+    expect(searchOf(opened)).toEqual(kept)
+    expect(searchOf(opened)).toMatchObject({
+      query: 'perfect',
+      scope: null,
+      picked: hit.key,
+      scroll: 120,
+    })
+    // No new search
+    expect((await messagesOf(cmd)).filter((m) => m._tag === 'Search')).toEqual(
+      [],
+    )
+  })
+
+  it('searches afresh on new words or a cleared field, forgetting the result picked', async () => {
+    const { picked } = await searchedAndPicked()
+    const reopened = open(picked)
+    const cleared = step(reopened, {
+      _tag: 'Search',
+      msg: { _tag: 'QueryChanged', query: '' },
+    })
+    expect(searchOf(cleared)).toMatchObject({
+      query: '',
+      run: { _tag: 'Idle' },
+      picked: null,
+      scroll: 0,
+    })
+    const typed = step(reopened, {
+      _tag: 'Search',
+      msg: { _tag: 'QueryChanged', query: 'cake' },
+    })
+    const [searching] = update(
+      { _tag: 'Search', msg: { _tag: 'Due', seq: searchOf(typed)?.seq ?? -1 } },
+      typed,
+    )
+    expect(searchOf(searching)).toMatchObject({
+      run: { _tag: 'Searching' },
+      picked: null,
+      scroll: 0,
+    })
+  })
+
+  it('goes on with a search still running when the dialog closes', async () => {
+    const typed = step(open(ready), {
+      _tag: 'Search',
+      msg: { _tag: 'QueryChanged', query: 'perfect' },
+    })
+    const [searching, cmd] = update(
+      { _tag: 'Search', msg: { _tag: 'Due', seq: searchOf(typed)?.seq ?? -1 } },
+      typed,
+    )
+    const closed = step(searching, { _tag: 'CloseDialog' })
+    const landed = (await messagesOf(cmd)).reduce(step, closed)
+    expect(landed.search.run._tag).toBe('Done')
+    expect(searchOf(open(landed))?.run).toEqual(landed.search.run)
+  })
+
+  it('searches again when an article of its results is gone', async () => {
+    const { picked } = await searchedAndPicked()
+    // The feed of the results removed while the dialog was closed
+    const gone: Model = {
+      ...picked,
+      load: {
+        _tag: 'Ready',
+        library: {
+          ...library,
+          feeds: [feed(OTHER, 'B')],
+          articles: [SUMMARY],
+        },
+      },
+    }
+    const reopened = searchOf(open(gone))
+    expect(reopened?.run._tag).toBe('Searching')
+    expect(reopened?.picked).toBeNull()
+  })
+
+  it('marks no result picked when its article is gone', () => {
+    const run = {
+      _tag: 'Done' as const,
+      request: { words: ['perfect'], scope: null, field: 'both' as const },
+      hits: [],
+      total: 1,
+      skipped: 0,
+    }
+    const opened = open({
+      ...ready,
+      search: { ...initSearch<string>(null), query: 'perfect', run },
+    })
+    const hit: SearchHit<string> = {
+      key: 'gone',
+      title: [],
+      where: 'A',
+      excerpt: null,
+      target: 'gone',
+    }
+    const tapped = step(opened, { _tag: 'Search', msg: { _tag: 'Pick', hit } })
+    expect(tapped.search.picked).toBeNull()
+  })
+
+  it('searches every feed again when the feed searched is gone', () => {
+    const kept: Model = {
+      ...ready,
+      search: {
+        ...initSearch<string>('https://gone.example/feed'),
+        query: 'perfect',
+      },
+    }
+    const opened = open(kept)
+    expect(searchOf(opened)?.scope).toBeNull()
+    expect(searchOf(opened)?.run._tag).toBe('Searching')
+  })
+
+  it('opens a search with no words on the feed on screen, keeping its field', () => {
+    const kept: Model = {
+      ...ready,
+      selection: { _tag: 'Feed', url: OTHER },
+      search: { ...initSearch<string>(null), field: 'title' },
+    }
+    expect(searchOf(open(kept))).toMatchObject({ scope: OTHER, field: 'title' })
   })
 
   it('leaves the marks of a search when the article is opened from the list', () => {

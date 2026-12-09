@@ -6,9 +6,11 @@ import { IconSearch } from '@tabler/icons-react'
 import clsx from 'clsx'
 import * as EqClass from 'fp-ts/Eq'
 import * as S from 'fp-ts/string'
+import { useLayoutEffect, useRef } from 'react'
 import { type Dispatcher } from 'tea-cup-fp'
 
 import { type DialogParts } from '../layout/view'
+import { SCROLLBAR_SMALL } from '../style'
 import { TooltipTrigger, tip } from '../tooltip/view'
 import { type Segment } from './match'
 import {
@@ -17,6 +19,7 @@ import {
   type SearchHit,
   type SearchModel,
   type SearchMsg,
+  type SearchRequest,
   type SearchRun,
   hitsOf,
 } from './search'
@@ -110,17 +113,26 @@ const moveFocus = (event: React.KeyboardEvent<HTMLElement>) => {
   }
 }
 
-const hitView = <T,>(hit: SearchHit<T>, onPick: () => void) => (
+const hitView = <T,>(
+  hit: SearchHit<T>,
+  picked: boolean,
+  onPick: () => void,
+) => (
   <li key={hit.key}>
     <button
       type='button'
       data-search-stop=''
+      aria-current={picked ? 'true' : undefined}
       onClick={onPick}
-      className='hover:bg-theme-hover focus-visible:bg-theme-hover flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left'
+      className={clsx(
+        'hover:bg-theme-hover focus-visible:bg-theme-hover flex w-full flex-col gap-0.5 rounded-md border px-2 py-1.5 text-left',
+        picked ? 'border-theme-line bg-theme-hover' : 'border-transparent',
+      )}
     >
       <span className='text-sm font-semibold'>{segmentsView(hit.title)}</span>
-      <span className='text-theme-text-muted truncate text-xs'>
-        {hit.where}
+      <span className='text-theme-text-muted flex min-w-0 justify-between gap-2 text-xs'>
+        <span className='truncate'>{hit.where}</span>
+        {picked && <span className='shrink-0'>Opened last</span>}
       </span>
       {hit.excerpt !== null && (
         <span className='text-sm'>{segmentsView(hit.excerpt)}</span>
@@ -128,6 +140,114 @@ const hitView = <T,>(hit: SearchHit<T>, onPick: () => void) => (
     </button>
   </li>
 )
+
+// The pause after the list stops scrolling before it says how far down it
+// is, so a scroll is one message
+const SCROLL_SETTLE_MS = 150
+
+// The list of results, which scrolls inside the dialog under the field, so
+// the dialog opens again at the place of the list it was left at
+const ResultsList = <T,>({
+  search,
+  dispatch,
+}: {
+  search: SearchModel<T>
+  dispatch: Dispatcher<SearchMsg<T>>
+}) => {
+  const list = useRef<HTMLUListElement | null>(null)
+  // The scroll not told yet, and its timer, told at once when the dialog
+  // goes
+  const pending = useRef<{
+    top: number
+    request: SearchRequest
+    timer: number
+  } | null>(null)
+  const told = useRef(dispatch)
+  told.current = dispatch
+  // Where it was left, once, as the dialog opens
+  const opened = useRef(search.scroll)
+  useLayoutEffect(() => {
+    if (list.current !== null) {
+      list.current.scrollTop = opened.current
+    }
+    return () => {
+      const left = pending.current
+      if (left !== null) {
+        window.clearTimeout(left.timer)
+        told.current({ _tag: 'Scrolled', top: left.top, request: left.request })
+      }
+    }
+  }, [])
+  const run = search.run
+  if (run._tag === 'Idle') {
+    return null
+  }
+  const { request } = run
+  return (
+    <ul
+      ref={list}
+      aria-label='Results'
+      onScroll={(event) => {
+        const top = event.currentTarget.scrollTop
+        if (pending.current !== null) {
+          window.clearTimeout(pending.current.timer)
+        }
+        pending.current = {
+          top,
+          request,
+          timer: window.setTimeout(() => {
+            pending.current = null
+            told.current({ _tag: 'Scrolled', top, request })
+          }, SCROLL_SETTLE_MS),
+        }
+      }}
+      className={clsx(
+        'flex min-h-0 flex-col gap-0.5 overflow-y-auto',
+        SCROLLBAR_SMALL,
+        run._tag === 'Waiting' && 'opacity-60',
+      )}
+    >
+      {run.hits.map((hit) =>
+        hitView(hit, hit.key === search.picked, () =>
+          dispatch({ _tag: 'Pick', hit }),
+        ),
+      )}
+    </ul>
+  )
+}
+
+// The field of the words: it opens with its words selected, so typing
+// starts a new search and Enter picks a result of the one kept
+const SearchField = ({
+  query,
+  onQuery,
+  onEnter,
+}: {
+  query: string
+  onQuery: (query: string) => void
+  onEnter: (event: React.KeyboardEvent<HTMLInputElement>) => void
+}) => {
+  const field = useRef<HTMLInputElement | null>(null)
+  useLayoutEffect(() => {
+    field.current?.select()
+  }, [])
+  return (
+    <input
+      ref={field}
+      type='search'
+      // The dialog opens to type at once
+      autoFocus
+      data-autofocus=''
+      data-search-stop=''
+      aria-label='Words to find'
+      placeholder='Words to find'
+      value={query}
+      onChange={(event) => onQuery(event.target.value)}
+      onKeyDown={onEnter}
+      className='min-w-0 flex-1 bg-transparent py-1.5 text-sm outline-none'
+    />
+  )
+}
 
 const EVERYTHING = ''
 
@@ -154,33 +274,24 @@ export const searchDialogParts = <T,>({
     closeButton: true,
     children: (
       // As tall as most of the screen of a phone from the start, so the
-      // sheet does not grow under the finger as the results come
+      // sheet does not grow under the finger as the results come; the
+      // results scroll inside it, under the field
       <div
-        className='flex min-h-0 flex-col gap-3 max-md:min-h-[65dvh]'
+        className='flex min-h-0 flex-col gap-3 max-md:h-[65dvh]'
         onKeyDown={moveFocus}
       >
         <label className='border-theme-line focus-within:border-theme-text-muted flex items-center gap-2 rounded-md border px-2'>
           <IconSearch size='1rem' className='text-theme-text-muted shrink-0' />
-          <input
-            type='search'
-            // The dialog opens to type at once
-            autoFocus
-            data-autofocus=''
-            data-search-stop=''
-            aria-label='Words to find'
-            placeholder='Words to find'
-            value={search.query}
-            onChange={(event) =>
-              dispatch({ _tag: 'QueryChanged', query: event.target.value })
-            }
-            onKeyDown={(event) => {
+          <SearchField
+            query={search.query}
+            onQuery={(query) => dispatch({ _tag: 'QueryChanged', query })}
+            onEnter={(event) => {
               const first = hits[0]
               if (event.key === 'Enter' && first !== undefined) {
                 event.preventDefault()
                 dispatch({ _tag: 'Pick', hit: first })
               }
             }}
-            className='min-w-0 flex-1 bg-transparent py-1.5 text-sm outline-none'
           />
         </label>
         {/* Where and in what, side by side, each the full width of a
@@ -244,19 +355,7 @@ export const searchDialogParts = <T,>({
         >
           {searchStatusText(search.run, texts)}
         </p>
-        {hits.length > 0 && (
-          <ul
-            aria-label='Results'
-            className={clsx(
-              'flex flex-col gap-0.5',
-              search.run._tag === 'Waiting' && 'opacity-60',
-            )}
-          >
-            {hits.map((hit) =>
-              hitView(hit, () => dispatch({ _tag: 'Pick', hit })),
-            )}
-          </ul>
-        )}
+        {hits.length > 0 && <ResultsList search={search} dispatch={dispatch} />}
       </div>
     ),
   }

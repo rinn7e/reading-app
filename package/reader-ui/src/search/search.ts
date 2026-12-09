@@ -11,8 +11,9 @@ import { Cmd, Task, Time } from 'tea-cup-fp'
 
 import { type Segment, SegmentEq, queryWords } from './match'
 
-// The search of an app, a child TEA component that lives in the dialog
-// that shows it: what is typed, where it searches (everything, or one
+// The search of an app, a child TEA component kept in the root model of the
+// app for the life of the page, so its dialog opens again as it was left
+// (`reopenSearch`): what is typed, where it searches (everything, or one
 // source: a feed, a book) and in what (the title, the content or both), and
 // the results as they come. The app gives the search itself
 // (`SearchEnv`): a step searches some of the sources and says where the
@@ -109,6 +110,12 @@ export interface SearchModel<T> {
   // Counts the searches asked, so only the answers of the last one count
   seq: number
   run: SearchRun<T>
+  // The result picked last, by its key, marked in the list; none once a
+  // new search starts
+  picked: string | null
+  // How far down the list of results was scrolled, in pixels, taken when
+  // the dialog opens again
+  scroll: number
 }
 
 // A search opens on a source, or on everything
@@ -118,6 +125,8 @@ export const initSearch = <T>(scope: string | null): SearchModel<T> => ({
   field: 'both',
   seq: 0,
   run: { _tag: 'Idle' },
+  picked: null,
+  scroll: 0,
 })
 
 // So many results are shown at most: a search that finds more stops there
@@ -149,8 +158,8 @@ export type SearchMsg<T> =
   // The pause after typing is over
   | { _tag: 'Due'; seq: number }
   // A step, with the search and the place it was asked for: taken only by
-  // that search at that place, so a step of a search of a dialog closed
-  // since (whose `seq` starts again) is never taken
+  // that search at that place, also while its dialog is closed, so a
+  // search goes on behind it
   | {
       _tag: 'Found'
       seq: number
@@ -159,8 +168,11 @@ export type SearchMsg<T> =
       batch: SearchBatch<T>
     }
   // A result picked: the app opens it (`update` of each app looks at the
-  // message before passing it on); the search itself does nothing
+  // message too); the search marks it as the one picked last
   | { _tag: 'Pick'; hit: SearchHit<T> }
+  // The list of results scrolled, once it stops, with the request its
+  // results were found with: taken only while they are still the ones shown
+  | { _tag: 'Scrolled'; top: number; request: SearchRequest }
 
 // What an app gives the search: the sources a request goes through, by
 // their id, in the order of the results, and one source searched. A source
@@ -211,14 +223,14 @@ const start = <T>(
 ): [SearchModel<T>, Cmd<SearchMsg<T>>] => {
   const seq = model.seq + 1
   const request = requestOf(model)
+  const fresh = { ...model, seq, picked: null, scroll: 0 }
   if (request.words.length === 0) {
-    return [{ ...model, seq, run: { _tag: 'Idle' } }, Cmd.none()]
+    return [{ ...fresh, run: { _tag: 'Idle' } }, Cmd.none()]
   }
   const sources = env.sources(request)
   return [
     {
-      ...model,
-      seq,
+      ...fresh,
       run: {
         _tag: 'Searching',
         request,
@@ -279,7 +291,10 @@ export const searchUpdate = <T>(
       const typed = { ...model, query: msg.query, seq: model.seq + 1 }
       const run = model.run
       return queryWords(msg.query).length === 0
-        ? [{ ...typed, run: { _tag: 'Idle' } }, Cmd.none()]
+        ? [
+            { ...typed, run: { _tag: 'Idle' }, picked: null, scroll: 0 },
+            Cmd.none(),
+          ]
         : [
             {
               ...typed,
@@ -305,8 +320,42 @@ export const searchUpdate = <T>(
     case 'Found':
       return found(model, msg, env)
     case 'Pick':
-      return [model, Cmd.none()]
+      return [{ ...model, picked: msg.hit.key }, Cmd.none()]
+    case 'Scrolled':
+      return model.run._tag !== 'Idle' &&
+        SearchRequestEq.equals(msg.request, model.run.request)
+        ? [{ ...model, scroll: msg.top }, Cmd.none()]
+        : [model, Cmd.none()]
   }
+}
+
+// What is still here, for a search that opens again: a source by its id,
+// and the target of a result
+export interface SearchHere<T> {
+  isSource: (id: string) => boolean
+  isFound: (target: T) => boolean
+}
+
+// The search as its dialog opens: the one kept, as it was left, with no new
+// search. A search with no words opens on the source on screen (`here`),
+// keeping its field; a scope whose source is gone (a book or feed removed
+// meanwhile) falls back to everything, and results whose target is gone
+// are searched again, so no result shown leads nowhere
+export const reopenSearch = <T>(
+  kept: SearchModel<T>,
+  here: string | null,
+  still: SearchHere<T>,
+  env: SearchEnv<T>,
+): [SearchModel<T>, Cmd<SearchMsg<T>>] => {
+  if (queryWords(kept.query).length === 0) {
+    return [{ ...kept, scope: here }, Cmd.none()]
+  }
+  if (kept.scope !== null && !still.isSource(kept.scope)) {
+    return searchUpdate({ _tag: 'ScopeChanged', scope: null }, kept, env)
+  }
+  return hitsOf(kept.run).every((hit) => still.isFound(hit.target))
+    ? [kept, Cmd.none()]
+    : start(kept, env)
 }
 
 const SearchRunEq = <T>(
@@ -354,6 +403,8 @@ export const getSearchModelEq = <T>(
     field: S.Eq,
     seq: N.Eq,
     run: SearchRunEq(getSearchHitEq(targetEq)),
+    picked: NullableEq(S.Eq),
+    scroll: N.Eq,
   })
 
 // --- The steps of an app: the sources one after the other

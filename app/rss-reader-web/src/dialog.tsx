@@ -736,6 +736,7 @@ export const dialogShown = (model: Model): DialogShown | null => {
     case 'Search':
       return {
         ...dialog,
+        search: model.search,
         sources: [...libraryOf(model).feeds]
           .sort((a, b) => a.title.localeCompare(b.title))
           .map((feed) => ({ id: feed.url, name: feed.title })),

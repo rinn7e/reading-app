@@ -4,7 +4,7 @@
  */
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { dialogView } from '../src/layout/view'
 import {
@@ -55,8 +55,9 @@ const render = (search: SearchModel<string>) => {
   const element = document.createElement('div')
   document.body.append(element)
   container = element
+  const root = createRoot(element)
   act(() =>
-    createRoot(element).render(
+    root.render(
       dialogView(
         searchDialogParts({
           search,
@@ -78,7 +79,7 @@ const render = (search: SearchModel<string>) => {
   if (field === null) {
     throw new Error('no field')
   }
-  return { element, field, sent }
+  return { element, field, sent, root }
 }
 
 const key = (target: Element, name: string) =>
@@ -121,6 +122,67 @@ describe('the search dialog', () => {
     const select = element.querySelector('select')
     expect(select?.value).toBe('gone')
     expect(select?.selectedOptions[0]?.textContent).toBe('No longer here')
+  })
+
+  it('opens with its words selected, so typing starts a new search', () => {
+    const { field } = render(DONE)
+    expect(field.selectionStart).toBe(0)
+    expect(field.selectionEnd).toBe('perfect'.length)
+  })
+
+  it('marks the result picked last', () => {
+    const { element } = render({ ...DONE, picked: 'b' })
+    const results = Array.from(element.querySelectorAll('li button'))
+    expect(results.map((r) => r.getAttribute('aria-current'))).toEqual([
+      null,
+      'true',
+    ])
+    expect(results[1]?.textContent).toContain('Opened last')
+    expect(results[0]?.textContent).not.toContain('Opened last')
+  })
+
+  it('opens the list where it was scrolled, and says where it is left once it goes', () => {
+    const { element, sent, root } = render({ ...DONE, scroll: 40 })
+    const list = element.querySelector('ul')
+    if (list === null) {
+      throw new Error('no list')
+    }
+    expect(list.scrollTop).toBe(40)
+    list.scrollTop = 90
+    act(() => {
+      list.dispatchEvent(new Event('scroll'))
+    })
+    // Told once the scroll stops, or at once when the dialog goes
+    expect(sent).toEqual([])
+    act(() => root.unmount())
+    expect(sent).toEqual([{ _tag: 'Scrolled', top: 90, request: REQUEST }])
+  })
+
+  it('says where the list is once it stops scrolling', () => {
+    vi.useFakeTimers()
+    try {
+      const { element, sent } = render(DONE)
+      const list = element.querySelector('ul')
+      if (list === null) {
+        throw new Error('no list')
+      }
+      const scrollTo = (top: number) => {
+        list.scrollTop = top
+        act(() => {
+          list.dispatchEvent(new Event('scroll'))
+        })
+      }
+      scrollTo(30)
+      vi.advanceTimersByTime(100)
+      // Still scrolling: the first one is never told
+      scrollTo(70)
+      vi.advanceTimersByTime(100)
+      expect(sent).toEqual([])
+      vi.advanceTimersByTime(100)
+      expect(sent).toEqual([{ _tag: 'Scrolled', top: 70, request: REQUEST }])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows the marks of the words found', () => {
