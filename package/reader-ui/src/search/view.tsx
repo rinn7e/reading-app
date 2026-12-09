@@ -275,9 +275,10 @@ export const searchDialogParts = <T,>({
     children: (
       // As tall as most of the screen of a phone from the start, so the
       // sheet does not grow under the finger as the results come; the
-      // results scroll inside it, under the field
+      // results scroll inside it, under the field. Over the keyboard of
+      // iOS the screen is the area above it (`--screen-height`)
       <div
-        className='flex min-h-0 flex-col gap-3 max-md:h-[65dvh]'
+        className='flex min-h-0 flex-col gap-3 max-md:h-[calc(var(--screen-height)*0.65)]'
         onKeyDown={moveFocus}
       >
         <label className='border-theme-line focus-within:border-theme-text-muted flex items-center gap-2 rounded-md border px-2'>

@@ -9,6 +9,7 @@
     "./style": "./src/style.ts",
     "./folder": "./src/folder.tsx",
     "./store": "./src/store.ts",
+    "./keyboard": "./src/keyboard.ts",
     "./reader.css": "./src/reader.css",
     "./html/address": "./src/html/address.ts",
     "./html/sanitize": "./src/html/sanitize.ts",

@@ -57,6 +57,35 @@ html {
     env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* iOS, the on-screen keyboard open (`followKeyboard` of `keyboard.ts`): the
+   page is as tall as the area above it, and the body holds what is fixed
+   (a sheet, a dialog), which would stay as tall as the screen, its bottom
+   under the keyboard. The bottom of the page is on the keyboard, not on
+   the home indicator, so it keeps no safe area there. `--screen-height`
+   is the height the screen gives the page, which a view sizes a part of a
+   sheet from (the search) */
+:root {
+  --screen-height: 100dvh;
+}
+
+:root[data-keyboard-open] {
+  --screen-height: var(--visible-height);
+  --safe-bottom: 0px;
+  height: var(--visible-height);
+}
+
+:root[data-keyboard-open] body {
+  height: var(--visible-height);
+  overflow: hidden;
+  /* A 2D transform makes it the box of what is fixed, with no layer of
+     its own */
+  transform: translate(0, 0);
+}
+
+:root[data-keyboard-open] #root {
+  padding-bottom: 0;
+}
+
 body {
   margin: 0;
   background-color: var(--color-bg);
