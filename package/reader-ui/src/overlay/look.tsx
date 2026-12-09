@@ -28,7 +28,7 @@ const sheetView = ({ attrs, className, children }: Drawer.ContentUiArg) => (
   <div
     {...attrs}
     className={clsx(
-      'bg-theme-bg text-theme-text-main border-theme-line flex max-h-[calc(100%-max(env(safe-area-inset-top),1.5rem))] flex-col rounded-t-2xl border-t pb-[max(env(safe-area-inset-bottom),1rem)] outline-none',
+      'bg-theme-bg text-theme-text-main border-theme-line flex max-h-[calc(100%-max(env(safe-area-inset-top),1.5rem))] flex-col rounded-t-2xl border-t pb-[max(var(--safe-bottom,env(safe-area-inset-bottom)),1rem)] outline-none',
       className,
     )}
   >

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { createRoot } from 'react-dom/client'
+import { followKeyboard } from 'reader-ui/keyboard'
 import { loadProfile, pageTitle } from 'reader-ui/profile/profile'
 import { bootScreenView } from 'reader-ui/storage/boot-screen'
 import {
@@ -25,6 +26,9 @@ const check = prepareStorage(localStorage)
 // nothing, so it is safe whatever the format)
 injectTheme(loadTheme(STORE))
 followSystemScheme(STORE)
+
+// The on-screen keyboard of iOS never scrolls the page away
+followKeyboard()
 
 const container = document.getElementById('root')
 if (container) {
