@@ -1296,7 +1296,11 @@ export const dialogShown = (model: Model): DialogShown | null => {
           'web',
       }
     case 'Search':
-      return { ...dialog, sources: searchSources(model) }
+      return {
+        ...dialog,
+        search: model.search,
+        sources: searchSources(model),
+      }
     case 'ImportBackup':
       return {
         _tag: 'ImportBackup',

@@ -335,6 +335,8 @@ describe('the open dialog redraws on every change it shows', () => {
         searched: 1,
         skipped: 0,
       },
+      picked: null,
+      scroll: 0,
     },
     sources: [{ id: FEED, name: 'A' }],
   }
@@ -484,6 +486,8 @@ describe('the open dialog redraws on every change it shows', () => {
         { ...search.search, scope: FEED },
         { ...search.search, field: 'title' },
         { ...search.search, seq: 2 },
+        { ...search.search, picked: article.id },
+        { ...search.search, scroll: 120 },
         { ...search.search, run: { _tag: 'Idle' } },
         {
           ...search.search,

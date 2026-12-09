@@ -45,6 +45,7 @@ import {
   type SearchMsg,
   foundWordsOf,
   initSearch,
+  reopenSearch,
   searchUpdate,
 } from 'reader-ui/search/search'
 import {
@@ -196,7 +197,7 @@ import {
 } from './library'
 import { pageOnScreen, progressOfPage, scrollOnScreen } from './pages'
 import { referenceKey, referenceText } from './reference'
-import { type Found, type FoundAt, searchEnvOf } from './search'
+import { type Found, type FoundAt, searchEnvOf, searchSources } from './search'
 import {
   type KeptSections,
   loadKeptSections,
@@ -315,6 +316,7 @@ export const modelWith = (
   unreadable: {},
   opening: { _tag: 'None' },
   dialog: initOverlay(DIALOG_OVERLAY),
+  search: initSearch(null),
   readingTitles: 0,
   downloads: {},
   scanSeq: 0,
@@ -1231,24 +1233,64 @@ const openBook = (model: Model, id: string): [Model, Cmd<Msg>] =>
 
 // --- The search (`reader-ui/search`, `src/search.ts`), in its dialog
 
+// The search goes on while its dialog is closed: a step of a search still
+// running lands in the search kept
 const searchStep = (model: Model, msg: SearchMsg<Found>): [Model, Cmd<Msg>] => {
-  const dialog = dialogOf(model)
-  if (dialog?._tag !== 'Search') {
+  // A result is picked only from the dialog open, and only one whose book
+  // is still here is marked
+  const picking = msg._tag === 'Pick'
+  if (
+    picking &&
+    (dialogOf(model)?._tag !== 'Search' ||
+      !isBookHere(model, msg.hit.target.id))
+  ) {
     return [model, Cmd.none()]
-  }
-  if (msg._tag === 'Pick') {
-    // Marked with the words its results were found with
-    return openFound(model, msg.hit.target, foundWordsOf(dialog.search.run))
   }
   const [search, cmd] = searchUpdate(
     msg,
-    dialog.search,
+    model.search,
     searchEnvOf(model, window.books),
   )
-  return andThen(openDialog(model, { _tag: 'Search', search }), (shown) => [
-    shown,
+  const searched: [Model, Cmd<Msg>] = [
+    { ...model, search },
     cmd.map((searchMsg): Msg => ({ _tag: 'Search', msg: searchMsg })),
-  ])
+  ]
+  return picking
+    ? // Marked with the words its results were found with
+      andThen(searched, (picked) =>
+        openFound(picked, msg.hit.target, foundWordsOf(search.run)),
+      )
+    : searched
+}
+
+// A book the search can still go through and open
+const isBookHere = (model: Model, id: string): boolean =>
+  searchSources(model).some((source) => source.id === id)
+
+// The books the search can still go through and open, read once for every
+// result a search kept
+const booksHere = (model: Model): Set<string> =>
+  new Set(searchSources(model).map((source) => source.id))
+
+// The search dialog opens as it was left, or on the book open
+const openSearch = (model: Model): [Model, Cmd<Msg>] => {
+  const here = booksHere(model)
+  const [search, cmd] = reopenSearch(
+    model.search,
+    openIdOf(model),
+    {
+      isSource: (id) => here.has(id),
+      isFound: (found) => here.has(found.id),
+    },
+    searchEnvOf(model, window.books),
+  )
+  return andThen(
+    openDialog({ ...model, search }, { _tag: 'Search' }),
+    (opened) => [
+      opened,
+      cmd.map((searchMsg): Msg => ({ _tag: 'Search', msg: searchMsg })),
+    ],
+  )
 }
 
 // A result picked: the dialog closes on its book, opened where it was left
@@ -3070,10 +3112,7 @@ export const update = (msg: Msg, model: Model): [Model, Cmd<Msg>] => {
     case 'CloseDialog':
       return closeDialog(model)
     case 'OpenSearch':
-      return openDialog(model, {
-        _tag: 'Search',
-        search: initSearch(openIdOf(model)),
-      })
+      return openSearch(model)
     case 'Search':
       return searchStep(model, msg.msg)
     case 'DialogOverlay':

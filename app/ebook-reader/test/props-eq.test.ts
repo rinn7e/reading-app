@@ -919,7 +919,7 @@ describe('the Eq of the props of each memoized view', () => {
       fromWeb: [true],
     })
     const REQUEST = { words: ['perfect'], scope: null, field: 'both' as const }
-    const searchModel: Extract<Dialog, { _tag: 'Search' }>['search'] = {
+    const searchModel: Shown<'Search'>['search'] = {
       query: 'perfect',
       scope: null,
       field: 'both',
@@ -939,6 +939,8 @@ describe('the Eq of the props of each memoized view', () => {
         total: 1,
         skipped: 0,
       },
+      picked: null,
+      scroll: 0,
     }
     const search: Shown<'Search'> = {
       _tag: 'Search',
@@ -962,6 +964,8 @@ describe('the Eq of the props of each memoized view', () => {
         { ...searchModel, scope: 'a' },
         { ...searchModel, field: 'content' },
         { ...searchModel, seq: 2 },
+        { ...searchModel, picked: 'a#1' },
+        { ...searchModel, scroll: 120 },
         { ...searchModel, run: { _tag: 'Idle' } },
         {
           ...searchModel,
@@ -1055,7 +1059,7 @@ describe('the Eq of the props of each memoized view', () => {
       { _tag: 'RemoveBook', id: 'a' },
       { _tag: 'MoveToDrive', id: 'a' },
       { _tag: 'BigDownload', id: 'a', at: null },
-      { _tag: 'Search', search: searchModel },
+      { _tag: 'Search' },
       { _tag: 'ImportBackup', backup, confirm: false },
       { _tag: 'AddFromUrl', url: '', adding: { _tag: 'Typing' } },
       { _tag: 'RenameBookmark', book: 'a', id: 'b1', name: '' },
@@ -1081,11 +1085,6 @@ describe('the Eq of the props of each memoized view', () => {
       DialogEq,
       { _tag: 'ImportBackup', backup, confirm: false },
       { _tag: [], backup: [{ ...backup, exportedAt: 6 }], confirm: [true] },
-    )
-    checkPropsEq<Extract<Dialog, { _tag: 'Search' }>>(
-      DialogEq,
-      { _tag: 'Search', search: searchModel },
-      { _tag: [], search: [{ ...searchModel, query: 'other' }] },
     )
     checkPropsEq<Extract<Dialog, { _tag: 'Settings' }>>(
       DialogEq,

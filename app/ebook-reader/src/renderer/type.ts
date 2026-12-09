@@ -227,9 +227,9 @@ export type Dialog =
   // A large book of Drive, on a phone: downloaded only once the user says
   // so, at the place it was opened at
   | { _tag: 'BigDownload'; id: string; at: Place | null }
-  // The search of the books: a result opens a book, or a chapter at the
-  // first word found
-  | { _tag: 'Search'; search: SearchModel<Found> }
+  // The search of the books (`search` of the model): a result opens a
+  // book, or a chapter at the first word found
+  | { _tag: 'Search' }
   // A backup file read, asking Merge or Replace, and whether Replace is
   // being confirmed
   | { _tag: 'ImportBackup'; backup: EbookBackup; confirm: boolean }
@@ -261,7 +261,7 @@ export const DialogEq: EqClass.Eq<Dialog> = EqClass.fromEquals((x, y) => {
         NullableEq(PlaceEq).equals(x.at, y.at)
       )
     case 'Search':
-      return y._tag === 'Search' && SearchEq.equals(x.search, y.search)
+      return y._tag === 'Search'
     case 'ImportBackup':
       return (
         y._tag === 'ImportBackup' &&
@@ -380,6 +380,9 @@ export interface Model {
   opening: Opening
   // The dialog open, or sliding away (`dialogOf`)
   dialog: OverlayModel<Dialog>
+  // The search, kept as its dialog left it for the life of the page, so it
+  // opens again with its words, results and the result picked
+  search: SearchModel<Found>
   // Books found being read for their title
   readingTitles: number
   // The downloads of books of Drive, on their way or failed, by the id of
